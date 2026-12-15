@@ -12,6 +12,7 @@ var speed := 0.0
 
 var _selected_ship := 0
 var _selected_star := -1
+var _selected_body: SystemBody
 var _shown_revision := -1
 var _since_refresh := 0.0
 var _cards: Array[ShipCard] = []
@@ -21,7 +22,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _auto_pause: CheckBox = %AutoPause
 @onready var _era: OptionButton = %Era
 @onready var _seed: SpinBox = %Seed
-@onready var _map: StarMap = %Map
+@onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _log: RichTextLabel = %Log
 
@@ -45,10 +46,12 @@ func _ready() -> void:
 	_era.select(Era.NAMES.find("Middle"))
 	_era.item_selected.connect(func(_index: int) -> void: new_sector())
 	%NewSector.pressed.connect(new_sector)
-	%ShowTruth.toggled.connect(func(on: bool) -> void: _map.show_truth = on)
-	%ZoomIn.pressed.connect(_map.zoom_by.bind(1.25))
-	%ZoomOut.pressed.connect(_map.zoom_by.bind(1.0 / 1.25))
-	_map.star_picked.connect(select_star)
+	%ShowTruth.toggled.connect(_maps.set_show_truth)
+	_maps.star_picked.connect(select_star)
+	_maps.body_picked.connect(select_body)
+	_maps.view_changed.connect(refresh)
+	_system.body_picked.connect(select_body)
+	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
 	new_sector()
 
@@ -59,18 +62,23 @@ func _process(delta: float) -> void:
 	# Cap the step so a stalled window doesn't skip ahead.
 	if sim.advance(minf(delta, 0.1) * speed, _auto_pause.button_pressed):
 		set_speed(0.0)
-	_map.queue_redraw()
+	_maps.refresh()
 	_update_clock()
 	_since_refresh += delta
 	if _since_refresh > PANEL_REFRESH_SECONDS or sim.revision != _shown_revision:
 		refresh()
 
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_maps.leave_system()
+
+
 func new_sector() -> void:
 	# Include a seed that has been typed but not confirmed with Enter.
 	_seed.apply()
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected))
-	_map.sim = sim
+	_maps.show_sim(sim)
 	for card in _cards:
 		card.queue_free()
 	_cards.clear()
@@ -82,8 +90,7 @@ func new_sector() -> void:
 	_selected_ship = 0
 	_selected_star = -1
 	_shown_revision = -1
-	_map.selected_ship = _selected_ship
-	_map.selected_star = _selected_star
+	_selected_body = null
 	set_speed(0.0)
 
 
@@ -96,19 +103,22 @@ func set_speed(value: float) -> void:
 
 func select_ship(id: int) -> void:
 	_selected_ship = id
-	_map.selected_ship = id
 	refresh()
 
 
 func select_star(id: int) -> void:
 	_selected_star = id
-	_map.selected_star = id
+	_selected_body = null
+	refresh()
+
+
+func select_body(body: SystemBody) -> void:
+	_selected_body = body
 	refresh()
 
 
 func send_order() -> void:
 	sim.order_ship(sim.ships[_selected_ship], _selected_star)
-	_map.queue_redraw()
 	refresh()
 
 
@@ -118,7 +128,9 @@ func refresh() -> void:
 	for i in _cards.size():
 		_cards[i].show_ship(sim, sim.ships[i])
 		_cards[i].selected = i == _selected_ship
-	_system.show_system(sim, _selected_star, sim.ships[_selected_ship])
+	_maps.select(_selected_star, _selected_ship, _selected_body)
+	_maps.refresh()
+	_system.show_system(sim, _selected_star, sim.ships[_selected_ship], _maps.in_system, _selected_body)
 	if _shown_revision != sim.revision:
 		_shown_revision = sim.revision
 		_log.text = "\n".join(sim.log_entries.map(_format_entry))

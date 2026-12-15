@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://ui/main.gd" id="main"]
 [ext_resource type="Script" path="res://ui/star_map.gd" id="map"]
 [ext_resource type="Script" path="res://ui/system_panel.gd" id="system"]
+[ext_resource type="Script" path="res://ui/system_map.gd" id="system_map"]
+[ext_resource type="Script" path="res://ui/map_area.gd" id="map_area"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -123,13 +125,54 @@ autowrap_mode = 3
 text = "Positions come from courier reports, so they are always out of date. Sample sector, generated from the seed."
 layout_mode = 2
 
-[node name="Map" type="Control" parent="Layout/Body"]
+[node name="MapArea" type="Control" parent="Layout/Body"]
 unique_name_in_owner = true
-size_flags_horizontal = 3
 layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("map_area")
+
+[node name="Map" type="Control" parent="Layout/Body/MapArea"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 script = ExtResource("map")
 
-[node name="Hint" type="Label" parent="Layout/Body/Map"]
+[node name="SystemMap" type="Control" parent="Layout/Body/MapArea"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("system_map")
+
+[node name="Heading" type="HBoxContainer" parent="Layout/Body/MapArea"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 500.0
+offset_bottom = 42.0
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Back" type="Button" parent="Layout/Body/MapArea/Heading"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "← Sector map"
+
+[node name="SystemTitle" type="Label" parent="Layout/Body/MapArea/Heading"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"SystemName"
+
+[node name="Hint" type="Label" parent="Layout/Body/MapArea"]
+unique_name_in_owner = true
 theme_type_variation = &"Note"
 layout_mode = 1
 mouse_filter = 2
@@ -142,7 +185,7 @@ offset_bottom = -8.0
 grow_vertical = 0
 text = "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Click a star"
 
-[node name="Zoom" type="HBoxContainer" parent="Layout/Body/Map"]
+[node name="Zoom" type="HBoxContainer" parent="Layout/Body/MapArea"]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -156,14 +199,14 @@ offset_bottom = -10.0
 grow_horizontal = 0
 grow_vertical = 0
 
-[node name="ZoomIn" type="Button" parent="Layout/Body/Map/Zoom"]
+[node name="ZoomIn" type="Button" parent="Layout/Body/MapArea/Zoom"]
 unique_name_in_owner = true
 text = "+"
 tooltip_text = "Zoom in"
 custom_minimum_size = Vector2(36, 32)
 layout_mode = 2
 
-[node name="ZoomOut" type="Button" parent="Layout/Body/Map/Zoom"]
+[node name="ZoomOut" type="Button" parent="Layout/Body/MapArea/Zoom"]
 unique_name_in_owner = true
 text = "−"
 tooltip_text = "Zoom out"
@@ -219,6 +262,37 @@ columns = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 3
 layout_mode = 2
+
+[node name="OpenSystem" type="Button" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Open system view"
+
+[node name="Worlds" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="BodyBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"Card"
+
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox"]
+layout_mode = 2
+
+[node name="BodyName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ShipName"
+
+[node name="BodyFacts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 3
+columns = 2
 
 [node name="OrderNote" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true

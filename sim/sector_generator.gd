@@ -48,6 +48,8 @@ static func generate(seed_value: int) -> Array[StarSystem]:
 		stars.append(star)
 	_connect_groups(stars)
 	_add_contents(stars, rng)
+	for star in stars:
+		SystemGenerator.fill(star, seed_value)
 	return stars
 
 

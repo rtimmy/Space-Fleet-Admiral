@@ -241,16 +241,18 @@ func _place_raiders() -> void:
 		var raider := Raider.new()
 		raider.name = raider_name
 		var t := 0.0
+		var gate := -1
 		while t < RAIDER_PLAN_DAYS:
 			var wait := 20.0 + rng.next() * 40.0
-			raider.track.legs.append(Leg.stay(here, 1.0, t, t + wait))
+			raider.track.legs.append(Leg.stay(here, 1.0, t, t + wait).with_gates(gate, gate))
 			t += wait
 			var options := Array(lanes[here]).filter(func(id: int) -> bool: return id != 0)
 			var dest: int = options[rng.index(options.size())] if not options.is_empty() else here
 			raider.track.legs.append(Leg.jump(here, dest, t, t + JUMP_DAYS))
 			t += JUMP_DAYS
+			gate = here
 			here = dest
-		raider.track.legs.append(Leg.stay(here, 1.0, t, Leg.FOREVER))
+		raider.track.legs.append(Leg.stay(here, 1.0, t, Leg.FOREVER).with_gates(gate, gate))
 		raiders.append(raider)
 
 
@@ -307,21 +309,23 @@ func _replan(ship: Ship, t: float, dest: int) -> void:
 		t = legs[current].t1
 	var star := state.next_star()
 	var f := state.next_f()
+	var gate := state.gate_to
 	var route := find_route(star, dest)
 	ship.arrival_pending = not route.is_empty()
 	if route.is_empty():
-		legs.append(Leg.stay(star, f, t, Leg.FOREVER))
+		legs.append(Leg.stay(star, f, t, Leg.FOREVER).with_gates(gate, gate))
 		return
 	if star != dest:
 		var out := (1.0 - f) * era.cross_days
-		legs.append(Leg.cross(star, f, 1.0, t, t + out))
+		legs.append(Leg.cross(star, f, 1.0, t, t + out).with_gates(gate if f > 0.0 else route[1], route[1]))
 		t += out
 		f = 1.0
 		for i in range(1, route.size()):
 			legs.append(Leg.jump(route[i - 1], route[i], t, t + JUMP_DAYS))
 			t += JUMP_DAYS
+		gate = route[-2]
 	var inbound := f * era.cross_days
-	legs.append(Leg.cross(dest, f, 0.0, t, t + inbound))
+	legs.append(Leg.cross(dest, f, 0.0, t, t + inbound).with_gates(gate, gate))
 	t += inbound
 	legs.append(Leg.stay(dest, 0.0, t, Leg.FOREVER))
 	ship.arrival_star = dest

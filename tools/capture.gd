@@ -73,6 +73,15 @@ func _run() -> void:
 	print("outpost founded: %s, raiders seen: %s" % [
 			target.outpost_known, sim.raiders.map(func(r: Raider) -> bool: return r.is_known())])
 	await _save("5_outpost")
+	main.get_node("%MapArea").enter_system(target.id)
+	await create_timer(1.0).timeout
+	await _save("6_outpost_system")
+	main.get_node("%MapArea").leave_system()
+	await create_timer(1.0).timeout
+	main.get_node("%MapArea").enter_system(0)
+	main.select_body(sim.stars[0].main_body)
+	await create_timer(1.0).timeout
+	await _save("7_sol_system")
 	quit()
 
 

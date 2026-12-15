@@ -16,6 +16,9 @@ func _initialize() -> void:
 	_test_past_survives_new_orders()
 	_test_auto_pause()
 	_test_every_star_is_reachable()
+	_test_systems_match_surveys()
+	_test_known_bodies()
+	_test_ship_sides()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -177,3 +180,56 @@ func _test_every_star_is_reachable() -> void:
 	for seed_value in 300:
 		var sim := Simulation.new(seed_value, "Early")
 		_check(not Array(sim.hops).has(Simulation.UNREACHABLE), "seed %d: every star reachable" % seed_value)
+
+
+# What's in each system must agree with the survey report for it.
+func _test_systems_match_surveys() -> void:
+	var worlds: Array[String] = ["none", "marginal", "good"]
+	for seed_value in 100:
+		for star in Simulation.new(seed_value, "Middle").stars:
+			var label := "seed %d %s" % [seed_value, star.name]
+			var planets := 0
+			var best_world := 0
+			var best_tier := 0
+			var ordered := true
+			var sensible := true
+			for i in star.bodies.size():
+				var body := star.bodies[i]
+				planets += 0 if body.is_belt() else 1
+				best_world = maxi(best_world, worlds.find(body.world))
+				best_tier = maxi(best_tier, SystemGenerator.TIERS.find(body.resources))
+				ordered = ordered and (i == 0 or body.orbit_au > star.bodies[i - 1].orbit_au * 1.1)
+				var giant := body.kind in [SystemBody.Kind.GAS_GIANT, SystemBody.Kind.ICE_GIANT]
+				sensible = (sensible and body.output >= 1 and body.output <= 10
+						and (body.capacity > 0.0 or body.name == "Earth")
+						and not (giant and body.orbit_au < star.habitable_au * SystemGenerator.FROST_LINE))
+			_check(planets == star.planets, label + ": planet count")
+			_check(worlds[best_world] == star.world, label + ": best world")
+			_check(SystemGenerator.TIERS[best_tier] == star.resources, label + ": richest resource")
+			_check(ordered, label + ": orbits in order and apart")
+			_check(sensible, label + ": sensible bodies")
+			_check(star.main_body in star.bodies and star.main_body.world == star.world, label + ": main body")
+
+
+func _test_known_bodies() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var star := sim.stars[5]
+	_check(star.known_bodies().is_empty(), "nothing known before a survey")
+	star.outpost_known = true
+	_check(star.known_bodies() == [star.main_body], "an outpost reveals its own world")
+	star.survey_known = true
+	_check(star.known_bodies().size() == star.bodies.size(), "a survey reveals everything")
+
+
+# A ship leaves a system on the side facing its next star and arrives on the side
+# facing the one it came from.
+func _test_ship_sides() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var ship := sim.ships[0]
+	var route := sim.find_route(0, 5)
+	sim.order_ship(ship, 5)
+	sim.tick()
+	var outbound := ship.track.state_at(45.0)
+	_check(outbound.star == 0 and outbound.gate_to == route[1], "leaves toward the next star")
+	var inbound := ship.track.state_at(ship.arrival_time - 10.0)
+	_check(inbound.star == 5 and inbound.gate_to == route[-2], "arrives from the previous star")

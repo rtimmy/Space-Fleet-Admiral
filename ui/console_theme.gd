@@ -16,9 +16,35 @@ const HOSTILE := Color("ff4d4d")
 const SURVEYED := Color("6dffa0")
 const STALE := Color("ffb347")
 
+## Color and size for each spectral class.
+const STAR_COLORS := {
+	"M": Color("ff8f66"), "K": Color("ffc27a"), "G": Color("ffe7a3"),
+	"F": Color("f6f2d8"), "A": Color("e6f0ff"), "D": Color("bcd6ff"),
+}
+const STAR_SIZES := {"M": 2.2, "K": 2.8, "G": 3.3, "F": 3.7, "A": 4.2, "D": 1.7}
+
 const MONO: FontFile = preload("res://fonts/IBMPlexMono-Regular.ttf")
 const MONO_BOLD: FontFile = preload("res://fonts/IBMPlexMono-SemiBold.ttf")
 const SANS: FontFile = preload("res://fonts/IBMPlexSans.ttf")
+
+
+static var _glow: GradientTexture2D
+
+
+## A soft white disc, tinted to each star's color when drawn.
+static func glow() -> Texture2D:
+	if _glow == null:
+		var gradient := Gradient.new()
+		gradient.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+		gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.4), Color(1, 1, 1, 0)])
+		_glow = GradientTexture2D.new()
+		_glow.gradient = gradient
+		_glow.fill = GradientTexture2D.FILL_RADIAL
+		_glow.fill_from = Vector2(0.5, 0.5)
+		_glow.fill_to = Vector2(1.0, 0.5)
+		_glow.width = 128
+		_glow.height = 128
+	return _glow
 
 
 static func sans_bold() -> Font:
@@ -65,6 +91,12 @@ static func build() -> Theme:
 	theme.set_type_variation("Primary", "Button")
 	theme.set_stylebox("normal", "Primary", _box(Color("0c1c2c"), FRIENDLY, 4, 10, 5))
 	theme.set_stylebox("hover", "Primary", pressed)
+	theme.set_type_variation("Row", "Button")
+	theme.set_font_size("font_size", "Row", 13)
+	theme.set_stylebox("normal", "Row", _box(Color.TRANSPARENT, Color.TRANSPARENT, 3, 6, 1))
+	theme.set_stylebox("hover", "Row", _box(Color.TRANSPARENT, LINE, 3, 6, 1))
+	for state: String in ["pressed", "hover_pressed"]:
+		theme.set_stylebox(state, "Row", _box(Color("123049"), LINE, 3, 6, 1))
 	var plain := StyleBoxEmpty.new()
 	plain.content_margin_left = 4
 	plain.content_margin_right = 4

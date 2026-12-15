@@ -9,10 +9,14 @@ var star := -1
 var f := 0.0
 ## Where a crossing ends: 0 for inbound, 1 for outbound.
 var heading := 0.0
-## JUMP only.
+## The jump's end points (JUMP).
 var from_star := -1
 var to_star := -1
+## How much of the current leg is done, from 0 to 1.
 var progress := 0.0
+## See Leg.gate_from.
+var gate_from := -1
+var gate_to := -1
 
 
 func is_jumping() -> bool:

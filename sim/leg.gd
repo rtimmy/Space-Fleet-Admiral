@@ -17,6 +17,17 @@ var f1 := 0.0
 ## The jump's end points (JUMP).
 var from_star := -1
 var to_star := -1
+## Which neighboring star's side of the system the ship is on when it is away from
+## orbit, at the start and end of the leg. -1 if it never left orbit. Only matters
+## for drawing.
+var gate_from := -1
+var gate_to := -1
+
+
+func with_gates(p_from: int, p_to: int) -> Leg:
+	gate_from = p_from
+	gate_to = p_to
+	return self
 
 
 static func stay(p_star: int, f: float, p_t0: float, p_t1: float) -> Leg:

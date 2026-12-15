@@ -3,16 +3,30 @@ extends VBoxContainer
 ## Details for the selected star, and the order form for the selected ship.
 
 signal order_requested
+signal view_requested
+signal body_picked(body: SystemBody)
 
 const TYPE_NAMES := {
 	"M": "Red dwarf", "K": "Orange dwarf", "G": "Yellow dwarf", "F": "Yellow-white", "A": "White", "D": "White dwarf",
 }
+
+const KIND_NAMES := {
+	SystemBody.Kind.ROCKY: "Rocky", SystemBody.Kind.ICE: "Icy", SystemBody.Kind.GAS_GIANT: "Gas giant",
+	SystemBody.Kind.ICE_GIANT: "Ice giant", SystemBody.Kind.BELT: "Asteroid belt",
+}
+
+var _listed: Array[SystemBody] = []
 
 @onready var _prompt: Label = %Prompt
 @onready var _details: Control = %Details
 @onready var _name: Label = %SystemName
 @onready var _claim: Label = %ClaimNote
 @onready var _facts: GridContainer = %Facts
+@onready var _open: Button = %OpenSystem
+@onready var _worlds: VBoxContainer = %Worlds
+@onready var _body_box: Control = %BodyBox
+@onready var _body_name: Label = %BodyName
+@onready var _body_facts: GridContainer = %BodyFacts
 @onready var _order_note: Label = %OrderNote
 @onready var _estimate_box: Control = %EstimateBox
 @onready var _estimate: GridContainer = %Estimate
@@ -21,9 +35,10 @@ const TYPE_NAMES := {
 
 func _ready() -> void:
 	_send.pressed.connect(order_requested.emit)
+	_open.pressed.connect(view_requested.emit)
 
 
-func show_system(sim: Simulation, star_id: int, ship: Ship) -> void:
+func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0
 	if star_id < 0:
@@ -46,7 +61,73 @@ func show_system(sim: Simulation, star_id: int, ship: Ship) -> void:
 			facts.append(["Found", star.find])
 	facts.append(["Status", _status(star)])
 	_fill(_facts, facts, "Dim", "Value", false)
+	_open.visible = not in_system
+	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
+	_show_body(body)
 	_show_order_form(sim, star, ship)
+
+
+# One button per planet or belt. Only rebuilt when the list changes, so a refresh
+# can't swallow a click.
+func _list_worlds(bodies: Array[SystemBody], selected: SystemBody) -> void:
+	if bodies != _listed:
+		_listed = bodies.duplicate()
+		for child in _worlds.get_children():
+			_worlds.remove_child(child)
+			child.queue_free()
+		for body in bodies:
+			var button := Button.new()
+			button.theme_type_variation = "Row"
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.toggle_mode = true
+			button.text = body.label if body.is_belt() else "%s · %s" % [body.label, KIND_NAMES[body.kind].to_lower()]
+			if body.world != "none":
+				button.text += " · %s world" % body.world
+			if body.resources != "common":
+				button.text += " · " + body.resources
+			button.pressed.connect(body_picked.emit.bind(body))
+			_worlds.add_child(button)
+	for i in bodies.size():
+		var button: Button = _worlds.get_child(i)
+		button.set_pressed_no_signal(bodies[i] == selected)
+
+
+func _show_body(body: SystemBody) -> void:
+	_body_box.visible = body != null
+	if body == null:
+		return
+	_body_name.text = body.name
+	var facts: Array[Array] = [
+		["Type", KIND_NAMES[body.kind]],
+		["Orbit", "%s AU · %s" % [_short_number(body.orbit_au), _year(body.year_days)]],
+	]
+	if not body.is_belt():
+		facts.append(["Size", "%.1f × Earth" % body.radius])
+		facts.append(["Livable", {"none": "No", "marginal": "Marginal", "good": "Good"}[body.world]])
+		if body.moons:
+			facts.append(["Moons", str(body.moons)])
+	facts.append(["Resources", "%s · output %d of 10" % [body.resources.capitalize(), body.output]])
+	facts.append(["Room for", _people(body)])
+	_fill(_body_facts, facts, "Dim", "Value", false)
+
+
+static func _people(body: SystemBody) -> String:
+	if body.capacity <= 0.0:
+		return "Home world, already full"
+	if body.capacity >= 1.0:
+		return "%s million settlers" % _short_number(body.capacity)
+	var thousands := roundi(body.capacity * 1000.0)
+	return "%d,000 %s" % [thousands, "settlers" if body.world != "none" else "in sealed habitats"]
+
+
+static func _year(days: float) -> String:
+	return "%d-day year" % roundi(days) if days < 700.0 else "%s-year orbit" % _short_number(days / 365.25)
+
+
+static func _short_number(value: float) -> String:
+	if value >= 10.0:
+		return str(roundi(value))
+	return "%.1f" % value if value >= 1.0 else "%.2f" % value
 
 
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:

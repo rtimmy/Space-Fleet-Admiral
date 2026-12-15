@@ -1,0 +1,117 @@
+class_name MapArea
+extends Control
+## Holds the sector and system maps and moves between them.
+
+signal star_picked(star_id: int)
+signal body_picked(body: SystemBody)
+## The player switched between the sector map and a system.
+signal view_changed
+
+const OPEN_SECONDS := 0.45
+const SECTOR_HINT := "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Double-click a star to open it"
+const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press Esc for the sector map"
+
+var in_system := false
+
+# 0 shows the sector map, 1 shows the system.
+var _opening := 0.0
+var _opened_from := Vector2.ZERO
+var _tween: Tween
+
+@onready var _sector: StarMap = %Map
+@onready var _system: SystemMap = %SystemMap
+@onready var _back: Button = %Back
+@onready var _title: Label = %SystemTitle
+@onready var _hint: Label = %Hint
+
+
+func _ready() -> void:
+	clip_contents = true
+	_sector.star_picked.connect(star_picked.emit)
+	_sector.star_opened.connect(enter_system)
+	_system.body_picked.connect(body_picked.emit)
+	_system.left.connect(leave_system)
+	_back.pressed.connect(leave_system)
+	%ZoomIn.pressed.connect(func() -> void: _active_map().zoom_by(1.25))
+	%ZoomOut.pressed.connect(func() -> void: _active_map().zoom_by(1.0 / 1.25))
+	_set_opening(0.0)
+
+
+func show_sim(sim: Simulation) -> void:
+	_sector.sim = sim
+	_system.sim = sim
+	_system.star = null
+	in_system = false
+	if _tween:
+		_tween.kill()
+	_set_opening(0.0)
+
+
+func select(star_id: int, ship_id: int, body: SystemBody) -> void:
+	_sector.selected_star = star_id
+	for map: MapView in [_sector, _system]:
+		map.selected_ship = ship_id
+	_system.selected_body = body
+
+
+func set_show_truth(on: bool) -> void:
+	_sector.show_truth = on
+	_system.show_truth = on
+
+
+func refresh() -> void:
+	_sector.queue_redraw()
+	_system.queue_redraw()
+
+
+func enter_system(star_id: int) -> void:
+	if in_system:
+		return
+	in_system = true
+	var star := _sector.sim.stars[star_id]
+	star_picked.emit(star_id)
+	_system.open(star)
+	_opened_from = _sector.star_position(star)
+	_title.text = star.full_name()
+	_animate(1.0)
+	view_changed.emit()
+
+
+func leave_system() -> void:
+	if not in_system:
+		return
+	in_system = false
+	body_picked.emit(null)
+	_opened_from = _sector.star_position(_system.star)
+	_animate(0.0)
+	view_changed.emit()
+
+
+func _active_map() -> MapView:
+	return _system if in_system else _sector
+
+
+func _animate(target: float) -> void:
+	if _tween:
+		_tween.kill()
+	_tween = create_tween().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	_tween.tween_method(_set_opening, _opening, target, OPEN_SECONDS)
+
+
+# The sector map grows around the star and fades while the system opens out of it.
+func _set_opening(amount: float) -> void:
+	_opening = amount
+	_sector.pivot_offset = _opened_from
+	_sector.scale = Vector2.ONE * lerpf(1.0, 2.5, amount)
+	_sector.modulate.a = 1.0 - amount
+	_sector.visible = amount < 1.0
+	_system.zoom_scale = lerpf(0.1, 1.0, amount)
+	_system.center_shift = (_opened_from - _system.size / 2.0) * (1.0 - amount)
+	_system.modulate.a = amount
+	_system.visible = amount > 0.0
+	_system.queue_redraw()
+	_sector.mouse_filter = MOUSE_FILTER_IGNORE if in_system else MOUSE_FILTER_STOP
+	_system.mouse_filter = MOUSE_FILTER_STOP if in_system else MOUSE_FILTER_IGNORE
+	_back.visible = in_system
+	_title.visible = in_system
+	_hint.text = SYSTEM_HINT if in_system else SECTOR_HINT

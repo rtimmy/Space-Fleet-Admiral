@@ -20,10 +20,32 @@ var world := "none"
 var resources := "common"
 var find := ""
 
+## Planets and belts, from the star outward.
+var bodies: Array[SystemBody] = []
+## Where ships orbit and outposts are founded.
+var main_body: SystemBody
+## Compared with the Sun.
+var mass := 1.0
+## Middle of the habitable zone, in AU.
+var habitable_au := 1.0
+## Ships can't jump closer to the star than this, in AU.
+var jump_limit_au := 1.0
+
 var surveyed := false
 var survey_known := false
 var outpost := false
 var outpost_known := false
+
+
+## The planets and belts headquarters knows about. A survey reveals them all; an
+## outpost reveals only the body it stands on.
+func known_bodies() -> Array[SystemBody]:
+	if survey_known:
+		return bodies
+	var known: Array[SystemBody] = []
+	if outpost_known:
+		known.append(main_body)
+	return known
 
 
 func distance_to(other: StarSystem) -> float:
