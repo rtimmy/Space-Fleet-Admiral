@@ -1,0 +1,256 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ui/main.gd" id="main"]
+[ext_resource type="Script" path="res://ui/star_map.gd" id="map"]
+[ext_resource type="Script" path="res://ui/system_panel.gd" id="system"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("main")
+
+[node name="Layout" type="VBoxContainer" parent="."]
+layout_mode = 1
+theme_override_constants/separation = 0
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Header" type="PanelContainer" parent="Layout"]
+theme_type_variation = &"HeaderPanel"
+layout_mode = 2
+
+[node name="Row" type="HFlowContainer" parent="Layout/Header"]
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 8
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Layout/Header/Row"]
+theme_type_variation = &"Title"
+text = "SECTOR COMMAND · prototype"
+size_flags_vertical = 4
+layout_mode = 2
+
+[node name="Clock" type="Label" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+theme_type_variation = &"Clock"
+text = "Day 0"
+custom_minimum_size = Vector2(170, 0)
+size_flags_vertical = 4
+layout_mode = 2
+
+[node name="Speeds" type="HBoxContainer" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="AutoPause" type="CheckBox" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+text = "Auto-pause on reports"
+button_pressed = true
+layout_mode = 2
+
+[node name="EraLabel" type="Label" parent="Layout/Header/Row"]
+theme_type_variation = &"Dim"
+text = "Era"
+size_flags_vertical = 4
+layout_mode = 2
+
+[node name="Era" type="OptionButton" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="SeedLabel" type="Label" parent="Layout/Header/Row"]
+theme_type_variation = &"Dim"
+text = "Seed"
+size_flags_vertical = 4
+layout_mode = 2
+
+[node name="Seed" type="SpinBox" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+min_value = 1.0
+max_value = 4294967295.0
+value = 1977.0
+rounded = true
+layout_mode = 2
+
+[node name="NewSector" type="Button" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+text = "New sector"
+layout_mode = 2
+
+[node name="ShowTruth" type="CheckBox" parent="Layout/Header/Row"]
+unique_name_in_owner = true
+text = "Show true positions"
+layout_mode = 2
+
+[node name="Body" type="HBoxContainer" parent="Layout"]
+size_flags_vertical = 3
+theme_override_constants/separation = 0
+layout_mode = 2
+
+[node name="Roster" type="PanelContainer" parent="Layout/Body"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Roster"]
+horizontal_scroll_mode = 0
+layout_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Roster/Scroll"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="Heading" type="Label" parent="Layout/Body/Roster/Scroll/Rows"]
+theme_type_variation = &"Heading"
+text = "FLEET — AS LAST REPORTED"
+layout_mode = 2
+
+[node name="Ships" type="VBoxContainer" parent="Layout/Body/Roster/Scroll/Rows"]
+unique_name_in_owner = true
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="Note" type="Label" parent="Layout/Body/Roster/Scroll/Rows"]
+theme_type_variation = &"Note"
+autowrap_mode = 3
+text = "Positions come from courier reports, so they are always out of date. Sample sector, generated from the seed."
+layout_mode = 2
+
+[node name="Map" type="Control" parent="Layout/Body"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+layout_mode = 2
+script = ExtResource("map")
+
+[node name="Hint" type="Label" parent="Layout/Body/Map"]
+theme_type_variation = &"Note"
+layout_mode = 1
+mouse_filter = 2
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = -28.0
+offset_bottom = -8.0
+grow_vertical = 0
+text = "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Click a star"
+
+[node name="Zoom" type="HBoxContainer" parent="Layout/Body/Map"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -86.0
+offset_top = -42.0
+offset_right = -10.0
+offset_bottom = -10.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="ZoomIn" type="Button" parent="Layout/Body/Map/Zoom"]
+unique_name_in_owner = true
+text = "+"
+tooltip_text = "Zoom in"
+custom_minimum_size = Vector2(36, 32)
+layout_mode = 2
+
+[node name="ZoomOut" type="Button" parent="Layout/Body/Map/Zoom"]
+unique_name_in_owner = true
+text = "−"
+tooltip_text = "Zoom out"
+custom_minimum_size = Vector2(36, 32)
+layout_mode = 2
+
+[node name="Info" type="PanelContainer" parent="Layout/Body"]
+custom_minimum_size = Vector2(290, 0)
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Info"]
+horizontal_scroll_mode = 0
+layout_mode = 2
+
+[node name="SystemPanel" type="VBoxContainer" parent="Layout/Body/Info/Scroll"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+layout_mode = 2
+script = ExtResource("system")
+
+[node name="Heading" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel"]
+theme_type_variation = &"Heading"
+text = "SYSTEM"
+layout_mode = 2
+
+[node name="Prompt" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel"]
+unique_name_in_owner = true
+theme_type_variation = &"Note"
+text = "Select a star."
+layout_mode = 2
+
+[node name="Details" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel"]
+unique_name_in_owner = true
+visible = false
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="SystemName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+theme_type_variation = &"SystemName"
+autowrap_mode = 3
+layout_mode = 2
+
+[node name="ClaimNote" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+theme_type_variation = &"Note"
+layout_mode = 2
+
+[node name="Facts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+columns = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 3
+layout_mode = 2
+
+[node name="OrderNote" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+theme_type_variation = &"Note"
+autowrap_mode = 3
+layout_mode = 2
+
+[node name="EstimateBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+theme_type_variation = &"Card"
+layout_mode = 2
+
+[node name="Estimate" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/EstimateBox"]
+unique_name_in_owner = true
+columns = 2
+theme_override_constants/v_separation = 1
+layout_mode = 2
+
+[node name="SendButton" type="Button" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+theme_type_variation = &"Primary"
+custom_minimum_size = Vector2(0, 32)
+text_overrun_behavior = 3
+layout_mode = 2
+
+[node name="LogPanel" type="PanelContainer" parent="Layout"]
+theme_type_variation = &"LogPanel"
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+
+[node name="Log" type="RichTextLabel" parent="Layout/LogPanel"]
+unique_name_in_owner = true
+bbcode_enabled = true
+selection_enabled = true
+layout_mode = 2

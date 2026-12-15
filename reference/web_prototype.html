@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sector command prototype</title>
+<meta name="claude:search" content="A playable prototype of a space strategy game's sector map, drawn as a glowing vector tactical console on a dark field. The player rotates a 2.5D star map, sends survey, frigate and colony ships between stars by jump drive, and watches orders and reports travel by courier with real delay. Contacts show how old their information is, like a naval command display.">
+<style>
+:root{color-scheme:dark;--bg:#050b14;--panel:#08131f;--line:#1c3550;--ink:#cfe6ff;--dim:#6f8db0;--chrome:#8fc3ec;--cyan:#4fe3ff;--red:#ff4d4d;--amber:#ffb347;--green:#6dffa0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden;height:100vh}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button,select,input{font:inherit;color:var(--ink);background:#0c1c2c;border:1px solid var(--line);border-radius:4px;min-height:32px;padding:0 10px}
+button:hover{border-color:var(--chrome)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+button.on{background:#123049;border-color:var(--cyan);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto 1fr 150px;grid-template-columns:250px 1fr 290px;height:100vh}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:linear-gradient(#0a1828,#07111c)}
+header h1{font-size:15px;margin:0 12px 0 0;color:var(--chrome);font-weight:600}
+#clock{font-size:16px;color:#fff;min-width:150px}
+.grp{display:flex;gap:4px;align-items:center}
+header label{color:var(--dim);font-size:13px;display:flex;gap:6px;align-items:center}
+header input[type=number]{width:84px}
+aside{background:var(--panel);overflow:auto;padding:10px;border-right:1px solid var(--line)}
+#info{border-right:0;border-left:1px solid var(--line)}
+aside h2{font-size:12px;color:var(--chrome);margin:4px 0 8px;font-weight:600}
+.ship{border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;cursor:pointer}
+.ship.sel{border-color:var(--cyan);box-shadow:0 0 8px #4fe3ff44}
+.ship b{color:var(--cyan)}.ship .r{color:var(--dim);font-size:12px}
+.ship .st{font-size:13px;margin-top:3px}.ship .age{font-size:12px;color:var(--amber)}
+.gone{opacity:.55}
+#map{position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#hint{position:absolute;left:10px;bottom:8px;color:var(--dim);font-size:12px;pointer-events:none}
+#zoom{position:absolute;right:10px;bottom:8px;display:flex;gap:4px}
+#zoom button{width:36px;padding:0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0 0 10px;font-size:13px}
+dt{color:var(--dim)}dd{margin:0}
+.est{border:1px dashed var(--line);border-radius:6px;padding:8px;font-size:13px;margin:8px 0}
+.est div{display:flex;justify-content:space-between;gap:8px}
+#send{width:100%;border-color:var(--cyan);margin-top:4px}
+#send:disabled{opacity:.45;border-color:var(--line)}
+#log{grid-column:1/-1;border-top:1px solid var(--line);background:#040a12;overflow:auto;padding:6px 12px;font-size:13px}
+#log p{margin:2px 0}#log .d{color:var(--chrome);margin-right:8px}
+#log .rep{color:var(--ink)}#log .hos{color:var(--red)}#log .cmd{color:var(--dim)}
+.note{color:var(--dim);font-size:12px}
+@media(max-width:900px){body{overflow:auto;height:auto}#app{grid-template-columns:1fr;grid-template-rows:auto 60vh auto auto 180px;height:auto}#map{grid-row:2}#roster{grid-row:3}#info{grid-row:4;border-left:0}#log{grid-row:5}}
+</style>
+<div id="app">
+<header>
+  <h1>SECTOR COMMAND · prototype</h1>
+  <span id="clock" class="mono">Day 0</span>
+  <div class="grp" id="speeds"></div>
+  <label><input type="checkbox" id="autop" checked> Auto-pause on reports</label>
+  <label>Era <select id="era"><option>Early</option><option selected>Middle</option><option>Late</option></select></label>
+  <label>Seed <input type="number" id="seed" value="1977"></label>
+  <button id="regen">New sector</button>
+  <label><input type="checkbox" id="truth"> Show true positions</label>
+</header>
+<aside id="roster"><h2>FLEET — AS LAST REPORTED</h2><div id="ships"></div><p class="note">Positions come from courier reports, so they are always out of date. Sample sector, generated from the seed.</p></aside>
+<div id="map"><canvas id="cv"></canvas><div id="hint">Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Click a star</div><div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div></div>
+<aside id="info"><h2>SYSTEM</h2><div id="sys"><p class="note">Select a star.</p></div></aside>
+<div id="log" class="mono"></div>
+</div>
+<script>
+{
+const ERAS={Early:{range:4,cross:200,cc:80,drive:'Chemical'},Middle:{range:5.5,cross:90,cc:30,drive:'Nuclear thermal'},Late:{range:7,cross:10,cc:3,drive:'Fusion'}};
+const JUMP=7,SPEEDS=[[0,'❚❚'],[1,'1 d/s'],[7,'7 d/s'],[30,'30 d/s']];
+const TYPES=[['M',.70,'#ff8f66',2.2,'Red dwarf'],['K',.13,'#ffc27a',2.8,'Orange dwarf'],['G',.08,'#ffe7a3',3.3,'Yellow dwarf'],['F',.04,'#f6f2d8',3.7,'Yellow-white'],['A',.02,'#e6f0ff',4.2,'White'],['D',.03,'#bcd6ff',1.7,'White dwarf']];
+const CATS=['GJ','HD','LHS','Ross','Wolf','LP','Kruger','Lalande','BD+','Gliese'];
+const CLAIMS=['Halcyon','Bastion','Meridian','Covenant',"Tolliver's Star",'Greyhaven','New Hope','Kessler','Lastlight','Providence Rock'];
+const FINDS=['a Rush-era claim beacon, still broadcasting','a derelict ore station','the wreck of an early jump ship','an abandoned survey depot','a disputed land-title buoy',null,null,null,null];
+const rng=s=>{let a=s>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let S,speed=0,W=0,H=0,DPR=1,cam={yaw:-.5,pitch:.95,k:14,px:0,py:0},truth=false;
+
+function gen(seed,eraName){
+  const r=rng(seed),P=ERAS[eraName],stars=[{id:0,name:'Sol',claim:'Home',t:TYPES[2],x:0,y:0,z:0}];
+  while(stars.length<40){
+    const a=r()*Math.PI*2,d=18*Math.sqrt(r()),x=Math.cos(a)*d,y=Math.sin(a)*d,z=(r()-.5)*10;
+    if(stars.some(s=>Math.hypot(s.x-x,s.y-y,s.z-z)<1.7))continue;
+    let u=r(),t=TYPES[0];for(const T of TYPES){if(u<T[1]){t=T;break}u-=T[1]}
+    stars.push({id:stars.length,name:CATS[Math.floor(r()*CATS.length)]+' '+(100+Math.floor(r()*9000)),t,x,y,z});
+  }
+  // make sure every star is reachable with the shortest jump range
+  for(let g=0;g<60;g++){
+    const comp=comps(stars,4);if(comp.n===1)break;
+    const other=stars.filter(s=>comp.c[s.id]!==comp.c[0]);const grp=comp.c[other[0].id];
+    let best=null;for(const a of stars)if(comp.c[a.id]===grp)for(const b of stars)if(comp.c[b.id]===comp.c[0]){const d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);if(!best||d<best[0])best=[d,a,b]}
+    const [d,a,b]=best,m=1-3.6/d;
+    for(const s of stars)if(comp.c[s.id]===grp){s.x+=(b.x-a.x)*m;s.y+=(b.y-a.y)*m;s.z+=(b.z-a.z)*m}
+  }
+  const cl=[...CLAIMS];
+  for(const s of stars){
+    s.planets=s.id===0?8:Math.floor(r()*9);
+    const h=r();s.world=s.id===0?'good':!s.planets?'none':h<.55?'none':h<.85?'marginal':'good';
+    s.res=['common','common','strategic','exotic'][Math.floor(r()*4)];
+    s.find=s.id?FINDS[Math.floor(r()*FINDS.length)]:null;
+    s.claim=s.claim||(r()<.22&&cl.length?cl.splice(Math.floor(r()*cl.length),1)[0]:null);
+    s.surveyed=s.known=s.id===0;s.outpost=s.outKnown=s.id===0;
+  }
+  return stars;
+}
+function comps(stars,R){const c={};let n=0;for(const s of stars){if(c[s.id]!==undefined)continue;const q=[s];c[s.id]=n;while(q.length){const a=q.pop();for(const b of stars)if(c[b.id]===undefined&&Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=R){c[b.id]=n;q.push(b)}}n++}return{c,n}}
+
+function init(){
+  const seed=+$('seed').value||1,era=$('era').value,P=ERAS[era];
+  const stars=gen(seed,era),adj=stars.map(a=>stars.filter(b=>b!==a&&Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=P.range).map(b=>b.id));
+  S={seed,era,P,stars,adj,now:0,q:[],log:[],selShip:0,selStar:null,lastDet:0};
+  S.hops=bfs(0);
+  const r=rng(seed*7+1);
+  S.ships=[['Kestrel','survey'],['Wren','survey'],['Resolute','frigate'],['Providence','colony']].map(([name,role],i)=>({i,name,role,legs:[{k:'stay',star:0,f:0,t0:0,t1:1e9}],orders:[],arr:null,alive:true,gone:false,hqDest:null}));
+  S.raiders=[0,1].map(i=>{
+    const far=stars.filter(s=>S.hops[s.id]>=3);let at=far[Math.floor(r()*far.length)]||stars[stars.length-1];
+    const legs=[];let t=0,cur=at.id;
+    while(t<4000){const st=20+r()*40;legs.push({k:'stay',star:cur,f:1,t0:t,t1:t+st});t+=st;const nb=adj[cur].filter(n=>n!==0);const nx=nb.length?nb[Math.floor(r()*nb.length)]:cur;legs.push({k:'jump',from:cur,to:nx,t0:t,t1:t+JUMP});t+=JUMP;cur=nx}
+    legs.push({k:'stay',star:cur,f:1,t0:t,t1:1e9});
+    return{i,name:['Raider clan contact A','Raider clan contact B'][i],legs,known:null,last:null};
+  });
+  say(0,`Command established at Sol. Era: ${era} (${P.drive} drives, jump range ${P.range} ly). Select a ship, click a star, then send orders. Orders and reports travel by courier.`,'cmd');
+  fit();setSpeed(0);ui();
+}
+function bfs(src){const d=S.stars.map(()=>Infinity);d[src]=0;const q=[src];while(q.length){const a=q.shift();for(const b of S.adj[a])if(d[b]===Infinity){d[b]=d[a]+1;q.push(b)}}return d}
+function path(a,b){if(a===b)return[a];const prev={},q=[a];prev[a]=-1;while(q.length){const x=q.shift();if(x===b)break;for(const y of S.adj[x])if(prev[y]===undefined){prev[y]=x;q.push(y)}}if(prev[b]===undefined)return null;const p=[b];while(p[0]!==a)p.unshift(prev[p[0]]);return p}
+
+function stateAt(o,t){const l=o.legs.find(l=>l.t0<=t&&t<l.t1)||o.legs[o.legs.length-1];
+  if(l.k==='jump')return{k:'jump',from:l.from,to:l.to,p:(t-l.t0)/(l.t1-l.t0)};
+  if(l.k==='cross')return{k:'cross',star:l.star,f:l.f0+(l.f1-l.f0)*Math.min(1,(t-l.t0)/(l.t1-l.t0||1)),to:l.f1};
+  return{k:'stay',star:l.star,f:l.f};}
+function hd(star,f){const cc=S.P.cc;return star===0?f*cc:(1-f)*cc+S.hops[star]*JUMP+cc}
+const delay=st=>st.k==='jump'?hd(st.from,1):hd(st.star,st.f);
+
+function replan(sh,td,dest){
+  let i=sh.legs.findIndex(l=>l.t0<=td&&td<l.t1);if(i<0)i=sh.legs.length-1;
+  const l=sh.legs[i];sh.legs=sh.legs.slice(0,i+1);let t,star,f;
+  if(l.k==='jump'){t=l.t1;star=l.to;f=1}else{const st=stateAt(sh,td);l.t1=td;t=td;star=st.star;f=st.f}
+  const p=path(star,dest),C=S.P.cross;
+  if(p&&star!==dest){sh.legs.push({k:'cross',star,f0:f,f1:1,t0:t,t1:t+(1-f)*C});t+=(1-f)*C;f=1;
+    for(let j=1;j<p.length;j++){sh.legs.push({k:'jump',from:p[j-1],to:p[j],t0:t,t1:t+JUMP});t+=JUMP}star=dest}
+  if(p){sh.legs.push({k:'cross',star,f0:f,f1:0,t0:t,t1:t+f*C});t+=f*C;f=0}
+  sh.legs.push({k:'stay',star,f,t0:t,t1:1e9});
+  sh.arr=p?{t,star:dest,done:false}:null;
+}
+function order(sh,dest){
+  const st=stateAt(sh,S.now),td=S.now+delay(st);
+  sh.orders.push({sent:S.now,deliver:td,dest,applied:false});sh.hqDest=dest;
+  say(S.now,`Courier dispatched: ${sh.name} to proceed to ${nm(dest)}. Delivery expected about Day ${Math.round(td)}.`,'cmd');ui();
+}
+const nm=i=>{const s=S.stars[i];return s.claim&&s.id?`${s.name} “${s.claim}”`:s.name};
+function hq(t,text,cls,pause,fn){S.q.push({t,text,cls,pause,fn});S.q.sort((a,b)=>a.t-b.t)}
+function say(t,text,cls){S.log.unshift({t,text,cls});if(S.log.length>200)S.log.pop();drawLog()}
+
+function arrive(sh,a){
+  const s=S.stars[a.star],t=a.t,kt=t+hd(a.star,0),age=()=>Math.round(kt-t);
+  if(sh.role==='survey'){s.surveyed=true;hq(kt,`Survey report from ${sh.name} (dated Day ${Math.round(t)}): ${nm(a.star)} has ${s.planets} planets; best world ${s.world}; ${s.res} resources${s.find?'; found '+s.find:''}.`,'rep',true,()=>{s.known=true})}
+  else if(sh.role==='colony'){
+    if(s.world!=='none'&&!s.outpost){s.outpost=true;sh.alive=false;hq(kt,`${sh.name} reports an outpost founded at ${nm(a.star)} on Day ${Math.round(t)}.`,'rep',true,()=>{s.outKnown=true;sh.gone=true})}
+    else hq(kt,`${sh.name} reports no suitable world at ${nm(a.star)} (dated Day ${Math.round(t)}). Awaiting orders.`,'rep',true)}
+  else hq(kt,`${sh.name} on station at ${nm(a.star)} (dated Day ${Math.round(t)}).`,'rep',true);
+}
+function step(t1){
+  for(;;){ // apply sim events in time order
+    let best=null;
+    for(const sh of S.ships){for(const o of sh.orders)if(!o.applied&&o.deliver<=t1&&(!best||o.deliver<best.t))best={t:o.deliver,sh,o};
+      if(sh.alive&&sh.arr&&!sh.arr.done&&sh.arr.t<=t1&&(!best||sh.arr.t<best.t))best={t:sh.arr.t,sh,a:sh.arr}}
+    if(!best)break;
+    if(best.o){const{sh,o}=best;o.applied=true;if(sh.alive){replan(sh,o.deliver,o.dest);const back=o.deliver+delay(stateAt(sh,o.deliver));hq(back,`${sh.name} acknowledges orders for ${nm(o.dest)} (received Day ${Math.round(o.deliver)}).`,'cmd',false,()=>{o.ack=true})}}
+    else{best.a.done=true;arrive(best.sh,best.a)}
+  }
+  for(let d=Math.floor(S.lastDet)+1;d<=Math.floor(t1);d++)detect(d);
+  S.lastDet=Math.max(S.lastDet,Math.floor(t1));
+  S.now=t1;
+  let got=0;while(S.q.length&&S.q[0].t<=S.now){got=1;const e=S.q.shift();e.fn&&e.fn();say(e.t,e.text,e.cls);if(e.pause&&$('autop').checked)setSpeed(0)}
+  if(got)ui();
+}
+function detect(d){
+  const obs=[{star:0,delay:0}];
+  for(const sh of S.ships)if(sh.alive){const st=stateAt(sh,d);if(st.k!=='jump')obs.push({star:st.star,delay:delay(st),who:sh.name})}
+  for(const s of S.stars)if(s.outpost&&s.id)obs.push({star:s.id,delay:hd(s.id,0),who:'outpost at '+s.name});
+  for(const rd of S.raiders){const st=stateAt(rd,d);if(st.k==='jump')continue;
+    const o=obs.filter(o=>o.star===st.star).sort((a,b)=>a.delay-b.delay)[0];if(!o)continue;
+    if(rd.last&&rd.last.star===st.star&&d-rd.last.d<45)continue;
+    rd.last={star:st.star,d};const kt=d+o.delay,rec={star:st.star,d};
+    hq(kt,`CONTACT: unidentified armed ship, probable raider, at ${nm(st.star)} on Day ${d}${o.who?' (sighted by '+o.who+')':' (home sensors)'}.`,'hos',true,()=>{if(!rd.known||rd.known.d<rec.d)rd.known=rec});
+  }
+}
+function known(sh){for(let t=S.now;t>=0;t-=.5){const st=stateAt(sh,t);if(t+delay(st)<=S.now+1e-6)return{t,st}}return{t:0,st:stateAt(sh,0)}}
+
+// ---------- camera & drawing ----------
+function fit(){const r=cv.getBoundingClientRect();W=r.width;H=r.height;DPR=devicePixelRatio||1;cv.width=W*DPR;cv.height=H*DPR;cam.k=Math.min(W,H*1.5)/40}
+function pj(x,y,z){const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw),x1=x*c-y*s,y1=x*s+y*c,sp=Math.sin(cam.pitch),cp=Math.cos(cam.pitch),dep=-y1*sp+z*cp,f=80/(80-dep);return[W/2+cam.px+x1*cam.k*f,H/2+cam.py-(y1*cp+z*sp)*cam.k*f,f]}
+function posOf(st,idx){if(st.k==='jump'){const a=S.stars[st.from],b=S.stars[st.to],p=st.p;return[a.x+(b.x-a.x)*p,a.y+(b.y-a.y)*p,a.z+(b.z-a.z)*p]}
+  const s=S.stars[st.star],ang=idx*1.57+.6,off=.7+st.f*1.1;return[s.x+Math.cos(ang)*off,s.y+Math.sin(ang)*off,s.z]}
+function line(a,b,col,w,dash){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.setLineDash(dash||[]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([])}
+function text(t,x,y,col,size,al){ctx.fillStyle=col;ctx.font=`${size||11}px "IBM Plex Mono",monospace`;ctx.textAlign=al||'left';ctx.fillText(t,x,y)}
+function ring(cx,cy,cz,R,col,dash){ctx.strokeStyle=col;ctx.setLineDash(dash||[]);ctx.lineWidth=1;ctx.beginPath();for(let i=0;i<=72;i++){const a=i/72*Math.PI*2,p=pj(cx+Math.cos(a)*R,cy+Math.sin(a)*R,cz);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])}ctx.stroke();ctx.setLineDash([])}
+
+function draw(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#050b14';ctx.fillRect(0,0,W,H);
+  for(let R=5;R<=20;R+=5){ring(0,0,0,R,'rgba(90,150,210,.13)');const p=pj(R,0,0);text(R+' ly',p[0]+4,p[1]-3,'rgba(110,150,190,.5)',10)}
+  for(let a=0;a<12;a++){const A=a/12*Math.PI*2;line(pj(0,0,0),pj(Math.cos(A)*21,Math.sin(A)*21,0),'rgba(90,150,210,.07)',1)}
+  const sel=S.selStar,ship=S.ships[S.selShip];
+  // lanes
+  for(const a of S.stars)for(const b of S.adj[a.id])if(b>a.id)line(pj(a.x,a.y,a.z),pj(S.stars[b].x,S.stars[b].y,S.stars[b].z),'rgba(79,227,255,.10)',1);
+  // planned routes known to HQ
+  for(const sh of S.ships){if(sh.gone||sh.hqDest===null)continue;const k=known(sh),from=k.st.k==='jump'?k.st.to:k.st.star;if(from===sh.hqDest&&k.st.k==='stay')continue;
+    const p=path(from,sh.hqDest);if(!p)continue;const pts=[posOf(k.st,sh.i),...p.map(i=>[S.stars[i].x,S.stars[i].y,S.stars[i].z])];
+    for(let j=1;j<pts.length;j++)line(pj(...pts[j-1]),pj(...pts[j]),sh.i===S.selShip?'rgba(79,227,255,.75)':'rgba(79,227,255,.35)',1.2,[5,5])}
+  // order preview
+  if(sel!==null&&ship&&!ship.gone){const k=known(ship),from=k.st.k==='jump'?k.st.to:k.st.star,p=path(from,sel);if(p&&p.length>1)for(let j=1;j<p.length;j++){const A=S.stars[p[j-1]],B=S.stars[p[j]];line(pj(A.x,A.y,A.z),pj(B.x,B.y,B.z),'rgba(255,255,255,.35)',3)}}
+  // stars, back to front
+  const order=[...S.stars].sort((a,b)=>pj(a.x,a.y,a.z)[2]-pj(b.x,b.y,b.z)[2]);
+  for(const s of order){const p=pj(s.x,s.y,s.z),b=pj(s.x,s.y,0);
+    line(p,b,s.z>=0?'rgba(120,170,220,.28)':'rgba(120,170,220,.16)',1,s.z<0?[2,3]:null);
+    ctx.strokeStyle='rgba(120,170,220,.35)';ctx.beginPath();ctx.ellipse(b[0],b[1],3,1.5,0,0,7);ctx.stroke();
+    const R=s.t[3]*p[2]*(cam.k/14);const g=ctx.createRadialGradient(p[0],p[1],0,p[0],p[1],R*4);g.addColorStop(0,s.t[2]);g.addColorStop(.25,s.t[2]+'66');g.addColorStop(1,s.t[2]+'00');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(p[0],p[1],R*4,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p[0],p[1],Math.max(1.2,R*.45),0,7);ctx.fill();
+    if(s.outKnown){ctx.strokeStyle='#4fe3ff';ctx.lineWidth=1.2;ctx.strokeRect(p[0]-9,p[1]-9,18,18)}
+    if(s.known&&s.id){ctx.strokeStyle='rgba(109,255,160,.7)';ctx.beginPath();ctx.arc(p[0],p[1],12,0,7);ctx.stroke()}
+    if(s.id===sel){ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(p[0],p[1],16,0,7);ctx.stroke()}
+    const show=s.id===0||s.id===sel||s.claim||s.known||cam.k>34;
+    if(show)text(s.claim&&s.id?s.claim:s.name,p[0]+10,p[1]-8,s.id===0?'#8fc3ec':'rgba(207,230,255,.8)',11)}
+  // raiders as last reported
+  for(const rd of S.raiders){if(!rd.known)continue;const s=S.stars[rd.known.star],p=pj(s.x+.6,s.y-.6,s.z),age=Math.round(S.now-rd.known.d),fade=Math.max(.35,1-age/200);
+    const reach=Math.min(Math.floor(age/27)*S.P.range,30);if(reach>0)ring(s.x,s.y,s.z,reach,`rgba(255,77,77,${.35*fade})`,[4,5]);
+    ctx.globalAlpha=fade;diamond(p[0],p[1],8,'#ff4d4d');ctx.globalAlpha=1;text(`RAIDER · ${age}d old`,p[0]+11,p[1]+18,'#ff8080',11)}
+  // own ships as last reported
+  for(const sh of S.ships){if(sh.gone)continue;const k=known(sh),P=posOf(k.st,sh.i),p=pj(...P),age=Math.round(S.now-k.t),fade=Math.max(.45,1-age/250);
+    ctx.globalAlpha=fade;ctx.strokeStyle='#4fe3ff';ctx.lineWidth=sh.i===S.selShip?2.2:1.4;ctx.fillStyle='rgba(79,227,255,.12)';ctx.beginPath();ctx.arc(p[0],p[1],8,0,7);ctx.fill();ctx.stroke();
+    text(sh.role[0].toUpperCase(),p[0],p[1]+4,'#4fe3ff',10,'center');ctx.globalAlpha=1;
+    text(`${sh.name}${age?' · '+age+'d old':''}`,p[0]+11,p[1]+12,'#9feeff',11)}
+  if(truth){for(const sh of S.ships){if(!sh.alive)continue;const p=pj(...posOf(stateAt(sh,S.now),sh.i));ctx.strokeStyle='#ffffffaa';ctx.setLineDash([2,2]);ctx.beginPath();ctx.arc(p[0],p[1],5,0,7);ctx.stroke();ctx.setLineDash([]);text(sh.name+' (true)',p[0]+8,p[1]-6,'#ffffffaa',10)}
+    for(const rd of S.raiders){const st=stateAt(rd,S.now),p=pj(...posOf(st,5));ctx.globalAlpha=.6;diamond(p[0],p[1],5,'#ffffff');ctx.globalAlpha=1}}
+}
+function diamond(x,y,r,col){ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.fillStyle=col+'22';ctx.beginPath();ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();ctx.fill();ctx.stroke()}
+
+// ---------- panels ----------
+function status(st){const s=i=>nm(i);if(st.k==='jump')return`Jumping ${s(st.from)} → ${s(st.to)}`;if(st.k==='cross')return st.to===1?`Outbound to jump limit, ${s(st.star)}`:`Inbound to orbit, ${s(st.star)}`;return st.f>=1?`Holding at jump limit, ${s(st.star)}`:`In orbit, ${s(st.star)}`}
+function ui(){
+  $('ships').innerHTML=S.ships.map(sh=>{
+    if(sh.gone)return`<div class="ship gone" data-i="${sh.i}"><b>${sh.name}</b> <span class="r">colony ship</span><div class="st">Became the outpost at ${nm(sh.legs[sh.legs.length-1].star)}</div></div>`;
+    const k=known(sh),age=Math.round(S.now-k.t),pend=sh.orders.filter(o=>!o.ack).length;
+    return`<div class="ship${sh.i===S.selShip?' sel':''}" data-i="${sh.i}" tabindex="0"><b>${sh.name}</b> <span class="r">${sh.role}</span><div class="st">${status(k.st)}</div><div class="age mono">Last report: ${age} days old</div>${pend?`<div class="r">Orders in transit or unconfirmed: ${pend}</div>`:''}</div>`}).join('');
+  const i=S.selStar;if(i===null){$('sys').innerHTML='<p class="note">Select a star.</p>';return}
+  const s=S.stars[i],sh=S.ships[S.selShip],P=S.P;
+  let est='';
+  if(sh&&!sh.gone){const k=known(sh),from=k.st.k==='jump'?k.st.to:k.st.star,f=k.st.k==='jump'?1:k.st.f,p=path(from,i),cour=Math.round(delay(k.st));
+    if(p){const jumps=p.length-1,out=jumps?(1-f)*P.cross:0,inn=jumps?P.cross:f*P.cross,tot=cour+out+jumps*JUMP+inn,back=Math.round(hd(i,0));
+      est=`<div class="est mono"><div><span>Courier to ${sh.name}</span><span>~${cour} d</span></div><div><span>Out to jump limit</span><span>${Math.round(out)} d</span></div><div><span>${jumps} jump${jumps===1?'':'s'} × ${JUMP} d</span><span>${jumps*JUMP} d</span></div><div><span>In to orbit</span><span>${Math.round(inn)} d</span></div><div><b>Arrival about</b><b>Day ${Math.round(S.now+tot)}</b></div><div><span>Report reaches HQ</span><span>+${back} d</span></div></div>`}
+    else est='<p class="note">No jump route from this ship\'s last known position.</p>'}
+  $('sys').innerHTML=`<h3 style="margin:0 0 6px;font-size:16px">${s.claim&&i?s.claim:s.name}</h3>${s.claim&&i?`<p class="note" style="margin:-4px 0 8px">${s.name} · Rush-era claim name</p>`:''}
+  <dl><dt>Star</dt><dd>${s.t[4]} (${s.t[0]})</dd><dt>From Sol</dt><dd>${Math.hypot(s.x,s.y,s.z).toFixed(1)} ly · ${S.hops[i]} jump${S.hops[i]===1?'':'s'}</dd>
+  <dt>Planets</dt><dd>${s.known?s.planets:'Unknown — survey needed'}</dd>${s.known?`<dt>Best world</dt><dd>${s.world}</dd><dt>Resources</dt><dd>${s.res}</dd>${s.find?`<dt>Found</dt><dd>${s.find}</dd>`:''}`:''}
+  <dt>Status</dt><dd>${i===0?'Headquarters':s.outKnown?'Outpost':s.known?'Surveyed':'Unsurveyed'}</dd></dl>
+  ${sh&&!sh.gone?`<div class="note">Orders for <b style="color:var(--cyan)">${sh.name}</b> (${sh.role}), planned from its last reported position:</div>${est}<button id="send" ${est.includes('est')?'':'disabled'}>Send ${sh.name} to ${s.claim&&i?s.claim:s.name}</button>`:'<p class="note">Select a ship in the fleet list to give orders.</p>'}`;
+  const b=$('send');if(b)b.onclick=()=>order(sh,i);
+}
+function drawLog(){$('log').innerHTML=S.log.map(e=>`<p class="${e.cls}"><span class="d">Day ${Math.round(e.t)}</span>${e.text}</p>`).join('')}
+function setSpeed(v){speed=v;$('speeds').innerHTML=SPEEDS.map(([s,l])=>`<button class="${s===speed?'on':''}" data-s="${s}" ${s===0?'aria-label="Pause"':''}>${l}</button>`).join('')}
+
+// ---------- input ----------
+$('speeds').onclick=e=>{const b=e.target.closest('button');if(b)setSpeed(+b.dataset.s)};
+$('ships').onclick=e=>{const d=e.target.closest('.ship');if(d){S.selShip=+d.dataset.i;ui()}};
+$('ships').onkeydown=e=>{if(e.key==='Enter'){const d=e.target.closest('.ship');if(d){S.selShip=+d.dataset.i;ui()}}};
+$('regen').onclick=init;$('era').onchange=init;$('truth').onchange=e=>truth=e.target.checked;
+$('zin').onclick=()=>cam.k*=1.25;$('zout').onclick=()=>cam.k/=1.25;
+let drag=null;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,moved:0,pan:e.shiftKey||e.button===2}});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.moved+=Math.abs(dx)+Math.abs(dy);
+  if(drag.pan){cam.px+=dx;cam.py+=dy}else{cam.yaw+=dx*.006;cam.pitch=Math.max(0,Math.min(1.35,cam.pitch+dy*.004))}});
+cv.addEventListener('pointerup',e=>{if(drag&&drag.moved<5){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null;
+  for(const s of S.stars){const p=pj(s.x,s.y,s.z),d=Math.hypot(p[0]-x,p[1]-y);if(d<16&&(!best||d<best[0]))best=[d,s.id]}
+  S.selStar=best?best[1]:null;ui()}drag=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.k*=Math.exp(-e.deltaY*.0012);cam.k=Math.max(4,Math.min(80,cam.k))},{passive:false});
+new ResizeObserver(fit).observe($('map'));
+
+let last=performance.now(),uiT=0;
+function frame(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(speed>0)step(S.now+dt*speed);
+  $('clock').textContent=`Day ${Math.floor(S.now)} · Year ${Math.floor(S.now/365)+1}`;
+  draw();uiT+=dt;if(uiT>.25&&speed>0){uiT=0;ui()}
+  requestAnimationFrame(frame)}
+init();requestAnimationFrame(frame);
+window.__S=()=>S;window.__step=t=>step(t);
+}
+</script>
+</body>
+</html>

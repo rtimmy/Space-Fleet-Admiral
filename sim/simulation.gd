@@ -1,0 +1,445 @@
+class_name Simulation
+extends RefCounted
+## The game's rules. Knows nothing about the screen: the interface reads this
+## object's state and calls order_ship() and advance().
+##
+## Time is measured in game days. News travels only by courier, so the truth
+## (stars, tracks) and what headquarters knows (last_known, *_known) differ.
+
+const JUMP_DAYS := 7.0
+## Time always moves in steps of this size, whatever the frame rate, so the same
+## orders always give the same result.
+const TICK_DAYS := 1.0 / 16.0
+const UNREACHABLE := 1 << 30
+const REPEAT_CONTACT_DAYS := 45
+const RAIDER_PLAN_DAYS := 4000.0
+const MAX_LOG := 200
+
+const STARTING_SHIPS: Array[Array] = [
+	["Kestrel", "survey"], ["Wren", "survey"], ["Resolute", "frigate"], ["Providence", "colony"],
+]
+
+enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED }
+
+
+## A line in the message log.
+class LogEntry:
+	var time: float
+	var text: String
+	## "cmd", "rep" or "hos".
+	var type: String
+
+
+## News on its way to headquarters.
+class Report:
+	var arrives: float
+	var text: String
+	var type: String
+	var pauses := false
+	## What headquarters learns when it arrives.
+	var effect := Effect.NONE
+	var star := -1
+	var ship: Ship
+	var order: CourierOrder
+	var raider: Raider
+	var day := 0
+
+
+## Latest position headquarters has heard for a ship.
+class KnownPosition:
+	var time: float
+	var state: TrackState
+
+
+## Planned timing for an order, from the last known position.
+class Estimate:
+	var courier_days: int
+	var out_days: float
+	var jumps: int
+	var in_days: float
+	var arrival_day: float
+	var report_days: int
+
+
+var seed_value: int
+var era: Era
+var now := 0.0
+var stars: Array[StarSystem]
+## For each star, the ids of the stars within jump range.
+var lanes: Array[PackedInt32Array] = []
+## Jumps from Sol to each star.
+var hops: PackedInt64Array
+var ships: Array[Ship] = []
+var raiders: Array[Raider] = []
+## Newest first.
+var log_entries: Array[LogEntry] = []
+## Goes up whenever something headquarters can see changes.
+var revision := 0
+
+var _tick := 0
+var _unspent_days := 0.0
+var _last_detection_day := 0
+var _reports: Array[Report] = []
+var _known_cache := {}
+
+
+func _init(p_seed: int, era_name: String) -> void:
+	seed_value = p_seed
+	era = Era.by_name(era_name)
+	stars = SectorGenerator.generate(seed_value)
+	for a in stars:
+		var near := PackedInt32Array()
+		for b in stars:
+			if b != a and a.distance_to(b) <= era.jump_range:
+				near.append(b.id)
+		lanes.append(near)
+	hops = _count_hops(0)
+	for i in STARTING_SHIPS.size():
+		ships.append(Ship.new(i, STARTING_SHIPS[i][0], STARTING_SHIPS[i][1]))
+	_place_raiders()
+	_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
+			+ "click a star, then send orders. Orders and reports travel by courier.")
+			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
+
+
+# ---------- Commands and questions from the interface ----------
+
+## Moves time forward. With stop_on_reports, stops early and returns true when an
+## important report arrives.
+func advance(days: float, stop_on_reports: bool) -> bool:
+	_unspent_days += days
+	while _unspent_days >= TICK_DAYS:
+		_unspent_days -= TICK_DAYS
+		if tick() and stop_on_reports:
+			_unspent_days = 0.0
+			return true
+	return false
+
+
+## Moves time forward one step. Returns true if an important report arrived.
+func tick() -> bool:
+	_tick += 1
+	var target := _tick * TICK_DAYS
+	_apply_ship_events(target)
+	for day in range(_last_detection_day + 1, int(target) + 1):
+		_detect_raiders(day)
+		_last_detection_day = day
+	now = target
+	_known_cache.clear()
+	return _deliver_reports()
+
+
+## Sends a courier with orders for a ship to go to a star.
+func order_ship(ship: Ship, dest: int) -> void:
+	var delivered := now + report_delay(ship.track.state_at(now))
+	ship.orders.append(CourierOrder.new(now, delivered, dest))
+	ship.ordered_star = dest
+	_log(now, "Courier dispatched: %s to proceed to %s. Delivery expected about Day %d."
+			% [ship.name, stars[dest].full_name(), roundi(delivered)], "cmd")
+
+
+## The newest position headquarters can know: the latest moment whose report has
+## had time to arrive.
+func last_known(ship: Ship) -> KnownPosition:
+	if _known_cache.has(ship.id):
+		return _known_cache[ship.id]
+	var known := KnownPosition.new()
+	var time := now
+	while time >= 0.0:
+		var state := ship.track.state_at(time)
+		if time + report_delay(state) <= now + 1e-6:
+			known.time = time
+			known.state = state
+			break
+		time -= 0.5
+	if known.state == null:
+		known.time = 0.0
+		known.state = ship.track.state_at(0.0)
+	_known_cache[ship.id] = known
+	return known
+
+
+## Expected timing if a ship were ordered to dest now, or null if there is no route.
+func estimate(ship: Ship, dest: int) -> Estimate:
+	var state := last_known(ship).state
+	var route := find_route(state.next_star(), dest)
+	if route.is_empty():
+		return null
+	var result := Estimate.new()
+	result.courier_days = roundi(report_delay(state))
+	result.jumps = route.size() - 1
+	result.out_days = (1.0 - state.next_f()) * era.cross_days if result.jumps else 0.0
+	result.in_days = era.cross_days if result.jumps else state.next_f() * era.cross_days
+	result.arrival_day = (now + result.courier_days + result.out_days
+			+ result.jumps * JUMP_DAYS + result.in_days)
+	result.report_days = roundi(courier_delay(dest, 0.0))
+	return result
+
+
+## Shortest route by number of jumps, including both ends. Empty if there is none.
+func find_route(from: int, to: int) -> PackedInt32Array:
+	var previous := {from: -1}
+	var queue: Array[int] = [from]
+	while not queue.is_empty() and not previous.has(to):
+		var here: int = queue.pop_front()
+		for next in lanes[here]:
+			if not previous.has(next):
+				previous[next] = here
+				queue.append(next)
+	var route := PackedInt32Array()
+	if previous.has(to):
+		var step := to
+		while step >= 0:
+			route.append(step)
+			step = previous[step]
+		route.reverse()
+	return route
+
+
+## Days for a courier between headquarters and a point in a system.
+func courier_delay(star: int, f: float) -> float:
+	if star == 0:
+		return f * era.courier_days
+	return (1.0 - f) * era.courier_days + hops[star] * JUMP_DAYS + era.courier_days
+
+
+func report_delay(state: TrackState) -> float:
+	if state.is_jumping():
+		return courier_delay(state.from_star, 1.0)
+	return courier_delay(state.star, state.f)
+
+
+## How far a raider could have travelled since it was last seen, in light-years.
+func raider_reach(raider: Raider) -> float:
+	var age := roundi(now - raider.known_day)
+	return minf(floorf(age / 27.0) * era.jump_range, 30.0)
+
+
+# ---------- Setup ----------
+
+func _count_hops(from: int) -> PackedInt64Array:
+	var result := PackedInt64Array()
+	result.resize(stars.size())
+	result.fill(UNREACHABLE)
+	result[from] = 0
+	var queue: Array[int] = [from]
+	while not queue.is_empty():
+		var here: int = queue.pop_front()
+		for next in lanes[here]:
+			if result[next] == UNREACHABLE:
+				result[next] = result[here] + 1
+				queue.append(next)
+	return result
+
+
+func _place_raiders() -> void:
+	var rng := SimRng.new(seed_value * 7 + 1)
+	var far := stars.filter(func(s: StarSystem) -> bool: return hops[s.id] >= 3)
+	for raider_name: String in ["Raider clan contact A", "Raider clan contact B"]:
+		var pick := rng.index(far.size())
+		var here: int = far[pick].id if not far.is_empty() else stars.back().id
+		var raider := Raider.new()
+		raider.name = raider_name
+		var t := 0.0
+		while t < RAIDER_PLAN_DAYS:
+			var wait := 20.0 + rng.next() * 40.0
+			raider.track.legs.append(Leg.stay(here, 1.0, t, t + wait))
+			t += wait
+			var options := Array(lanes[here]).filter(func(id: int) -> bool: return id != 0)
+			var dest: int = options[rng.index(options.size())] if not options.is_empty() else here
+			raider.track.legs.append(Leg.jump(here, dest, t, t + JUMP_DAYS))
+			t += JUMP_DAYS
+			here = dest
+		raider.track.legs.append(Leg.stay(here, 1.0, t, Leg.FOREVER))
+		raiders.append(raider)
+
+
+# ---------- What happens as time passes ----------
+
+# Applies order deliveries and arrivals up to the target time, earliest first.
+func _apply_ship_events(target: float) -> void:
+	while true:
+		var best_time := INF
+		var best_ship: Ship
+		var best_order: CourierOrder
+		for ship in ships:
+			for order in ship.orders:
+				if not order.applied and order.delivered <= target and order.delivered < best_time:
+					best_time = order.delivered
+					best_ship = ship
+					best_order = order
+			if (ship.alive and ship.arrival_pending and ship.arrival_time <= target
+					and ship.arrival_time < best_time):
+				best_time = ship.arrival_time
+				best_ship = ship
+				best_order = null
+		if best_ship == null:
+			return
+		if best_order:
+			_receive_order(best_ship, best_order)
+		else:
+			best_ship.arrival_pending = false
+			_arrive(best_ship)
+
+
+func _receive_order(ship: Ship, order: CourierOrder) -> void:
+	order.applied = true
+	if not ship.alive:
+		return
+	_replan(ship, order.delivered, order.dest)
+	var report := _send_report(
+			order.delivered + report_delay(ship.track.state_at(order.delivered)),
+			"%s acknowledges orders for %s (received Day %d)."
+			% [ship.name, stars[order.dest].full_name(), roundi(order.delivered)], "cmd", false)
+	report.effect = Effect.ORDER_ACKNOWLEDGED
+	report.order = order
+
+
+# Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
+func _replan(ship: Ship, t: float, dest: int) -> void:
+	var legs := ship.track.legs
+	var current := ship.track.leg_index_at(t)
+	var state := ship.track.state_at(t)
+	# The interrupted leg keeps its planned end, so the ship's past stays as it was.
+	# The next leg's start time is what cuts it short.
+	legs.resize(current + 1)
+	if state.is_jumping():
+		t = legs[current].t1
+	var star := state.next_star()
+	var f := state.next_f()
+	var route := find_route(star, dest)
+	ship.arrival_pending = not route.is_empty()
+	if route.is_empty():
+		legs.append(Leg.stay(star, f, t, Leg.FOREVER))
+		return
+	if star != dest:
+		var out := (1.0 - f) * era.cross_days
+		legs.append(Leg.cross(star, f, 1.0, t, t + out))
+		t += out
+		f = 1.0
+		for i in range(1, route.size()):
+			legs.append(Leg.jump(route[i - 1], route[i], t, t + JUMP_DAYS))
+			t += JUMP_DAYS
+	var inbound := f * era.cross_days
+	legs.append(Leg.cross(dest, f, 0.0, t, t + inbound))
+	t += inbound
+	legs.append(Leg.stay(dest, 0.0, t, Leg.FOREVER))
+	ship.arrival_star = dest
+	ship.arrival_time = t
+
+
+func _arrive(ship: Ship) -> void:
+	var star := stars[ship.arrival_star]
+	var day := roundi(ship.arrival_time)
+	var heard := ship.arrival_time + courier_delay(star.id, 0.0)
+	match ship.role:
+		"survey":
+			star.surveyed = true
+			var found := "; found " + star.find if star.find else ""
+			var report := _send_report(heard,
+					"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
+					% [ship.name, day, star.full_name(), star.planets, star.world, star.resources, found],
+					"rep", true)
+			report.effect = Effect.SURVEY_KNOWN
+			report.star = star.id
+		"colony":
+			if star.world != "none" and not star.outpost:
+				star.outpost = true
+				ship.alive = false
+				var report := _send_report(heard, "%s reports an outpost founded at %s on Day %d."
+						% [ship.name, star.full_name(), day], "rep", true)
+				report.effect = Effect.OUTPOST_KNOWN
+				report.star = star.id
+				report.ship = ship
+			else:
+				_send_report(heard, "%s reports no suitable world at %s (dated Day %d). Awaiting orders."
+						% [ship.name, star.full_name(), day], "rep", true)
+		_:
+			_send_report(heard, "%s on station at %s (dated Day %d)."
+					% [ship.name, star.full_name(), day], "rep", true)
+
+
+# Once a day, each raider in a system with one of our ships or outposts is reported.
+func _detect_raiders(day: int) -> void:
+	for raider in raiders:
+		var state := raider.track.state_at(day)
+		if state.is_jumping():
+			continue
+		var delay := INF
+		var source := ""
+		if state.star == 0:
+			delay = 0.0
+			source = " (home sensors)"
+		for ship in ships:
+			if not ship.alive:
+				continue
+			var ship_state := ship.track.state_at(day)
+			if (not ship_state.is_jumping() and ship_state.star == state.star
+					and report_delay(ship_state) < delay):
+				delay = report_delay(ship_state)
+				source = " (sighted by %s)" % ship.name
+		var star := stars[state.star]
+		if star.outpost and star.id != 0 and courier_delay(star.id, 0.0) < delay:
+			delay = courier_delay(star.id, 0.0)
+			source = " (sighted by outpost at %s)" % star.name
+		if delay == INF:
+			continue
+		if raider.seen_star == star.id and day - raider.seen_day < REPEAT_CONTACT_DAYS:
+			continue
+		raider.seen_star = star.id
+		raider.seen_day = day
+		var report := _send_report(day + delay,
+				"CONTACT: unidentified armed ship, probable raider, at %s on Day %d%s."
+				% [star.full_name(), day, source], "hos", true)
+		report.effect = Effect.RAIDER_SIGHTED
+		report.raider = raider
+		report.star = star.id
+		report.day = day
+
+
+# ---------- Reports and the log ----------
+
+func _send_report(arrives: float, text: String, type: String, pauses: bool) -> Report:
+	var report := Report.new()
+	report.arrives = arrives
+	report.text = text
+	report.type = type
+	report.pauses = pauses
+	# Keep the queue in arrival order; reports due at the same time stay in the order sent.
+	var i := _reports.size()
+	while i > 0 and _reports[i - 1].arrives > arrives:
+		i -= 1
+	_reports.insert(i, report)
+	return report
+
+
+func _deliver_reports() -> bool:
+	var important := false
+	while not _reports.is_empty() and _reports[0].arrives <= now:
+		var report: Report = _reports.pop_front()
+		match report.effect:
+			Effect.SURVEY_KNOWN:
+				stars[report.star].survey_known = true
+			Effect.OUTPOST_KNOWN:
+				stars[report.star].outpost_known = true
+				report.ship.gone = true
+			Effect.ORDER_ACKNOWLEDGED:
+				report.order.acknowledged = true
+			Effect.RAIDER_SIGHTED:
+				if not report.raider.is_known() or report.raider.known_day < report.day:
+					report.raider.known_star = report.star
+					report.raider.known_day = report.day
+		_log(report.arrives, report.text, report.type)
+		important = important or report.pauses
+	return important
+
+
+func _log(time: float, text: String, type: String) -> void:
+	var entry := LogEntry.new()
+	entry.time = time
+	entry.text = text
+	entry.type = type
+	log_entries.push_front(entry)
+	if log_entries.size() > MAX_LOG:
+		log_entries.pop_back()
+	revision += 1

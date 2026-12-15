@@ -1,0 +1,23 @@
+# Star Colonies
+
+A 4X game where you are not the emperor. Built with Godot 4.8 and GDScript.
+
+**Play:** double-click `play.cmd`, or open `project.godot` in Godot and press F5.
+
+| Folder | What's in it |
+| --- | --- |
+| `sim/` | The game's rules. No screen code, and the same seed and orders always give the same result. |
+| `ui/` | The screen: map, panels and theme. Reads the simulation and sends it orders; holds no rules. |
+| `tests/` | Automated tests, including a comparison with the original web prototype. |
+| `tools/` | `capture.gd` plays a scripted session and saves screenshots. `make_reference.mjs` regenerates the prototype's results (needs Node). |
+| `reference/` | The original web prototype and design notes. Godot ignores this folder. |
+
+## Commands
+
+Run these from this folder, where `godot` is Godot's `_console.exe`:
+
+```
+godot --headless --path . --import                  # once after cloning or adding a class
+godot --headless --path . -s tests/run_tests.gd     # run the tests
+godot --path . -s tools/capture.gd -- <folder>      # save screenshots
+```
