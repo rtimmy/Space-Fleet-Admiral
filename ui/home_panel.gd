@@ -1,0 +1,82 @@
+class_name HomePanel
+extends VBoxContainer
+## How the home world is doing, and what the fleet has to spend.
+
+signal build_requested(role: String)
+signal council_asked
+
+const BUILD_ORDER: Array[String] = ["survey", "freighter", "frigate", "colony"]
+const BUILD_NAMES := {
+	"survey": "Survey ship", "freighter": "Freighter", "frigate": "Frigate", "colony": "Colony ship",
+}
+const CONDITION_COLORS: Array[Color] = [
+	Color("ff4d4d"), Color("ff8a5c"), Color("ffb347"), Color("cfe6ff"), Color("6dffa0"),
+]
+const MOODS: Array[String] = [
+	"Riots. The government may fall.", "Rationing and protests.", "Prices rise and the news turns anxious.",
+	"Needs are met.", "Growth, confidence and full reserves.",
+]
+
+@onready var _condition: Label = %Condition
+@onready var _trend: Label = %Trend
+@onready var _reason: Label = %Reason
+@onready var _upkeep: ProgressBar = %UpkeepBar
+@onready var _budget: Label = %BudgetNote
+@onready var _council: Button = %AskCouncil
+@onready var _build: MenuButton = %Build
+@onready var _yard: Label = %Yard
+
+
+func _ready() -> void:
+	_council.pressed.connect(council_asked.emit)
+	for role in BUILD_ORDER:
+		_build.get_popup().add_item("")
+	_build.get_popup().index_pressed.connect(
+			func(index: int) -> void: build_requested.emit(BUILD_ORDER[index]))
+
+
+func show_home(sim: Simulation) -> void:
+	var economy := sim.economy
+	_condition.text = Economy.CONDITION_NAMES[economy.condition]
+	_condition.add_theme_color_override("font_color", CONDITION_COLORS[economy.condition])
+	_condition.tooltip_text = MOODS[economy.condition]
+	var ahead := economy.condition_ahead(sim.now)
+	_trend.visible = ahead != economy.condition
+	_trend.text = "%s toward %s" % [
+			"improving" if ahead > economy.condition else "slipping", Economy.CONDITION_NAMES[ahead]]
+	_trend.add_theme_color_override("font_color", CONDITION_COLORS[ahead])
+	_reason.text = economy.condition_reason(sim.now)
+	_show_budget(sim, economy)
+	_show_yard(economy)
+
+
+func _show_budget(sim: Simulation, economy: Economy) -> void:
+	var share := economy.upkeep / economy.budget
+	_upkeep.value = minf(share, 1.0) * 100.0
+	_upkeep.modulate = CONDITION_COLORS[0] if share > 1.0 else CONDITION_COLORS[2] if share > 0.8 else Color.WHITE
+	_council.visible = economy.shortfall > 0.0
+	if economy.shortfall > 0.0:
+		_budget.text = ("Upkeep is %.1f more than the fleet can pay. Lay up ships at Sol, or ask the council "
+				+ "to cover it from next year's budget.") % economy.shortfall
+		return
+	_budget.text = "Upkeep takes %d%% of this year's budget. %.1f left to build with." % [
+			roundi(share * 100.0), economy.funds]
+	var next := economy.upkeep_ahead(sim) / economy.budget
+	if absf(next - share) >= 0.01:
+		_budget.text += " Next year upkeep would take about %d%%." % roundi(next * 100.0)
+
+
+func _show_yard(economy: Economy) -> void:
+	var any := false
+	var menu := _build.get_popup()
+	for i in BUILD_ORDER.size():
+		var type: Dictionary = Economy.SHIP_TYPES[BUILD_ORDER[i]]
+		menu.set_item_text(i, "%s · cost %d · %d days" % [BUILD_NAMES[BUILD_ORDER[i]], type.cost, type.days])
+		menu.set_item_disabled(i, not economy.can_build(BUILD_ORDER[i]))
+		any = any or economy.can_build(BUILD_ORDER[i])
+	_build.disabled = not any
+	var lines: Array[String] = []
+	for order in economy.construction:
+		lines.append("%s (%s) ready Day %d" % [order.ship_name, order.role, order.ready_day])
+	_yard.text = "\n".join(lines)
+	_yard.visible = not lines.is_empty()

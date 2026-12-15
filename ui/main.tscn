@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://ui/system_panel.gd" id="system"]
 [ext_resource type="Script" path="res://ui/system_map.gd" id="system_map"]
 [ext_resource type="Script" path="res://ui/map_area.gd" id="map_area"]
+[ext_resource type="Script" path="res://ui/home_panel.gd" id="home"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -97,32 +98,124 @@ theme_override_constants/separation = 0
 layout_mode = 2
 
 [node name="Roster" type="PanelContainer" parent="Layout/Body"]
-custom_minimum_size = Vector2(250, 0)
+custom_minimum_size = Vector2(270, 0)
 layout_mode = 2
 
-[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Roster"]
+[node name="Column" type="VBoxContainer" parent="Layout/Body/Roster"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HomePanel" type="VBoxContainer" parent="Layout/Body/Roster/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 5
+script = ExtResource("home")
+
+[node name="Heading" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+text = "HOME WORLD"
+
+[node name="State" type="HBoxContainer" parent="Layout/Body/Roster/Column/HomePanel"]
+layout_mode = 2
+
+[node name="Condition" type="Label" parent="Layout/Body/Roster/Column/HomePanel/State"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SystemName"
+mouse_filter = 0
+
+[node name="Trend" type="Label" parent="Layout/Body/Roster/Column/HomePanel/State"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Note"
+size_flags_vertical = 4
+
+[node name="Reason" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Note"
+autowrap_mode = 3
+
+[node name="BudgetHeading" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+text = "FLEET BUDGET"
+
+[node name="UpkeepBar" type="ProgressBar" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 8)
+show_percentage = false
+
+[node name="BudgetNote" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Note"
+autowrap_mode = 3
+
+[node name="AskCouncil" type="Button" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_type_variation = &"Primary"
+text = "Ask the council"
+
+[node name="Build" type="MenuButton" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Build a ship…"
+flat = false
+
+[node name="Yard" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Note"
+autowrap_mode = 3
+
+[node name="Tabs" type="HBoxContainer" parent="Layout/Body/Roster/Column"]
+layout_mode = 2
+
+[node name="FleetTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+button_pressed = true
+text = "Fleet"
+
+[node name="ColoniesTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Colonies"
+
+[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Roster/Column"]
+size_flags_vertical = 3
 horizontal_scroll_mode = 0
 layout_mode = 2
 
-[node name="Rows" type="VBoxContainer" parent="Layout/Body/Roster/Scroll"]
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 layout_mode = 2
 
-[node name="Heading" type="Label" parent="Layout/Body/Roster/Scroll/Rows"]
-theme_type_variation = &"Heading"
-text = "FLEET — AS LAST REPORTED"
-layout_mode = 2
-
-[node name="Ships" type="VBoxContainer" parent="Layout/Body/Roster/Scroll/Rows"]
+[node name="Ships" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 unique_name_in_owner = true
 theme_override_constants/separation = 8
 layout_mode = 2
 
-[node name="Note" type="Label" parent="Layout/Body/Roster/Scroll/Rows"]
+[node name="Colonies" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_constants/separation = 8
+
+[node name="Note" type="Label" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 theme_type_variation = &"Note"
 autowrap_mode = 3
-text = "Positions come from courier reports, so they are always out of date. Sample sector, generated from the seed."
+text = "News travels by courier, so it is always out of date."
 layout_mode = 2
 
 [node name="MapArea" type="Control" parent="Layout/Body"]
@@ -262,6 +355,27 @@ columns = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 3
 layout_mode = 2
+
+[node name="ColonyBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_type_variation = &"Card"
+
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox"]
+layout_mode = 2
+
+[node name="ColonyName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ShipName"
+
+[node name="ColonyFacts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 3
 
 [node name="OpenSystem" type="Button" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true

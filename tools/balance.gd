@@ -1,0 +1,137 @@
+extends SceneTree
+## Plays many sectors with simple scripted commanders and prints how home fares.
+## Run: godot --headless --path . --script res://tools/balance.gd
+##
+## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
+## and guarded. greedy: settles anything, anywhere, and builds only colony ships.
+
+const YEARS := 20
+const SEEDS := [1977, 42, 7, 99, 1234, 5150]
+
+
+func _init() -> void:
+	for era_name in Era.NAMES:
+		for style: String in ["idle", "steady", "greedy"]:
+			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
+			for seed_value: int in SEEDS:
+				_play(seed_value, era_name, style)
+	quit()
+
+
+func _play(seed_value: int, era_name: String, style: String) -> void:
+	var sim := Simulation.new(seed_value, era_name)
+	var eco := sim.economy
+	var line := ""
+	var shortfalls := 0
+	var started := Time.get_ticks_msec()
+	for year in YEARS:
+		for step in 73:
+			sim.advance(5.0, false)
+			if style != "idle":
+				_command(sim, style)
+		line += str(int(eco.condition))
+		if eco.shortfall > 0.0:
+			shortfalls += 1
+	var stages := [0, 0, 0, 0]
+	for colony in eco.colonies:
+		stages[colony.stage] += 1
+	var raids := 0
+	for entry in sim.log_entries:
+		if entry.text.begins_with("RAID"):
+			raids += 1
+	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raids %d short %d  (%d ms)" % [
+			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
+			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),
+			raids, shortfalls, Time.get_ticks_msec() - started])
+
+
+func _command(sim: Simulation, style: String) -> void:
+	var eco := sim.economy
+	if eco.shortfall > 0.0:
+		eco.ask_council(sim)
+	var targeted := {}
+	for ship in sim.ships:
+		if ship.alive and ship.ordered_star >= 0:
+			targeted[ship.role + str(ship.ordered_star)] = true
+
+	for ship in sim.ships:
+		if not ship.alive or ship.laid_up or ship.unconfirmed_orders() > 0:
+			continue
+		var state := sim.last_known(ship).state
+		if state.kind != Leg.Kind.STAY or state.f > 0.0:
+			continue
+		var dest := -1
+		var body: SystemBody = null
+		match ship.role:
+			"survey":
+				dest = _nearest(sim, func(s: StarSystem) -> bool:
+					return not s.surveyed and not targeted.has("survey%d" % s.id))
+			"colony":
+				dest = _best_site(sim, style, targeted)
+				if dest > 0:
+					body = sim.stars[dest].main_body
+			"freighter":
+				if ship.route_star < 0:
+					dest = _unserved(sim, targeted, "freighter")
+			"frigate":
+				if eco.colony_at(state.star) == null:
+					dest = _unserved(sim, targeted, "frigate")
+		if dest > 0 and dest != state.star:
+			targeted[ship.role + str(dest)] = true
+			sim.order_ship(ship, dest, body)
+
+	if eco.construction.size() > 0:
+		return
+	if style == "greedy":
+		if eco.can_build("colony"):
+			eco.build(sim, "colony")
+		return
+	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0}
+	for ship in sim.ships:
+		if ship.alive:
+			count[ship.role] += 1
+	var want := "colony"
+	if count.freighter < eco.colonies.size() + count.colony:
+		want = "freighter"
+	elif count.frigate < (eco.colonies.size() + 1) / 2:
+		want = "frigate"
+	elif count.colony > 0:
+		return
+	# Leave room in the budget for the new ship's upkeep.
+	if eco.can_build(want) and eco.upkeep + 2.0 < eco.budget * 0.9:
+		eco.build(sim, want)
+
+
+func _nearest(sim: Simulation, wanted: Callable) -> int:
+	var best := -1
+	for star in sim.stars:
+		if star.id > 0 and sim.hops[star.id] < Simulation.UNREACHABLE and wanted.call(star):
+			if best < 0 or sim.hops[star.id] < sim.hops[best]:
+				best = star.id
+	return best
+
+
+func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
+	var best := -1
+	var best_score := 0.0
+	for star in sim.stars:
+		if (star.id == 0 or star.outpost or star.main_body == null or targeted.has("colony%d" % star.id)
+				or sim.hops[star.id] >= Simulation.UNREACHABLE):
+			continue
+		if style == "greedy":
+			return star.id
+		if not star.surveyed or star.world == "none" or sim.economy.hub_jumps[star.id] > Economy.REACH:
+			continue
+		var body := star.main_body
+		var score: float = (body.output * Economy.TIER_VALUE[body.resources] + body.capacity * 0.3) / (1.0 + sim.hops[star.id])
+		if score > best_score:
+			best_score = score
+			best = star.id
+	return best
+
+
+func _unserved(sim: Simulation, targeted: Dictionary, role: String) -> int:
+	for colony in sim.economy.colonies:
+		if not targeted.has(role + str(colony.star.id)):
+			return colony.star.id
+	return -1

@@ -19,6 +19,14 @@ func _initialize() -> void:
 	_test_systems_match_surveys()
 	_test_known_bodies()
 	_test_ship_sides()
+	_test_last_known_shortcut()
+	_test_red_dwarfs_are_quicker()
+	_test_colony_life()
+	_test_choose_world()
+	_test_raids_and_frigates()
+	_test_budget()
+	_test_home_condition()
+	_test_economy_repeats()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -60,7 +68,10 @@ func _test_matches_web_prototype() -> void:
 
 func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 	var label := "seed %d %s" % [run.seed, run.era]
-	var sim := Simulation.new(int(run.seed), run.era)
+	var sim := Simulation.new(int(run.seed), run.era, false)
+	# The prototype used the same crossing time everywhere.
+	for star in sim.stars:
+		star.crossing = 1.0
 	for i in run.stars.size():
 		var star := sim.stars[i]
 		var expected: Dictionary = run.stars[i]
@@ -233,3 +244,169 @@ func _test_ship_sides() -> void:
 	_check(outbound.star == 0 and outbound.gate_to == route[1], "leaves toward the next star")
 	var inbound := ship.track.state_at(ship.arrival_time - 10.0)
 	_check(inbound.star == 5 and inbound.gate_to == route[-2], "arrives from the previous star")
+
+
+# Finding the last report quickly must give the same answer as checking every step.
+func _test_last_known_shortcut() -> void:
+	for era_name in Era.NAMES:
+		var sim := Simulation.new(99, era_name)
+		var ship := sim.ships[0]
+		var same := true
+		for leg_number in 8:
+			sim.order_ship(ship, (leg_number * 11 + 3) % 40)
+			for i in 12:
+				sim.advance(23.4375, false)
+				var time := sim.now
+				while time > 0.0 and time + sim.report_delay(ship.track.state_at(time)) > sim.now + 1e-6:
+					time -= 0.5
+				same = same and absf(sim.last_known(ship).time - maxf(time, 0.0)) < 1e-6
+		_check(same, era_name + ": last known position")
+
+
+func _test_red_dwarfs_are_quicker() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	for star in sim.stars:
+		var days := sim.crossing_days(star.id)
+		_check(days < 35.0 if star.type == "M" else days <= 90.0, star.name + ": crossing time")
+	_check_near(sim.crossing_days(0), 90.0, "Sol crossing time")
+
+
+func _first_site(sim: Simulation) -> StarSystem:
+	for star in sim.stars:
+		if star.id != 0 and star.world == "good" and sim.hops[star.id] <= Economy.REACH:
+			return star
+	return null
+
+
+func _ship_of(sim: Simulation, role: String) -> Ship:
+	for ship in sim.ships:
+		if ship.role == role:
+			return ship
+	return null
+
+
+# A supplied colony grows and its freighter brings materials home; news lags behind.
+func _test_colony_life() -> void:
+	for with_freighter: bool in [true, false]:
+		var sim := Simulation.new(42, "Middle")
+		sim.raiders.clear()
+		var star := _first_site(sim)
+		sim.order_ship(_ship_of(sim, "colony"), star.id)
+		if with_freighter:
+			sim.order_ship(_ship_of(sim, "freighter"), star.id)
+		while sim.economy.colonies.is_empty():
+			sim.advance(1.0, false)
+		var colony := sim.economy.colonies[0]
+		_check(not colony.is_known(sim.now), "founding is not known at once")
+		_check(sim.economy.known_colonies(sim.now).is_empty(), "unknown colony is not listed")
+		sim.advance(colony.news_delay + 1.0, false)
+		_check(colony.is_known(sim.now) and star.outpost_known, "founding becomes known")
+		sim.advance(365.0 * 5, false)
+		var known := colony.last_known(sim.now)
+		var newest := sim.now - colony.news_delay
+		_check(known.day <= newest and known.day > newest - 11.0, "news lags")
+		if with_freighter:
+			_check(colony.stage >= Colony.Stage.SETTLEMENT, "supplied colony grows")
+			_check(sim.economy.materials_delivered(sim.now) > 0.0, "freighter delivers")
+		else:
+			_check(colony.stage == Colony.Stage.OUTPOST, "unsupplied outpost does not grow")
+			_check(colony.supplies == 0.0, "supplies run out")
+			_check(sim.economy.materials_delivered(sim.now) == 0.0, "only what arrives counts")
+
+
+# A colony ship settles the body it was told to, livable or not.
+func _test_choose_world() -> void:
+	var sim := Simulation.new(42, "Late")
+	for star in sim.stars:
+		if star.id == 0 or star.bodies.size() < 2 or sim.hops[star.id] > Economy.REACH:
+			continue
+		var body: SystemBody = star.bodies.back()
+		sim.order_ship(_ship_of(sim, "colony"), star.id, body)
+		sim.advance(150.0, false)
+		_check(sim.economy.colonies.size() == 1 and sim.economy.colonies[0].body == body, "settles the chosen body")
+		return
+
+
+# Raiders rob freighters unless a frigate is in the system.
+func _test_raids_and_frigates() -> void:
+	for guarded: bool in [false, true]:
+		var sim := Simulation.new(42, "Middle")
+		var star := _first_site(sim)
+		var raider := sim.raiders[0]
+		sim.raiders.assign([raider])
+		raider.track.legs.assign([Leg.stay(star.id, 1.0, 0.0, Leg.FOREVER)])
+		if guarded:
+			_ship_of(sim, "frigate").track.legs.assign([Leg.stay(star.id, 0.0, 0.0, Leg.FOREVER)])
+		var freighter := _ship_of(sim, "freighter")
+		freighter.track.legs.assign([Leg.stay(star.id, 0.5, 0.0, Leg.FOREVER)])
+		sim.advance(5.0, false)
+		_check(freighter.has_supplies == guarded, "raid happens only without a frigate")
+
+
+func _test_budget() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var eco := sim.economy
+	_check_near(eco.funds, eco.budget - eco.upkeep, "starting funds")
+	var before := eco.funds
+	eco.build(sim, "survey")
+	_check_near(eco.funds, before - 3.0, "building costs funds")
+	sim.advance(61.0, false)
+	_check(sim.ships.size() == 6 and eco.construction.is_empty(), "ship is completed")
+	var scout := _ship_of(sim, "survey")
+	var upkeep := eco.total_upkeep(sim)
+	eco.lay_up(sim, scout)
+	_check(scout.laid_up and eco.total_upkeep(sim) < upkeep, "laying up saves upkeep")
+	sim.order_ship(scout, 5)
+	_check(scout.orders.is_empty(), "laid-up ships take no orders")
+	eco.reactivate(sim, scout)
+	_check(not scout.laid_up, "ship returns to service")
+
+	# More ships than the budget can pay for.
+	for i in 20:
+		sim.ships.append(Ship.new(sim.ships.size(), "Extra %d" % i, "frigate"))
+	while sim.now < 366.0:
+		sim.advance(1.0, false)
+	_check(eco.shortfall > 0.0 and eco.funds == 0.0, "too much upkeep causes a shortfall")
+	_check(not eco.can_build("survey"), "no building during a shortfall")
+	var short := eco.shortfall
+	eco.ask_council(sim)
+	_check(eco.shortfall == 0.0 and is_equal_approx(eco.owed, short), "council advance is owed")
+	while sim.now < 731.0:
+		sim.advance(1.0, false)
+	_check(eco.budget >= Economy.MINIMUM_BUDGET, "there is always a minimum budget")
+
+
+# Home moves one step a year at most, and always shows where it is heading first.
+func _test_home_condition() -> void:
+	for era_name in Era.NAMES:
+		var sim := Simulation.new(5, era_name)
+		var last := sim.economy.condition
+		_check(last == Economy.Condition.STABLE, "home starts stable")
+		for year in 14:
+			while sim.now < (year + 1) * 365.0 - 30.0:
+				sim.advance(1.0, false)
+			var ahead := sim.economy.condition_ahead(sim.now)
+			sim.advance(31.0, false)
+			var condition := sim.economy.condition
+			_check(absi(condition - last) <= 1, "one step a year")
+			if condition < last:
+				_check(ahead < last, "a fall is shown a month in advance")
+			last = condition
+		_check(last == Economy.Condition.CRISIS, era_name + ": doing nothing ends in crisis")
+
+
+func _test_economy_repeats() -> void:
+	var results: Array[String] = []
+	for step: float in [1.0, 0.37]:
+		var sim := Simulation.new(99, "Late")
+		var star := _first_site(sim)
+		sim.order_ship(_ship_of(sim, "colony"), star.id)
+		sim.order_ship(_ship_of(sim, "freighter"), star.id)
+		while sim.now < 2000.0:
+			sim.advance(step, false)
+		var text := ""
+		for entry in sim.log_entries:
+			if entry.time <= 1999.0:
+				text += "%.3f %s\n" % [entry.time, entry.text]
+		results.append(text)
+	_check(results[0] == results[1], "same orders, same result at any frame rate")

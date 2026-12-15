@@ -30,6 +30,11 @@ func with_gates(p_from: int, p_to: int) -> Leg:
 	return self
 
 
+## Position in the system at a time during this leg.
+func f_at(t: float) -> float:
+	return f0 + (f1 - f0) * minf(1.0, (t - t0) / (t1 - t0 if t1 > t0 else 1.0))
+
+
 static func stay(p_star: int, f: float, p_t0: float, p_t1: float) -> Leg:
 	return cross(p_star, f, f, p_t0, p_t1, Kind.STAY)
 

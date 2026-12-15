@@ -1,0 +1,91 @@
+class_name Colony
+extends RefCounted
+## A settled world. It grows on its own; headquarters sees it as last reported.
+
+enum Stage { OUTPOST, SETTLEMENT, COLONY, CORE_WORLD }
+
+const STAGE_NAMES: Array[String] = ["Outpost", "Settlement", "Colony", "Core world"]
+## Population needed for each stage.
+const STAGE_POPULATION: Array[float] = [0.0, 2000.0, 100000.0, 1000000.0]
+const STARTING_POPULATION := 500.0
+
+
+## What the colony looked like on one day.
+class Snapshot:
+	var day: float
+	var stage: Stage
+	var population: float
+	## Days of supplies left.
+	var supplies: float
+	## Materials waiting for a freighter.
+	var stock: float
+	## Materials produced per year.
+	var output: float
+	## 0 is calm, 100 is revolt.
+	var unrest: float
+
+
+var star: StarSystem
+var body: SystemBody
+var name: String
+var founded_day: float
+## Days for news to reach headquarters.
+var news_delay: float
+
+var stage := Stage.OUTPOST
+var population := STARTING_POPULATION
+var supplies := 0.0
+var stock := 0.0
+var output := 0.0
+var unrest := 0.0
+## Headquarters has been warned about supplies since the last delivery.
+var supply_warning_sent := false
+var unrest_warning_sent := false
+
+var _history: Array[Snapshot] = []
+
+
+func _init(p_star: StarSystem, p_body: SystemBody, day: float, starting_supplies: float, p_news_delay: float) -> void:
+	star = p_star
+	body = p_body
+	name = star.claim if star.claim else body.name
+	founded_day = day
+	news_delay = p_news_delay
+	supplies = starting_supplies
+	record(day)
+
+
+## Colony stage or later: big enough to support its neighbors.
+func is_hub() -> bool:
+	return stage >= Stage.COLONY
+
+
+func record(day: float) -> void:
+	var entry := Snapshot.new()
+	entry.day = day
+	entry.stage = stage
+	entry.population = population
+	entry.supplies = supplies
+	entry.stock = stock
+	entry.output = output
+	entry.unrest = unrest
+	_history.append(entry)
+	if _history.size() > 200:
+		_history.pop_front()
+
+
+## Has headquarters heard that it exists?
+func is_known(now: float) -> bool:
+	return founded_day + news_delay <= now
+
+
+## The colony as headquarters last heard.
+func last_known(now: float) -> Snapshot:
+	return _as_of(now - news_delay)
+
+
+func _as_of(day: float) -> Snapshot:
+	for i in range(_history.size() - 1, 0, -1):
+		if _history[i].day <= day:
+			return _history[i]
+	return _history[0]

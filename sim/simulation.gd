@@ -71,6 +71,8 @@ var lanes: Array[PackedInt32Array] = []
 var hops: PackedInt64Array
 var ships: Array[Ship] = []
 var raiders: Array[Raider] = []
+## Null when only the movement rules are wanted.
+var economy: Economy
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -83,7 +85,7 @@ var _reports: Array[Report] = []
 var _known_cache := {}
 
 
-func _init(p_seed: int, era_name: String) -> void:
+func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 	seed_value = p_seed
 	era = Era.by_name(era_name)
 	stars = SectorGenerator.generate(seed_value)
@@ -93,11 +95,14 @@ func _init(p_seed: int, era_name: String) -> void:
 			if b != a and a.distance_to(b) <= era.jump_range:
 				near.append(b.id)
 		lanes.append(near)
-	hops = _count_hops(0)
+	hops = count_hops([0])
 	for i in STARTING_SHIPS.size():
 		ships.append(Ship.new(i, STARTING_SHIPS[i][0], STARTING_SHIPS[i][1]))
 	_place_raiders()
-	_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
+	if with_economy:
+		ships.append(Ship.new(ships.size(), "Juno", "freighter"))
+		economy = Economy.new(self)
+	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
 
@@ -123,18 +128,23 @@ func tick() -> bool:
 	_apply_ship_events(target)
 	for day in range(_last_detection_day + 1, int(target) + 1):
 		_detect_raiders(day)
+		if economy:
+			economy.run_day(self, day)
 		_last_detection_day = day
 	now = target
 	_known_cache.clear()
 	return _deliver_reports()
 
 
-## Sends a courier with orders for a ship to go to a star.
-func order_ship(ship: Ship, dest: int) -> void:
+## Sends a courier with orders for a ship to go to a star. A colony ship can be
+## told which body to settle. A freighter keeps supplying the colony it is sent to.
+func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
+	if ship.laid_up:
+		return
 	var delivered := now + report_delay(ship.track.state_at(now))
-	ship.orders.append(CourierOrder.new(now, delivered, dest))
+	ship.orders.append(CourierOrder.new(now, delivered, dest, body))
 	ship.ordered_star = dest
-	_log(now, "Courier dispatched: %s to proceed to %s. Delivery expected about Day %d."
+	add_log(now, "Courier dispatched: %s to proceed to %s. Delivery expected about Day %d."
 			% [ship.name, stars[dest].full_name(), roundi(delivered)], "cmd")
 
 
@@ -144,7 +154,8 @@ func last_known(ship: Ship) -> KnownPosition:
 	if _known_cache.has(ship.id):
 		return _known_cache[ship.id]
 	var known := KnownPosition.new()
-	var time := now
+	# Reports are checked in half-day steps back from now. Start at the right one.
+	var time := now - 0.5 * floorf((now - _latest_reported_time(ship.track)) / 0.5)
 	while time >= 0.0:
 		var state := ship.track.state_at(time)
 		if time + report_delay(state) <= now + 1e-6:
@@ -159,6 +170,27 @@ func last_known(ship: Ship) -> KnownPosition:
 	return known
 
 
+# Works back through the legs. Within a leg the reporting delay changes steadily,
+# so the moment whose report is arriving now can be calculated.
+func _latest_reported_time(track: Track) -> float:
+	for i in range(track.leg_index_at(now), -1, -1):
+		var leg := track.legs[i]
+		var end := now if i == track.legs.size() - 1 else minf(now, track.legs[i + 1].t0)
+		var first_report := leg.t0 + _leg_delay(leg, leg.t0)
+		var last_report := end + _leg_delay(leg, end)
+		if last_report <= now:
+			return end
+		if first_report <= now and last_report > first_report:
+			return lerpf(leg.t0, end, (now - first_report) / (last_report - first_report))
+	return 0.0
+
+
+func _leg_delay(leg: Leg, t: float) -> float:
+	if leg.kind == Leg.Kind.JUMP:
+		return courier_delay(leg.from_star, 1.0)
+	return courier_delay(leg.star, leg.f_at(t))
+
+
 ## Expected timing if a ship were ordered to dest now, or null if there is no route.
 func estimate(ship: Ship, dest: int) -> Estimate:
 	var state := last_known(ship).state
@@ -168,8 +200,8 @@ func estimate(ship: Ship, dest: int) -> Estimate:
 	var result := Estimate.new()
 	result.courier_days = roundi(report_delay(state))
 	result.jumps = route.size() - 1
-	result.out_days = (1.0 - state.next_f()) * era.cross_days if result.jumps else 0.0
-	result.in_days = era.cross_days if result.jumps else state.next_f() * era.cross_days
+	result.out_days = (1.0 - state.next_f()) * crossing_days(state.next_star()) if result.jumps else 0.0
+	result.in_days = crossing_days(dest) * (1.0 if result.jumps else state.next_f())
 	result.arrival_day = (now + result.courier_days + result.out_days
 			+ result.jumps * JUMP_DAYS + result.in_days)
 	result.report_days = roundi(courier_delay(dest, 0.0))
@@ -196,11 +228,16 @@ func find_route(from: int, to: int) -> PackedInt32Array:
 	return route
 
 
+## Days for a ship to cross between a star's jump limit and orbit.
+func crossing_days(star: int) -> float:
+	return era.cross_days * stars[star].crossing
+
+
 ## Days for a courier between headquarters and a point in a system.
 func courier_delay(star: int, f: float) -> float:
 	if star == 0:
 		return f * era.courier_days
-	return (1.0 - f) * era.courier_days + hops[star] * JUMP_DAYS + era.courier_days
+	return (1.0 - f) * era.courier_days * stars[star].crossing + hops[star] * JUMP_DAYS + era.courier_days
 
 
 func report_delay(state: TrackState) -> float:
@@ -217,12 +254,14 @@ func raider_reach(raider: Raider) -> float:
 
 # ---------- Setup ----------
 
-func _count_hops(from: int) -> PackedInt64Array:
+## Jumps from each star to the nearest of the given stars.
+func count_hops(from: Array[int]) -> PackedInt64Array:
 	var result := PackedInt64Array()
 	result.resize(stars.size())
 	result.fill(UNREACHABLE)
-	result[from] = 0
-	var queue: Array[int] = [from]
+	for star in from:
+		result[star] = 0
+	var queue := from.duplicate()
 	while not queue.is_empty():
 		var here: int = queue.pop_front()
 		for next in lanes[here]:
@@ -240,20 +279,46 @@ func _place_raiders() -> void:
 		var here: int = far[pick].id if not far.is_empty() else stars.back().id
 		var raider := Raider.new()
 		raider.name = raider_name
-		var t := 0.0
-		var gate := -1
-		while t < RAIDER_PLAN_DAYS:
-			var wait := 20.0 + rng.next() * 40.0
-			raider.track.legs.append(Leg.stay(here, 1.0, t, t + wait).with_gates(gate, gate))
-			t += wait
-			var options := Array(lanes[here]).filter(func(id: int) -> bool: return id != 0)
-			var dest: int = options[rng.index(options.size())] if not options.is_empty() else here
-			raider.track.legs.append(Leg.jump(here, dest, t, t + JUMP_DAYS))
-			t += JUMP_DAYS
-			gate = here
-			here = dest
-		raider.track.legs.append(Leg.stay(here, 1.0, t, Leg.FOREVER).with_gates(gate, gate))
+		_wander(raider, here, -1, 0.0, RAIDER_PLAN_DAYS, rng)
 		raiders.append(raider)
+
+
+# Adds legs that take a raider from system to system at random until a given day.
+func _wander(raider: Raider, here: int, gate: int, t: float, until: float, rng: SimRng) -> void:
+	while t < until:
+		var wait := 20.0 + rng.next() * 40.0
+		raider.track.legs.append(Leg.stay(here, 1.0, t, t + wait).with_gates(gate, gate))
+		t += wait
+		gate = here
+		here = _random_neighbor(here, rng)
+		raider.track.legs.append(Leg.jump(gate, here, t, t + JUMP_DAYS))
+		t += JUMP_DAYS
+	raider.track.legs.append(Leg.stay(here, 1.0, t, Leg.FOREVER).with_gates(gate, gate))
+
+
+func _random_neighbor(star: int, rng: SimRng) -> int:
+	var options := Array(lanes[star]).filter(func(id: int) -> bool: return id != 0)
+	return options[rng.index(options.size())] if not options.is_empty() else star
+
+
+## Keeps a raider wandering until a later day.
+func extend_raider(raider: Raider, until: float, rng: SimRng) -> void:
+	var last: Leg = raider.track.legs.pop_back()
+	_wander(raider, last.star, last.gate_to, last.t0, until, rng)
+
+
+## Sends a waiting raider to a star, or to any neighbor if dest is -1, after which
+## it goes back to wandering. Raiders never pass through Sol.
+func send_raider(raider: Raider, t: float, dest: int, rng: SimRng) -> void:
+	var here := raider.track.state_at(t).star
+	var route := PackedInt32Array([here, _random_neighbor(here, rng)]) if dest < 0 else find_route(here, dest)
+	if route.size() < 2 or route.has(0):
+		return
+	raider.track.legs.resize(raider.track.leg_index_at(t) + 1)
+	for i in range(1, route.size()):
+		raider.track.legs.append(Leg.jump(route[i - 1], route[i], t, t + JUMP_DAYS))
+		t += JUMP_DAYS
+	_wander(raider, route[-1], route[-2], t, t + RAIDER_PLAN_DAYS, rng)
 
 
 # ---------- What happens as time passes ----------
@@ -288,8 +353,11 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	order.applied = true
 	if not ship.alive:
 		return
-	_replan(ship, order.delivered, order.dest)
-	var report := _send_report(
+	ship.target_body = order.body
+	if ship.role == "freighter":
+		ship.route_star = order.dest if order.dest != 0 else -1
+	replan(ship, order.delivered, order.dest)
+	var report := send_report(
 			order.delivered + report_delay(ship.track.state_at(order.delivered)),
 			"%s acknowledges orders for %s (received Day %d)."
 			% [ship.name, stars[order.dest].full_name(), roundi(order.delivered)], "cmd", false)
@@ -297,8 +365,8 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	report.order = order
 
 
-# Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
-func _replan(ship: Ship, t: float, dest: int) -> void:
+## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
+func replan(ship: Ship, t: float, dest: int) -> void:
 	var legs := ship.track.legs
 	var current := ship.track.leg_index_at(t)
 	var state := ship.track.state_at(t)
@@ -316,7 +384,7 @@ func _replan(ship: Ship, t: float, dest: int) -> void:
 		legs.append(Leg.stay(star, f, t, Leg.FOREVER).with_gates(gate, gate))
 		return
 	if star != dest:
-		var out := (1.0 - f) * era.cross_days
+		var out := (1.0 - f) * crossing_days(star)
 		legs.append(Leg.cross(star, f, 1.0, t, t + out).with_gates(gate if f > 0.0 else route[1], route[1]))
 		t += out
 		f = 1.0
@@ -324,7 +392,7 @@ func _replan(ship: Ship, t: float, dest: int) -> void:
 			legs.append(Leg.jump(route[i - 1], route[i], t, t + JUMP_DAYS))
 			t += JUMP_DAYS
 		gate = route[-2]
-	var inbound := f * era.cross_days
+	var inbound := f * crossing_days(dest)
 	legs.append(Leg.cross(dest, f, 0.0, t, t + inbound).with_gates(gate, gate))
 	t += inbound
 	legs.append(Leg.stay(dest, 0.0, t, Leg.FOREVER))
@@ -336,11 +404,17 @@ func _arrive(ship: Ship) -> void:
 	var star := stars[ship.arrival_star]
 	var day := roundi(ship.arrival_time)
 	var heard := ship.arrival_time + courier_delay(star.id, 0.0)
+	if economy and ship.role == "freighter":
+		economy.freighter_arrived(self, ship, star.id, ship.arrival_time)
+		return
+	if economy and ship.role == "colony":
+		_settle(ship, star, heard)
+		return
 	match ship.role:
 		"survey":
 			star.surveyed = true
 			var found := "; found " + star.find if star.find else ""
-			var report := _send_report(heard,
+			var report := send_report(heard,
 					"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
 					% [ship.name, day, star.full_name(), star.planets, star.world, star.resources, found],
 					"rep", true)
@@ -350,17 +424,39 @@ func _arrive(ship: Ship) -> void:
 			if star.world != "none" and not star.outpost:
 				star.outpost = true
 				ship.alive = false
-				var report := _send_report(heard, "%s reports an outpost founded at %s on Day %d."
+				var report := send_report(heard, "%s reports an outpost founded at %s on Day %d."
 						% [ship.name, star.full_name(), day], "rep", true)
 				report.effect = Effect.OUTPOST_KNOWN
 				report.star = star.id
 				report.ship = ship
 			else:
-				_send_report(heard, "%s reports no suitable world at %s (dated Day %d). Awaiting orders."
+				send_report(heard, "%s reports no suitable world at %s (dated Day %d). Awaiting orders."
 						% [ship.name, star.full_name(), day], "rep", true)
 		_:
-			_send_report(heard, "%s on station at %s (dated Day %d)."
+			send_report(heard, "%s on station at %s (dated Day %d)."
 					% [ship.name, star.full_name(), day], "rep", true)
+
+
+func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
+	var day := roundi(ship.arrival_time)
+	var body := ship.target_body
+	if body == null and star.world != "none":
+		body = star.main_body
+	if star.outpost:
+		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
+				% [ship.name, star.full_name(), day], "rep", true)
+	elif body == null:
+		send_report(heard, ("%s reports no livable world at %s (dated Day %d). To found a mining outpost, "
+				+ "pick a planet or belt in the system view.") % [ship.name, star.full_name(), day], "rep", true)
+	else:
+		star.outpost = true
+		ship.alive = false
+		economy.found_colony(self, star, body, ship.arrival_time)
+		var report := send_report(heard, "%s founded an outpost at %s on Day %d. It has supplies until about Day %d."
+				% [ship.name, body.name, day, roundi(ship.arrival_time + economy.full_supplies())], "rep", true)
+		report.effect = Effect.OUTPOST_KNOWN
+		report.star = star.id
+		report.ship = ship
 
 
 # Once a day, each raider in a system with one of our ships or outposts is reported.
@@ -392,7 +488,7 @@ func _detect_raiders(day: int) -> void:
 			continue
 		raider.seen_star = star.id
 		raider.seen_day = day
-		var report := _send_report(day + delay,
+		var report := send_report(day + delay,
 				"CONTACT: unidentified armed ship, probable raider, at %s on Day %d%s."
 				% [star.full_name(), day, source], "hos", true)
 		report.effect = Effect.RAIDER_SIGHTED
@@ -403,7 +499,7 @@ func _detect_raiders(day: int) -> void:
 
 # ---------- Reports and the log ----------
 
-func _send_report(arrives: float, text: String, type: String, pauses: bool) -> Report:
+func send_report(arrives: float, text: String, type: String, pauses: bool) -> Report:
 	var report := Report.new()
 	report.arrives = arrives
 	report.text = text
@@ -433,12 +529,12 @@ func _deliver_reports() -> bool:
 				if not report.raider.is_known() or report.raider.known_day < report.day:
 					report.raider.known_star = report.star
 					report.raider.known_day = report.day
-		_log(report.arrives, report.text, report.type)
+		add_log(report.arrives, report.text, report.type)
 		important = important or report.pauses
 	return important
 
 
-func _log(time: float, text: String, type: String) -> void:
+func add_log(time: float, text: String, type: String) -> void:
 	var entry := LogEntry.new()
 	entry.time = time
 	entry.text = text

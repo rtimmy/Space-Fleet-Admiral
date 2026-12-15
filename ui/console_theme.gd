@@ -78,7 +78,7 @@ static func build() -> Theme:
 	var pressed := _box(Color("123049"), FRIENDLY, 4, 10, 5)
 	var focus := _box(Color.TRANSPARENT, FRIENDLY, 4, 10, 5)
 	focus.draw_center = false
-	for type: String in ["Button", "OptionButton"]:
+	for type: String in ["Button", "OptionButton", "MenuButton"]:
 		theme.set_stylebox("normal", type, normal)
 		theme.set_stylebox("hover", type, hover)
 		theme.set_stylebox("pressed", type, pressed)
@@ -112,6 +112,13 @@ static func build() -> Theme:
 	theme.set_stylebox("normal", "LineEdit", normal)
 	theme.set_stylebox("focus", "LineEdit", focus)
 	theme.set_color("font_color", "LineEdit", INK)
+	theme.set_stylebox("background", "ProgressBar", _box(Color("0c1c2c"), LINE, 3, 0, 0))
+	theme.set_stylebox("fill", "ProgressBar", _box(CHROME, CHROME, 3, 0, 0))
+	theme.set_stylebox("panel", "TooltipPanel", _box(Color("0c1c2c"), LINE, 4, 8, 5))
+	theme.set_color("font_color", "TooltipLabel", INK)
+	theme.set_stylebox("hover", "PopupMenu", _box(Color("123049"), Color("123049"), 3, 4, 2))
+	theme.set_color("font_color", "PopupMenu", INK)
+	theme.set_color("font_disabled_color", "PopupMenu", Color(INK, 0.4))
 	theme.set_stylebox("panel", "PopupMenu", _box(Color("0c1c2c"), LINE, 4, 6, 6))
 
 	theme.set_stylebox("panel", "PanelContainer", _box(PANEL, LINE, 0, 10, 10))

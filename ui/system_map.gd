@@ -281,7 +281,7 @@ func _lit_side(at: Vector2, radius: float, light: Vector3) -> PackedVector2Array
 func _draw_ships() -> void:
 	var docked := 0
 	for ship in sim.ships:
-		if ship.gone:
+		if ship.gone or ship.laid_up:
 			continue
 		var known := sim.last_known(ship)
 		var state := known.state

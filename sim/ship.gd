@@ -4,7 +4,7 @@ extends RefCounted
 
 var id: int
 var name: String
-## "survey", "frigate" or "colony".
+## "survey", "frigate", "freighter" or "colony".
 var role: String
 var track := Track.new()
 var orders: Array[CourierOrder] = []
@@ -13,6 +13,18 @@ var orders: Array[CourierOrder] = []
 var arrival_star := -1
 var arrival_time := 0.0
 var arrival_pending := false
+
+## Laid up at Sol: costs nothing and takes no orders.
+var laid_up := false
+## What a colony ship has been told to settle.
+var target_body: SystemBody
+## The colony a freighter supplies, or -1.
+var route_star := -1
+## Materials a freighter is bringing home, and where they came from.
+var cargo := 0.0
+var cargo_from := ""
+## A freighter carries supplies on the way out.
+var has_supplies := true
 
 ## False once a colony ship has become an outpost.
 var alive := true

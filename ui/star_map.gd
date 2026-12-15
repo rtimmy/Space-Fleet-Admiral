@@ -12,10 +12,14 @@ const CLICK_RADIUS := 16.0
 const OPEN_ZOOM := 60.0
 const OPEN_RADIUS := 60.0
 
-const LANE := Color(0.31, 0.89, 1.0, 0.10)
+const LANE := Color(0.31, 0.89, 1.0, 0.07)
+## Lanes between stars the fleet can hold without overstretching.
+const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
 const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
+## With more ships than this in orbit at Sol, only the selected one is named.
+const MAX_NAMED_AT_SOL := 5
 const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 
 ## Selected star id, or -1.
@@ -95,7 +99,8 @@ func _draw() -> void:
 	for a in sim.stars:
 		for b in sim.lanes[a.id]:
 			if b > a.id:
-				draw_line(star_position(a), star_position(sim.stars[b]), LANE, 1.0, true)
+				var in_reach := maxi(sim.economy.hub_jumps[a.id], sim.economy.hub_jumps[b]) <= Economy.REACH
+				draw_line(star_position(a), star_position(sim.stars[b]), LANE_IN_REACH if in_reach else LANE, 1.0, true)
 	for ship in sim.ships:
 		_draw_planned_route(ship)
 	_draw_order_preview()
@@ -103,9 +108,11 @@ func _draw() -> void:
 	for raider in sim.raiders:
 		if raider.is_known():
 			_draw_raider(raider)
-	for ship in sim.ships:
-		if not ship.gone:
-			_draw_ship(ship)
+	var ships := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
+	var crowded := ships.filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
+	for ship: Ship in ships:
+		var named := ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
+		_draw_ship(ship, named or ship.id == selected_ship)
 	if show_truth:
 		_draw_truth()
 
@@ -120,7 +127,10 @@ func _draw_grid() -> void:
 
 
 func _draw_planned_route(ship: Ship) -> void:
-	if ship.gone or ship.ordered_star < 0:
+	if ship.gone or ship.laid_up or ship.ordered_star < 0:
+		return
+	# Freighters run back and forth, so their routes show only when selected.
+	if ship.role == "freighter" and ship.id != selected_ship:
 		return
 	var state := sim.last_known(ship).state
 	if state.kind == Leg.Kind.STAY and state.star == ship.ordered_star:
@@ -135,7 +145,7 @@ func _draw_planned_route(ship: Ship) -> void:
 
 func _draw_order_preview() -> void:
 	var ship := sim.ships[selected_ship]
-	if selected_star < 0 or ship.gone:
+	if selected_star < 0 or ship.gone or ship.laid_up:
 		return
 	var route := sim.find_route(sim.last_known(ship).state.next_star(), selected_star)
 	for i in range(1, route.size()):
@@ -167,7 +177,10 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * (_zoom / 14.0))
 
 	if star.outpost_known:
-		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)), ConsoleTheme.FRIENDLY, false, 1.2, true)
+		var colony := sim.economy.colony_at(star.id)
+		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""
+		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)),
+				ConsoleTheme.STALE if trouble else ConsoleTheme.FRIENDLY, false, 1.2, true)
 	if star.survey_known and star.id != 0:
 		_circle(at, 12.0, Color(ConsoleTheme.SURVEYED, 0.7), 1.2)
 	if star.id == selected_star:
@@ -189,13 +202,19 @@ func _draw_raider(raider: Raider) -> void:
 	_label("RAIDER · %dd old" % age, at + Vector2(11, 18), Color("ff8080"), 11)
 
 
-func _draw_ship(ship: Ship) -> void:
+func _is_docked_at_sol(ship: Ship) -> bool:
+	var state := sim.last_known(ship).state
+	return state.star == 0 and state.f <= 0.0 and not state.is_jumping()
+
+
+func _draw_ship(ship: Ship, named: bool) -> void:
 	var known := sim.last_known(ship)
 	var age := roundi(sim.now - known.time)
 	var fade := maxf(0.45, 1.0 - age / 250.0)
 	var at := _flat(_ship_place(known.state, ship.id))
 	_draw_ship_marker(ship, at, fade)
-	_label(ship.name + (" · %dd old" % age if age else ""), at + Vector2(11, 12), Color("9feeff"), 11)
+	if named:
+		_label(ship.name + (" · %dd old" % age if age else ""), at + Vector2(11, 12), Color("9feeff"), 11)
 
 
 func _draw_truth() -> void:

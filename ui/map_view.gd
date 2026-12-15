@@ -6,6 +6,8 @@ extends Control
 const DRAG_THRESHOLD := 5.0
 const WHEEL_STEP := 1.13
 
+const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C"}
+
 var sim: Simulation:
 	set(value):
 		sim = value
@@ -170,7 +172,7 @@ func _draw_ring(center: Vector3, radius: float, color: Color, dashed: bool, widt
 func _draw_ship_marker(ship: Ship, at: Vector2, fade: float) -> void:
 	draw_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, 0.12 * fade), true, -1.0, true)
 	_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, fade), 2.2 if ship.id == selected_ship else 1.4)
-	var letter := ship.role[0].to_upper()
+	var letter: String = SHIP_LETTERS[ship.role]
 	_text(letter, at + Vector2(-_text_width(letter, 10) / 2.0, 4), Color(ConsoleTheme.FRIENDLY, fade), 10)
 
 

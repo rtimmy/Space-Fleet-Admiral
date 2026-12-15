@@ -22,6 +22,9 @@ var _listed: Array[SystemBody] = []
 @onready var _name: Label = %SystemName
 @onready var _claim: Label = %ClaimNote
 @onready var _facts: GridContainer = %Facts
+@onready var _colony_box: Control = %ColonyBox
+@onready var _colony_name: Label = %ColonyName
+@onready var _colony_facts: GridContainer = %ColonyFacts
 @onready var _open: Button = %OpenSystem
 @onready var _worlds: VBoxContainer = %Worlds
 @onready var _body_box: Control = %BodyBox
@@ -59,12 +62,50 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		facts.append(["Resources", star.resources])
 		if star.find:
 			facts.append(["Found", star.find])
-	facts.append(["Status", _status(star)])
+	var colony := sim.economy.colony_at(star.id)
+	if colony and not colony.is_known(sim.now):
+		colony = null
+	if colony == null:
+		facts.append(["Status", _status(star)])
+	if star.id != 0:
+		facts.append(["Reach", _reach(sim, star)])
 	_fill(_facts, facts, "Dim", "Value", false)
+	_show_colony(sim, colony)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
-	_show_order_form(sim, star, ship)
+	_show_order_form(sim, star, ship, body)
+
+
+func _show_colony(sim: Simulation, colony: Colony) -> void:
+	_colony_box.visible = colony != null
+	if colony == null:
+		return
+	var known := colony.last_known(sim.now)
+	_colony_name.text = colony.name
+	var facts: Array[Array] = [
+		["Stage", Colony.STAGE_NAMES[known.stage]],
+		["People", ColonyCard.people(known.population)],
+	]
+	if known.stage < Colony.Stage.COLONY:
+		var ends := roundi(known.day + known.supplies)
+		facts.append(["Supplies", "Until about Day %d" % ends if known.supplies > 0.0 else "None"])
+	else:
+		facts.append(["Supplies", "Supports itself"])
+	facts.append(["Yields", "%.1f a year" % known.output])
+	facts.append(["Waiting", "%.1f to ship home" % known.stock])
+	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
+	facts.append(["News", "%d days old" % roundi(sim.now - known.day)])
+	_fill(_colony_facts, facts, "Dim", "Value", false)
+
+
+static func _reach(sim: Simulation, star: StarSystem) -> String:
+	var jumps := sim.economy.hub_jumps[star.id]
+	if jumps >= Simulation.UNREACHABLE:
+		return "No route"
+	if jumps == 0:
+		return "A hub for nearby worlds"
+	return "%s, %s from a hub" % ["In reach" if jumps <= Economy.REACH else "Out of reach", _jumps(jumps)]
 
 
 # One button per planet or belt. Only rebuilt when the list changes, so a refresh
@@ -130,12 +171,17 @@ static func _short_number(value: float) -> String:
 	return "%.1f" % value if value >= 1.0 else "%.2f" % value
 
 
-func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
-	var plan: Simulation.Estimate = null if ship.gone else sim.estimate(ship, star.id)
+func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
+	var plan: Simulation.Estimate = null if ship.gone or ship.laid_up else sim.estimate(ship, star.id)
 	_estimate_box.visible = plan != null
 	_send.visible = not ship.gone
 	_send.disabled = plan == null
 	_send.text = "Send %s to %s" % [ship.name, star.short_name()]
+	if ship.role == "colony" and body != null and star.id != 0:
+		_send.text = "Settle %s" % body.name
+	if ship.laid_up:
+		_order_note.text = "%s is laid up. Return it to service to give orders." % ship.name
+		return
 	if ship.gone:
 		_order_note.text = "Select a ship in the fleet list to give orders."
 		return
@@ -143,6 +189,10 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_order_note.text = "No jump route from this ship's last known position."
 		return
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
+	if ship.role == "freighter" and star.id != 0:
+		_order_note.text = "%s will carry supplies out and materials home until told otherwise." % ship.name
+	elif ship.role == "colony" and body == null and star.id != 0:
+		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
@@ -157,8 +207,6 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 static func _status(star: StarSystem) -> String:
 	if star.id == 0:
 		return "Headquarters"
-	if star.outpost_known:
-		return "Outpost"
 	return "Surveyed" if star.survey_known else "Unsurveyed"
 
 

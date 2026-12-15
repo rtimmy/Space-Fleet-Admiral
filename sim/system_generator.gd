@@ -38,6 +38,8 @@ static func fill(star: StarSystem, sector_seed: int) -> void:
 	star.mass = traits[1]
 	star.habitable_au = sqrt(traits[0])
 	star.jump_limit_au = traits[2]
+	# Small stars let ships jump in close. Big ones are no slower than Sol.
+	star.crossing = minf(1.0, star.jump_limit_au / STAR_TRAITS["G"][2])
 	var rng := SimRng.new(sector_seed * 1009 + star.id * 31 + 77)
 	if star.id == 0:
 		_add_sol(star, rng)

@@ -16,6 +16,7 @@ var _selected_body: SystemBody
 var _shown_revision := -1
 var _since_refresh := 0.0
 var _cards: Array[ShipCard] = []
+var _colony_cards: Array[ColonyCard] = []
 var _speed_buttons: Array[Button] = []
 
 @onready var _clock: Label = %Clock
@@ -24,6 +25,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
+@onready var _home: HomePanel = %HomePanel
 @onready var _log: RichTextLabel = %Log
 
 
@@ -53,6 +55,10 @@ func _ready() -> void:
 	_system.body_picked.connect(select_body)
 	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
+	_home.build_requested.connect(build_ship)
+	_home.council_asked.connect(ask_council)
+	%FleetTab.pressed.connect(show_colonies.bind(false))
+	%ColoniesTab.pressed.connect(show_colonies.bind(true))
 	new_sector()
 
 
@@ -79,14 +85,13 @@ func new_sector() -> void:
 	_seed.apply()
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected))
 	_maps.show_sim(sim)
-	for card in _cards:
-		card.queue_free()
+	for list: Control in [%Ships, %Colonies]:
+		for card in list.get_children():
+			list.remove_child(card)
+			card.queue_free()
 	_cards.clear()
-	for ship in sim.ships:
-		var card := ShipCard.new()
-		card.picked.connect(select_ship.bind(ship.id))
-		%Ships.add_child(card)
-		_cards.append(card)
+	_colony_cards.clear()
+	show_colonies(false)
 	_selected_ship = 0
 	_selected_star = -1
 	_shown_revision = -1
@@ -118,16 +123,47 @@ func select_body(body: SystemBody) -> void:
 
 
 func send_order() -> void:
-	sim.order_ship(sim.ships[_selected_ship], _selected_star)
+	var ship := sim.ships[_selected_ship]
+	sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
 	refresh()
+
+
+func build_ship(role: String) -> void:
+	sim.economy.build(sim, role)
+	refresh()
+
+
+func ask_council() -> void:
+	sim.economy.ask_council(sim)
+	refresh()
+
+
+func toggle_service(ship: Ship) -> void:
+	if ship.laid_up:
+		sim.economy.reactivate(sim, ship)
+	else:
+		sim.economy.lay_up(sim, ship)
+	refresh()
+
+
+## Switches the left-hand list between the fleet and the colonies.
+func show_colonies(on: bool) -> void:
+	%FleetTab.set_pressed_no_signal(not on)
+	%ColoniesTab.set_pressed_no_signal(on)
+	%Ships.visible = not on
+	%Colonies.visible = on
+
+
+func open_colony(colony: Colony) -> void:
+	_maps.leave_system()
+	select_star(colony.star.id)
 
 
 func refresh() -> void:
 	_since_refresh = 0.0
 	_update_clock()
-	for i in _cards.size():
-		_cards[i].show_ship(sim, sim.ships[i])
-		_cards[i].selected = i == _selected_ship
+	_home.show_home(sim)
+	_show_lists()
 	_maps.select(_selected_star, _selected_ship, _selected_body)
 	_maps.refresh()
 	_system.show_system(sim, _selected_star, sim.ships[_selected_ship], _maps.in_system, _selected_body)
@@ -135,6 +171,37 @@ func refresh() -> void:
 		_shown_revision = sim.revision
 		_log.text = "\n".join(sim.log_entries.map(_format_entry))
 		_log.scroll_to_line(0)
+
+
+# Ships and colonies are only ever added, so cards line up with the simulation's lists.
+func _show_lists() -> void:
+	while _cards.size() < sim.ships.size():
+		var ship := sim.ships[_cards.size()]
+		var card := ShipCard.new()
+		card.picked.connect(select_ship.bind(ship.id))
+		card.service_toggled.connect(toggle_service.bind(ship))
+		%Ships.add_child(card)
+		_cards.append(card)
+	while _colony_cards.size() < sim.economy.colonies.size():
+		var card := ColonyCard.new()
+		card.picked.connect(open_colony.bind(sim.economy.colonies[_colony_cards.size()]))
+		%Colonies.add_child(card)
+		_colony_cards.append(card)
+	var fleet := 0
+	for i in _cards.size():
+		_cards[i].selected = i == _selected_ship
+		_cards[i].show_ship(sim, sim.ships[i])
+		fleet += int(not sim.ships[i].gone)
+	var known := 0
+	for i in _colony_cards.size():
+		var colony := sim.economy.colonies[i]
+		_colony_cards[i].visible = colony.is_known(sim.now)
+		if _colony_cards[i].visible:
+			_colony_cards[i].selected = colony.star.id == _selected_star
+			_colony_cards[i].show_colony(sim, colony)
+			known += 1
+	%FleetTab.text = "Fleet (%d)" % fleet
+	%ColoniesTab.text = "Colonies (%d)" % known
 
 
 func _update_clock() -> void:
