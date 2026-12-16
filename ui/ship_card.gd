@@ -6,9 +6,12 @@ extends RosterCard
 signal service_toggled
 ## A frigate was chosen to escort this freighter, or null for none.
 signal escort_picked(frigate: Ship)
+## Start or stop exploring without orders.
+signal explore_toggled
 
 var _service := Button.new()
 var _escort := OptionButton.new()
+var _explore := Button.new()
 # The frigates listed, after "No escort".
 var _frigates: Array[Ship] = []
 var _listed := ""
@@ -22,6 +25,8 @@ func _init() -> void:
 	_escort.item_selected.connect(func(index: int) -> void:
 		escort_picked.emit(_frigates[index - 1] if index else null))
 	_rows.add_child(_escort)
+	_explore.pressed.connect(explore_toggled.emit)
+	_rows.add_child(_explore)
 	_rows.add_child(_service)
 
 
@@ -34,6 +39,10 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	modulate.a = 0.6 if ship.laid_up and not selected else 1.0
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
+	_explore.visible = selected and ship.role == "survey" and not ship.laid_up
+	_explore.text = "Stop exploring" if ship.ordered_exploring else "Auto-explore"
+	_explore.tooltip_text = ("It finishes its current survey, then waits there for orders." if ship.ordered_exploring
+			else "The captain surveys one system after another, nearest first, and comes home when none are left.")
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
@@ -45,6 +54,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	var notes: Array[String] = []
 	if ship.ordered_duty:
 		notes.append(_describe_duty(sim, ship))
+	elif ship.ordered_exploring:
+		notes.append("Exploring on its own")
 	elif ship.role == "freighter":
 		notes.append("No route")
 	if ship.unconfirmed_orders() > 0:

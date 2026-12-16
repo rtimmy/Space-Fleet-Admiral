@@ -22,6 +22,9 @@ var target_body: SystemBody
 var duty: Duty
 ## The supply route headquarters last ordered, or null.
 var ordered_duty: Duty
+## A survey ship that picks its own targets, and whether headquarters has told it to.
+var exploring := false
+var ordered_exploring := false
 ## Materials a freighter is carrying, and where they came from.
 var cargo := 0.0
 var cargo_from := ""

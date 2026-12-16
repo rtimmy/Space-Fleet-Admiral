@@ -148,6 +148,11 @@ func set_escort(frigate: Ship, freighter: Ship) -> void:
 	refresh()
 
 
+func toggle_exploring(ship: Ship) -> void:
+	sim.set_exploring(ship, not ship.ordered_exploring)
+	refresh()
+
+
 func toggle_service(ship: Ship) -> void:
 	if ship.laid_up:
 		sim.economy.reactivate(sim, ship)
@@ -195,6 +200,7 @@ func _show_lists() -> void:
 		card.picked.connect(select_ship.bind(ship.id))
 		card.service_toggled.connect(toggle_service.bind(ship))
 		card.escort_picked.connect(set_escort.bind(ship))
+		card.explore_toggled.connect(toggle_exploring.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():

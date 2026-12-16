@@ -265,6 +265,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
 	if ship.role == "colony" and body == null and star.id != 0:
 		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
+	if ship.ordered_exploring:
+		_order_note.text = "%s is exploring on its own. Sending it here ends that." % ship.name
 	if ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]

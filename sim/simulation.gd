@@ -44,6 +44,9 @@ class Report:
 	var order: CourierOrder
 	var raider: Raider
 	var day := 0
+	## Where a ship that was told to explore says it will be next, or -1.
+	var next_star := -1
+	var stopped_exploring := false
 
 
 ## Latest position headquarters has heard for a ship.
@@ -152,6 +155,7 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
 
 func send_move(ship: Ship, dest: int, body: SystemBody = null) -> void:
 	ship.ordered_star = dest
+	ship.ordered_exploring = false
 	_send_order(ship, CourierOrder.new(now, _delivery_time(ship), dest, body),
 			"%s to proceed to %s" % [ship.name, stars[dest].full_name()])
 
@@ -164,6 +168,19 @@ func send_duty(ship: Ship, duty: Duty, what: String) -> void:
 	ship.ordered_star = -1
 	ship.ordered_duty = duty
 	_send_order(ship, order, what)
+
+
+## Tells a survey ship to choose its own targets from now on, or to hold once it has
+## surveyed the next one.
+func set_exploring(ship: Ship, on: bool) -> void:
+	if ship.role != "survey" or ship.laid_up or ship.ordered_exploring == on:
+		return
+	var order := CourierOrder.new(now, _delivery_time(ship), -1)
+	order.is_explore = true
+	order.explore = on
+	ship.ordered_exploring = on
+	_send_order(ship, order, "%s to explore on its own" % ship.name if on
+			else "%s to stop exploring and hold at its next stop" % ship.name)
 
 
 func _delivery_time(ship: Ship) -> float:
@@ -390,18 +407,67 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		order.acknowledged = true
 		return
 	var what := "new orders"
-	if order.is_duty:
+	var heading := ""
+	if order.is_explore:
+		ship.exploring = order.explore
+		if ship.exploring:
+			heading = _explore_next(ship, order.delivered)
+	elif order.is_duty:
 		freight.duty_received(self, ship, order.duty, order.delivered)
 	else:
 		ship.duty = null
+		ship.exploring = false
 		ship.target_body = order.body
 		replan(ship, order.delivered, order.dest)
 		what = "orders for " + stars[order.dest].full_name()
-	var report := send_report(
-			order.delivered + report_delay(ship.track.state_at(order.delivered)),
-			"%s acknowledges %s (received Day %d)." % [ship.name, what, roundi(order.delivered)], "cmd", false)
+	var heard := order.delivered + report_delay(ship.track.state_at(order.delivered))
+	var report := send_report(heard, "%s acknowledges %s (received Day %d).%s"
+			% [ship.name, what, roundi(order.delivered), heading], "cmd", false)
 	report.effect = Effect.ORDER_ACKNOWLEDGED
 	report.order = order
+	if order.is_explore:
+		_add_plan(report, ship)
+
+
+# Sends an exploring ship to the unsurveyed system that is quickest to reach, leaning
+# toward those near Sol, and says where it is going. Ships don't pick the same one.
+# With nothing left to survey it goes home.
+func _explore_next(ship: Ship, t: float) -> String:
+	if ship.arrival_pending and not stars[ship.arrival_star].surveyed and ship.arrival_star != 0:
+		return " Heading for %s." % stars[ship.arrival_star].full_name()
+	var state := ship.track.state_at(t)
+	var here := state.next_star()
+	var jumps := count_hops([here])
+	var best := -1
+	var best_days := INF
+	for star in stars:
+		if star.id == 0 or star.surveyed or jumps[star.id] == UNREACHABLE or _is_being_surveyed(star.id, ship):
+			continue
+		var days := jumps[star.id] * JUMP_DAYS + crossing_days(star.id)
+		if star.id == here:
+			days = state.next_f() * crossing_days(here)
+		days += hops[star.id] * JUMP_DAYS * 2.0
+		if days < best_days:
+			best_days = days
+			best = star.id
+	if best < 0:
+		ship.exploring = false
+		replan(ship, t, 0)
+		return " Nothing is left to survey, so it is returning to Sol."
+	replan(ship, t, best)
+	return " Heading for %s." % stars[best].full_name()
+
+
+func _is_being_surveyed(star_id: int, by_other_than: Ship) -> bool:
+	return ships.any(func(s: Ship) -> bool:
+		return s != by_other_than and s.role == "survey" and s.arrival_pending and s.arrival_star == star_id)
+
+
+# Headquarters learns from a report where an exploring ship is going, so the map can show it.
+func _add_plan(report: Report, ship: Ship) -> void:
+	report.ship = ship
+	report.next_star = ship.arrival_star if ship.arrival_pending else ship.track.legs.back().star
+	report.stopped_exploring = not ship.exploring
 
 
 ## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
@@ -452,6 +518,9 @@ func _arrive(ship: Ship) -> void:
 	if economy and ship.role == "colony":
 		_settle(ship, star, heard)
 		return
+	if economy and ship.role == "survey" and star.id == 0:
+		send_report(heard, "%s is back at Sol (dated Day %d)." % [ship.name, day], "rep", true)
+		return
 	match ship.role:
 		"survey":
 			star.surveyed = true
@@ -462,6 +531,12 @@ func _arrive(ship: Ship) -> void:
 					"rep", true)
 			report.effect = Effect.SURVEY_KNOWN
 			report.star = star.id
+			if ship.exploring:
+				report.text += _explore_next(ship, ship.arrival_time)
+				# Only news worth acting on stops the clock.
+				report.pauses = (star.world == "good" or star.resources == "exotic" or star.find != ""
+						or not ship.exploring)
+			_add_plan(report, ship)
 		"colony":
 			if star.world != "none" and not star.outpost:
 				star.outpost = true
@@ -571,6 +646,12 @@ func _deliver_reports() -> bool:
 				if not report.raider.is_known() or report.raider.known_day < report.day:
 					report.raider.known_star = report.star
 					report.raider.known_day = report.day
+		# News from before the latest order says nothing about how the ship is following it.
+		if (report.next_star >= 0 and report.ship.orders.back().is_explore
+				and report.ship.orders.back().acknowledged):
+			report.ship.ordered_star = report.next_star
+			if report.stopped_exploring:
+				report.ship.ordered_exploring = false
 		add_log(report.arrives, report.text, report.type)
 		important = important or report.pauses
 	return important

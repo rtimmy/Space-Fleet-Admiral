@@ -209,7 +209,8 @@ func build(sim: Simulation, role: String) -> void:
 ## Ships can be laid up only at home, where the order takes effect at once.
 func can_lay_up(sim: Simulation, ship: Ship) -> bool:
 	var state := ship.track.state_at(sim.now)
-	return (ship.alive and not ship.laid_up and ship.ordered_duty == null and state.kind == Leg.Kind.STAY
+	return (ship.alive and not ship.laid_up and ship.ordered_duty == null and not ship.ordered_exploring
+			and state.kind == Leg.Kind.STAY
 			and state.star == 0 and state.f == 0.0 and ship.unconfirmed_orders() == 0)
 
 

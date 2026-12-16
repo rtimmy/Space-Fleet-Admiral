@@ -29,6 +29,8 @@ func _initialize() -> void:
 	_test_convoys()
 	_test_ambush_between_jumps()
 	_test_wealth_attracts_raiders()
+	_test_auto_explore()
+	_test_stop_exploring()
 	_test_budget()
 	_test_home_condition()
 	_test_economy_repeats()
@@ -617,3 +619,64 @@ func _test_wealth_attracts_raiders() -> void:
 	_check(names.size() == last, "each clan has its own name")
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("Word of rich")),
 			"headquarters hears about it")
+
+
+# Two explorers chart every system without visiting one twice, then come home.
+func _test_auto_explore() -> void:
+	for era_name in Era.NAMES:
+		var sim := Simulation.new(42, era_name)
+		var scouts := sim.ships.filter(func(s: Ship) -> bool: return s.role == "survey")
+		for ship: Ship in scouts:
+			sim.set_exploring(ship, true)
+		sim.set_exploring(_ship_of(sim, "frigate"), true)
+		_check(not _ship_of(sim, "frigate").ordered_exploring, "only survey ships explore")
+		sim.advance(1.0, false)
+		_check(scouts[0].ordered_star > 0 and scouts[0].ordered_star != scouts[1].ordered_star,
+				"headquarters hears two different targets")
+		_check(not sim.economy.can_lay_up(sim, scouts[0]), "an exploring ship can't be laid up")
+		while scouts.any(func(s: Ship) -> bool: return s.ordered_exploring) and sim.now < 60000.0:
+			sim.advance(50.0, false)
+		var visits := {}
+		for ship: Ship in scouts:
+			for leg in ship.track.legs:
+				if leg.kind == Leg.Kind.STAY and leg.f0 == 0.0 and leg.star != 0:
+					visits[leg.star] = visits.get(leg.star, 0) + 1
+		for star in sim.stars:
+			if star.id != 0 and sim.hops[star.id] < Simulation.UNREACHABLE:
+				_check(star.survey_known, "%s: %s is surveyed" % [era_name, star.name])
+				_check(visits.get(star.id, 0) == 1, "%s: %s is visited once" % [era_name, star.name])
+		sim.advance(2000.0, false)
+		for ship: Ship in scouts:
+			var state := ship.track.state_at(sim.now)
+			_check(state.star == 0 and state.f == 0.0 and not ship.exploring, "explorers come home at the end")
+			_check(sim.economy.can_lay_up(sim, ship), "and can then be laid up")
+
+
+func _test_stop_exploring() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var ship := _ship_of(sim, "survey")
+	sim.set_exploring(ship, true)
+	sim.advance(400.0, false)
+	sim.set_exploring(ship, false)
+	sim.advance(1500.0, false)
+	var state := ship.track.state_at(sim.now)
+	_check(state.kind == Leg.Kind.STAY and state.star != 0 and sim.stars[state.star].survey_known,
+			"a stopped explorer holds at the system it surveyed last")
+	_check(ship.ordered_star == state.star, "and headquarters knows where")
+
+	# Changing one's mind twice while the news is still in transit.
+	sim.set_exploring(ship, true)
+	sim.advance(200.0, false)
+	sim.set_exploring(ship, false)
+	sim.advance(40.0, false)
+	sim.set_exploring(ship, true)
+	sim.advance(400.0, false)
+	_check(ship.ordered_exploring and ship.exploring, "old news doesn't cancel a new order")
+
+	# An ordinary order also ends exploring.
+	sim.order_ship(ship, 0)
+	_check(not ship.ordered_exploring and ship.ordered_star == 0, "a direct order replaces exploring")
+	sim.advance(1500.0, false)
+	state = ship.track.state_at(sim.now)
+	_check(not ship.exploring and state.star == 0, "the ship obeys it")
+	_check(ship.ordered_star == 0, "late reports don't change the order")
