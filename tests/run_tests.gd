@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_feeder_route()
 	_test_convoys()
 	_test_ambush_between_jumps()
+	_test_wealth_attracts_raiders()
 	_test_budget()
 	_test_home_condition()
 	_test_economy_repeats()
@@ -587,3 +588,32 @@ func _test_ambush_between_jumps() -> void:
 			raider.track.legs.assign([Leg.stay(route[1], 1.0, 0.0, Leg.FOREVER)])
 			sim.advance(1.0, false)
 		_check(ship.has_supplies == escorted, "an ambush between jumps only works on a lone freighter")
+
+
+# Poor sectors keep the raiders they start with; rich ones draw one more a year.
+func _test_wealth_attracts_raiders() -> void:
+	var poor := Simulation.new(42, "Middle")
+	poor.advance(3000.0, false)
+	_check(poor.raiders.size() == Simulation.STARTING_RAIDERS, "no colonies, no more raiders")
+
+	var sim := Simulation.new(42, "Middle")
+	for star in sim.stars:
+		if star.id != 0 and star.world != "none" and sim.economy.colonies.size() < 10:
+			star.outpost = true
+			star.outpost_known = true
+			sim.economy.found_colony(sim, star, star.main_body, 0.0)
+			sim.economy.colonies.back().population = 2e6
+	var last := sim.raiders.size()
+	for year in 8:
+		sim.advance(365.0, false)
+		_check(sim.raiders.size() - last in [0, 1], "at most one new clan a year")
+		last = sim.raiders.size()
+	_check(last == Economy.MAX_RAIDERS, "wealth draws raiders up to the limit: %d" % last)
+	var names := {}
+	for raider in sim.raiders:
+		names[raider.name] = true
+		var state := raider.track.state_at(sim.now)
+		_check(state.is_jumping() or state.star != 0, "raiders stay away from Sol")
+	_check(names.size() == last, "each clan has its own name")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("Word of rich")),
+			"headquarters hears about it")

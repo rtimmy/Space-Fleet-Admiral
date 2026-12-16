@@ -60,6 +60,9 @@ const GROWTH_PER_YEAR := 0.75
 ## Jumps from a hub (home or a Colony-stage world) before a holding is overstretched.
 const REACH := 3
 const RAID_CHANCE := 0.12
+## Another raider clan turns up for every so many materials the colonies produce a year.
+const OUTPUT_PER_RAIDER := 12.0
+const MAX_RAIDERS := 6
 
 
 class Construction:
@@ -257,6 +260,8 @@ func run_day(sim: Simulation, day: int) -> void:
 		_direct_raiders(sim, day)
 	if day % YEAR == 0:
 		_start_year(sim, day)
+	elif day % YEAR == floori(YEAR / 2.0):
+		_attract_raiders(sim, day)
 
 
 func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
@@ -406,6 +411,23 @@ func _update_hubs(sim: Simulation) -> void:
 
 
 # ---------- Raiders ----------
+
+## How many raider clans the colonies' wealth attracts.
+func raiders_attracted() -> int:
+	var output := 0.0
+	for colony in colonies:
+		output += colony.output
+	return mini(MAX_RAIDERS, Simulation.STARTING_RAIDERS + floori(output / OUTPUT_PER_RAIDER))
+
+
+# Halfway through each year, at most one new clan arrives. None ever leave.
+func _attract_raiders(sim: Simulation, day: int) -> void:
+	if sim.raiders.size() >= raiders_attracted():
+		return
+	sim.add_raider(day, _rng)
+	sim.send_report(day, "Word of rich colonies is spreading. Another raider clan is active in the sector; "
+			+ "unguarded worlds and lone freighters are at greater risk.", "hos", true)
+
 
 # The system a ship is in, or jumped through since yesterday, or -1.
 func _system_of(ship: Ship, day: float) -> int:

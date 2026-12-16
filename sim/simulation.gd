@@ -13,6 +13,7 @@ const TICK_DAYS := 1.0 / 16.0
 const UNREACHABLE := 1 << 30
 const REPEAT_CONTACT_DAYS := 45
 const RAIDER_PLAN_DAYS := 4000.0
+const STARTING_RAIDERS := 2
 const MAX_LOG := 200
 
 const STARTING_SHIPS: Array[Array] = [
@@ -299,14 +300,19 @@ func count_hops(from: Array[int]) -> PackedInt64Array:
 
 func _place_raiders() -> void:
 	var rng := SimRng.new(seed_value * 7 + 1)
-	var far := stars.filter(func(s: StarSystem) -> bool: return hops[s.id] >= 3)
-	for raider_name: String in ["Raider clan contact A", "Raider clan contact B"]:
-		var pick := rng.index(far.size())
-		var here: int = far[pick].id if not far.is_empty() else stars.back().id
-		var raider := Raider.new()
-		raider.name = raider_name
-		_wander(raider, here, -1, 0.0, RAIDER_PLAN_DAYS, rng)
-		raiders.append(raider)
+	for i in STARTING_RAIDERS:
+		add_raider(0.0, rng)
+
+
+## Adds a raider clan at a random system well away from Sol, without a colony.
+func add_raider(t: float, rng: SimRng) -> void:
+	var far := stars.filter(func(s: StarSystem) -> bool: return hops[s.id] >= 3 and not s.outpost)
+	var pick := rng.index(far.size())
+	var here: int = far[pick].id if not far.is_empty() else stars.back().id
+	var raider := Raider.new()
+	raider.name = "Raider clan contact " + char(65 + raiders.size())
+	_wander(raider, here, -1, t, t + RAIDER_PLAN_DAYS, rng)
+	raiders.append(raider)
 
 
 # Adds legs that take a raider from system to system at random until a given day.

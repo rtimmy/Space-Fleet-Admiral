@@ -40,10 +40,10 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	for entry in sim.log_entries:
 		if entry.text.begins_with("RAID"):
 			raids += 1
-	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raids %d short %d  (%d ms)" % [
+	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
 			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
 			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),
-			raids, shortfalls, Time.get_ticks_msec() - started])
+			sim.raiders.size(), raids, shortfalls, Time.get_ticks_msec() - started])
 
 
 func _command(sim: Simulation, style: String) -> void:
