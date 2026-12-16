@@ -9,8 +9,8 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	_kind.text = Colony.STAGE_NAMES[known.stage].to_lower()
 	_status.text = "%s people · yields %.1f a year" % [people(known.population), known.output]
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
-	_note.text = trouble(sim, colony)
-	_note.visible = _note.text != ""
+	var problem := trouble(sim, colony)
+	_note.text = guard(sim, colony.star.id) + ("\n" + problem if problem else "")
 
 
 ## What is wrong at a colony, as far as headquarters knows, or "".
@@ -18,7 +18,7 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	var known := colony.last_known(sim.now)
 	if known.stage < Colony.Stage.COLONY:
 		if known.supplies <= 0.0:
-			return "Out of supplies. Needs a freighter."
+			return "Out of supplies."
 		if known.supplies < sim.economy.full_supplies() * 0.25:
 			return "Supplies are running low."
 	if known.unrest >= 25.0:
@@ -26,6 +26,27 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	if sim.economy.is_overstretched(colony):
 		return "Out of reach: costly to hold."
 	return ""
+
+
+## Which frigates are protecting a system, as far as headquarters knows.
+static func guard(sim: Simulation, star_id: int) -> String:
+	var here: Array[String] = []
+	var coming: Array[String] = []
+	for ship in sim.ships:
+		if ship.role != "frigate" or ship.laid_up:
+			continue
+		var state := sim.last_known(ship).state
+		if ship.ordered_star >= 0 and ship.ordered_star != star_id:
+			continue
+		if not state.is_jumping() and state.star == star_id:
+			here.append(ship.name)
+		elif ship.ordered_star == star_id:
+			coming.append(ship.name)
+	if not here.is_empty():
+		return "Guarded by " + ", ".join(here)
+	if not coming.is_empty():
+		return "%s on the way to guard it" % ", ".join(coming)
+	return "No frigate on guard"
 
 
 static func people(count: float) -> String:

@@ -95,6 +95,7 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 	facts.append(["Yields", "%.1f a year" % known.output])
 	facts.append(["Waiting", "%.1f to ship home" % known.stock])
 	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
+	facts.append(["Guard", ColonyCard.guard(sim, colony.star.id).trim_prefix("Guarded by ")])
 	facts.append(["News", "%d days old" % roundi(sim.now - known.day)])
 	_fill(_colony_facts, facts, "Dim", "Value", false)
 
@@ -189,9 +190,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_order_note.text = "No jump route from this ship's last known position."
 		return
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
-	if ship.role == "freighter" and star.id != 0:
-		_order_note.text = "%s will carry supplies out and materials home until told otherwise." % ship.name
-	elif ship.role == "colony" and body == null and star.id != 0:
+	if ship.role == "colony" and body == null and star.id != 0:
 		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],

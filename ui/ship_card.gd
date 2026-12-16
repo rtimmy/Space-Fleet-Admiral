@@ -15,8 +15,9 @@ func _init() -> void:
 
 
 func show_ship(sim: Simulation, ship: Ship) -> void:
-	visible = not ship.gone
-	if ship.gone:
+	# Freighters are shown together on their own card.
+	visible = not ship.gone and ship.role != "freighter"
+	if not visible:
 		return
 	_name.text = ship.name
 	_kind.text = "colony ship" if ship.role == "colony" else ship.role
@@ -32,11 +33,6 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.time)
 	if ship.unconfirmed_orders() > 0:
 		_note.text = "Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders()
-		_note.visible = true
-	elif ship.role == "freighter":
-		_note.text = "No route. Send it to a colony."
-		if ship.ordered_star > 0:
-			_note.text = "Supplying %s" % sim.stars[ship.ordered_star].short_name()
 		_note.visible = true
 
 

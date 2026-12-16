@@ -26,6 +26,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _home: HomePanel = %HomePanel
+@onready var _freight: FreightCard = %FreightCard
 @onready var _log: RichTextLabel = %Log
 
 
@@ -57,6 +58,9 @@ func _ready() -> void:
 	_system.order_requested.connect(send_order)
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
+	_freight.lay_up_pressed.connect(lay_up_freighter)
+	_freight.return_pressed.connect(
+			func() -> void: toggle_service(sim.economy.laid_up_freighters(sim)[0]))
 	%FleetTab.pressed.connect(show_colonies.bind(false))
 	%ColoniesTab.pressed.connect(show_colonies.bind(true))
 	new_sector()
@@ -138,6 +142,11 @@ func ask_council() -> void:
 	refresh()
 
 
+func lay_up_freighter() -> void:
+	sim.economy.lay_up_freighter(sim)
+	refresh()
+
+
 func toggle_service(ship: Ship) -> void:
 	if ship.laid_up:
 		sim.economy.reactivate(sim, ship)
@@ -151,11 +160,13 @@ func show_colonies(on: bool) -> void:
 	%FleetTab.set_pressed_no_signal(not on)
 	%ColoniesTab.set_pressed_no_signal(on)
 	%Ships.visible = not on
+	_freight.visible = not on
 	%Colonies.visible = on
 
 
 func open_colony(colony: Colony) -> void:
 	_maps.leave_system()
+	_maps.show_star(colony.star.id)
 	select_star(colony.star.id)
 
 
@@ -187,6 +198,7 @@ func _show_lists() -> void:
 		card.picked.connect(open_colony.bind(sim.economy.colonies[_colony_cards.size()]))
 		%Colonies.add_child(card)
 		_colony_cards.append(card)
+	_freight.show_freight(sim)
 	var fleet := 0
 	for i in _cards.size():
 		_cards[i].selected = i == _selected_ship

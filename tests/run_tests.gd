@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_test_colony_life()
 	_test_choose_world()
 	_test_raids_and_frigates()
+	_test_freighters_share_colonies()
 	_test_budget()
 	_test_home_condition()
 	_test_economy_repeats()
@@ -292,8 +293,8 @@ func _test_colony_life() -> void:
 		sim.raiders.clear()
 		var star := _first_site(sim)
 		sim.order_ship(_ship_of(sim, "colony"), star.id)
-		if with_freighter:
-			sim.order_ship(_ship_of(sim, "freighter"), star.id)
+		if not with_freighter:
+			_ship_of(sim, "freighter").laid_up = true
 		while sim.economy.colonies.is_empty():
 			sim.advance(1.0, false)
 		var colony := sim.economy.colonies[0]
@@ -401,7 +402,6 @@ func _test_economy_repeats() -> void:
 		var sim := Simulation.new(99, "Late")
 		var star := _first_site(sim)
 		sim.order_ship(_ship_of(sim, "colony"), star.id)
-		sim.order_ship(_ship_of(sim, "freighter"), star.id)
 		while sim.now < 2000.0:
 			sim.advance(step, false)
 		var text := ""
@@ -410,3 +410,35 @@ func _test_economy_repeats() -> void:
 				text += "%.3f %s\n" % [entry.time, entry.text]
 		results.append(text)
 	_check(results[0] == results[1], "same orders, same result at any frame rate")
+
+
+# Freighters spread themselves over the colonies without orders.
+func _test_freighters_share_colonies() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	var eco := sim.economy
+	_check(eco.freighters_needed(sim) == 0, "no colonies, no freighters needed")
+	sim.order_ship(_ship_of(sim, "freighter"), 5)
+	_check(_ship_of(sim, "freighter").orders.is_empty(), "freighters take no orders")
+	for star in sim.stars:
+		if star.world != "none" and star.id != 0 and sim.hops[star.id] <= Economy.REACH and eco.colonies.size() < 4:
+			star.outpost = true
+			eco.found_colony(sim, star, star.main_body, 0.0)
+	while eco.freighters_in_service(sim) < 4:
+		sim.ships.append(Ship.new(sim.ships.size(), "Hauler %d" % sim.ships.size(), "freighter"))
+	sim.advance(200.0, false)
+	_check(eco.freighters_needed(sim) > 0, "colonies need freighters")
+	var ran_out := false
+	for i in 300:
+		sim.advance(10.0, false)
+		for colony in eco.colonies:
+			ran_out = ran_out or (colony.supplies <= 0.0 and colony.stage < Colony.Stage.COLONY)
+	_check(not ran_out, "enough freighters keep every colony supplied")
+	_check(eco.materials_delivered(sim.now) > 0.0, "freighters bring materials home")
+	var before := eco.freighters_in_service(sim)
+	eco.lay_up_freighter(sim)
+	sim.advance(600.0, false)
+	_check(eco.freighters_in_service(sim) == before - 1, "a freighter is laid up once it is home")
+	_check(eco.freighters_to_lay_up == 0, "only one is laid up")
+	var stored := eco.laid_up_freighters(sim)[0]
+	_check(stored.track.state_at(sim.now).star == 0 and stored.route_star < 0, "a laid-up freighter stays home")

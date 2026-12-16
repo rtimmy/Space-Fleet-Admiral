@@ -41,10 +41,16 @@ func show_sim(sim: Simulation) -> void:
 	_sector.sim = sim
 	_system.sim = sim
 	_system.star = null
+	_sector.fit()
 	in_system = false
 	if _tween:
 		_tween.kill()
 	_set_opening(0.0)
+
+
+## Brings a star into view on the sector map.
+func show_star(star_id: int) -> void:
+	_sector.show_star(star_id)
 
 
 func select(star_id: int, ship_id: int, body: SystemBody) -> void:

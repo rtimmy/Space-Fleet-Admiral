@@ -8,9 +8,13 @@ signal star_picked(star_id: int)
 signal star_opened(star_id: int)
 
 const CLICK_RADIUS := 16.0
+## Every star is named when zoomed in past this point.
+const NAMES_ZOOM := 45.0
 ## Zooming in past this point on a star opens its system.
-const OPEN_ZOOM := 60.0
+const OPEN_ZOOM := 240.0
 const OPEN_RADIUS := 60.0
+## Space kept around the outermost stars when the whole map is shown, in pixels.
+const MARGIN := Vector2(70.0, 50.0)
 
 const LANE := Color(0.31, 0.89, 1.0, 0.07)
 ## Lanes between stars the fleet can hold without overstretching.
@@ -31,7 +35,7 @@ var selected_star := -1:
 
 func _init() -> void:
 	_min_zoom = 4.0
-	_max_zoom = 80.0
+	_max_zoom = 260.0
 	_camera_distance = 80.0
 
 
@@ -40,8 +44,41 @@ func star_position(star: StarSystem) -> Vector2:
 	return _point(star.x, star.y, star.z)
 
 
+## Centers the map and zooms it so that every star just fits.
+func fit() -> void:
+	_fit()
+
+
+func _fit() -> void:
+	_pan = Vector2.ZERO
+	super()
+	if sim:
+		_pan = -(_star_area().get_center() - size / 2.0)
+	queue_redraw()
+
+
 func _fitted_zoom() -> float:
-	return minf(size.x, size.y * 1.5) / 40.0
+	if sim == null:
+		return 20.0
+	_zoom = 20.0
+	var room := (size - MARGIN * 2.0).max(Vector2(100.0, 100.0)) / _star_area().size
+	return 20.0 * minf(room.x, room.y)
+
+
+# The part of the screen the stars cover.
+func _star_area() -> Rect2:
+	var area := Rect2(star_position(sim.stars[0]), Vector2.ZERO)
+	for star in sim.stars:
+		area = area.expand(star_position(star))
+	return area
+
+
+## Centers a star if it is out of view.
+func show_star(id: int) -> void:
+	var at := star_position(sim.stars[id])
+	if not Rect2(Vector2.ZERO, size).grow(-40.0).has_point(at):
+		_pan += size / 2.0 - at
+		queue_redraw()
 
 
 func _clicked(point: Vector2) -> void:
@@ -79,13 +116,12 @@ func _star_place(id: int) -> Vector3:
 	return Vector3(star.x, star.y, star.z)
 
 
-# Ships inside a system sit beside their star, farther out near the jump limit.
-func _ship_place(state: TrackState, slot: int) -> Vector3:
+# Where a ship is drawn. Ships inside a system sit around their star, farther out
+# near the jump limit. The distance is in pixels, so they never reach the next star.
+func _ship_at(state: TrackState, slot: int) -> Vector2:
 	if state.is_jumping():
-		return _star_place(state.from_star).lerp(_star_place(state.to_star), state.progress)
-	var angle := slot * 1.57 + 0.6
-	var offset := 0.7 + state.f * 1.1
-	return _star_place(state.star) + Vector3(cos(angle) * offset, sin(angle) * offset, 0.0)
+		return _flat(_star_place(state.from_star).lerp(_star_place(state.to_star), state.progress))
+	return star_position(sim.stars[state.star]) + Vector2.from_angle(slot * 1.57 + 0.6) * (20.0 + state.f * 10.0)
 
 
 # ---------- Drawing ----------
@@ -129,14 +165,14 @@ func _draw_grid() -> void:
 func _draw_planned_route(ship: Ship) -> void:
 	if ship.gone or ship.laid_up or ship.ordered_star < 0:
 		return
-	# Freighters run back and forth, so their routes show only when selected.
-	if ship.role == "freighter" and ship.id != selected_ship:
+	# Freighters run back and forth on their own, so their routes are not drawn.
+	if ship.role == "freighter":
 		return
 	var state := sim.last_known(ship).state
 	if state.kind == Leg.Kind.STAY and state.star == ship.ordered_star:
 		return
 	var color := Color(ConsoleTheme.FRIENDLY, 0.75 if ship.id == selected_ship else 0.35)
-	var last := _flat(_ship_place(state, ship.id))
+	var last := _ship_at(state, ship.id)
 	for id in sim.find_route(state.next_star(), ship.ordered_star):
 		var next := _flat(_star_place(id))
 		draw_dashed_line(last, next, color, 1.2, 5.0, true, true)
@@ -174,7 +210,7 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	draw_arc(Vector2.ZERO, 3.0, 0.0, TAU, 16, Color(DROP_LINE, 0.35), 1.0, true)
 	draw_set_transform(Vector2.ZERO)
 
-	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * (_zoom / 14.0))
+	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale())
 
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
@@ -185,9 +221,16 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 		_circle(at, 12.0, Color(ConsoleTheme.SURVEYED, 0.7), 1.2)
 	if star.id == selected_star:
 		_circle(at, 16.0, Color.WHITE, 1.5)
-	if star.id == 0 or star.id == selected_star or star.claim or star.survey_known or _zoom > 34.0:
+	if not Rect2(Vector2.ZERO, size).has_point(at):
+		return
+	if star.id == 0 or star.id == selected_star or star.claim or star.survey_known or _zoom > NAMES_ZOOM:
 		_label(star.short_name(), at + Vector2(10, -8),
 				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.8), 11)
+
+
+# Stars grow much more slowly than the space between them.
+func _star_scale() -> float:
+	return clampf(sqrt(_zoom / 25.0), 0.8, 2.5)
 
 
 func _draw_raider(raider: Raider) -> void:
@@ -197,7 +240,7 @@ func _draw_raider(raider: Raider) -> void:
 	var reach := sim.raider_reach(raider)
 	if reach > 0.0:
 		_draw_ring(_star_place(star.id), reach, Color(ConsoleTheme.HOSTILE, 0.35 * fade), true)
-	var at := _point(star.x + 0.6, star.y - 0.6, star.z)
+	var at := star_position(star) + Vector2(16, 15)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
 	_label("RAIDER · %dd old" % age, at + Vector2(11, 18), Color("ff8080"), 11)
 
@@ -211,18 +254,22 @@ func _draw_ship(ship: Ship, named: bool) -> void:
 	var known := sim.last_known(ship)
 	var age := roundi(sim.now - known.time)
 	var fade := maxf(0.45, 1.0 - age / 250.0)
-	var at := _flat(_ship_place(known.state, ship.id))
+	var at := _ship_at(known.state, ship.id)
 	_draw_ship_marker(ship, at, fade)
-	if named:
-		_label(ship.name + (" · %dd old" % age if age else ""), at + Vector2(11, 12), Color("9feeff"), 11)
+	if not named or not Rect2(Vector2.ZERO, size).has_point(at):
+		return
+	# The name goes on the side away from the star.
+	var text := ship.name + (" · %dd old" % age if age else "")
+	var on_left := not known.state.is_jumping() and at.x < star_position(sim.stars[known.state.star]).x
+	_label(text, at + Vector2(-12.0 - _text_width(text, 11) if on_left else 12.0, 4), Color("9feeff"), 11)
 
 
 func _draw_truth() -> void:
 	var color := Color(1, 1, 1, 0.67)
 	for ship in sim.ships:
 		if ship.alive:
-			var at := _flat(_ship_place(ship.track.state_at(sim.now), ship.id))
+			var at := _ship_at(ship.track.state_at(sim.now), ship.id)
 			_circle(at, 5.0, color, 1.0)
 			_text(ship.name + " (true)", at + Vector2(8, -6), color, 10)
 	for raider in sim.raiders:
-		_diamond(_flat(_ship_place(raider.track.state_at(sim.now), 5)), 5.0, color)
+		_diamond(_ship_at(raider.track.state_at(sim.now), 5), 5.0, color)

@@ -31,6 +31,8 @@ var name: String
 var founded_day: float
 ## Days for news to reach headquarters.
 var news_delay: float
+## When the last freighter sent from home was due to arrive.
+var freighter_due := -1.0
 
 var stage := Stage.OUTPOST
 var population := STARTING_POPULATION

@@ -4,7 +4,7 @@ extends Control
 ## the console's drawing helpers. Maps override the functions marked "Override".
 
 const DRAG_THRESHOLD := 5.0
-const WHEEL_STEP := 1.13
+const WHEEL_STEP := 1.18
 
 const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C"}
 

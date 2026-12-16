@@ -137,9 +137,9 @@ func tick() -> bool:
 
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
-## told which body to settle. A freighter keeps supplying the colony it is sent to.
+## told which body to settle. Freighters take no orders: the economy dispatches them.
 func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
-	if ship.laid_up:
+	if ship.laid_up or (economy and ship.role == "freighter"):
 		return
 	var delivered := now + report_delay(ship.track.state_at(now))
 	ship.orders.append(CourierOrder.new(now, delivered, dest, body))
@@ -354,8 +354,6 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	if not ship.alive:
 		return
 	ship.target_body = order.body
-	if ship.role == "freighter":
-		ship.route_star = order.dest if order.dest != 0 else -1
 	replan(ship, order.delivered, order.dest)
 	var report := send_report(
 			order.delivered + report_delay(ship.track.state_at(order.delivered)),

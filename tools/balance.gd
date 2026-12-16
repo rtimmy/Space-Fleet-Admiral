@@ -70,9 +70,6 @@ func _command(sim: Simulation, style: String) -> void:
 				dest = _best_site(sim, style, targeted)
 				if dest > 0:
 					body = sim.stars[dest].main_body
-			"freighter":
-				if ship.route_star < 0:
-					dest = _unserved(sim, targeted, "freighter")
 			"frigate":
 				if eco.colony_at(state.star) == null:
 					dest = _unserved(sim, targeted, "frigate")
@@ -91,7 +88,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if count.freighter < eco.colonies.size() + count.colony:
+	if count.freighter < eco.freighters_needed(sim):
 		want = "freighter"
 	elif count.frigate < (eco.colonies.size() + 1) / 2:
 		want = "frigate"

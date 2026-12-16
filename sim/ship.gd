@@ -18,7 +18,7 @@ var arrival_pending := false
 var laid_up := false
 ## What a colony ship has been told to settle.
 var target_body: SystemBody
-## The colony a freighter supplies, or -1.
+## The colony a freighter is serving on this trip, or -1 when it is idle.
 var route_star := -1
 ## Materials a freighter is bringing home, and where they came from.
 var cargo := 0.0
