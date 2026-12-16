@@ -3,7 +3,8 @@ extends SceneTree
 ## Run: godot --headless --path . --script res://tools/balance.gd
 ##
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
-## and guarded. greedy: settles anything, anywhere, and builds only colony ships.
+## and guarded. convoy: the same, but its frigates escort freighters instead of standing
+## guard. greedy: settles anything, anywhere, and builds only colony ships.
 
 const YEARS := 20
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
@@ -11,7 +12,7 @@ const SEEDS := [1977, 42, 7, 99, 1234, 5150]
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "greedy"]:
+		for style: String in ["idle", "steady", "convoy", "greedy"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -70,8 +71,12 @@ func _command(sim: Simulation, style: String) -> void:
 				dest = _best_site(sim, style, targeted)
 				if dest > 0:
 					body = sim.stars[dest].main_body
+			"freighter":
+				_assign_route(sim, ship)
 			"frigate":
-				if eco.colony_at(state.star) == null:
+				if style == "convoy":
+					_assign_escort(sim, ship)
+				elif eco.colony_at(state.star) == null:
 					dest = _unserved(sim, targeted, "frigate")
 		if dest > 0 and dest != state.star:
 			targeted[ship.role + str(dest)] = true
@@ -88,7 +93,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if count.freighter < eco.freighters_needed(sim):
+	if count.freighter < sim.freight.total_wanted(sim):
 		want = "freighter"
 	elif count.frigate < (eco.colonies.size() + 1) / 2:
 		want = "frigate"
@@ -97,6 +102,33 @@ func _command(sim: Simulation, style: String) -> void:
 	# Leave room in the budget for the new ship's upkeep.
 	if eco.can_build(want) and eco.upkeep + 2.0 < eco.budget * 0.9:
 		eco.build(sim, want)
+
+
+# Sends an unused freighter to the colony that is shortest of them.
+func _assign_route(sim: Simulation, ship: Ship) -> void:
+	if ship.ordered_duty:
+		return
+	var best: Colony
+	var best_share := 1.0
+	for colony in sim.economy.known_colonies(sim.now):
+		var share := (float(sim.freight.freighters_serving(sim, colony.star.id).size())
+				/ sim.freight.freighters_wanted(sim, colony))
+		if share < best_share:
+			best = colony
+			best_share = share
+	if best:
+		sim.freight.assign(sim, ship, 0, best.star.id)
+
+
+# Gives an unused frigate the freighters of the first route without an escort.
+func _assign_escort(sim: Simulation, frigate: Ship) -> void:
+	if frigate.ordered_duty:
+		return
+	for ship in sim.ships:
+		if ship.role == "freighter" and ship.ordered_duty and ship.ordered_duty.escort < 0:
+			for other in sim.freight.freighters_serving(sim, ship.ordered_duty.to):
+				sim.freight.set_escort(sim, other, frigate)
+			return
 
 
 func _nearest(sim: Simulation, wanted: Callable) -> int:

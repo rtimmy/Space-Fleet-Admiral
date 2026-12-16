@@ -58,9 +58,7 @@ func _ready() -> void:
 	_system.order_requested.connect(send_order)
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
-	_freight.lay_up_pressed.connect(lay_up_freighter)
-	_freight.return_pressed.connect(
-			func() -> void: toggle_service(sim.economy.laid_up_freighters(sim)[0]))
+	_system.route_start_picked.connect(refresh)
 	%FleetTab.pressed.connect(show_colonies.bind(false))
 	%ColoniesTab.pressed.connect(show_colonies.bind(true))
 	new_sector()
@@ -128,7 +126,10 @@ func select_body(body: SystemBody) -> void:
 
 func send_order() -> void:
 	var ship := sim.ships[_selected_ship]
-	sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
+	if ship.role == "freighter":
+		sim.freight.assign(sim, ship, _system.route_start, _selected_star)
+	else:
+		sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
 	refresh()
 
 
@@ -142,14 +143,16 @@ func ask_council() -> void:
 	refresh()
 
 
-func lay_up_freighter() -> void:
-	sim.economy.lay_up_freighter(sim)
+func set_escort(frigate: Ship, freighter: Ship) -> void:
+	sim.freight.set_escort(sim, freighter, frigate)
 	refresh()
 
 
 func toggle_service(ship: Ship) -> void:
 	if ship.laid_up:
 		sim.economy.reactivate(sim, ship)
+	elif ship.role == "freighter" and ship.ordered_duty:
+		sim.freight.end_route(sim, ship)
 	else:
 		sim.economy.lay_up(sim, ship)
 	refresh()
@@ -175,9 +178,9 @@ func refresh() -> void:
 	_update_clock()
 	_home.show_home(sim)
 	_show_lists()
-	_maps.select(_selected_star, _selected_ship, _selected_body)
-	_maps.refresh()
 	_system.show_system(sim, _selected_star, sim.ships[_selected_ship], _maps.in_system, _selected_body)
+	_maps.select(_selected_star, _selected_ship, _selected_body, _system.route_start)
+	_maps.refresh()
 	if _shown_revision != sim.revision:
 		_shown_revision = sim.revision
 		_log.text = "\n".join(sim.log_entries.map(_format_entry))
@@ -191,6 +194,7 @@ func _show_lists() -> void:
 		var card := ShipCard.new()
 		card.picked.connect(select_ship.bind(ship.id))
 		card.service_toggled.connect(toggle_service.bind(ship))
+		card.escort_picked.connect(set_escort.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():

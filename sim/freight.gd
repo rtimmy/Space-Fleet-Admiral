@@ -1,0 +1,293 @@
+class_name Freight
+extends RefCounted
+## Supply routes and convoys. The player gives a freighter a route once; it then runs
+## back and forth until told otherwise. Supplies go out from Sol or from any world
+## grown enough to support others, and materials come back the same way.
+##
+## Like all orders these go by courier, so what headquarters wants (Ship.ordered_duty)
+## and what a ship is doing (Ship.duty) can differ for a while.
+
+## A colony can store this many freighters' worth of supplies.
+const MAX_STORED_LOADS := 3.0
+## Plan for enough freighters that supplies arrive a little faster than they run out.
+const SAFETY := 0.85
+## A ship this far (or less) from orbit, as a share of the crossing, is worth waiting
+## for, or worth turning back to join a convoy.
+const CLOSE_BY := 0.5
+
+
+# ---------- Choosing a route ----------
+
+## Can ships load supplies here, as far as headquarters knows?
+func can_supply(sim: Simulation, star_id: int) -> bool:
+	if star_id == 0:
+		return true
+	var colony := _known_colony(sim, star_id)
+	return colony != null and colony.last_known(sim.now).stage >= Colony.Stage.COLONY
+
+
+## A route between two systems, whichever way round they are given. Null if there is
+## no colony to serve, or neither end can provide supplies.
+func plan(sim: Simulation, a: int, b: int) -> Duty:
+	if a == b or sim.find_route(a, b).is_empty():
+		return null
+	for star_id: int in [a, b]:
+		if star_id != 0 and _known_colony(sim, star_id) == null:
+			return null
+	if can_supply(sim, a) and can_supply(sim, b):
+		# Materials should flow toward home.
+		return Duty.new(a, b) if sim.hops[a] <= sim.hops[b] else Duty.new(b, a)
+	if can_supply(sim, a):
+		return Duty.new(a, b)
+	return Duty.new(b, a) if can_supply(sim, b) else null
+
+
+## Where a freighter could start a route to a system. The first is the natural choice:
+## where the freighter is now, if that works.
+func starts(sim: Simulation, ship: Ship, dest: int) -> Array[int]:
+	var result: Array[int] = []
+	var options: Array[int] = [sim.last_known(ship).state.next_star()]
+	if ship.ordered_duty:
+		options.append(ship.ordered_duty.from)
+	options.append(0)
+	for colony in sim.economy.known_colonies(sim.now):
+		if can_supply(sim, colony.star.id):
+			options.append(colony.star.id)
+	for star_id in options:
+		if not result.has(star_id) and plan(sim, star_id, dest) != null:
+			result.append(star_id)
+	return result
+
+
+# ---------- Orders ----------
+
+func assign(sim: Simulation, ship: Ship, start: int, dest: int) -> void:
+	var duty := plan(sim, start, dest)
+	if ship.role != "freighter" or ship.laid_up or duty == null or duty.is_same_route(ship.ordered_duty):
+		return
+	_leave_convoy(sim, ship)
+	sim.send_duty(ship, duty, "%s to run supplies on the route %s" % [ship.name, route_name(sim, duty)])
+
+
+## Takes a freighter off its route and brings it home.
+func end_route(sim: Simulation, ship: Ship) -> void:
+	if ship.ordered_duty == null:
+		return
+	_leave_convoy(sim, ship)
+	ship.ordered_duty = null
+	sim.send_move(ship, 0)
+
+
+func can_escort(frigate: Ship, freighter: Ship) -> bool:
+	return (frigate.role == "frigate" and not frigate.laid_up and freighter.ordered_duty != null
+			and (frigate.ordered_duty == null or frigate.ordered_duty.is_same_route(freighter.ordered_duty)))
+
+
+## Puts a freighter under a frigate's protection, or with null sends it on alone.
+func set_escort(sim: Simulation, freighter: Ship, frigate: Ship) -> void:
+	var duty := freighter.ordered_duty
+	if duty == null or duty.escort == (frigate.id if frigate else -1):
+		return
+	if frigate and not can_escort(frigate, freighter):
+		return
+	_leave_convoy(sim, freighter)
+	if frigate == null:
+		sim.send_duty(freighter, duty.with_escort(-1), "%s to go on without an escort" % freighter.name)
+		return
+	sim.send_duty(freighter, duty.with_escort(frigate.id),
+			"%s to travel in convoy with %s" % [freighter.name, frigate.name])
+	var convoy := frigate.ordered_duty.convoy.duplicate() if frigate.ordered_duty else PackedInt32Array()
+	convoy.append(freighter.id)
+	sim.send_duty(frigate, duty.with_convoy(convoy),
+			"%s to escort %s" % [frigate.name, ship_names(sim, convoy)])
+
+
+## A frigate is wanted elsewhere: its freighters go on alone.
+func release_convoy(sim: Simulation, frigate: Ship) -> void:
+	if frigate.ordered_duty == null:
+		return
+	for id in frigate.ordered_duty.convoy:
+		var freighter := sim.ships[id]
+		sim.send_duty(freighter, freighter.ordered_duty.with_escort(-1),
+				"%s to go on without an escort" % freighter.name)
+	frigate.ordered_duty = null
+
+
+func _leave_convoy(sim: Simulation, freighter: Ship) -> void:
+	if freighter.ordered_duty == null or freighter.ordered_duty.escort < 0:
+		return
+	var frigate := sim.ships[freighter.ordered_duty.escort]
+	var convoy := frigate.ordered_duty.convoy.duplicate()
+	convoy.remove_at(convoy.find(freighter.id))
+	if convoy.is_empty():
+		sim.send_duty(frigate, null, "%s to end its escort and hold at its next stop" % frigate.name)
+	else:
+		sim.send_duty(frigate, frigate.ordered_duty.with_convoy(convoy),
+				"%s to escort %s" % [frigate.name, ship_names(sim, convoy)])
+
+
+# ---------- What the ships do ----------
+
+## A courier has reached a ship with a new duty.
+func duty_received(sim: Simulation, ship: Ship, duty: Duty, t: float) -> void:
+	var before := ship.duty
+	ship.duty = duty
+	if duty == null:
+		return
+	if ship.role == "frigate":
+		if not duty.is_same_route(before):
+			sim.replan(ship, t, duty.from)
+		return
+	if not duty.is_same_route(before):
+		# Take supplies it already carries straight to the colony, unless it has to meet an escort.
+		var direct := ship.has_supplies and ship.cargo <= 0.0 and duty.escort < 0
+		sim.replan(ship, t, duty.to if direct else duty.from)
+		return
+	var state := ship.track.state_at(t)
+	if state.is_jumping() or state.star != duty.from:
+		return
+	if state.kind == Leg.Kind.STAY:
+		if duty.escort < 0:
+			sim.replan(ship, t, duty.to)
+	elif duty.escort >= 0 and state.heading == 1.0 and state.f <= CLOSE_BY:
+		sim.replan(ship, t, duty.from)
+
+
+## Unloads and loads a freighter, then sends it on unless it has to wait for its convoy.
+func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) -> void:
+	var colony := sim.economy.colony_at(star_id)
+	if star_id == 0:
+		sim.economy.receive_materials(sim, ship, day)
+		ship.has_supplies = true
+	elif ship.duty and star_id == ship.duty.from:
+		colony.stock += ship.cargo
+		ship.cargo = 0.0
+		ship.has_supplies = true
+	elif colony:
+		if ship.has_supplies:
+			ship.has_supplies = false
+			var load_size := sim.economy.full_supplies()
+			colony.supplies = minf(colony.supplies + load_size, load_size * MAX_STORED_LOADS)
+			colony.supply_warning_sent = false
+		var loaded := minf(colony.stock, sim.economy.freighter_capacity() - ship.cargo)
+		colony.stock -= loaded
+		ship.cargo += loaded
+		ship.cargo_from = colony.name
+	if ship.duty and ship.duty.escort < 0:
+		sim.replan(ship, day, ship.duty.other_end(star_id))
+
+
+## Once a day, moves the convoys that are ready. Ships of a convoy leave on the same
+## day and travel at the same speed, so they stay together.
+func run_convoys(sim: Simulation, day: int) -> void:
+	for frigate in sim.ships:
+		if frigate.role != "frigate" or frigate.duty == null:
+			continue
+		var route := frigate.duty
+		if not _is_in_orbit(frigate, route.from, day):
+			continue
+		var ready: Array[Ship] = []
+		var late := false
+		for id in route.convoy:
+			var freighter := sim.ships[id]
+			if not route.is_same_route(freighter.duty) or freighter.duty.escort != frigate.id:
+				continue
+			if _is_in_orbit(freighter, route.from, day):
+				ready.append(freighter)
+			elif (freighter.arrival_pending and freighter.arrival_star == route.from
+					and freighter.arrival_time <= day + sim.crossing_days(route.from) * CLOSE_BY + 1.0):
+				late = true
+		# Anyone farther away joins when the convoy is next here.
+		if ready.is_empty() or late:
+			continue
+		ready.append(frigate)
+		for ship in ready:
+			sim.replan(ship, day, route.to)
+	for ship in sim.ships:
+		if (ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)
+				and _is_in_orbit(ship, ship.duty.to, day)):
+			sim.replan(ship, day, ship.duty.from)
+
+
+func _is_in_orbit(ship: Ship, star_id: int, day: float) -> bool:
+	var state := ship.track.state_at(day)
+	return state.kind == Leg.Kind.STAY and state.star == star_id and state.f <= 0.0
+
+
+# ---------- What headquarters knows ----------
+
+## Days to go one way along a route.
+func trip_days(sim: Simulation, a: int, b: int) -> float:
+	return (sim.crossing_days(a) + (sim.find_route(a, b).size() - 1) * Simulation.JUMP_DAYS
+			+ sim.crossing_days(b))
+
+
+## Roughly how many freighters keep a colony supplied and its materials moving, if
+## they load at a given system.
+func freighters_needed(sim: Simulation, colony: Colony, from: int) -> int:
+	var round_trip := trip_days(sim, from, colony.star.id) * 2.0
+	var need := (_materials_through(sim, colony, []) * round_trip / Economy.YEAR
+			/ sim.economy.freighter_capacity())
+	if colony.last_known(sim.now).stage < Colony.Stage.COLONY:
+		need = maxf(need, round_trip / (sim.economy.full_supplies() * SAFETY))
+	# A little over a whole number isn't worth another ship.
+	return maxi(1, ceili(need - 0.1))
+
+
+## The same, loading where its present freighters do, or at Sol.
+func freighters_wanted(sim: Simulation, colony: Colony) -> int:
+	var serving := freighters_serving(sim, colony.star.id)
+	return freighters_needed(sim, colony, serving[0].ordered_duty.from if not serving.is_empty() else 0)
+
+
+func total_wanted(sim: Simulation) -> int:
+	var total := 0
+	for colony in sim.economy.known_colonies(sim.now):
+		total += freighters_wanted(sim, colony)
+	return total
+
+
+# Materials a year leaving a colony: its own and what others send through it.
+func _materials_through(sim: Simulation, colony: Colony, counted: Array[int]) -> float:
+	counted.append(colony.star.id)
+	var total := colony.last_known(sim.now).output
+	for ship in sim.ships:
+		var duty := ship.ordered_duty
+		if duty and ship.role == "freighter" and duty.from == colony.star.id and not counted.has(duty.to):
+			total += _materials_through(sim, sim.economy.colony_at(duty.to), counted)
+	return total
+
+
+## Freighters ordered to serve a system.
+func freighters_serving(sim: Simulation, star_id: int) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return s.role == "freighter" and s.ordered_duty != null and s.ordered_duty.to == star_id)
+
+
+## Freighters in service, with or without a route.
+func in_service(sim: Simulation) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "freighter" and not s.laid_up)
+
+
+## The latest raider reported at any system on a route within the last half year, or null.
+func raider_on_route(sim: Simulation, duty: Duty) -> Raider:
+	var route := sim.find_route(duty.from, duty.to)
+	var latest: Raider
+	for raider in sim.raiders:
+		if (raider.is_known() and route.has(raider.known_star) and sim.now - raider.known_day < 180.0
+				and (latest == null or raider.known_day > latest.known_day)):
+			latest = raider
+	return latest
+
+
+func route_name(sim: Simulation, duty: Duty) -> String:
+	return "%s ↔ %s" % [sim.stars[duty.from].short_name(), sim.stars[duty.to].short_name()]
+
+
+func ship_names(sim: Simulation, ids: PackedInt32Array) -> String:
+	return ", ".join(Array(ids).map(func(id: int) -> String: return sim.ships[id].name))
+
+
+func _known_colony(sim: Simulation, star_id: int) -> Colony:
+	var colony := sim.economy.colony_at(star_id)
+	return colony if colony and colony.is_known(sim.now) else null

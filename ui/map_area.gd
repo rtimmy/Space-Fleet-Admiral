@@ -53,8 +53,9 @@ func show_star(star_id: int) -> void:
 	_sector.show_star(star_id)
 
 
-func select(star_id: int, ship_id: int, body: SystemBody) -> void:
+func select(star_id: int, ship_id: int, body: SystemBody, route_start: int) -> void:
 	_sector.selected_star = star_id
+	_sector.route_start = route_start
 	for map: MapView in [_sector, _system]:
 		map.selected_ship = ship_id
 	_system.selected_body = body

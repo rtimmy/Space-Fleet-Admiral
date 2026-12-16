@@ -2,27 +2,38 @@ class_name ShipCard
 extends RosterCard
 ## One ship in the fleet list, as last reported.
 
-## Lay the ship up, or return it to service.
+## Lay the ship up, return it to service, or end its supply route.
 signal service_toggled
+## A frigate was chosen to escort this freighter, or null for none.
+signal escort_picked(frigate: Ship)
 
 var _service := Button.new()
+var _escort := OptionButton.new()
+# The frigates listed, after "No escort".
+var _frigates: Array[Ship] = []
+var _listed := ""
 
 
 func _init() -> void:
 	super()
 	_service.pressed.connect(service_toggled.emit)
+	_escort.fit_to_longest_item = false
+	_escort.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_escort.item_selected.connect(func(index: int) -> void:
+		escort_picked.emit(_frigates[index - 1] if index else null))
+	_rows.add_child(_escort)
 	_rows.add_child(_service)
 
 
 func show_ship(sim: Simulation, ship: Ship) -> void:
-	# Freighters are shown together on their own card.
-	visible = not ship.gone and ship.role != "freighter"
+	visible = not ship.gone
 	if not visible:
 		return
 	_name.text = ship.name
 	_kind.text = "colony ship" if ship.role == "colony" else ship.role
 	modulate.a = 0.6 if ship.laid_up and not selected else 1.0
 	_show_service(sim, ship)
+	_show_escort(sim, ship)
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
@@ -31,21 +42,77 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	var known := sim.last_known(ship)
 	_status.text = _describe(sim, known.state)
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.time)
+	var notes: Array[String] = []
+	if ship.ordered_duty:
+		notes.append(_describe_duty(sim, ship))
+	elif ship.role == "freighter":
+		notes.append("No route")
 	if ship.unconfirmed_orders() > 0:
-		_note.text = "Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders()
-		_note.visible = true
+		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
+	_note.text = "\n".join(notes)
+	_note.visible = not notes.is_empty()
 
 
 func _show_service(sim: Simulation, ship: Ship) -> void:
-	_service.visible = selected and (ship.laid_up or sim.economy.can_lay_up(sim, ship))
-	if ship.laid_up:
+	var on_route := ship.role == "freighter" and ship.ordered_duty != null
+	_service.visible = selected and (ship.laid_up or on_route or sim.economy.can_lay_up(sim, ship))
+	_service.disabled = false
+	_service.tooltip_text = ""
+	if on_route:
+		_service.text = "End route, return to Sol"
+	elif ship.laid_up:
 		_service.text = "Return to service · cost %d" % roundi(Economy.REACTIVATION_COST)
 		_service.disabled = not sim.economy.can_reactivate(ship)
 	else:
 		_service.text = "Lay up"
 		_service.tooltip_text = "Saves %d a year in upkeep. Returning to service costs %d." % [
 				Economy.SHIP_TYPES[ship.role].upkeep, roundi(Economy.REACTIVATION_COST)]
-		_service.disabled = false
+
+
+# The list is only rebuilt when it changes, so a refresh can't disturb an open menu.
+func _show_escort(sim: Simulation, ship: Ship) -> void:
+	_escort.visible = selected and ship.role == "freighter" and ship.ordered_duty != null
+	if not _escort.visible:
+		return
+	var frigates := sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up)
+	var labels: Array[String] = ["No escort"]
+	for frigate: Ship in frigates:
+		labels.append("Escort: %s · %s" % [frigate.name, _whereabouts(sim, frigate)])
+	var chosen := 0
+	for i in frigates.size():
+		if frigates[i].id == ship.ordered_duty.escort:
+			chosen = i + 1
+	var listed := "\n".join(labels)
+	if listed != _listed and not _escort.get_popup().visible:
+		_listed = listed
+		_frigates.assign(frigates)
+		_escort.clear()
+		for label in labels:
+			_escort.add_item(label)
+	for i in _frigates.size():
+		_escort.set_item_disabled(i + 1, not sim.freight.can_escort(_frigates[i], ship))
+	if not _escort.get_popup().visible and chosen < _escort.item_count:
+		_escort.select(chosen)
+
+
+static func _whereabouts(sim: Simulation, frigate: Ship) -> String:
+	if frigate.ordered_duty:
+		return "in convoy"
+	if frigate.ordered_star >= 0:
+		var there := sim.last_known(frigate).state
+		if there.is_jumping() or there.star != frigate.ordered_star:
+			return "bound for " + sim.stars[frigate.ordered_star].short_name()
+	return "at " + sim.stars[sim.last_known(frigate).state.next_star()].short_name()
+
+
+static func _describe_duty(sim: Simulation, ship: Ship) -> String:
+	var duty := ship.ordered_duty
+	var route := sim.freight.route_name(sim, duty)
+	if ship.role == "frigate":
+		return "Escorts %s · %s" % [sim.freight.ship_names(sim, duty.convoy), route]
+	if duty.escort < 0:
+		return "Route: " + route
+	return "Route: %s · with %s" % [route, sim.ships[duty.escort].name]
 
 
 static func _describe(sim: Simulation, state: TrackState) -> String:

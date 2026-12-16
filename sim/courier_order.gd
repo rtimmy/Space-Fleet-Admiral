@@ -7,6 +7,9 @@ var delivered: float
 var dest: int
 ## What a colony ship should settle, or null to use its own judgment.
 var body: SystemBody
+## The order sets the ship's duty instead of sending it to dest. The duty may be null.
+var is_duty := false
+var duty: Duty
 ## The ship has received it.
 var applied := false
 ## Headquarters has heard that the ship received it.

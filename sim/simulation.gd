@@ -73,6 +73,8 @@ var ships: Array[Ship] = []
 var raiders: Array[Raider] = []
 ## Null when only the movement rules are wanted.
 var economy: Economy
+## Supply routes and convoys. Null when there is no economy.
+var freight: Freight
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -102,6 +104,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 	if with_economy:
 		ships.append(Ship.new(ships.size(), "Juno", "freighter"))
 		economy = Economy.new(self)
+		freight = Freight.new()
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -137,15 +140,38 @@ func tick() -> bool:
 
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
-## told which body to settle. Freighters take no orders: the economy dispatches them.
+## told which body to settle. Freighters are given routes instead: see Freight.
 func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
 	if ship.laid_up or (economy and ship.role == "freighter"):
 		return
-	var delivered := now + report_delay(ship.track.state_at(now))
-	ship.orders.append(CourierOrder.new(now, delivered, dest, body))
+	if freight:
+		freight.release_convoy(self, ship)
+	send_move(ship, dest, body)
+
+
+func send_move(ship: Ship, dest: int, body: SystemBody = null) -> void:
 	ship.ordered_star = dest
-	add_log(now, "Courier dispatched: %s to proceed to %s. Delivery expected about Day %d."
-			% [ship.name, stars[dest].full_name(), roundi(delivered)], "cmd")
+	_send_order(ship, CourierOrder.new(now, _delivery_time(ship), dest, body),
+			"%s to proceed to %s" % [ship.name, stars[dest].full_name()])
+
+
+## Sends a courier with a new supply route or escort duty, or null to end it.
+func send_duty(ship: Ship, duty: Duty, what: String) -> void:
+	var order := CourierOrder.new(now, _delivery_time(ship), -1)
+	order.is_duty = true
+	order.duty = duty
+	ship.ordered_star = -1
+	ship.ordered_duty = duty
+	_send_order(ship, order, what)
+
+
+func _delivery_time(ship: Ship) -> float:
+	return now + report_delay(ship.track.state_at(now))
+
+
+func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
+	ship.orders.append(order)
+	add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
 
 
 ## The newest position headquarters can know: the latest moment whose report has
@@ -353,12 +379,21 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	order.applied = true
 	if not ship.alive:
 		return
-	ship.target_body = order.body
-	replan(ship, order.delivered, order.dest)
+	if economy and ship.orders.any(func(o: CourierOrder) -> bool: return o.applied and o.sent > order.sent):
+		# A newer order overtook this one.
+		order.acknowledged = true
+		return
+	var what := "new orders"
+	if order.is_duty:
+		freight.duty_received(self, ship, order.duty, order.delivered)
+	else:
+		ship.duty = null
+		ship.target_body = order.body
+		replan(ship, order.delivered, order.dest)
+		what = "orders for " + stars[order.dest].full_name()
 	var report := send_report(
 			order.delivered + report_delay(ship.track.state_at(order.delivered)),
-			"%s acknowledges orders for %s (received Day %d)."
-			% [ship.name, stars[order.dest].full_name(), roundi(order.delivered)], "cmd", false)
+			"%s acknowledges %s (received Day %d)." % [ship.name, what, roundi(order.delivered)], "cmd", false)
 	report.effect = Effect.ORDER_ACKNOWLEDGED
 	report.order = order
 
@@ -403,7 +438,10 @@ func _arrive(ship: Ship) -> void:
 	var day := roundi(ship.arrival_time)
 	var heard := ship.arrival_time + courier_delay(star.id, 0.0)
 	if economy and ship.role == "freighter":
-		economy.freighter_arrived(self, ship, star.id, ship.arrival_time)
+		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
+		return
+	if ship.duty:
+		# An escort doesn't report every stop.
 		return
 	if economy and ship.role == "colony":
 		_settle(ship, star, heard)

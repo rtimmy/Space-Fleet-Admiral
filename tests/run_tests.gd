@@ -24,7 +24,10 @@ func _initialize() -> void:
 	_test_colony_life()
 	_test_choose_world()
 	_test_raids_and_frigates()
-	_test_freighters_share_colonies()
+	_test_supply_routes()
+	_test_feeder_route()
+	_test_convoys()
+	_test_ambush_between_jumps()
 	_test_budget()
 	_test_home_condition()
 	_test_economy_repeats()
@@ -293,8 +296,6 @@ func _test_colony_life() -> void:
 		sim.raiders.clear()
 		var star := _first_site(sim)
 		sim.order_ship(_ship_of(sim, "colony"), star.id)
-		if not with_freighter:
-			_ship_of(sim, "freighter").laid_up = true
 		while sim.economy.colonies.is_empty():
 			sim.advance(1.0, false)
 		var colony := sim.economy.colonies[0]
@@ -302,6 +303,8 @@ func _test_colony_life() -> void:
 		_check(sim.economy.known_colonies(sim.now).is_empty(), "unknown colony is not listed")
 		sim.advance(colony.news_delay + 1.0, false)
 		_check(colony.is_known(sim.now) and star.outpost_known, "founding becomes known")
+		if with_freighter:
+			sim.freight.assign(sim, _ship_of(sim, "freighter"), 0, star.id)
 		sim.advance(365.0 * 5, false)
 		var known := colony.last_known(sim.now)
 		var newest := sim.now - colony.news_delay
@@ -412,33 +415,175 @@ func _test_economy_repeats() -> void:
 	_check(results[0] == results[1], "same orders, same result at any frame rate")
 
 
-# Freighters spread themselves over the colonies without orders.
-func _test_freighters_share_colonies() -> void:
+# Founds known colonies near Sol, without raiders, for the freight tests.
+func _with_colonies(count: int) -> Simulation:
 	var sim := Simulation.new(42, "Middle")
 	sim.raiders.clear()
-	var eco := sim.economy
-	_check(eco.freighters_needed(sim) == 0, "no colonies, no freighters needed")
-	sim.order_ship(_ship_of(sim, "freighter"), 5)
-	_check(_ship_of(sim, "freighter").orders.is_empty(), "freighters take no orders")
 	for star in sim.stars:
-		if star.world != "none" and star.id != 0 and sim.hops[star.id] <= Economy.REACH and eco.colonies.size() < 4:
+		if (star.world != "none" and star.id != 0 and sim.hops[star.id] <= Economy.REACH
+				and sim.economy.colonies.size() < count):
 			star.outpost = true
-			eco.found_colony(sim, star, star.main_body, 0.0)
-	while eco.freighters_in_service(sim) < 4:
-		sim.ships.append(Ship.new(sim.ships.size(), "Hauler %d" % sim.ships.size(), "freighter"))
-	sim.advance(200.0, false)
-	_check(eco.freighters_needed(sim) > 0, "colonies need freighters")
+			star.outpost_known = true
+			sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	sim.advance(120.0, false)
+	return sim
+
+
+func _add_ship(sim: Simulation, role: String) -> Ship:
+	var ship := Ship.new(sim.ships.size(), "%s %d" % [role, sim.ships.size()], role)
+	sim.ships.append(ship)
+	return ship
+
+
+# Once given a route, a freighter keeps running it until told to stop.
+func _test_supply_routes() -> void:
+	var sim := _with_colonies(2)
+	var freight := sim.freight
+	var ship := _ship_of(sim, "freighter")
+	var colony := sim.economy.colonies[0]
+	var other := sim.economy.colonies[1]
+	var empty: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and not s.outpost)[0]
+	_check(freight.plan(sim, 0, empty.id) == null, "no route to a system without a colony")
+	_check(freight.plan(sim, colony.star.id, other.star.id) == null, "outposts can't supply each other")
+	var back := freight.plan(sim, colony.star.id, 0)
+	_check(back.from == 0 and back.to == colony.star.id, "a route works whichever end is picked first")
+	_check(freight.starts(sim, ship, colony.star.id) == ([0] as Array[int]), "a route starts where the ship is")
+	_check(freight.freighters_serving(sim, colony.star.id).is_empty(), "nobody serves the colony yet")
+	sim.advance(50.0, false)
+	_check(ship.track.state_at(sim.now).f == 0.0, "a freighter without a route stays put")
+
+	freight.assign(sim, ship, 0, colony.star.id)
 	var ran_out := false
 	for i in 300:
 		sim.advance(10.0, false)
-		for colony in eco.colonies:
-			ran_out = ran_out or (colony.supplies <= 0.0 and colony.stage < Colony.Stage.COLONY)
-	_check(not ran_out, "enough freighters keep every colony supplied")
-	_check(eco.materials_delivered(sim.now) > 0.0, "freighters bring materials home")
-	var before := eco.freighters_in_service(sim)
-	eco.lay_up_freighter(sim)
-	sim.advance(600.0, false)
-	_check(eco.freighters_in_service(sim) == before - 1, "a freighter is laid up once it is home")
-	_check(eco.freighters_to_lay_up == 0, "only one is laid up")
-	var stored := eco.laid_up_freighters(sim)[0]
-	_check(stored.track.state_at(sim.now).star == 0 and stored.route_star < 0, "a laid-up freighter stays home")
+		ran_out = ran_out or (colony.supplies <= 0.0 and colony.stage < Colony.Stage.COLONY)
+	_check(not ran_out, "one freighter keeps a nearby colony supplied")
+	_check(sim.economy.materials_delivered(sim.now) > 0.0, "and brings its materials home")
+	_check(other.supplies == 0.0 or other.is_hub(), "the other colony gets nothing")
+	_check(not sim.economy.can_lay_up(sim, ship), "a freighter on a route can't be laid up")
+
+	freight.assign(sim, ship, 0, other.star.id)
+	sim.advance(400.0, false)
+	_check(other.supplies > 0.0, "a new route replaces the old one")
+	freight.end_route(sim, ship)
+	sim.advance(400.0, false)
+	var state := ship.track.state_at(sim.now)
+	_check(state.star == 0 and state.kind == Leg.Kind.STAY and state.f == 0.0, "ending a route brings it home")
+	_check(sim.economy.can_lay_up(sim, ship), "then it can be laid up")
+
+
+# A grown colony can supply a smaller one, and pass its materials on to Sol.
+func _test_feeder_route() -> void:
+	var sim := _with_colonies(2)
+	var hub := sim.economy.colonies[0]
+	var small := sim.economy.colonies[1]
+	_check(not sim.freight.can_supply(sim, hub.star.id), "an outpost can't supply others")
+	hub.population = 200000.0
+	sim.advance(hub.news_delay + 30.0, false)
+	_check(sim.freight.can_supply(sim, hub.star.id), "a grown colony can")
+	var ship := _ship_of(sim, "freighter")
+	sim.freight.assign(sim, ship, hub.star.id, small.star.id)
+	_check(ship.ordered_duty.from == hub.star.id, "the route starts at the hub")
+	small.supplies = 0.0
+	hub.stock = 0.0
+	var fed := false
+	var visited_sol := false
+	var last := 0.0
+	for i in 2000:
+		sim.advance(1.0, false)
+		fed = fed or hub.stock > last + 1.0
+		last = hub.stock
+		var state := ship.track.state_at(sim.now)
+		visited_sol = visited_sol or (i > 200 and not state.is_jumping() and state.star == 0)
+	_check(small.supplies > 0.0, "the hub supplies the small colony")
+	_check(fed, "its materials pile up at the hub")
+	_check(not visited_sol, "the freighter never goes back to Sol")
+	var alone := sim.freight.freighters_needed(sim, hub, 0)
+	_check(alone >= 1, "the hub still needs a freighter of its own")
+	sim.freight.assign(sim, _add_ship(sim, "freighter"), 0, hub.star.id)
+	var before := sim.economy.materials_delivered(sim.now)
+	sim.advance(1000.0, false)
+	_check(sim.economy.materials_delivered(sim.now) > before, "a second freighter brings them home")
+
+
+# Every crossing a freighter makes must be beside its escort.
+func _test_convoys() -> void:
+	for late: bool in [false, true]:
+		var sim := _with_colonies(1)
+		var freight := sim.freight
+		var colony := sim.economy.colonies[0]
+		var frigate := _ship_of(sim, "frigate")
+		var first := _ship_of(sim, "freighter")
+		var second := _add_ship(sim, "freighter")
+		_check(not freight.can_escort(frigate, first), "nothing to escort without a route")
+		freight.assign(sim, first, 0, colony.star.id)
+		if late:
+			# The first is already well on its way, and the frigate is at the colony.
+			frigate.track.legs.assign([Leg.stay(colony.star.id, 0.0, 0.0, Leg.FOREVER)])
+			sim.advance(80.0, false)
+		freight.assign(sim, second, 0, colony.star.id)
+		freight.set_escort(sim, first, frigate)
+		freight.set_escort(sim, second, frigate)
+		_check(Array(frigate.ordered_duty.convoy) == [first.id, second.id], "both join the convoy")
+		sim.advance(900.0 if late else 1.0, false)
+		var trips := 0
+		var together := true
+		var was_there := false
+		for i in 2000:
+			sim.advance(1.0, false)
+			var a := _state(first.track.state_at(sim.now))
+			together = (together and _same(a, _state(second.track.state_at(sim.now)))
+					and _same(a, _state(frigate.track.state_at(sim.now))))
+			var there := first.track.state_at(sim.now).star == colony.star.id
+			trips += int(there and not was_there)
+			was_there = there
+		_check(together, "the convoy stays together (late joiner: %s)" % late)
+		_check(trips >= 4, "the convoy keeps running: %d trips" % trips)
+		_check(colony.supplies > 0.0 or colony.is_hub(), "the convoy delivers")
+
+		# Taking the frigate away sends the freighters on alone.
+		var elsewhere := sim.stars[sim.lanes[0][0]].id
+		sim.order_ship(frigate, elsewhere)
+		_check(first.ordered_duty.escort < 0 and second.ordered_duty.escort < 0, "the convoy is dissolved")
+		sim.advance(800.0, false)
+		_check(frigate.track.state_at(sim.now).star == elsewhere, "the frigate goes where it was sent")
+		var stored := colony.supplies
+		_check(first.duty.escort < 0 and first.duty.to == colony.star.id, "the freighters keep their route")
+		_check(stored > 0.0 or colony.is_hub(), "and go on supplying the colony")
+
+		# An escort with nobody left to protect waits at its next stop.
+		freight.set_escort(sim, first, _add_ship(sim, "frigate"))
+		var guard: Ship = sim.ships.back()
+		sim.advance(400.0, false)
+		freight.end_route(sim, first)
+		_check(guard.ordered_duty == null, "an empty convoy ends")
+		sim.advance(500.0, false)
+		_check(guard.duty == null and guard.track.state_at(sim.now).kind == Leg.Kind.STAY, "its escort holds")
+
+
+# Raiders catch lone freighters at the systems they pass through, but not convoys.
+func _test_ambush_between_jumps() -> void:
+	for escorted: bool in [false, true]:
+		var sim := Simulation.new(42, "Middle")
+		var far: StarSystem
+		for star in sim.stars:
+			if sim.hops[star.id] >= 2 and sim.hops[star.id] < 9 and star.world != "none":
+				far = star
+				break
+		far.outpost = true
+		far.outpost_known = true
+		sim.economy.found_colony(sim, far, far.main_body, 0.0)
+		var route := sim.find_route(0, far.id)
+		var raider := sim.raiders[0]
+		sim.raiders.assign([raider])
+		sim.advance(150.0, false)
+		var ship := _ship_of(sim, "freighter")
+		sim.freight.assign(sim, ship, 0, far.id)
+		if escorted:
+			sim.freight.set_escort(sim, ship, _ship_of(sim, "frigate"))
+		raider.track.legs.assign([Leg.stay(route[1], 1.0, 0.0, Leg.FOREVER)])
+		# Until just before the freighter reaches the colony, watching for a robbery.
+		while not (ship.track.state_at(sim.now).star == far.id):
+			raider.track.legs.assign([Leg.stay(route[1], 1.0, 0.0, Leg.FOREVER)])
+			sim.advance(1.0, false)
+		_check(ship.has_supplies == escorted, "an ambush between jumps only works on a lone freighter")

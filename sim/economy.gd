@@ -60,8 +60,6 @@ const GROWTH_PER_YEAR := 0.75
 ## Jumps from a hub (home or a Colony-stage world) before a holding is overstretched.
 const REACH := 3
 const RAID_CHANCE := 0.12
-## How badly a colony must need a freighter (0 to 1) before an idle one is sent.
-const WORTH_A_TRIP := 0.2
 
 
 class Construction:
@@ -82,9 +80,6 @@ var funds := 0.0
 var shortfall := 0.0
 ## Advance from the council, taken out of next year's budget.
 var owed := 0.0
-
-## Freighters to lay up as they get home.
-var freighters_to_lay_up := 0
 
 ## Jumps from each star to the nearest hub.
 var hub_jumps: PackedInt64Array
@@ -211,7 +206,7 @@ func build(sim: Simulation, role: String) -> void:
 ## Ships can be laid up only at home, where the order takes effect at once.
 func can_lay_up(sim: Simulation, ship: Ship) -> bool:
 	var state := ship.track.state_at(sim.now)
-	return (ship.alive and not ship.laid_up and state.kind == Leg.Kind.STAY
+	return (ship.alive and not ship.laid_up and ship.ordered_duty == null and state.kind == Leg.Kind.STAY
 			and state.star == 0 and state.f == 0.0 and ship.unconfirmed_orders() == 0)
 
 
@@ -219,7 +214,6 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 	if not can_lay_up(sim, ship):
 		return
 	ship.laid_up = true
-	ship.route_star = -1
 	shortfall = maxf(0.0, shortfall - SHIP_TYPES[ship.role].upkeep)
 	sim.add_log(sim.now, "%s is laid up at Sol and costs nothing to keep." % ship.name, "cmd")
 
@@ -257,7 +251,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for colony in colonies:
 		_run_colony(sim, colony, day)
 	_finish_construction(sim, day)
-	_dispatch_freighters(sim, day)
+	sim.freight.run_convoys(sim, day)
 	_rob_freighters(sim, day)
 	if day % 30 == 0:
 		_direct_raiders(sim, day)
@@ -322,7 +316,8 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 			construction.erase(order)
 			var ship := Ship.new(sim.ships.size(), order.ship_name, order.role)
 			sim.ships.append(ship)
-			sim.send_report(day, "%s (%s) is complete and waiting at Sol." % [order.ship_name, order.role], "rep", true)
+			sim.send_report(day, "%s (%s) is complete and waiting at Sol%s." % [order.ship_name, order.role,
+					" for a supply route" if order.role == "freighter" else ""], "rep", true)
 
 
 # Once a year: home's condition moves one step, and the fleet gets a new budget.
@@ -351,9 +346,10 @@ func _start_year(sim: Simulation, day: int) -> void:
 	text += ". %s Upkeep takes %d%% of this year's budget." % [condition_reason(day), roundi(upkeep / budget * 100.0)]
 	if shortfall > 0.0:
 		text += " The fleet is %.1f short: lay up ships or ask the council." % shortfall
-	if freighters_in_service(sim) < freighters_needed(sim):
-		text += " The colonies need about %d freighters and the fleet has %d." % [
-				freighters_needed(sim), freighters_in_service(sim)]
+	var wanted := sim.freight.total_wanted(sim)
+	var have := sim.freight.in_service(sim).size()
+	if have < wanted:
+		text += " The colonies need about %d freighters and the fleet has %d." % [wanted, have]
 	sim.send_report(day, text, "hos" if condition < before or shortfall > 0.0 else "rep", true)
 
 
@@ -364,7 +360,7 @@ func _describe_change(before: Condition) -> String:
 	return "%s, %s from %s" % [now_name, "up" if condition > before else "down", CONDITION_NAMES[before]]
 
 
-# ---------- Colonies and freighters ----------
+# ---------- Colonies ----------
 
 ## Colonies headquarters has heard about.
 func known_colonies(now: float) -> Array[Colony]:
@@ -392,115 +388,13 @@ func full_supplies() -> float:
 	return _numbers.supplies
 
 
-## Unloads and reloads a freighter. At a colony it then heads home; at home it waits
-## to be dispatched again.
-func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) -> void:
-	if star_id == 0:
-		if ship.cargo > 0.0:
-			_deliveries.append(Vector2(day, ship.cargo))
-			sim.send_report(day, "%s delivered %.1f materials from %s." % [
-					ship.name, ship.cargo, ship.cargo_from], "cmd", false)
-		ship.cargo = 0.0
-		ship.has_supplies = true
-		ship.route_star = -1
-		ship.ordered_star = -1
-		return
-	var colony := colony_at(star_id)
-	if ship.has_supplies:
-		ship.has_supplies = false
-		colony.supplies = _numbers.supplies
-		colony.supply_warning_sent = false
-	var loaded := minf(colony.stock, freighter_capacity() - ship.cargo)
-	colony.stock -= loaded
-	ship.cargo += loaded
-	ship.cargo_from = colony.name
-	sim.replan(ship, day, 0)
-
-
-# Sends each idle freighter to the colony that needs one most, going by the latest
-# news. If nothing is worth a trip yet, it waits.
-func _dispatch_freighters(sim: Simulation, day: int) -> void:
-	var known := known_colonies(day)
-	for ship in idle_freighters(sim, day):
-		if freighters_to_lay_up > 0:
-			freighters_to_lay_up -= 1
-			lay_up(sim, ship)
-			continue
-		var best: Colony
-		var best_need := WORTH_A_TRIP
-		for colony in known:
-			var need := _freight_need(sim, colony, day)
-			if need > best_need:
-				best = colony
-				best_need = need
-		if best == null:
-			return
-		ship.route_star = best.star.id
-		ship.ordered_star = best.star.id
-		best.freighter_due = day + _trip_days(sim, best)
-		sim.replan(ship, day, best.star.id)
-
-
-# How much a colony will need a freighter by the time one gets there. Running out
-# of supplies counts for more than a full load of materials.
-func _freight_need(sim: Simulation, colony: Colony, day: float) -> float:
-	var known := colony.last_known(day)
-	var arrival := day + _trip_days(sim, colony)
-	var supplies := known.supplies - (arrival - known.day)
-	var stock := known.stock + known.output * (arrival - known.day) / YEAR
-	if colony.freighter_due > known.day:
-		# One is on its way, or got there too recently for the news to have arrived.
-		supplies = full_supplies() - (arrival - colony.freighter_due)
-		stock -= freighter_capacity()
-	var need := clampf(stock / freighter_capacity(), 0.0, 1.0)
-	if known.stage < Colony.Stage.COLONY:
-		need = maxf(need, 1.5 * clampf(1.0 - supplies / full_supplies(), 0.0, 1.0))
-	return need
-
-
-func _trip_days(sim: Simulation, colony: Colony) -> float:
-	return sim.crossing_days(0) + sim.hops[colony.star.id] * Simulation.JUMP_DAYS + sim.crossing_days(colony.star.id)
-
-
-## Roughly how many freighters the known colonies can keep busy.
-func freighters_needed(sim: Simulation) -> int:
-	var total := 0.0
-	for colony in known_colonies(sim.now):
-		var known := colony.last_known(sim.now)
-		var round_trip := _trip_days(sim, colony) * 2.0
-		var share := known.output * round_trip / YEAR / freighter_capacity()
-		if known.stage < Colony.Stage.COLONY:
-			# Aim to arrive with a good part of the supplies still left.
-			share = maxf(share, round_trip / (full_supplies() * 0.6))
-		total += share
-	return ceili(total)
-
-
-## Freighters in service, whether running or idle.
-func freighters_in_service(sim: Simulation) -> int:
-	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "freighter" and not s.laid_up).size()
-
-
-func idle_freighters(sim: Simulation, day: float) -> Array[Ship]:
-	return sim.ships.filter(func(s: Ship) -> bool:
-		return (s.role == "freighter" and not s.laid_up and s.route_star < 0
-				and s.track.state_at(day).kind == Leg.Kind.STAY))
-
-
-## Lays up an idle freighter now, or else the next one to get home.
-func lay_up_freighter(sim: Simulation) -> void:
-	if freighters_in_service(sim) <= freighters_to_lay_up:
-		return
-	var idle := idle_freighters(sim, sim.now)
-	if not idle.is_empty():
-		lay_up(sim, idle[0])
-		return
-	freighters_to_lay_up += 1
-	sim.add_log(sim.now, "The next freighter to reach Sol will be laid up.", "cmd")
-
-
-func laid_up_freighters(sim: Simulation) -> Array[Ship]:
-	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "freighter" and s.laid_up)
+## A freighter has brought materials to the home world.
+func receive_materials(sim: Simulation, ship: Ship, day: float) -> void:
+	if ship.cargo > 0.0:
+		_deliveries.append(Vector2(day, ship.cargo))
+		sim.send_report(day, "%s delivered %.1f materials from %s." % [
+				ship.name, ship.cargo, ship.cargo_from], "cmd", false)
+	ship.cargo = 0.0
 
 
 func _update_hubs(sim: Simulation) -> void:
@@ -513,17 +407,27 @@ func _update_hubs(sim: Simulation) -> void:
 
 # ---------- Raiders ----------
 
+# The system a ship is in, or jumped through since yesterday, or -1.
+func _system_of(ship: Ship, day: float) -> int:
+	var i := ship.track.leg_index_at(day)
+	var leg := ship.track.legs[i]
+	if leg.kind != Leg.Kind.JUMP:
+		return leg.star
+	if i > 0 and ship.track.legs[i - 1].kind == Leg.Kind.JUMP and leg.t0 > day - 1.0:
+		return leg.from_star
+	return -1
+
+
 func _is_guarded(sim: Simulation, star_id: int, day: float) -> bool:
 	for ship in sim.ships:
-		if ship.role == "frigate" and ship.alive and not ship.laid_up:
-			var state := ship.track.state_at(day)
-			if not state.is_jumping() and state.star == star_id:
-				return true
+		if (ship.role == "frigate" and ship.alive and not ship.laid_up
+				and _system_of(ship, day) == star_id):
+			return true
 	return false
 
 
-# Raiders take the load of any freighter they catch between the jump limit and
-# orbit, unless a frigate is in the system.
+# Raiders take the load of any freighter they catch away from orbit, whether it is
+# crossing a system or passing through between jumps, unless a frigate is there too.
 func _rob_freighters(sim: Simulation, day: int) -> void:
 	for raider in sim.raiders:
 		var place := raider.track.state_at(day)
@@ -532,14 +436,17 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 		for ship in sim.ships:
 			if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
 				continue
-			var state := ship.track.state_at(day)
-			if state.is_jumping() or state.star != place.star or state.f <= 0.0 or _is_guarded(sim, place.star, day):
+			if _system_of(ship, day) != place.star or _is_guarded(sim, place.star, day):
 				continue
-			var colony := colony_at(ship.route_star)
-			_last_raid_news = day + sim.report_delay(state)
+			var state := ship.track.state_at(day)
+			if not state.is_jumping() and state.f <= 0.0:
+				continue
+			var colony := colony_at(ship.duty.to) if ship.duty else null
+			var heard := day + sim.report_delay(state)
+			_last_raid_news = heard
 			_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
-			var report := sim.send_report(day + sim.report_delay(state),
-					"RAID: raiders took %s from %s at %s on Day %d. No frigate was on station."
+			var report := sim.send_report(heard,
+					"RAID: raiders took %s from %s at %s on Day %d. It had no frigate to protect it."
 					% ["the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo, ship.name,
 					sim.stars[place.star].full_name(), day], "hos", true)
 			report.effect = Simulation.Effect.RAIDER_SIGHTED
@@ -550,8 +457,25 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			ship.has_supplies = false
 
 
-# Raiders are drawn to unguarded colonies, and leave when a frigate turns up.
+# Where raiders could rob someone: unguarded colonies, and the systems that
+# freighters without an escort pass through.
+func _raid_targets(sim: Simulation, day: int) -> Array[int]:
+	var places := PackedInt32Array()
+	for colony in colonies:
+		places.append(colony.star.id)
+	for ship in sim.ships:
+		if ship.role == "freighter" and ship.duty and ship.duty.escort < 0:
+			places.append_array(sim.find_route(ship.duty.from, ship.duty.to))
+	var targets: Array[int] = []
+	for star_id in places:
+		if star_id != 0 and not targets.has(star_id) and not _is_guarded(sim, star_id, day):
+			targets.append(star_id)
+	return targets
+
+
+# Raiders are drawn to easy targets, and leave when a frigate turns up.
 func _direct_raiders(sim: Simulation, day: int) -> void:
+	var all_targets := _raid_targets(sim, day)
 	for raider in sim.raiders:
 		if raider.track.legs.back().t0 < day + 100:
 			sim.extend_raider(raider, day + Simulation.RAIDER_PLAN_DAYS, _rng)
@@ -559,10 +483,7 @@ func _direct_raiders(sim: Simulation, day: int) -> void:
 		var roll := _rng.next()
 		if place.is_jumping():
 			continue
-		var targets: Array[int] = []
-		for colony in colonies:
-			if colony.star.id != place.star and not _is_guarded(sim, colony.star.id, day):
-				targets.append(colony.star.id)
+		var targets := all_targets.filter(func(id: int) -> bool: return id != place.star)
 		if _is_guarded(sim, place.star, day):
 			sim.send_raider(raider, day, -1, _rng)
 		elif not targets.is_empty() and colony_at(place.star) == null and roll < RAID_CHANCE:

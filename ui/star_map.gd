@@ -19,6 +19,7 @@ const MARGIN := Vector2(70.0, 50.0)
 const LANE := Color(0.31, 0.89, 1.0, 0.07)
 ## Lanes between stars the fleet can hold without overstretching.
 const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
+const SUPPLY_ROUTE := Color(0.55, 0.85, 0.6)
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
 const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
@@ -31,6 +32,8 @@ var selected_star := -1:
 	set(value):
 		selected_star = value
 		queue_redraw()
+## Where the selected freighter's new route would start, or -1.
+var route_start := -1
 
 
 func _init() -> void:
@@ -137,6 +140,7 @@ func _draw() -> void:
 			if b > a.id:
 				var in_reach := maxi(sim.economy.hub_jumps[a.id], sim.economy.hub_jumps[b]) <= Economy.REACH
 				draw_line(star_position(a), star_position(sim.stars[b]), LANE_IN_REACH if in_reach else LANE, 1.0, true)
+	_draw_supply_routes()
 	for ship in sim.ships:
 		_draw_planned_route(ship)
 	_draw_order_preview()
@@ -162,11 +166,30 @@ func _draw_grid() -> void:
 		draw_line(_flat(Vector3.ZERO), _point(cos(angle) * 21.0, sin(angle) * 21.0, 0.0), SPOKE, 1.0, true)
 
 
+# Each supply route once, beside the lanes it uses: solid when all its freighters
+# travel in convoy, dotted when some go alone.
+func _draw_supply_routes() -> void:
+	var escorted := {}
+	for ship in sim.ships:
+		if ship.role == "freighter" and ship.ordered_duty:
+			var key := Vector2i(ship.ordered_duty.from, ship.ordered_duty.to)
+			escorted[key] = escorted.get(key, true) and ship.ordered_duty.escort >= 0
+	var selected := sim.ships[selected_ship].ordered_duty
+	for key: Vector2i in escorted:
+		var chosen := selected != null and key == Vector2i(selected.from, selected.to)
+		var color := Color(SUPPLY_ROUTE, 0.95 if chosen else 0.5)
+		var route := sim.find_route(key.x, key.y)
+		for i in range(1, route.size()):
+			var a := _flat(_star_place(route[i - 1]))
+			var b := _flat(_star_place(route[i]))
+			if escorted[key]:
+				draw_line(a, b, color, 2.0, true)
+			else:
+				draw_dashed_line(a, b, color, 2.0, 3.0, true, true)
+
+
 func _draw_planned_route(ship: Ship) -> void:
 	if ship.gone or ship.laid_up or ship.ordered_star < 0:
-		return
-	# Freighters run back and forth on their own, so their routes are not drawn.
-	if ship.role == "freighter":
 		return
 	var state := sim.last_known(ship).state
 	if state.kind == Leg.Kind.STAY and state.star == ship.ordered_star:
@@ -183,7 +206,12 @@ func _draw_order_preview() -> void:
 	var ship := sim.ships[selected_ship]
 	if selected_star < 0 or ship.gone or ship.laid_up:
 		return
-	var route := sim.find_route(sim.last_known(ship).state.next_star(), selected_star)
+	var start := sim.last_known(ship).state.next_star()
+	if ship.role == "freighter":
+		if route_start < 0:
+			return
+		start = route_start
+	var route := sim.find_route(start, selected_star)
 	for i in range(1, route.size()):
 		draw_line(_flat(_star_place(route[i - 1])), _flat(_star_place(route[i])), Color(1, 1, 1, 0.35), 3.0, true)
 

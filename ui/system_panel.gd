@@ -5,6 +5,7 @@ extends VBoxContainer
 signal order_requested
 signal view_requested
 signal body_picked(body: SystemBody)
+signal route_start_picked
 
 const TYPE_NAMES := {
 	"M": "Red dwarf", "K": "Orange dwarf", "G": "Yellow dwarf", "F": "Yellow-white", "A": "White", "D": "White dwarf",
@@ -15,7 +16,13 @@ const KIND_NAMES := {
 	SystemBody.Kind.ICE_GIANT: "Ice giant", SystemBody.Kind.BELT: "Asteroid belt",
 }
 
+## Where the selected freighter's new route would start, or -1 if there is no route.
+var route_start := -1
+
 var _listed: Array[SystemBody] = []
+var _starts: Array[int] = []
+# The ship and star the start was chosen for.
+var _start_for := Vector2i(-1, -1)
 
 @onready var _prompt: Label = %Prompt
 @onready var _details: Control = %Details
@@ -31,6 +38,8 @@ var _listed: Array[SystemBody] = []
 @onready var _body_name: Label = %BodyName
 @onready var _body_facts: GridContainer = %BodyFacts
 @onready var _order_note: Label = %OrderNote
+@onready var _start_row: Control = %StartRow
+@onready var _start: OptionButton = %RouteStart
 @onready var _estimate_box: Control = %EstimateBox
 @onready var _estimate: GridContainer = %Estimate
 @onready var _send: Button = %SendButton
@@ -39,11 +48,15 @@ var _listed: Array[SystemBody] = []
 func _ready() -> void:
 	_send.pressed.connect(order_requested.emit)
 	_open.pressed.connect(view_requested.emit)
+	_start.item_selected.connect(func(index: int) -> void:
+		route_start = _starts[index]
+		route_start_picked.emit())
 
 
 func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0
+	_update_start(sim, star_id, ship)
 	if star_id < 0:
 		return
 	var star := sim.stars[star_id]
@@ -93,8 +106,9 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 	else:
 		facts.append(["Supplies", "Supports itself"])
 	facts.append(["Yields", "%.1f a year" % known.output])
-	facts.append(["Waiting", "%.1f to ship home" % known.stock])
+	facts.append(["Waiting", "%.1f to ship" % known.stock])
 	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
+	facts.append(["Freight", ColonyCard.supply(sim, colony).trim_prefix("Supplied by ")])
 	facts.append(["Guard", ColonyCard.guard(sim, colony.star.id).trim_prefix("Guarded by ")])
 	facts.append(["News", "%d days old" % roundi(sim.now - known.day)])
 	_fill(_colony_facts, facts, "Dim", "Value", false)
@@ -172,7 +186,66 @@ static func _short_number(value: float) -> String:
 	return "%.1f" % value if value >= 1.0 else "%.2f" % value
 
 
+# Keeps the list of places a route could start from, and the player's choice among
+# them while the same ship and star stay selected.
+func _update_start(sim: Simulation, star_id: int, ship: Ship) -> void:
+	var starts: Array[int] = []
+	if star_id >= 0 and ship.role == "freighter" and not ship.laid_up:
+		starts = sim.freight.starts(sim, ship, star_id)
+	var subject := Vector2i(ship.id, star_id)
+	if subject != _start_for or not starts.has(route_start):
+		route_start = starts[0] if not starts.is_empty() else -1
+		_start_for = subject
+	_start_row.visible = not starts.is_empty()
+	if _start.get_popup().visible:
+		return
+	# The natural choice comes first but moves about with the ship, so list in a fixed order.
+	starts.sort()
+	if starts != _starts:
+		_starts = starts
+		_start.clear()
+		for id in starts:
+			_start.add_item(sim.stars[id].short_name())
+	if route_start >= 0:
+		_start.select(_starts.find(route_start))
+
+
+func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	var duty := sim.freight.plan(sim, route_start, star.id) if route_start >= 0 else null
+	_estimate_box.visible = duty != null
+	_send.visible = duty != null
+	if duty == null:
+		_order_note.text = ("To give %s a supply route, pick a system with a colony." % ship.name
+				if sim.economy.colony_at(star.id) == null or not star.outpost_known
+				else "No route here: one end must be Sol or a world grown to Colony size.")
+		return
+	var name := sim.freight.route_name(sim, duty)
+	var running := duty.is_same_route(ship.ordered_duty)
+	_send.disabled = running
+	_send.text = "Run supplies: " + name
+	_order_note.text = "%s will carry supplies out and materials back until you change its route." % ship.name
+	if running:
+		_order_note.text = "%s already runs this route." % ship.name
+	elif ship.ordered_duty and ship.ordered_duty.escort >= 0:
+		_order_note.text = "This takes %s out of the convoy with %s." % [
+				ship.name, sim.ships[ship.ordered_duty.escort].name]
+	var days := roundi(sim.freight.trip_days(sim, duty.from, duty.to))
+	var colony := sim.economy.colony_at(duty.to)
+	var raider := sim.freight.raider_on_route(sim, duty)
+	_fill(_estimate, [
+		["Courier to ship", "~%d d" % roundi(sim.report_delay(sim.last_known(ship).state))],
+		["Round trip · " + _jumps(sim.find_route(duty.from, duty.to).size() - 1), "%d d" % (days * 2)],
+		["One load lasts", "%d d" % roundi(sim.economy.full_supplies())],
+		["Freighters on it", "%d of %d" % [sim.freight.freighters_serving(sim, duty.to).size(),
+				sim.freight.freighters_needed(sim, colony, duty.from)]],
+		["Raiders seen", "None lately" if raider == null else "%d d ago" % roundi(sim.now - raider.known_day)],
+	] as Array[Array], "Data", "Data", true)
+
+
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
+	if ship.role == "freighter" and not ship.laid_up:
+		_show_route_form(sim, star, ship)
+		return
 	var plan: Simulation.Estimate = null if ship.gone or ship.laid_up else sim.estimate(ship, star.id)
 	_estimate_box.visible = plan != null
 	_send.visible = not ship.gone
@@ -192,6 +265,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
 	if ship.role == "colony" and body == null and star.id != 0:
 		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
+	if ship.ordered_duty:
+		_order_note.text = "This ends %s's escort. %s will go on alone." % [
+				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],

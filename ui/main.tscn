@@ -420,6 +420,23 @@ theme_type_variation = &"Note"
 autowrap_mode = 3
 layout_mode = 2
 
+[node name="StartRow" type="HBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+unique_name_in_owner = true
+visible = false
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/StartRow"]
+theme_type_variation = &"Dim"
+text = "Starts at"
+layout_mode = 2
+
+[node name="RouteStart" type="OptionButton" parent="Layout/Body/Info/Scroll/SystemPanel/Details/StartRow"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "Where supplies are loaded: Sol, or a world grown to Colony size."
+layout_mode = 2
+
 [node name="EstimateBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 theme_type_variation = &"Card"

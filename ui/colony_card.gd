@@ -10,7 +10,7 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	_status.text = "%s people · yields %.1f a year" % [people(known.population), known.output]
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
-	_note.text = guard(sim, colony.star.id) + ("\n" + problem if problem else "")
+	_note.text = supply(sim, colony) + "\n" + guard(sim, colony.star.id) + ("\n" + problem if problem else "")
 
 
 ## What is wrong at a colony, as far as headquarters knows, or "".
@@ -28,12 +28,23 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	return ""
 
 
-## Which frigates are protecting a system, as far as headquarters knows.
+## Which freighters serve a colony, and whether they are enough.
+static func supply(sim: Simulation, colony: Colony) -> String:
+	var ships := sim.freight.freighters_serving(sim, colony.star.id)
+	if ships.is_empty():
+		return "No freighter assigned"
+	var names: Array = ships.map(func(s: Ship) -> String: return s.name)
+	var want := sim.freight.freighters_wanted(sim, colony)
+	return "Supplied by %s%s" % [", ".join(names), " · needs %d freighters" % want if want > ships.size() else ""]
+
+
+## Which frigates are protecting a system, as far as headquarters knows. Escorts
+## come and go with their convoys, so they don't count.
 static func guard(sim: Simulation, star_id: int) -> String:
 	var here: Array[String] = []
 	var coming: Array[String] = []
 	for ship in sim.ships:
-		if ship.role != "frigate" or ship.laid_up:
+		if ship.role != "frigate" or ship.laid_up or ship.ordered_duty:
 			continue
 		var state := sim.last_known(ship).state
 		if ship.ordered_star >= 0 and ship.ordered_star != star_id:
