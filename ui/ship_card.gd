@@ -15,6 +15,9 @@ signal hunt_toggled
 signal stance_picked(posture: Ship.Posture, withdraw: Ship.Withdraw)
 ## A frigate to sail with was chosen, or null for none.
 signal squadron_picked(leader: Ship)
+## Send the ship home for repairs, or tell it to carry on despite its damage.
+signal repair_pressed
+signal carry_on_pressed
 ## The ship's name was clicked: show where it is.
 signal find_pressed
 
@@ -31,6 +34,8 @@ var _listed := ""
 var _captain_line := Label.new()
 var _captain := OptionButton.new()
 var _hunt := Button.new()
+var _repair := Button.new()
+var _carry_on := Button.new()
 var _posture := OptionButton.new()
 var _withdraw := OptionButton.new()
 var _squadron := OptionButton.new()
@@ -75,7 +80,12 @@ func _init() -> void:
 	_squadron.item_selected.connect(func(index: int) -> void:
 		squadron_picked.emit(_leaders[index - 1] if index else null))
 	_hunt.pressed.connect(hunt_toggled.emit)
-	for control: Control in [_squadron, _posture, _withdraw, _hunt]:
+	_repair.text = "Send home for repairs"
+	_repair.pressed.connect(repair_pressed.emit)
+	_carry_on.text = "Carry on"
+	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
+	_carry_on.pressed.connect(carry_on_pressed.emit)
+	for control: Control in [_repair, _carry_on, _squadron, _posture, _withdraw, _hunt]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
@@ -107,6 +117,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
 	_show_frigate(sim, ship)
+	_show_repairs(sim, ship)
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
@@ -123,7 +134,11 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_status.text = _describe(sim, known.state)
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.time)
 	var notes: Array[String] = []
-	if ship.damage_known:
+	if ship.request_known:
+		notes.append("Asks to come home for repairs")
+	if ship.known_hull < Ship.FULL_HULL and Roster.is_at_sol(sim, ship):
+		notes.append(_repair_note(sim, ship))
+	elif ship.damage_known:
 		notes.append("Damaged: going home for repairs")
 	elif ship.ordered_duty:
 		notes.append(_describe_duty(sim, ship))
@@ -135,6 +150,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("No route")
 	if ship.role == "frigate":
 		notes.append_array(_frigate_notes(sim, ship))
+	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):
+		notes.append("Hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
@@ -181,9 +198,24 @@ static func _frigate_notes(sim: Simulation, ship: Ship) -> Array[String]:
 		var squadron := Combat.known_squadron(sim, ship)
 		if squadron.size() > 1:
 			notes.append("Leads " + Combat.names(squadron.slice(1)))
-	if ship.known_hull < Battle.FRIGATE_HULL:
-		notes.append("Hull at %d%%" % roundi(ship.known_hull / Battle.FRIGATE_HULL * 100.0))
 	return notes
+
+
+# For example "Under repair: hull 60%, ready in about 24 days".
+static func _repair_note(sim: Simulation, ship: Ship) -> String:
+	var hull := roundi(ship.known_hull / Ship.FULL_HULL * 100.0)
+	if ship.repair_stalled:
+		return "Under repair: hull %d%%, waiting for funds" % hull
+	var days := sim.economy.repair_days_left(ship)
+	return "Under repair: hull %d%%, ready in about %d day%s" % [hull, days, "" if days == 1 else "s"]
+
+
+func _show_repairs(sim: Simulation, ship: Ship) -> void:
+	_repair.visible = selected and sim.can_send_home(ship)
+	_repair.theme_type_variation = "Primary" if ship.request_known else ""
+	_repair.tooltip_text = ("Grant the request." if ship.request_known
+			else "The yard at Sol repairs it, which takes time and money.")
+	_carry_on.visible = selected and ship.request_known
 
 
 # How a frigate fights, whom it sails with and whether it hunts. Those that follow another

@@ -334,12 +334,16 @@ func heard_of_loss(sim: Simulation, ship: Ship, day: float) -> void:
 
 ## A frigate was lost in battle. Its captain may have been picked up by the others.
 func heard_of_battle_loss(sim: Simulation, ship: Ship, unit: Battle.Unit, day: float) -> void:
+	# Worse if its captain had asked to come home and was refused.
+	var blame := 2.0 if ship.refused else 1.0
+	if ship.refused:
+		mourn()
 	if unit.captain == null:
 		_losses.append(day)
 		_battle_losses.append(day)
-		sim.government.ship_lost(sim, LOSS_COST)
+		sim.government.ship_lost(sim, LOSS_COST * blame)
 		return
-	sim.government.ship_lost(sim, Combat.LOSS_COST)
+	sim.government.ship_lost(sim, Combat.LOSS_COST * blame)
 	_put_ashore(unit.captain, ship, day)
 	if not unit.captain_saved:
 		unit.captain.status = Officer.Status.GONE

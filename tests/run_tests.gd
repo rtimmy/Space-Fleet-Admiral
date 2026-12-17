@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_test_battle_news()
 	_test_squadrons()
 	_test_repairs()
+	_test_damage_requests()
 	_test_convoy_changes_hands()
 	_test_hunting()
 	_test_clans_come_back()
@@ -1178,7 +1179,7 @@ func _test_repairs() -> void:
 	var battle := Battle.new()
 	for ship: Ship in [head, mate]:
 		battle.add_frigate(ship, sim.roster.captain_of(ship))
-	battle.units[0].hull = 3.0
+	battle.units[0].hull = 2.0
 	sim.combat._apply_damage(sim, battle, floori(sim.now))
 	_check(head.damaged and head.leader == mate.id and mate.leader < 0, "a battered leader hands over")
 	sim.advance(1.0, false)
@@ -1196,10 +1197,144 @@ func _test_repairs() -> void:
 	sim.advance(300.0, false)
 	battle = Battle.new()
 	battle.add_frigate(head, sim.roster.captain_of(head))
-	battle.units[0].hull = 3.0
+	battle.units[0].hull = 2.0
 	sim.combat._apply_damage(sim, battle, floori(sim.now))
 	sim.advance(600.0, false)
 	_check(head.track.state_at(sim.now).star == there and head.hull == Battle.FRIGATE_HULL, "a guard goes back to its post")
+
+
+# A battle that leaves a frigate with some of its hull.
+func _battered(sim: Simulation, ship: Ship, hull: float) -> Battle:
+	var battle := Battle.new()
+	battle.star = sim.stars[ship.track.state_at(sim.now).star]
+	battle.clan = sim.raiders[0]
+	battle.day = floori(sim.now)
+	battle.add_frigate(ship, sim.roster.captain_of(ship))
+	battle.add_raider(Battle.RAIDER_HULL, 2)
+	battle.units[0].hull = hull
+	sim.combat._apply_damage(sim, battle, floori(sim.now))
+	battle.text = "A battle."
+	return battle
+
+
+func _test_damage_requests() -> void:
+	_check(is_equal_approx(Battle.firepower(5.0, 10.0), 0.75), "half a hull, a quarter less firepower")
+	var sim := _with_clan(1)
+	var star := sim.lanes[0][0]
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	captain.traits.assign([Officer.Trait.AMBITIOUS])
+	_check(sim.combat.asks_home_at(captain) == Combat.ASK_HOME, "most captains ask at half")
+	captain.traits.assign([Officer.Trait.BY_THE_BOOK])
+	_check(sim.combat.asks_home_at(captain) == Combat.ASK_HOME_BY_THE_BOOK, "by the book, sooner")
+	captain.traits.assign([Officer.Trait.BOLD])
+	_check(sim.combat.asks_home_at(captain) == Combat.ASK_HOME_BOLD, "bold, later")
+	captain.traits.assign([Officer.Trait.AMBITIOUS])
+
+	sim.order_ship(frigate, star)
+	sim.advance(300.0, false)
+	var battle := _battered(sim, frigate, 6.0)
+	_check(not frigate.asked and not frigate.damaged, "light damage: carry on")
+	battle = _battered(sim, frigate, 4.0)
+	_check(frigate.asked and not frigate.damaged and battle.units[0].asks_home, "heavier: ask to come home")
+	_check("asks to bring" in sim.combat._describe(sim, battle), "and says so")
+	_check(not frigate.request_known, "headquarters doesn't know yet")
+	sim.combat.heard(sim, battle, sim.now)
+	_check(frigate.request_known and frigate.known_hull == 4.0, "now it does")
+
+	# Refused: the captain minds, and asks again only after more damage.
+	var before := captain.relationship
+	sim.carry_on(frigate)
+	_check(captain.relationship == before - Combat.REFUSAL_FEELING and frigate.refused and not frigate.request_known,
+			"a refusal hurts")
+	sim.advance(200.0, false)
+	_check(not frigate.asked and frigate.track.state_at(sim.now).star == star, "it carries on")
+	_battered(sim, frigate, 3.5)
+	_check(not frigate.asked, "a little more damage doesn't change its mind")
+	battle = _battered(sim, frigate, 2.6)
+	_check(frigate.asked, "a lot more does")
+	sim.combat.heard(sim, battle, sim.now)
+
+	# Other orders refuse a request too.
+	before = captain.relationship
+	sim.order_ship(frigate, sim.lanes[0][1])
+	_check(not frigate.request_known and captain.relationship == before - Combat.REFUSAL_FEELING,
+			"sending it elsewhere is a refusal")
+	sim.advance(200.0, false)
+
+	# Approved: home, repaired over weeks and for money, then back to its post.
+	sim.combat.heard(sim, _battered(sim, frigate, 4.0), sim.now)
+	frigate.request_known = true
+	sim.send_home(frigate)
+	_check(frigate.damage_known and not sim.can_send_home(frigate), "on its way home")
+	var spent := sim.economy.spent_on_repairs
+	var docked := -1.0
+	var until := sim.now + 600.0
+	while sim.now < until and (docked < 0.0 or frigate.hull < Ship.FULL_HULL):
+		sim.advance(1.0, false)
+		if docked < 0.0 and Roster.is_at_sol(sim, frigate):
+			docked = sim.now
+			_check(frigate.hull < Ship.FULL_HULL, "not repaired on arrival")
+	var took := sim.now - docked
+	_check(took > 25.0 and took < 50.0, "repairs take weeks: %d days" % took)
+	_check(is_equal_approx(sim.economy.spent_on_repairs - spent, 0.6 * 6.0 * Economy.REPAIR_COST_SHARE), "and cost money")
+	_check(not frigate.damaged and not frigate.refused, "repaired")
+	sim.advance(300.0, false)
+	_check(frigate.track.state_at(sim.now).star == sim.lanes[0][1], "and back at its post")
+
+	# The yard is slower when home struggles, and stops without money.
+	var rate := sim.economy.repair_rate(frigate)
+	sim.economy.condition = Economy.Condition.STRAINED
+	_check(sim.economy.repair_rate(frigate) < rate, "Strained, slower")
+	sim.economy.condition = Economy.Condition.SHORTAGES
+	_check(sim.economy.repair_rate(frigate) < rate * 0.6, "Shortages, slower still")
+	sim.economy.condition = Economy.Condition.STABLE
+	var survey := _ship_of(sim, "survey")
+	survey.hull = 5.0
+	sim.economy.funds = 0.0
+	sim.advance(5.0, false)
+	_check(survey.hull == 5.0 and survey.repair_stalled, "no money, no repairs")
+
+	# Badly damaged ships come home whatever their orders.
+	sim = _with_clan(1)
+	frigate = _ship_of(sim, "frigate")
+	_battered(sim, frigate, 2.0)
+	_check(frigate.damaged and not frigate.asked, "below a quarter, home")
+
+	# Without an answer, a captain may come home anyway.
+	sim = _with_clan(1)
+	frigate = _ship_of(sim, "frigate")
+	sim.order_ship(frigate, star)
+	sim.advance(300.0, false)
+	sim.roster.captain_of(frigate).traits.assign([Officer.Trait.MAVERICK])
+	_battered(sim, frigate, 4.0)
+	_check(frigate.asked, "asked")
+	sim.advance(400.0, false)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return "had no answer" in e.text),
+			"gave up waiting and came home")
+
+	# A ship lost after a refusal costs twice as much.
+	for refused: bool in [false, true]:
+		sim = _with_clan(1)
+		frigate = _ship_of(sim, "frigate")
+		frigate.refused = refused
+		battle = _battered(sim, frigate, 4.0)
+		battle.units[0].destroyed = true
+		battle.units[0].hull = 0.0
+		var confidence := sim.government.confidence
+		sim.combat.heard(sim, battle, sim.now)
+		_check(confidence - sim.government.confidence == Combat.LOSS_COST * (2.0 if refused else 1.0),
+				"the price of a refused request")
+
+	# Hunters hear when a clan is hurt.
+	sim = _with_clan(2)
+	frigate = _ship_of(sim, "frigate")
+	battle = _battered(sim, frigate, 8.0)
+	battle.units[1].hull = 1.0
+	battle.add_raider(2.0, 2)
+	battle.outcome = Battle.Outcome.DROVE_OFF
+	sim.combat.heard(sim, battle, sim.now)
+	_check(sim.raiders[0].known_damaged and battle.raiders_damaged(), "a wounded clan")
 
 
 func _test_convoy_changes_hands() -> void:

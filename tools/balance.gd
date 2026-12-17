@@ -87,6 +87,10 @@ func _command(sim: Simulation, style: String) -> void:
 
 	if style == "hunter":
 		_raise_hunters(sim)
+	# Every request to come home for repairs is granted.
+	for ship in sim.ships:
+		if ship.request_known:
+			sim.send_home(ship)
 	for ship in sim.ships:
 		if (ship.gone or ship.laid_up or ship.damage_known or ship.unconfirmed_orders() > 0 or ship.ordered_hunting
 				or ship.ordered_leader >= 0):

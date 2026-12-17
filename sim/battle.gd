@@ -6,7 +6,7 @@ extends RefCounted
 enum Outcome { DESTROYED, DROVE_OFF, WITHDREW, LOST }
 enum Act { RANGE, HIT, MISS, DISABLED, DESTROYED, LEAVE }
 
-const FRIGATE_HULL := 10.0
+const FRIGATE_HULL := Ship.FULL_HULL
 const RAIDER_HULL := 6.0
 const MAX_ROUNDS := 16
 ## Chance to hit at close, medium and long range.
@@ -39,6 +39,9 @@ class Unit:
 	var destroyed := false
 	## The captain of a lost ship got out alive.
 	var captain_saved := false
+	## Afterwards the ship asked to come home for repairs, or had to go.
+	var asks_home := false
+	var sent_home := false
 
 
 class Event:
@@ -86,6 +89,15 @@ func ours(only_destroyed := false) -> Array[Unit]:
 
 func raiders_left() -> int:
 	return units.filter(func(u: Unit) -> bool: return not u.ours and not u.destroyed).size()
+
+
+## The raiders that got away are in poor shape.
+func raiders_damaged() -> bool:
+	var left := units.filter(func(u: Unit) -> bool: return not u.ours and not u.destroyed)
+	var hull := 0.0
+	for unit: Unit in left:
+		hull += unit.hull
+	return not left.is_empty() and hull < left.size() * RAIDER_HULL * Raider.DAMAGED
 
 
 func raiders_met() -> int:
@@ -186,6 +198,7 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 		var chance := HIT[distance] + (unit.skill - 2) * HIT_PER_SKILL
 		if unit.ours and commander:
 			chance += (commander.skills[Officer.Skill.LEADERSHIP] - 2) * 0.015
+		chance *= firepower(unit.hull, unit.full)
 		_expected[unit.ours] += chance
 		var hit := rng.next() < chance
 		_hits[unit.ours] += int(hit)
@@ -205,6 +218,11 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 		else:
 			unit.destroyed = true
 			_note(round_number, Act.DESTROYED, unit, null, 0.0, distance)
+
+
+## A damaged ship hits less often: at half its hull, a quarter less.
+static func firepower(hull: float, full: float) -> float:
+	return 0.5 + 0.5 * clampf(hull / full, 0.0, 1.0)
 
 
 static func _save_chance(unit: Unit) -> float:

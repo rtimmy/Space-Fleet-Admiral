@@ -20,8 +20,24 @@ var hunt := false
 var is_stance := false
 var posture := Ship.Posture.DEFENSIVE
 var withdraw := Ship.Withdraw.HALF
+## The order sends a ship home for repairs.
+var is_repair := false
+## The order tells a ship to carry on despite its damage.
+var is_carry_on := false
+## Sent while a request to come home was waiting for an answer, so it refuses it.
+var refuses := false
 ## Meant for the whole squadron, whoever leads it when the courier arrives.
 var to_squadron := false
+## Orders that leave the ship's course, squadron and duty as they are.
+func keeps_course() -> bool:
+	return is_stance or is_repair or is_carry_on
+
+
+## Orders that compete with each other: a newer one makes an older one void.
+func kind() -> int:
+	return 0 if is_stance else 2 if is_repair or is_carry_on else 1
+
+
 ## The ship has received it.
 var applied := false
 ## Headquarters has heard that the ship received it.

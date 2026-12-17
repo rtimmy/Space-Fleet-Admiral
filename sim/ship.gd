@@ -45,14 +45,25 @@ var has_supplies := true
 var captain := -1
 ## When it last left Sol without a captain, or -1.
 var alone_since := -1.0
-## After a mishap the ship takes no orders until it is back at Sol.
+## The ship is going home for repairs, and takes no orders until it has been repaired.
 var damaged := false
-## True once headquarters has heard about that.
+## True once headquarters has heard about that, or has sent it home.
 var damage_known := false
 
-## How battered the ship is, and what headquarters has heard. Frigates are patched up at Sol.
-var hull := Battle.FRIGATE_HULL
-var known_hull := Battle.FRIGATE_HULL
+## How battered the ship is, and what headquarters has heard. Repairs are made at Sol.
+var hull := FULL_HULL
+var known_hull := FULL_HULL
+## The captain has asked to come home for repairs and waits for an answer.
+var asked := false
+var asked_day := 0.0
+## After a refusal the captain asks again only once the hull is below this share.
+var ask_again_below := 2.0
+## Headquarters has a request from it that hasn't been answered.
+var request_known := false
+## Headquarters refused a request since the last repair.
+var refused := false
+## Repairs at Sol wait for money.
+var repair_stalled := false
 ## How a frigate behaves around raiders, and what headquarters last ordered.
 var posture := Posture.DEFENSIVE
 var ordered_posture := Posture.DEFENSIVE
@@ -70,6 +81,9 @@ var leader := -1
 var ordered_leader := -1
 ## Where a frigate has been told to stand guard, or -1. It returns there after repairs.
 var station := -1
+
+## Every ship's hull rating when it is in good repair.
+const FULL_HULL := 10.0
 
 ## False once a colony ship has become an outpost.
 var alive := true

@@ -332,6 +332,8 @@ func _draw_raider(raider: Raider) -> void:
 	var at := star_position(star) + Vector2(23, 13)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
 	var count := "RAIDER" if raider.known_count <= 1 else "%d RAIDERS" % raider.known_count
+	if raider.known_damaged:
+		count += " · DAMAGED"
 	_label("%s · %dd old" % [count, age], at + Vector2(11, 18), Color("ff8080"), 11)
 
 

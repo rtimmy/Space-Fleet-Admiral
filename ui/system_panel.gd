@@ -307,7 +307,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_order_note.text = "%s is laid up. Return it to service to give orders." % ship.name
 		return
 	if ship.damage_known:
-		_order_note.text = "%s is damaged and takes no orders until it is back at Sol." % ship.name
+		_order_note.text = "%s %s and takes no orders until it has been repaired." % [ship.name,
+				"is being repaired" if Roster.is_at_sol(sim, ship) else "is going home for repairs"]
 		_estimate_box.visible = false
 		_send.disabled = true
 		return
@@ -327,6 +328,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
 	if ship.ordered_hunting:
 		_order_note.text = "%s is hunting raiders. Sending it here ends that." % ship.name
+	if ship.request_known:
+		_order_note.text = ("%s has asked to come home for repairs. Sending it here refuses the request, "
+				+ "and its captain will take that badly.") % ship.name
 	if ship.ordered_leader >= 0:
 		_order_note.text = "%s sails with %s. Sending it here takes it out of the squadron." % [
 				ship.name, sim.ships[ship.ordered_leader].name]

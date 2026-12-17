@@ -28,6 +28,10 @@ const SHIP_NAMES := {
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 }
 const REACTIVATION_COST := 1.0
+## A full repair costs this share of a ship's price and takes half as long as building it.
+const REPAIR_COST_SHARE := 0.3
+## How fast the yard works on repairs, by home's condition.
+const YARD_SPEED: Array[float] = [0.4, 0.55, 0.75, 1.0, 1.0]
 const MINIMUM_BUDGET := 6.0
 
 ## Per era: yearly budget, yearly growth of home's needs, millions more people who
@@ -99,6 +103,8 @@ var owed := 0.0
 
 ## Materials brought home since the start.
 var total_delivered := 0.0
+## Money spent on repairs since the start.
+var spent_on_repairs := 0.0
 
 ## Jumps from each star to the nearest hub.
 var hub_jumps: PackedInt64Array
@@ -285,6 +291,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for colony in colonies:
 		_run_colony(sim, colony, day)
 	_finish_construction(sim, day)
+	_repair_ships(sim, day)
 	sim.freight.run_convoys(sim, day)
 	_rob_freighters(sim, day)
 	if day % 30 == 0:
@@ -344,6 +351,41 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 
 func _report(sim: Simulation, colony: Colony, day: float, text: String, type: String) -> void:
 	sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
+
+
+## Hull points the yard restores to a ship in a day.
+func repair_rate(ship: Ship) -> float:
+	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days / 2.0) * YARD_SPEED[condition]
+
+
+func repair_days_left(ship: Ship) -> int:
+	return maxi(1, ceili((Ship.FULL_HULL - ship.hull) / repair_rate(ship) - 1e-6))
+
+
+# Ships docked at Sol are repaired a little each day, as long as there is money.
+func _repair_ships(sim: Simulation, day: int) -> void:
+	for ship in sim.ships:
+		if not ship.alive or ship.laid_up or ship.hull >= Ship.FULL_HULL:
+			continue
+		var state := ship.track.state_at(day)
+		if state.kind != Leg.Kind.STAY or state.star != 0 or state.f > 0.0:
+			continue
+		var points := minf(repair_rate(ship), Ship.FULL_HULL - ship.hull)
+		var cost: float = points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
+		if funds < cost:
+			if not ship.repair_stalled:
+				sim.add_log(day, "Repairs to %s have stopped: the fleet budget has run out." % ship.name, "hos")
+			ship.repair_stalled = true
+			continue
+		ship.repair_stalled = false
+		funds -= cost
+		spent_on_repairs += cost
+		ship.hull = minf(Ship.FULL_HULL, ship.hull + points)
+		if Ship.FULL_HULL - ship.hull < 1e-6:
+			ship.hull = Ship.FULL_HULL
+		ship.known_hull = ship.hull
+		if ship.hull >= Ship.FULL_HULL:
+			sim.finish_repairs(ship, day)
 
 
 func _finish_construction(sim: Simulation, day: int) -> void:
@@ -525,6 +567,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			report.star = place.star
 			report.day = day
 			report.count = sim.combat.count_raiders(raider)
+			report.raider_damaged = raider.is_damaged()
 			ship.cargo = 0.0
 			ship.has_supplies = false
 

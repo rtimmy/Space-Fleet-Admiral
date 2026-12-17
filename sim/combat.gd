@@ -7,8 +7,19 @@ extends RefCounted
 ## As everywhere, what ships do (Ship.leader, hunting, posture) and what headquarters
 ## last heard or ordered (Ship.ordered_*) can differ for a while.
 
-## Below this share of its hull a frigate has to go home for repairs.
-const REPAIR_BELOW := 0.5
+## Below this share of its hull a ship comes home whatever its orders.
+const MUST_REPAIR := 0.25
+## The share of the hull at which a captain asks to come home for repairs.
+const ASK_HOME := 0.5
+const ASK_HOME_BY_THE_BOOK := 0.75
+const ASK_HOME_BOLD := 0.35
+## How much a refused request hurts. By-the-book captains mind twice as much.
+const REFUSAL_FEELING := 5.0
+## A captain without an answer for this long, beyond the courier's trip both ways, may
+## come home anyway. The chance is per day.
+const NO_ANSWER_DAYS := 45.0
+const COME_HOME_CHANCE := 0.03
+const COME_HOME_CHANCE_MAVERICK := 0.1
 ## How long a raider clan remembers being faced down at a system.
 const STANDOFF_DAYS := 90
 ## The least time between two battles with the same clan.
@@ -239,10 +250,30 @@ func run_day(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
 		if ship.role != "frigate" or not ship.alive or ship.damaged or ship.laid_up:
 			continue
+		if ship.asked:
+			_await_answer(sim, ship, day)
+			if ship.damaged:
+				continue
 		if ship.leader >= 0:
 			_catch_up(sim, ship, day)
 		elif ship.hunting:
 			_hunt(sim, ship, day)
+
+
+# A captain whose request goes unanswered may come home anyway.
+func _await_answer(sim: Simulation, ship: Ship, day: int) -> void:
+	var state := ship.track.state_at(day)
+	if day - ship.asked_day < NO_ANSWER_DAYS + 2.0 * sim.report_delay(state):
+		return
+	var captain := sim.roster.captain_of(ship)
+	var maverick := captain and captain.traits.has(Officer.Trait.MAVERICK)
+	if _rng.next() >= (COME_HOME_CHANCE_MAVERICK if maverick else COME_HOME_CHANCE):
+		return
+	go_home(sim, ship, day)
+	var report := sim.send_report(day + sim.report_delay(state),
+			"%s had no answer to its request and is coming home for repairs without orders." % ship.name, "hos", true)
+	report.ship = ship
+	report.went_home = true
 
 
 # Aggressive squadrons and hunters go after any clan they share a system with.
@@ -310,8 +341,16 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 		if unit.destroyed:
 			ship.alive = false
 			ship.arrival_pending = false
-		elif called_off or ship.hull < Battle.FRIGATE_HULL * REPAIR_BELOW:
-			ship.damaged = true
+		else:
+			var share := ship.hull / Ship.FULL_HULL
+			if share < MUST_REPAIR or called_off and share < 1.0:
+				ship.damaged = true
+				ship.asked = false
+				unit.sent_home = true
+			elif not ship.asked and share < minf(ship.ask_again_below, asks_home_at(unit.captain)):
+				ship.asked = true
+				ship.asked_day = day
+				unit.asks_home = true
 	# Someone fit to fight takes over from a leader that is lost or has to go home. Failing
 	# that, a survivor takes over from one that is lost.
 	for unit in battle.ours():
@@ -328,6 +367,44 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 		var ship := sim.ships[unit.ship]
 		if ship.alive and ship.damaged:
 			sim.replan(ship, day, 0)
+
+
+## The share of its hull at which a ship's commander asks to come home. A first officer
+## is unpredictable.
+func asks_home_at(captain: Officer) -> float:
+	if captain == null:
+		return 0.25 + 0.5 * _rng.next()
+	if captain.traits.has(Officer.Trait.BOLD) or captain.traits.has(Officer.Trait.GLORY_SEEKER):
+		return ASK_HOME_BOLD
+	if captain.traits.has(Officer.Trait.BY_THE_BOOK):
+		return ASK_HOME_BY_THE_BOOK
+	return ASK_HOME
+
+
+## A ship turns for home to be repaired. If it led a squadron, a fit frigate takes over.
+func go_home(sim: Simulation, ship: Ship, t: float) -> void:
+	ship.damaged = true
+	ship.asked = false
+	if ship.leader < 0:
+		var fit := squadron(sim, ship).filter(func(s: Ship) -> bool: return s != ship and not s.damaged)
+		if not fit.is_empty():
+			_hand_over(sim, ship, fit[0])
+	sim.replan(ship, t, 0)
+
+
+## Headquarters tells a squadron's leader to go home: the next in line takes over.
+func hand_over_known(sim: Simulation, ship: Ship) -> void:
+	if ship.ordered_leader >= 0:
+		return
+	var fit := known_squadron(sim, ship).filter(func(s: Ship) -> bool: return s != ship and not s.damage_known)
+	if not fit.is_empty():
+		_hand_over_known(sim, ship, fit[0])
+
+
+## A refused request costs the captain's goodwill.
+static func refusal_hurts(captain: Officer) -> void:
+	if captain:
+		captain.feel(-REFUSAL_FEELING * (2.0 if captain.traits.has(Officer.Trait.BY_THE_BOOK) else 1.0))
 
 
 func _describe(sim: Simulation, battle: Battle) -> String:
@@ -350,9 +427,16 @@ func _describe(sim: Simulation, battle: Battle) -> String:
 		if unit.captain:
 			fate = ("; %s was rescued" if unit.captain_saved else " with %s") % unit.captain.titled_name()
 		text += " %s was lost%s." % [unit.name, fate]
-	var hurt := mine.filter(func(u: Battle.Unit) -> bool: return not u.destroyed and sim.ships[u.ship].damaged)
+	var hurt := mine.filter(func(u: Battle.Unit) -> bool: return u.sent_home)
 	if not hurt.is_empty():
 		text += " %s %s going home for repairs." % [names(hurt), "is" if hurt.size() == 1 else "are"]
+	for unit in mine:
+		if unit.asks_home:
+			text += " %s asks to bring %s home for repairs, with %d%% of the hull left." % [
+					unit.captain.titled_name() if unit.captain else "The first officer", unit.name,
+					roundi(unit.hull / unit.full * 100.0)]
+	if battle.raiders_left() and battle.raiders_damaged():
+		text += " The raiders who got away are badly damaged."
 	return text + " What decided it: %s." % battle.reason
 
 
@@ -457,7 +541,7 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 		_clans_beaten.append(day)
 		sim.government.clan_destroyed()
 	else:
-		battle.clan.sighted(battle.star.id, battle.day, day, battle.raiders_left())
+		battle.clan.sighted(battle.star.id, battle.day, day, battle.raiders_left(), battle.raiders_damaged())
 	for unit in battle.ours():
 		var ship := sim.ships[unit.ship]
 		ship.known_hull = maxf(1.0, unit.hull)
@@ -466,7 +550,11 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 			_frigates_lost.append(day)
 			sim.roster.heard_of_battle_loss(sim, ship, unit, day)
 		else:
-			ship.damage_known = ship.damaged
+			if unit.sent_home:
+				ship.damage_known = true
+				ship.request_known = false
+			elif unit.asks_home:
+				ship.request_known = true
 			if unit.captain:
 				sim.roster.tested_in_battle(unit.captain, battle.is_won())
 	if not battle.ours(true).is_empty():

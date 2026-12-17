@@ -281,6 +281,16 @@ func toggle_exploring(ship: Ship) -> void:
 	refresh()
 
 
+func send_home(ship: Ship) -> void:
+	sim.send_home(ship)
+	refresh()
+
+
+func carry_on(ship: Ship) -> void:
+	sim.carry_on(ship)
+	refresh()
+
+
 func toggle_hunting(ship: Ship) -> void:
 	sim.set_hunting(ship, not ship.ordered_hunting)
 	refresh()
@@ -367,6 +377,8 @@ func _show_lists() -> void:
 		card.explore_toggled.connect(toggle_exploring.bind(ship))
 		card.captain_picked.connect(assign_captain.bind(ship))
 		card.hunt_toggled.connect(toggle_hunting.bind(ship))
+		card.repair_pressed.connect(send_home.bind(ship))
+		card.carry_on_pressed.connect(carry_on.bind(ship))
 		card.stance_picked.connect(set_stance.bind(ship))
 		card.squadron_picked.connect(set_squadron.bind(ship))
 		%Ships.add_child(card)

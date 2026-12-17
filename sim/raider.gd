@@ -19,6 +19,8 @@ var known_day := 0
 var known_count := 0
 var known_heard := 0.0
 var known_destroyed := false
+## The last report said its ships looked damaged.
+var known_damaged := false
 ## Latest sighting by anyone, used to avoid repeat reports.
 var seen_star := -1
 var seen_day := 0
@@ -29,13 +31,25 @@ func is_known() -> bool:
 	return known_star >= 0 and not known_destroyed
 
 
-func sighted(star_id: int, day: int, heard: float, count: int) -> void:
+func sighted(star_id: int, day: int, heard: float, count: int, damaged := false) -> void:
 	if known_star >= 0 and known_day >= day:
 		return
 	known_star = star_id
 	known_day = day
 	known_heard = heard
 	known_count = count
+	known_damaged = damaged
+
+
+## Its ships have less than this share of their hulls left on average.
+const DAMAGED := 0.75
+
+
+func is_damaged() -> bool:
+	var total := 0.0
+	for hull in hulls:
+		total += hull
+	return not hulls.is_empty() and total < hulls.size() * Battle.RAIDER_HULL * DAMAGED
 
 
 ## Its fighting power, where a fresh ship counts as one.
