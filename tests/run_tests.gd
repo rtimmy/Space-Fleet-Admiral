@@ -1276,7 +1276,7 @@ func _test_damage_requests() -> void:
 			docked = sim.now
 			_check(frigate.hull < Ship.FULL_HULL, "not repaired on arrival")
 	var took := sim.now - docked
-	_check(took > 25.0 and took < 50.0, "repairs take weeks: %d days" % took)
+	_check(took > 15.0 and took < 35.0, "repairs take weeks: %d days" % took)
 	_check(is_equal_approx(sim.economy.spent_on_repairs - spent, 0.6 * 6.0 * Economy.REPAIR_COST_SHARE), "and cost money")
 	_check(not frigate.damaged and not frigate.refused, "repaired")
 	sim.advance(300.0, false)

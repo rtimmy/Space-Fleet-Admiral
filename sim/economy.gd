@@ -28,8 +28,9 @@ const SHIP_NAMES := {
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 }
 const REACTIVATION_COST := 1.0
-## A full repair costs this share of a ship's price and takes half as long as building it.
+## A full repair costs this share of a ship's price, and takes this share of the time it took to build.
 const REPAIR_COST_SHARE := 0.3
+const REPAIR_TIME_SHARE := 1.0 / 3.0
 ## How fast the yard works on repairs, by home's condition.
 const YARD_SPEED: Array[float] = [0.4, 0.55, 0.75, 1.0, 1.0]
 const MINIMUM_BUDGET := 6.0
@@ -355,7 +356,7 @@ func _report(sim: Simulation, colony: Colony, day: float, text: String, type: St
 
 ## Hull points the yard restores to a ship in a day.
 func repair_rate(ship: Ship) -> float:
-	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days / 2.0) * YARD_SPEED[condition]
+	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days * REPAIR_TIME_SHARE) * YARD_SPEED[condition]
 
 
 func repair_days_left(ship: Ship) -> int:
