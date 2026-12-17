@@ -22,7 +22,10 @@ func _run() -> void:
 	var map: StarMap = main.get_node("%Map")
 	# Ship, then the star to send it to.
 	for step: Array in [[0, 5], [1, 11], [2, 17], [3, 23]]:
-		await _click(main.get_node("%Ships").get_child(step[0]))
+		var card: Control = main.get_node("%Ships").get_child(step[0])
+		(card.find_parent("Scroll") as ScrollContainer).ensure_control_visible(card)
+		await _frames(2)
+		await _click(card)
 		await _click_at(map.global_position + map.star_position(main.sim.stars[step[1]]))
 		await _click(main.get_node("%SendButton"))
 		print("ship %d ordered to star %d, expected %d" % [step[0], main.sim.ships[step[0]].ordered_star, step[1]])
