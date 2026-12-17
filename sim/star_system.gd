@@ -35,6 +35,8 @@ var crossing := 1.0
 
 var surveyed := false
 var survey_known := false
+## When headquarters heard the results.
+var survey_known_day := 0.0
 var outpost := false
 var outpost_known := false
 

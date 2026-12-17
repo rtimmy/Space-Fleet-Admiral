@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://ui/map_area.gd" id="map_area"]
 [ext_resource type="Script" path="res://ui/home_panel.gd" id="home"]
 [ext_resource type="Script" path="res://ui/freight_card.gd" id="freight"]
+[ext_resource type="Script" path="res://ui/survey_list.gd" id="surveys"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -179,6 +180,9 @@ layout_mode = 2
 
 [node name="FleetTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
 unique_name_in_owner = true
+theme_type_variation = &"Tab"
+clip_text = true
+size_flags_stretch_ratio = 0.75
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
@@ -187,10 +191,23 @@ text = "Fleet"
 
 [node name="ColoniesTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
 unique_name_in_owner = true
+theme_type_variation = &"Tab"
+clip_text = true
+size_flags_stretch_ratio = 1.0
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
 text = "Colonies"
+
+[node name="SurveysTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+unique_name_in_owner = true
+theme_type_variation = &"Tab"
+clip_text = true
+size_flags_stretch_ratio = 1.1
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Surveyed"
 
 [node name="Scroll" type="ScrollContainer" parent="Layout/Body/Roster/Column"]
 size_flags_vertical = 3
@@ -217,6 +234,12 @@ unique_name_in_owner = true
 layout_mode = 2
 visible = false
 theme_override_constants/separation = 8
+
+[node name="Surveys" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+script = ExtResource("surveys")
 
 [node name="Note" type="Label" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 theme_type_variation = &"Note"

@@ -176,10 +176,11 @@ func _draw_ship_marker(ship: Ship, at: Vector2, fade: float) -> void:
 	_text(letter, at + Vector2(-_text_width(letter, 10) / 2.0, 4), Color(ConsoleTheme.FRIENDLY, fade), 10)
 
 
-func _draw_star_glow(type: String, at: Vector2, radius: float) -> void:
+func _draw_star_glow(type: String, at: Vector2, radius: float, strength := 1.0) -> void:
 	var glow := Vector2.ONE * radius * 4.0
-	draw_texture_rect(ConsoleTheme.glow(), Rect2(at - glow, glow * 2.0), false, ConsoleTheme.STAR_COLORS[type])
-	draw_circle(at, maxf(1.2, radius * 0.45), Color.WHITE, true, -1.0, true)
+	draw_texture_rect(ConsoleTheme.glow(), Rect2(at - glow, glow * 2.0), false,
+			Color(ConsoleTheme.STAR_COLORS[type], strength))
+	draw_circle(at, maxf(1.2, radius * 0.45), Color(1, 1, 1, strength), true, -1.0, true)
 
 
 func _circle(at: Vector2, radius: float, color: Color, width: float) -> void:

@@ -636,7 +636,9 @@ func _deliver_reports() -> bool:
 		var report: Report = _reports.pop_front()
 		match report.effect:
 			Effect.SURVEY_KNOWN:
-				stars[report.star].survey_known = true
+				if not stars[report.star].survey_known:
+					stars[report.star].survey_known = true
+					stars[report.star].survey_known_day = report.arrives
 			Effect.OUTPOST_KNOWN:
 				stars[report.star].outpost_known = true
 				report.ship.gone = true

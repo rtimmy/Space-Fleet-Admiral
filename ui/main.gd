@@ -1,6 +1,8 @@
 extends Control
 ## The sector command screen: connects the controls, map and panels to the simulation.
 
+enum List { FLEET, COLONIES, SURVEYS }
+
 ## Game days per real second.
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
@@ -27,6 +29,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _home: HomePanel = %HomePanel
 @onready var _freight: FreightCard = %FreightCard
+@onready var _surveys: SurveyList = %Surveys
 @onready var _log: RichTextLabel = %Log
 
 
@@ -59,8 +62,11 @@ func _ready() -> void:
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
 	_system.route_start_picked.connect(refresh)
-	%FleetTab.pressed.connect(show_colonies.bind(false))
-	%ColoniesTab.pressed.connect(show_colonies.bind(true))
+	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
+	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
+	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
+	_surveys.star_picked.connect(open_star)
+	_surveys.sort_changed.connect(refresh)
 	new_sector()
 
 
@@ -93,7 +99,8 @@ func new_sector() -> void:
 			card.queue_free()
 	_cards.clear()
 	_colony_cards.clear()
-	show_colonies(false)
+	_surveys.clear()
+	show_list(List.FLEET)
 	_selected_ship = 0
 	_selected_star = -1
 	_shown_revision = -1
@@ -163,19 +170,22 @@ func toggle_service(ship: Ship) -> void:
 	refresh()
 
 
-## Switches the left-hand list between the fleet and the colonies.
-func show_colonies(on: bool) -> void:
-	%FleetTab.set_pressed_no_signal(not on)
-	%ColoniesTab.set_pressed_no_signal(on)
-	%Ships.visible = not on
-	_freight.visible = not on
-	%Colonies.visible = on
+## Switches the left-hand list between the fleet, the colonies and surveyed systems.
+func show_list(list: List) -> void:
+	%FleetTab.set_pressed_no_signal(list == List.FLEET)
+	%ColoniesTab.set_pressed_no_signal(list == List.COLONIES)
+	%SurveysTab.set_pressed_no_signal(list == List.SURVEYS)
+	%Ships.visible = list == List.FLEET
+	_freight.visible = list == List.FLEET
+	%Colonies.visible = list == List.COLONIES
+	_surveys.visible = list == List.SURVEYS
 
 
-func open_colony(colony: Colony) -> void:
+## Selects a system and brings it into view on the sector map.
+func open_star(id: int) -> void:
 	_maps.leave_system()
-	_maps.show_star(colony.star.id)
-	select_star(colony.star.id)
+	_maps.show_star(id)
+	select_star(id)
 
 
 func refresh() -> void:
@@ -205,7 +215,7 @@ func _show_lists() -> void:
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():
 		var card := ColonyCard.new()
-		card.picked.connect(open_colony.bind(sim.economy.colonies[_colony_cards.size()]))
+		card.picked.connect(open_star.bind(sim.economy.colonies[_colony_cards.size()].star.id))
 		%Colonies.add_child(card)
 		_colony_cards.append(card)
 	_freight.show_freight(sim)
@@ -224,6 +234,8 @@ func _show_lists() -> void:
 			known += 1
 	%FleetTab.text = "Fleet (%d)" % fleet
 	%ColoniesTab.text = "Colonies (%d)" % known
+	%SurveysTab.text = "Surveyed (%d)" % SurveyList.surveyed(sim).size()
+	_surveys.show_surveys(sim, _selected_star)
 
 
 func _update_clock() -> void:

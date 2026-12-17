@@ -15,6 +15,8 @@ const FRIENDLY := Color("4fe3ff")
 const HOSTILE := Color("ff4d4d")
 const SURVEYED := Color("6dffa0")
 const STALE := Color("ffb347")
+## Valuable resources.
+const RICH := Color("ffd75e")
 
 ## Color and size for each spectral class.
 const STAR_COLORS := {
@@ -71,6 +73,7 @@ static func build() -> Theme:
 	_label(theme, "Data", INK, 13, MONO)
 	_label(theme, "DataBold", INK, 13, MONO_BOLD)
 	_label(theme, "ShipName", FRIENDLY, 14, sans_bold())
+	_label(theme, "SystemEntry", INK, 14, sans_bold())
 	_label(theme, "Age", STALE, 12, MONO)
 
 	var normal := _box(Color("0c1c2c"), LINE, 4, 10, 5)
@@ -91,6 +94,12 @@ static func build() -> Theme:
 	theme.set_type_variation("Primary", "Button")
 	theme.set_stylebox("normal", "Primary", _box(Color("0c1c2c"), FRIENDLY, 4, 10, 5))
 	theme.set_stylebox("hover", "Primary", pressed)
+	theme.set_type_variation("Tab", "Button")
+	theme.set_font_size("font_size", "Tab", 13)
+	theme.set_stylebox("normal", "Tab", _box(Color("0c1c2c"), LINE, 4, 4, 5))
+	theme.set_stylebox("hover", "Tab", _box(Color("0c1c2c"), CHROME, 4, 4, 5))
+	for state: String in ["pressed", "hover_pressed"]:
+		theme.set_stylebox(state, "Tab", _box(Color("123049"), FRIENDLY, 4, 4, 5))
 	theme.set_type_variation("Row", "Button")
 	theme.set_font_size("font_size", "Row", 13)
 	theme.set_stylebox("normal", "Row", _box(Color.TRANSPARENT, Color.TRANSPARENT, 3, 6, 1))

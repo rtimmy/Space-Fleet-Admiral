@@ -20,6 +20,8 @@ const LANE := Color(0.31, 0.89, 1.0, 0.07)
 ## Lanes between stars the fleet can hold without overstretching.
 const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
 const SUPPLY_ROUTE := Color(0.55, 0.85, 0.6)
+## How bright a star is before it has been surveyed.
+const UNSURVEYED_STRENGTH := 0.4
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
 const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
@@ -238,7 +240,10 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	draw_arc(Vector2.ZERO, 3.0, 0.0, TAU, 16, Color(DROP_LINE, 0.35), 1.0, true)
 	draw_set_transform(Vector2.ZERO)
 
-	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale())
+	# Unsurveyed systems are faint. Surveyed ones have a ring: green if there is
+	# something useful there, gray if not.
+	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale(),
+			1.0 if star.survey_known else UNSURVEYED_STRENGTH)
 
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
@@ -246,14 +251,31 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)),
 				ConsoleTheme.STALE if trouble else ConsoleTheme.FRIENDLY, false, 1.2, true)
 	if star.survey_known and star.id != 0:
-		_circle(at, 12.0, Color(ConsoleTheme.SURVEYED, 0.7), 1.2)
+		if SurveyCard.worth(star) > 0.0:
+			_circle(at, 12.0, Color(ConsoleTheme.SURVEYED, 0.9), 1.6)
+		else:
+			_circle(at, 12.0, Color(ConsoleTheme.DIM, 0.8), 1.2)
+		_draw_marks(star, at + Vector2(0, 21))
 	if star.id == selected_star:
 		_circle(at, 16.0, Color.WHITE, 1.5)
 	if not Rect2(Vector2.ZERO, size).has_point(at):
 		return
 	if star.id == 0 or star.id == selected_star or star.claim or star.survey_known or _zoom > NAMES_ZOOM:
 		_label(star.short_name(), at + Vector2(10, -8),
-				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.8), 11)
+				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.9 if star.survey_known else 0.5), 11)
+
+
+# The colony mark is left out: settled stars already have a square around them.
+func _draw_marks(star: StarSystem, at: Vector2) -> void:
+	var marks := SystemMarks.of(star)
+	marks.erase(SystemMarks.Mark.COLONY)
+	if marks.is_empty():
+		return
+	# Names keep clear of the icons.
+	var area := Vector2(marks.size() * SystemMarks.SPACING, 12.0)
+	_label_areas.append(Rect2(at - area / 2.0, area))
+	for i in marks.size():
+		SystemMarks.draw_mark(self, marks[i], at + Vector2((i - (marks.size() - 1) / 2.0) * SystemMarks.SPACING, 0))
 
 
 # Stars grow much more slowly than the space between them.
@@ -268,7 +290,7 @@ func _draw_raider(raider: Raider) -> void:
 	var reach := sim.raider_reach(raider)
 	if reach > 0.0:
 		_draw_ring(_star_place(star.id), reach, Color(ConsoleTheme.HOSTILE, 0.35 * fade), true)
-	var at := star_position(star) + Vector2(16, 15)
+	var at := star_position(star) + Vector2(23, 13)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
 	_label("RAIDER · %dd old" % age, at + Vector2(11, 18), Color("ff8080"), 11)
 
