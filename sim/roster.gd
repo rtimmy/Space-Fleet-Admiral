@@ -149,6 +149,37 @@ func best_for(ship: Ship, status: Officer.Status) -> Officer:
 	return best
 
 
+## Who could command each ship under construction (Economy.Construction -> Officer) if nobody
+## were assigned elsewhere first. Nobody is counted twice, and ships already waiting at Sol
+## without a captain come first. Ships with nobody to command them are left out.
+func captains_for_new_ships(sim: Simulation) -> Dictionary:
+	var free := serving().filter(func(o: Officer) -> bool:
+		return o.status in [Officer.Status.IDLE, Officer.Status.TRAINING])
+	for ship in sim.ships:
+		if ship.captain < 0 and is_open(sim, ship):
+			free.erase(_best_by(free, ship.role, sim.now))
+	var found := {}
+	for order in sim.economy.building():
+		if order.role == "freighter":
+			continue
+		var officer := _best_by(free, order.role, order.ready_day)
+		if officer:
+			found[order] = officer
+			free.erase(officer)
+	return found
+
+
+# The best of these officers for a kind of ship who is at Sol and not on a course by a day.
+static func _best_by(choices: Array, role: String, day: float) -> Officer:
+	var best: Officer
+	for officer: Officer in choices:
+		if officer.status == Officer.Status.TRAINING and officer.back_from_course > day:
+			continue
+		if best == null or officer.fit(role, true) > best.fit(role, true):
+			best = officer
+	return best
+
+
 ## Mishaps on ships without a captain that headquarters heard of between two days.
 func captainless_mishaps(after: float, until: float) -> int:
 	return _captainless_mishaps.filter(func(t: float) -> bool: return t > after and t <= until).size()

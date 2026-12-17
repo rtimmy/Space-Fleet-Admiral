@@ -4,6 +4,8 @@ extends VBoxContainer
 
 signal build_requested(role: String)
 signal council_asked
+## The line about ships under construction was clicked.
+signal yard_pressed
 
 const BUILD_ORDER: Array[String] = ["survey", "freighter", "frigate", "colony"]
 const BUILD_NAMES := {
@@ -24,11 +26,12 @@ const MOODS: Array[String] = [
 @onready var _budget: Label = %BudgetNote
 @onready var _council: Button = %AskCouncil
 @onready var _build: MenuButton = %Build
-@onready var _yard: Label = %Yard
+@onready var _yard: Button = %Yard
 
 
 func _ready() -> void:
 	_council.pressed.connect(council_asked.emit)
+	_yard.pressed.connect(yard_pressed.emit)
 	for role in BUILD_ORDER:
 		_build.get_popup().add_item("")
 	_build.get_popup().index_pressed.connect(
@@ -47,7 +50,7 @@ func show_home(sim: Simulation) -> void:
 	_trend.add_theme_color_override("font_color", CONDITION_COLORS[ahead])
 	_reason.text = economy.condition_reason(sim.now)
 	_show_budget(sim, economy)
-	_show_yard(economy)
+	_show_yard(sim, economy)
 
 
 func _show_budget(sim: Simulation, economy: Economy) -> void:
@@ -67,7 +70,7 @@ func _show_budget(sim: Simulation, economy: Economy) -> void:
 		_budget.text += " Next year upkeep would take about %d%%." % roundi(next * 100.0)
 
 
-func _show_yard(economy: Economy) -> void:
+func _show_yard(sim: Simulation, economy: Economy) -> void:
 	var any := false
 	var menu := _build.get_popup()
 	for i in BUILD_ORDER.size():
@@ -76,8 +79,8 @@ func _show_yard(economy: Economy) -> void:
 		menu.set_item_disabled(i, not economy.can_build(BUILD_ORDER[i]))
 		any = any or economy.can_build(BUILD_ORDER[i])
 	_build.disabled = not any
-	var lines: Array[String] = []
-	for order in economy.construction:
-		lines.append("%s (%s) ready Day %d" % [order.ship_name, order.role, order.ready_day])
-	_yard.text = "\n".join(lines)
-	_yard.visible = not lines.is_empty()
+	var orders := economy.building()
+	_yard.visible = not orders.is_empty()
+	if not orders.is_empty():
+		_yard.text = "%d building · %s%s in %s" % [orders.size(),
+				"" if orders.size() == 1 else "next: ", orders[0].ship_name, orders[0].time_left(sim.now)]

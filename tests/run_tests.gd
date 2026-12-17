@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_test_waiting_ashore()
 	_test_training_and_promotion()
 	_test_retiring_as_admiral()
+	_test_captains_for_new_ships()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -1104,3 +1105,41 @@ func _test_lost_ships() -> void:
 	var brought := sim.economy.total_delivered
 	sim.advance(1200.0, false)
 	_check(sim.economy.total_delivered > brought, "and supplies keep moving")
+
+
+func _test_captains_for_new_ships() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var eco := sim.economy
+	var roster := sim.roster
+	eco.funds = 100.0
+	eco.build(sim, "colony")
+	eco.build(sim, "survey")
+	eco.build(sim, "freighter")
+	var orders := eco.building()
+	_check(orders.map(func(o: Economy.Construction) -> String: return o.role) == ["survey", "freighter", "colony"],
+			"soonest first")
+	_check(orders[0].progress(0.0) == 0.0 and is_equal_approx(orders[0].progress(30.0), 0.5), "halfway after 30 of 60 days")
+	_check(orders[0].time_left(17.5) == "43 days" and orders[0].time_left(59.5) == "1 day", "time left")
+	_check(roster.captains_for_new_ships(sim).is_empty(), "everyone has a ship")
+
+	roster.recruit(sim, roster.candidates[0])
+	var first := roster.officers[4]
+	var found := roster.captains_for_new_ships(sim)
+	_check(found.size() == 1 and found[orders[0]] == first, "one officer is promised only once")
+	roster.recruit(sim, roster.candidates[0])
+	found = roster.captains_for_new_ships(sim)
+	_check(found.size() == 2 and found[orders[0]] != found[orders[2]], "two officers, two ships")
+	_check(not found.has(orders[1]), "freighters need nobody")
+
+	var wren_captain := _strand(sim, sim.ships[1])
+	roster.discharge(sim, wren_captain)
+	_check(roster.captains_for_new_ships(sim).size() == 1, "a ship waiting at Sol comes first")
+	roster.auto_assign(sim)
+	var last := roster.idle()[0]
+	roster.train(sim, last, Officer.Skill.TACTICS)
+	_check(roster.captains_for_new_ships(sim).is_empty(), "a course can end too late")
+	last.back_from_course = 150
+	found = roster.captains_for_new_ships(sim)
+	_check(found.size() == 1 and found[orders[2]] == last, "or in time for a later ship")
+	sim.advance(61.0, false)
+	_check(eco.building().size() == 2 and sim.ships.back().name == orders[0].ship_name, "finished ships join the fleet")

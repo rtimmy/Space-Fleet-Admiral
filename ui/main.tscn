@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://ui/mandates_panel.gd" id="mandates"]
 [ext_resource type="Script" path="res://ui/council_screen.gd" id="council"]
 [ext_resource type="Script" path="res://ui/officer_list.gd" id="officers"]
+[ext_resource type="Script" path="res://ui/building_list.gd" id="building"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -172,10 +173,13 @@ layout_mode = 2
 text = "Build a ship…"
 flat = false
 
-[node name="Yard" type="Label" parent="Layout/Body/Roster/Column/HomePanel"]
+[node name="Yard" type="Button" parent="Layout/Body/Roster/Column/HomePanel"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"Note"
+tooltip_text = "Show the ships under construction"
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Link"
+alignment = 0
 autowrap_mode = 3
 
 [node name="Tabs" type="GridContainer" parent="Layout/Body/Roster/Column"]
@@ -242,6 +246,12 @@ script = ExtResource("freight")
 unique_name_in_owner = true
 theme_override_constants/separation = 8
 layout_mode = 2
+
+[node name="Building" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
+unique_name_in_owner = true
+theme_override_constants/separation = 8
+layout_mode = 2
+script = ExtResource("building")
 
 [node name="Colonies" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 unique_name_in_owner = true

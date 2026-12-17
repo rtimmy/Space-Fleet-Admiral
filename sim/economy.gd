@@ -72,6 +72,15 @@ class Construction:
 	var ship_name: String
 	var ready_day: int
 
+	## Share of the work done, 0 to 1.
+	func progress(now: float) -> float:
+		return clampf(1.0 - (ready_day - now) / Economy.SHIP_TYPES[role].days, 0.0, 1.0)
+
+	## For example "42 days".
+	func time_left(now: float) -> String:
+		var days := maxi(1, ceili(ready_day - now))
+		return "1 day" if days == 1 else "%d days" % days
+
 
 var condition := Condition.STABLE
 var colonies: Array[Colony] = []
@@ -200,6 +209,14 @@ func is_overstretched(colony: Colony) -> bool:
 
 func can_build(role: String) -> bool:
 	return shortfall <= 0.0 and funds >= SHIP_TYPES[role].cost
+
+
+## Ships under construction, the next to be finished first.
+func building() -> Array[Construction]:
+	var orders := construction.duplicate()
+	orders.sort_custom(func(a: Construction, b: Construction) -> bool:
+		return [a.ready_day, construction.find(a)] < [b.ready_day, construction.find(b)])
+	return orders
 
 
 func build(sim: Simulation, role: String) -> void:

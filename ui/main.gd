@@ -30,6 +30,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _home: HomePanel = %HomePanel
 @onready var _freight: FreightCard = %FreightCard
+@onready var _building: BuildingList = %Building
 @onready var _surveys: SurveyList = %Surveys
 @onready var _officers: OfficerList = %Officers
 @onready var _mandates: MandatesPanel = %MandatesPanel
@@ -65,6 +66,7 @@ func _ready() -> void:
 	_system.order_requested.connect(send_order)
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
+	_home.yard_pressed.connect(show_building)
 	_system.route_start_picked.connect(refresh)
 	_mandates.star_picked.connect(open_star)
 	_mandates.council_requested.connect(open_council)
@@ -268,8 +270,18 @@ func show_list(list: List) -> void:
 	_officers.visible = list == List.OFFICERS
 	%Ships.visible = list == List.FLEET
 	_freight.visible = list == List.FLEET
+	_building.visible = list == List.FLEET
 	%Colonies.visible = list == List.COLONIES
 	_surveys.visible = list == List.SURVEYS
+
+
+## Opens the fleet list at the ships under construction.
+func show_building() -> void:
+	show_list(List.FLEET)
+	# The list has to be laid out before it can scroll.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(_building.find_parent("Scroll") as ScrollContainer).ensure_control_visible(_building)
 
 
 ## Selects a system and brings it into view on the sector map.
@@ -326,7 +338,10 @@ func _show_lists() -> void:
 			_colony_cards[i].selected = colony.star.id == _selected_star
 			_colony_cards[i].show_colony(sim, colony)
 			known += 1
-	%FleetTab.text = "Fleet (%d)" % fleet
+	_building.show_building(sim)
+	var building := sim.economy.construction.size()
+	%FleetTab.text = "Fleet (%d + %d)" % [fleet, building] if building else "Fleet (%d)" % fleet
+	%FleetTab.tooltip_text = "%d in the fleet and %d under construction" % [fleet, building] if building else ""
 	%ColoniesTab.text = "Colonies (%d)" % known
 	%SurveysTab.text = "Surveyed (%d)" % SurveyList.surveyed(sim).size()
 	_surveys.show_surveys(sim, _selected_star)
