@@ -8,6 +8,8 @@ signal service_toggled
 signal escort_picked(frigate: Ship)
 ## Start or stop exploring without orders.
 signal explore_toggled
+## The ship's name was clicked: show where it is.
+signal find_pressed
 
 var _service := Button.new()
 var _escort := OptionButton.new()
@@ -19,6 +21,7 @@ var _listed := ""
 
 func _init() -> void:
 	super()
+	mouse_exited.connect(func() -> void: _name.self_modulate = Color.WHITE)
 	_service.pressed.connect(service_toggled.emit)
 	_escort.fit_to_longest_item = false
 	_escort.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -28,6 +31,19 @@ func _init() -> void:
 	_explore.pressed.connect(explore_toggled.emit)
 	_rows.add_child(_explore)
 	_rows.add_child(_service)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		var on_name := _name.get_global_rect().has_point(event.global_position)
+		_name.self_modulate = Color(1.6, 1.3, 1.3) if on_name else Color.WHITE
+		if on_name and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			find_pressed.emit()
+	super(event)
+
+
+func _get_tooltip(at: Vector2) -> String:
+	return "Show %s on the map" % _name.text if _name.get_global_rect().has_point(get_global_transform() * at) else ""
 
 
 func show_ship(sim: Simulation, ship: Ship) -> void:

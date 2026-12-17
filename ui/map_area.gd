@@ -84,6 +84,16 @@ func enter_system(star_id: int) -> void:
 	view_changed.emit()
 
 
+## Finds a ship on the sector map. If it is in the system now open, it is already in view.
+func focus_ship(ship: Ship) -> void:
+	if in_system:
+		var state := _sector.sim.last_known(ship).state
+		if not state.is_jumping() and state.star == _system.star.id:
+			return
+		leave_system()
+	_sector.focus_ship(ship)
+
+
 func leave_system() -> void:
 	if not in_system:
 		return

@@ -120,6 +120,10 @@ func select_ship(id: int) -> void:
 	refresh()
 
 
+func _find_ship(ship: Ship) -> void:
+	_maps.focus_ship(ship)
+
+
 func select_star(id: int) -> void:
 	_selected_star = id
 	_selected_body = null
@@ -208,6 +212,7 @@ func _show_lists() -> void:
 		var ship := sim.ships[_cards.size()]
 		var card := ShipCard.new()
 		card.picked.connect(select_ship.bind(ship.id))
+		card.find_pressed.connect(_find_ship.bind(ship))
 		card.service_toggled.connect(toggle_service.bind(ship))
 		card.escort_picked.connect(set_escort.bind(ship))
 		card.explore_toggled.connect(toggle_exploring.bind(ship))

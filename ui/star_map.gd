@@ -29,6 +29,10 @@ const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
 const MAX_NAMED_AT_SOL := 5
 const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 
+## Finding a ship zooms in at least this far.
+const FOCUS_ZOOM := 60.0
+const FOCUS_SECONDS := 0.45
+
 ## Selected star id, or -1.
 var selected_star := -1:
 	set(value):
@@ -36,6 +40,8 @@ var selected_star := -1:
 		queue_redraw()
 ## Where the selected freighter's new route would start, or -1.
 var route_start := -1
+
+var _glide: Tween
 
 
 func _init() -> void:
@@ -55,6 +61,7 @@ func fit() -> void:
 
 
 func _fit() -> void:
+	_stop_gliding()
 	_pan = Vector2.ZERO
 	super()
 	if sim:
@@ -81,9 +88,41 @@ func _star_area() -> Rect2:
 ## Centers a star if it is out of view.
 func show_star(id: int) -> void:
 	var at := star_position(sim.stars[id])
+	_stop_gliding()
 	if not Rect2(Vector2.ZERO, size).grow(-40.0).has_point(at):
 		_pan += size / 2.0 - at
 		queue_redraw()
+
+
+## Glides to where a ship was last reported, zooming in if the map is zoomed out.
+func focus_ship(ship: Ship) -> void:
+	_stop_gliding()
+	var state := sim.last_known(ship).state
+	var place := _star_place(state.next_star())
+	if state.is_jumping():
+		place = _star_place(state.from_star).lerp(_star_place(state.to_star), state.progress)
+	_glide = create_tween().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	_glide.tween_method(_glide_step.bind(place, _flat(place), _zoom, maxf(_zoom, FOCUS_ZOOM)), 0.0, 1.0, FOCUS_SECONDS)
+
+
+# Moves a place from where it was on screen to the middle as the zoom changes.
+func _glide_step(amount: float, place: Vector3, start: Vector2, from_zoom: float, to_zoom: float) -> void:
+	_zoom = from_zoom * pow(to_zoom / from_zoom, amount)
+	_pan += start.lerp(size / 2.0, amount) - _flat(place)
+	queue_redraw()
+
+
+func _stop_gliding() -> void:
+	if _glide:
+		_glide.kill()
+		_glide = null
+
+
+# The player's own hand on the map always wins.
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		_stop_gliding()
+	super(event)
 
 
 func _clicked(point: Vector2) -> void:
