@@ -34,6 +34,12 @@ func _initialize() -> void:
 	_test_budget()
 	_test_home_condition()
 	_test_economy_repeats()
+	_test_mandates_make_sense()
+	_test_mandates_wait_for_news()
+	_test_guard_and_safe_shipping()
+	_test_votes()
+	_test_confidence_and_removal()
+	_test_council_favors()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -680,3 +686,170 @@ func _test_stop_exploring() -> void:
 	state = ship.track.state_at(sim.now)
 	_check(not ship.exploring and state.star == 0, "the ship obeys it")
 	_check(ship.ordered_star == 0, "late reports don't change the order")
+
+
+# Across eras and years, mandates are varied, dated and never missing.
+func _test_mandates_make_sense() -> void:
+	_check(Simulation.new(5, "Middle", false).government == null, "no council without an economy")
+	for era_name in Era.NAMES:
+		for seed_value: int in [1, 2, 3]:
+			var sim := Simulation.new(seed_value, era_name)
+			var gov := sim.government
+			var where := "%s seed %d" % [era_name, seed_value]
+			_check(gov.councillors.size() == Government.SEATS, where + ": seven seats")
+			for faction: Councillor.Faction in Councillor.Faction.values():
+				_check(gov.seats(faction) >= 2, where + ": every faction has two seats")
+			_check(gov.mandates.any(func(m: Mandate) -> bool: return m.type_name() == "Living space"),
+					where + ": the first mandates include living space")
+			for year in 6:
+				_check(gov.reviews.size() == year, "%s: one review a year" % where)
+				_check(gov.mandates.size() in [2, 3, 4], "%s: %d mandates" % [where, gov.mandates.size()])
+				var kinds := {}
+				for mandate in gov.mandates:
+					kinds[mandate.kind] = true
+					_check(mandate.deadline_year > year, "%s: deadline has passed" % where)
+					_check(mandate.describe(sim) != "" and mandate.progress_text(sim) != "", where + ": described")
+				_check(kinds.size() == gov.mandates.size(), where + ": no two mandates of a kind")
+				sim.advance(365.0, false)
+			var again := Simulation.new(seed_value, era_name)
+			again.advance(365.0 * 6, false)
+			_check(again.log_entries.map(func(e: Simulation.LogEntry) -> String: return e.text)
+					== sim.log_entries.map(func(e: Simulation.LogEntry) -> String: return e.text),
+					where + ": the same council every time")
+
+
+func _only_mandate(sim: Simulation, mandate: Mandate, year: int) -> Mandate:
+	mandate.deadline_year = year
+	mandate.start(sim)
+	sim.government.mandates.assign([mandate])
+	return mandate
+
+
+func _test_mandates_wait_for_news() -> void:
+	var sim := Simulation.new(1977, "Late")
+	var star := sim.stars[sim.lanes[0][0]]
+	var mandate := _only_mandate(sim, Mandate.new(Mandate.Kind.SURVEY_STAR, star.id), 1)
+	sim.order_ship(_ship_of(sim, "survey"), star.id)
+	while not star.surveyed and sim.now < 300.0:
+		sim.tick()
+	_check(star.surveyed and not star.survey_known, "surveyed, news on its way")
+	sim.government._check_mandates(sim, floori(sim.now), false)
+	_check(mandate.state == Mandate.State.OPEN, "not met before the news arrives")
+	while not star.survey_known and sim.now < 300.0:
+		sim.tick()
+	sim.advance(6.0, false)
+	_check(mandate.state == Mandate.State.MET, "met once headquarters knows")
+	sim.advance(365.0 - sim.now, false)
+	_check(sim.government.reviews.back().settled == [mandate], "settled at the review")
+	_check(not mandate in sim.government.mandates, "and cleared away")
+
+
+func _test_guard_and_safe_shipping() -> void:
+	var sim := _with_colonies(1)
+	var place := sim.economy.colonies[0].star.id
+	var guard := _only_mandate(sim, Mandate.new(Mandate.Kind.GUARD, place), 99)
+	guard.check(sim, false)
+	_check(guard.state == Mandate.State.OPEN, "nobody on guard yet")
+	var frigate := _ship_of(sim, "frigate")
+	sim.order_ship(frigate, place)
+	guard.check(sim, false)
+	_check(guard.state == Mandate.State.OPEN, "ordered is not the same as there")
+	for i in 80:
+		sim.advance(5.0, false)
+	_check(guard.state == Mandate.State.MET, "frigate on guard")
+
+	var safe := _only_mandate(sim, Mandate.new(Mandate.Kind.SAFE_SHIPPING, -1, 1), 99)
+	sim.economy._raid_news.append(sim.now + 1.0)
+	sim.economy._raid_news.append(sim.now + 30.0)
+	sim.advance(10.0, false)
+	_check(safe.state == Mandate.State.OPEN, "one loss is allowed")
+	sim.advance(30.0, false)
+	_check(safe.state == Mandate.State.FAILED, "two are too many")
+	safe = _only_mandate(sim, Mandate.new(Mandate.Kind.SAFE_SHIPPING, -1, 0), 1)
+	safe.check(sim, true)
+	_check(safe.state == Mandate.State.MET, "nothing lost by the deadline")
+
+
+# The same year looks different to different councillors.
+func _test_votes() -> void:
+	var review := Review.new()
+	var won := Mandate.new(Mandate.Kind.GUARD, 1)
+	won.state = Mandate.State.MET
+	var lost := Mandate.new(Mandate.Kind.SETTLE_WORLD)
+	lost.state = Mandate.State.FAILED
+	review.settled.assign([won, lost])
+	review.partial = {won: 1.0, lost: 0.0}
+	var hawk := Councillor.new()
+	hawk.faction = Councillor.Faction.HAWKS
+	hawk.character = Councillor.Trait.IDEALIST
+	var dove := Councillor.new()
+	dove.faction = Councillor.Faction.DOVES
+	dove.character = Councillor.Trait.IDEALIST
+	_check(hawk.score(review, 50.0) > dove.score(review, 50.0) + 10.0, "factions care about their own mandates")
+	var before := hawk.score(review, 50.0)
+	hawk.relationship = 90.0
+	_check(hawk.score(review, 50.0) > before, "a friend is kinder")
+	hawk.character = Councillor.Trait.HARDLINER
+	hawk.relationship = 50.0
+	_check(hawk.score(review, 50.0) < before, "a hardliner is stricter")
+	for pair: Array in [[100.0, 0], [85.0, 0], [84.9, 1], [55.0, 2], [40.0, 3], [39.9, 4], [0.0, 4]]:
+		_check(Review.grade_for(pair[0]) == pair[1], "grade for %s" % pair[0])
+
+
+# Fails everything there is until the next review.
+func _bad_year(sim: Simulation) -> Review:
+	for mandate in sim.government.mandates:
+		mandate.deadline_year = 1
+		mandate.state = Mandate.State.FAILED
+	for member in sim.government.councillors:
+		member.relationship = 0.0
+	sim.advance(365.0 * (sim.government.reviews.size() + 1) - sim.now, false)
+	return sim.government.reviews.back()
+
+
+func _test_confidence_and_removal() -> void:
+	var sim := Simulation.new(11, "Middle")
+	var gov := sim.government
+	var first := gov.commander
+	_check(_bad_year(sim).grade == 2 and gov.confidence == 50.0, "the first review is lenient")
+	_check(_bad_year(sim).grade == 4 and gov.confidence == 35.0, "an F costs 15")
+	_check("probation" in _bad_year(sim).verdict and gov.on_probation(), "probation below 25")
+	_bad_year(sim)
+	_check(gov.commander == first, "one failure on probation is survivable")
+	_bad_year(sim)
+	_check(gov.commander != first and gov.removals == 1, "two are not")
+	_check(gov.confidence == Government.SUCCESSOR_CONFIDENCE, "a successor starts at 40")
+	_check(gov.councillors.all(func(c: Councillor) -> bool: return c.band() == 2), "opinions start afresh")
+	_check(_bad_year(sim).grade == 2, "and so does the leniency")
+	for i in 12:
+		if not sim.is_over():
+			_bad_year(sim)
+	_check(sim.is_over() and gov.removals == 3, "three removals end it")
+	var count := gov.reviews.size()
+	sim.advance(800.0, false)
+	_check(gov.reviews.size() == count, "no reviews afterwards")
+
+
+func _test_council_favors() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var gov := sim.government
+	var member := gov.councillors[0]
+	gov.brief(sim, member)
+	_check(member.relationship == 50.0 + Government.BRIEFING_GAIN, "a briefing helps")
+	gov.brief(sim, gov.councillors[1])
+	_check(gov.councillors[1].relationship == 50.0, "but only one a year")
+	sim.advance(366.0, false)
+	_check(gov.can_brief(sim), "and again next year")
+
+	sim.economy.shortfall = 3.0
+	var before := gov.confidence
+	sim.economy.ask_council(sim)
+	_check(gov.confidence == before - Government.BAILOUT_COST, "being bailed out costs Confidence")
+
+	member = gov.councillors[2]
+	member.character = Councillor.Trait.PRAGMATIST
+	member.relationship = 50.0
+	member.project = Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 1)
+	_add_ship(sim, "frigate")
+	sim.advance(6.0, false)
+	_check(member.project == null and member.relationship == 65.0, "a finished project earns goodwill")

@@ -7,7 +7,7 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	var known := colony.last_known(sim.now)
 	_name.text = colony.name
 	_kind.text = Colony.STAGE_NAMES[known.stage].to_lower()
-	_status.text = "%s people · yields %.1f a year" % [people(known.population), known.output]
+	_status.text = "%s people · yields %.1f a year" % [Colony.people_text(known.population), known.output]
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
 	_note.text = supply(sim, colony) + "\n" + guard(sim, colony.star.id) + ("\n" + problem if problem else "")
@@ -58,11 +58,3 @@ static func guard(sim: Simulation, star_id: int) -> String:
 	if not coming.is_empty():
 		return "%s on the way to guard it" % ", ".join(coming)
 	return "No frigate on guard"
-
-
-static func people(count: float) -> String:
-	if count >= 1e6:
-		return "%.1f million" % (count / 1e6)
-	if count >= 10000.0:
-		return "%d,000" % roundi(count / 1000.0)
-	return str(roundi(count / 10.0) * 10)

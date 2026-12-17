@@ -1,0 +1,61 @@
+class_name Councillor
+extends RefCounted
+## One member of the governing council.
+
+enum Faction { HAWKS, DOVES, INDUSTRIALISTS }
+enum Trait { PRAGMATIST, HARDLINER, IDEALIST, CORRUPT, AMBITIOUS }
+
+const FACTION_NAMES: Array[String] = ["Hawk", "Dove", "Industrialist"]
+const FACTION_AIMS: Array[String] = [
+	"Wants a strong fleet and safe lanes.", "Wants exploration, livable worlds and calm.",
+	"Wants materials and new sources of them.",
+]
+const TRAIT_NAMES: Array[String] = ["Pragmatist", "Hardliner", "Idealist", "Corrupt", "Ambitious"]
+const TRAIT_EFFECTS: Array[String] = [
+	"Judges results; liking you matters little.", "Marks you down for every failed mandate.",
+	"Cares most about what their own faction asked for.", "Will do a lot for whoever delivers their project.",
+	"Backs commanders who are winning and drops those who aren't.",
+]
+const BAND_NAMES: Array[String] = ["Hostile", "Wary", "Professional", "Loyal", "Devoted"]
+const NEUTRAL := 50.0
+
+var name: String
+var faction: Faction
+var character: Trait
+## From 0 (Hostile) to 100 (Devoted).
+var relationship := NEUTRAL
+## Something this councillor wants for their own reasons, or null for now.
+var project: Mandate
+
+
+func band() -> int:
+	return clampi(floori(relationship / 20.0), 0, 4)
+
+
+func feel(change: float) -> void:
+	relationship = clampf(relationship + change, 0.0, 100.0)
+
+
+## This councillor's score for the year, from 0 to 100. Objectives their own faction
+## pushed for count for more.
+func score(review: Review, confidence: float) -> float:
+	var own := 3.0 if character == Trait.IDEALIST else 1.5
+	var total := Review.ROUTINE_SCORE * Review.ROUTINE_WEIGHT
+	var most := Review.ROUTINE_WEIGHT
+	for mandate in review.settled:
+		var weight := mandate.weight() * (own if mandate.sponsor() == faction else 1.0)
+		most += weight
+		# Getting most of the way there earns something.
+		total += weight * (1.0 if mandate.state == Mandate.State.MET else review.partial[mandate] * 0.4)
+	var result := total / most * 100.0 + review.adjustment
+	var liking := (relationship - NEUTRAL) * 0.3
+	match character:
+		Trait.PRAGMATIST:
+			liking *= 0.3
+		Trait.HARDLINER:
+			result -= 8.0 * review.failed_count()
+		Trait.CORRUPT:
+			liking *= 1.5
+		Trait.AMBITIOUS:
+			result += 6.0 if confidence >= 60.0 else -6.0 if confidence < 40.0 else 0.0
+	return clampf(result + liking, 0.0, 100.0)

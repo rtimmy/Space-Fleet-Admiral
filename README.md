@@ -9,7 +9,7 @@ A 4X game where you are not the emperor. Built with Godot 4.8 and GDScript.
 | `sim/` | The game's rules. No screen code, and the same seed and orders always give the same result. |
 | `ui/` | The screen: map, panels and theme. Reads the simulation and sends it orders; holds no rules. |
 | `tests/` | Automated tests, including a comparison with the original web prototype. |
-| `tools/` | `balance.gd` plays 20 years with scripted commanders and prints how home fares; use it after changing numbers in `sim/economy.gd`. `capture.gd` plays a scripted session and saves screenshots. `make_reference.mjs` regenerates the prototype's results (needs Node). |
+| `tools/` | `balance.gd` plays 20 years with scripted commanders and prints how home fares; use it after changing numbers in `sim/economy.gd` or `sim/government.gd`. It also prints the council's grades. `capture.gd` plays a scripted session and saves screenshots. `make_reference.mjs` regenerates the prototype's results (needs Node). |
 | `reference/` | The original web prototype and design notes. Godot ignores this folder. |
 
 ## Commands

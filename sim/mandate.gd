@@ -1,0 +1,205 @@
+class_name Mandate
+extends RefCounted
+## Something the government, or one councillor, wants done. Progress is judged only
+## by what headquarters has heard.
+
+enum Kind {
+	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
+	FRIGATES, CALM,
+}
+enum State { OPEN, MET, FAILED }
+
+## What the council calls each kind, the faction that pushes for it and how much it
+## counts in a review.
+const INFO := {
+	Kind.SURVEY_COUNT: ["Exploration", Councillor.Faction.DOVES, 1.0],
+	Kind.SURVEY_STAR: ["Exploration", Councillor.Faction.DOVES, 1.0],
+	Kind.SETTLE_WORLD: ["Living space", Councillor.Faction.DOVES, 2.0],
+	Kind.GROW: ["Living space", Councillor.Faction.DOVES, 2.0],
+	Kind.CALM: ["Stability", Councillor.Faction.DOVES, 2.0],
+	Kind.SETTLE_RICH: ["Resources", Councillor.Faction.INDUSTRIALISTS, 2.0],
+	Kind.DELIVER: ["Resources", Councillor.Faction.INDUSTRIALISTS, 1.5],
+	Kind.SETTLE_STAR: ["Expansion", Councillor.Faction.INDUSTRIALISTS, 2.0],
+	Kind.GUARD: ["Security", Councillor.Faction.HAWKS, 1.0],
+	Kind.SAFE_SHIPPING: ["Security", Councillor.Faction.HAWKS, 1.5],
+	Kind.FRIGATES: ["Prestige", Councillor.Faction.HAWKS, 1.0],
+}
+
+var kind: Kind
+## The system it is about, or -1.
+var star := -1
+## How many are wanted (systems, frigates, materials), or the colony stage for GROW.
+var goal := 1.0
+## What had already been done when it was issued.
+var baseline := 0.0
+var issued := 0.0
+## Judged at the review that ends this year. 0 means there is no deadline.
+var deadline_year := 0
+var state := State.OPEN
+
+
+func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
+	kind = p_kind
+	star = p_star
+	goal = p_goal
+
+
+func type_name() -> String:
+	return INFO[kind][0]
+
+
+func sponsor() -> Councillor.Faction:
+	return INFO[kind][1]
+
+
+func weight() -> float:
+	return INFO[kind][2]
+
+
+func is_same_as(other: Mandate) -> bool:
+	return kind == other.kind and star == other.star
+
+
+## Notes the starting point, so that only what happens from now on counts.
+func start(sim: Simulation) -> void:
+	issued = sim.now
+	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER]:
+		baseline = _tally(sim)
+
+
+func describe(sim: Simulation) -> String:
+	var place := sim.stars[star].short_name() if star >= 0 else ""
+	match kind:
+		Kind.SURVEY_COUNT:
+			return "Survey %d more systems" % goal
+		Kind.SURVEY_STAR:
+			return ("Find out what became of %s" if sim.stars[star].claim else "Survey %s") % place
+		Kind.SETTLE_WORLD:
+			return "Found a colony on a livable world"
+		Kind.SETTLE_RICH:
+			return "Found a colony on a planet or belt with exotic resources"
+		Kind.SETTLE_STAR:
+			return "Settle %s" % place
+		Kind.GROW:
+			return "Help %s grow into a %s" % [place, Colony.STAGE_NAMES[int(goal)].to_lower()]
+		Kind.DELIVER:
+			return "Bring %d materials home" % goal
+		Kind.GUARD:
+			return "Put a frigate on guard at %s" % place
+		Kind.SAFE_SHIPPING:
+			if goal < 1.0:
+				return "Lose no shipments to raiders"
+			return "Lose no more than %d shipment%s to raiders" % [goal, "" if goal == 1.0 else "s"]
+		Kind.FRIGATES:
+			return "Have %d frigates in service" % goal
+	return "Restore calm at %s" % place
+
+
+## How it is going, in a few words.
+func progress_text(sim: Simulation) -> String:
+	if state == State.MET:
+		return "Done"
+	if state == State.FAILED:
+		return "Failed"
+	var done := _tally(sim) - baseline
+	match kind:
+		Kind.SURVEY_COUNT, Kind.FRIGATES:
+			return "%d of %d" % [done, goal]
+		Kind.DELIVER:
+			return "%.1f of %d" % [done, goal]
+		Kind.SAFE_SHIPPING:
+			return "%d lost so far" % done
+		Kind.GROW:
+			return "%s of %s people" % [
+					Colony.people_text(done), Colony.people_text(Colony.STAGE_POPULATION[int(goal)])]
+		Kind.CALM:
+			return "Unrest is still high"
+	return "Not yet"
+
+
+## From 0 to 1.
+func progress(sim: Simulation) -> float:
+	if state == State.MET:
+		return 1.0
+	match kind:
+		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER:
+			return clampf((_tally(sim) - baseline) / goal, 0.0, 1.0)
+		Kind.GROW:
+			return clampf(_tally(sim) / Colony.STAGE_POPULATION[int(goal)], 0.0, 1.0)
+	return 0.0
+
+
+## Looks at the latest news and settles the matter if it can. At the deadline it
+## always does.
+func check(sim: Simulation, at_deadline: bool) -> void:
+	if state != State.OPEN:
+		return
+	var done := _tally(sim) - baseline
+	if kind == Kind.SAFE_SHIPPING:
+		if done > goal:
+			state = State.FAILED
+		elif at_deadline:
+			state = State.MET
+		return
+	var met := done >= goal
+	if kind == Kind.GROW:
+		var colony := _colony(sim)
+		met = colony != null and colony.last_known(sim.now).stage >= int(goal)
+	if met:
+		state = State.MET
+	elif at_deadline:
+		state = State.FAILED
+
+
+# The number this mandate is about, as far as headquarters knows.
+func _tally(sim: Simulation) -> float:
+	var economy := sim.economy
+	match kind:
+		Kind.SURVEY_COUNT:
+			return sim.stars.filter(func(s: StarSystem) -> bool: return s.survey_known).size()
+		Kind.SURVEY_STAR:
+			return float(sim.stars[star].survey_known)
+		Kind.SETTLE_WORLD:
+			return economy.known_colonies(sim.now).filter(
+					func(c: Colony) -> bool: return c.body.world != "none").size()
+		Kind.SETTLE_RICH:
+			return economy.known_colonies(sim.now).filter(
+					func(c: Colony) -> bool: return c.body.resources == "exotic").size()
+		Kind.SETTLE_STAR:
+			return float(sim.stars[star].outpost_known)
+		Kind.GROW:
+			var growing := _colony(sim)
+			return growing.last_known(sim.now).population if growing else 0.0
+		Kind.DELIVER:
+			return economy.total_delivered
+		Kind.GUARD:
+			return float(is_guarded(sim, star))
+		Kind.SAFE_SHIPPING:
+			return economy.raids_heard(issued, sim.now)
+		Kind.FRIGATES:
+			return frigates(sim)
+		Kind.CALM:
+			var restless := _colony(sim)
+			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0
+	return 0.0
+
+
+func _colony(sim: Simulation) -> Colony:
+	var colony := sim.economy.colony_at(star)
+	return colony if colony and colony.is_known(sim.now) else null
+
+
+## Frigates in service.
+static func frigates(sim: Simulation) -> int:
+	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone).size()
+
+
+## Has headquarters heard that a frigate is standing guard in a system?
+static func is_guarded(sim: Simulation, star_id: int) -> bool:
+	for ship in sim.ships:
+		if ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null:
+			var state := sim.last_known(ship).state
+			if (not state.is_jumping() and state.star == star_id
+					and (ship.ordered_star < 0 or ship.ordered_star == star_id)):
+				return true
+	return false

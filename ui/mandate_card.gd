@@ -1,0 +1,40 @@
+class_name MandateCard
+extends RosterCard
+## One mandate: what is wanted, how it is going and when it is judged. Clicking it
+## goes to the system it is about, if there is one.
+
+const OUTCOME_COLORS := {
+	Mandate.State.MET: ConsoleTheme.SURVEYED, Mandate.State.FAILED: ConsoleTheme.HOSTILE,
+}
+
+var mandate: Mandate
+
+
+func _init() -> void:
+	super()
+	_name.theme_type_variation = "Heading"
+	_age.visible = false
+	_note.visible = false
+	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+func show_mandate(sim: Simulation, shown: Mandate) -> void:
+	mandate = shown
+	var open := mandate.state == Mandate.State.OPEN
+	_name.text = mandate.type_name().to_upper()
+	_status.text = mandate.describe(sim)
+	_kind.text = mandate.progress_text(sim)
+	if open:
+		_kind.text += " · end of Year %d" % mandate.deadline_year
+		_kind.remove_theme_color_override("font_color")
+	else:
+		_kind.add_theme_color_override("font_color", OUTCOME_COLORS[mandate.state])
+	var has_place := mandate.star >= 0
+	focus_mode = Control.FOCUS_ALL if has_place else Control.FOCUS_NONE
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if has_place else Control.CURSOR_ARROW
+	tooltip_text = "Click to see it on the map" if has_place else ""
+
+
+func _restyle() -> void:
+	theme_type_variation = "CardHover" if _hovered and mandate and mandate.star >= 0 else "Card"

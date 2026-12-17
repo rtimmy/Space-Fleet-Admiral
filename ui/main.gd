@@ -16,6 +16,7 @@ var _selected_ship := 0
 var _selected_star := -1
 var _selected_body: SystemBody
 var _shown_revision := -1
+var _shown_reviews := 0
 var _since_refresh := 0.0
 var _cards: Array[ShipCard] = []
 var _colony_cards: Array[ColonyCard] = []
@@ -30,6 +31,8 @@ var _speed_buttons: Array[Button] = []
 @onready var _home: HomePanel = %HomePanel
 @onready var _freight: FreightCard = %FreightCard
 @onready var _surveys: SurveyList = %Surveys
+@onready var _mandates: MandatesPanel = %MandatesPanel
+@onready var _council: CouncilScreen = %CouncilScreen
 @onready var _log: RichTextLabel = %Log
 
 
@@ -62,6 +65,9 @@ func _ready() -> void:
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
 	_system.route_start_picked.connect(refresh)
+	_mandates.star_picked.connect(open_star)
+	_mandates.council_requested.connect(open_council)
+	_council.brief_requested.connect(brief)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
@@ -78,13 +84,16 @@ func _process(delta: float) -> void:
 		set_speed(0.0)
 	_maps.refresh()
 	_update_clock()
+	_show_new_review()
 	_since_refresh += delta
 	if _since_refresh > PANEL_REFRESH_SECONDS or sim.revision != _shown_revision:
 		refresh()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel") and _council.visible:
+		_council.close()
+	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
 
 
@@ -105,13 +114,36 @@ func new_sector() -> void:
 	_selected_star = -1
 	_shown_revision = -1
 	_selected_body = null
+	_shown_reviews = 0
+	open_council()
+
+
+## Stops the clock and shows the council chamber.
+func open_council() -> void:
 	set_speed(0.0)
+	_council.open(sim)
+
+
+func brief(member: Councillor) -> void:
+	sim.government.brief(sim, member)
+	_council.show_council(sim)
+	refresh()
+
+
+# Opens the council after a review, unless the player has chosen not to be interrupted.
+func _show_new_review() -> void:
+	if _shown_reviews == sim.government.reviews.size() and not sim.is_over():
+		return
+	_shown_reviews = sim.government.reviews.size()
+	if speed == 0.0 or sim.is_over():
+		open_council()
 
 
 func set_speed(value: float) -> void:
-	speed = value
+	speed = 0.0 if sim.is_over() else value
 	for i in SPEEDS.size():
 		_speed_buttons[i].set_pressed_no_signal(SPEEDS[i] == speed)
+		_speed_buttons[i].disabled = sim.is_over()
 	refresh()
 
 
@@ -196,6 +228,7 @@ func refresh() -> void:
 	_since_refresh = 0.0
 	_update_clock()
 	_home.show_home(sim)
+	_mandates.show_mandates(sim)
 	_show_lists()
 	_system.show_system(sim, _selected_star, sim.ships[_selected_ship], _maps.in_system, _selected_body)
 	_maps.select(_selected_star, _selected_ship, _selected_body, _system.route_start)

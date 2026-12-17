@@ -133,6 +133,7 @@ static func build() -> Theme:
 	theme.set_stylebox("panel", "PanelContainer", _box(PANEL, LINE, 0, 10, 10))
 	_panel(theme, "HeaderPanel", _box(Color("0a1828"), LINE, 0, 12, 8))
 	_panel(theme, "LogPanel", _box(LOG_BACKGROUND, LINE, 0, 12, 6))
+	_panel(theme, "Overlay", _box(Color(PANEL, 0.9), LINE, 6, 10, 8))
 	_panel(theme, "Card", _box(Color.TRANSPARENT, LINE, 6, 8, 8))
 	_panel(theme, "CardHover", _box(Color.TRANSPARENT, CHROME, 6, 8, 8))
 	_panel(theme, "CardSelected", _box(Color(FRIENDLY, 0.07), FRIENDLY, 6, 8, 8))

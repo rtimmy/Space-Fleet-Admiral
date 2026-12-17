@@ -98,7 +98,7 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 	_colony_name.text = colony.name
 	var facts: Array[Array] = [
 		["Stage", Colony.STAGE_NAMES[known.stage]],
-		["People", ColonyCard.people(known.population)],
+		["People", Colony.people_text(known.population)],
 	]
 	if known.stage < Colony.Stage.COLONY:
 		var ends := roundi(known.day + known.supplies)

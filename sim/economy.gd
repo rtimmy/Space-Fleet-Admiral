@@ -84,6 +84,9 @@ var shortfall := 0.0
 ## Advance from the council, taken out of next year's budget.
 var owed := 0.0
 
+## Materials brought home since the start.
+var total_delivered := 0.0
+
 ## Jumps from each star to the nearest hub.
 var hub_jumps: PackedInt64Array
 
@@ -91,6 +94,8 @@ var _numbers: Dictionary
 var _rng: SimRng
 ## Day and amount of each delivery to the home world.
 var _deliveries: Array[Vector2] = []
+# When news of each robbery reaches headquarters.
+var _raid_news: Array[float] = []
 # When news of the last robbery reaches headquarters.
 var _last_raid_news := INF
 var _last_raid_colony := ""
@@ -239,6 +244,7 @@ func ask_council(sim: Simulation) -> void:
 	sim.add_log(sim.now, "The council covers the shortfall of %.1f. It comes out of next year's budget."
 			% shortfall, "cmd")
 	shortfall = 0.0
+	sim.government.bailed_out(sim)
 
 
 func _next_name(role: String) -> String:
@@ -333,6 +339,8 @@ func _start_year(sim: Simulation, day: int) -> void:
 	_deliveries = _deliveries.filter(func(d: Vector2) -> bool: return d.x > day - YEAR * 2)
 
 	# A shortfall nobody dealt with is settled by the council.
+	if shortfall > 0.0:
+		sim.government.bailed_out(sim)
 	owed += shortfall
 	shortfall = 0.0
 	budget = _numbers.budget * BUDGET_SHARE[condition]
@@ -398,6 +406,7 @@ func full_supplies() -> float:
 func receive_materials(sim: Simulation, ship: Ship, day: float) -> void:
 	if ship.cargo > 0.0:
 		_deliveries.append(Vector2(day, ship.cargo))
+		total_delivered += ship.cargo
 		sim.send_report(day, "%s delivered %.1f materials from %s." % [
 				ship.name, ship.cargo, ship.cargo_from], "cmd", false)
 	ship.cargo = 0.0
@@ -412,6 +421,16 @@ func _update_hubs(sim: Simulation) -> void:
 
 
 # ---------- Raiders ----------
+
+## Shipments that reached home after a day. Goes back two years at most.
+func deliveries_since(day: float) -> int:
+	return _deliveries.filter(func(d: Vector2) -> bool: return d.x > day).size()
+
+
+## Robberies headquarters heard about between two days.
+func raids_heard(after: float, until: float) -> int:
+	return _raid_news.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
 
 ## How many raider clans the colonies' wealth attracts.
 func raiders_attracted() -> int:
@@ -467,6 +486,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			var colony := colony_at(ship.duty.to) if ship.duty else null
 			var heard := day + sim.report_delay(state)
 			_last_raid_news = heard
+			_raid_news.append(heard)
 			_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
 			var report := sim.send_report(heard,
 					"RAID: raiders took %s from %s at %s on Day %d. It had no frigate to protect it."

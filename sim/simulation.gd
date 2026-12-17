@@ -79,6 +79,8 @@ var raiders: Array[Raider] = []
 var economy: Economy
 ## Supply routes and convoys. Null when there is no economy.
 var freight: Freight
+## The council the player answers to. Null when there is no economy.
+var government: Government
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -109,6 +111,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		ships.append(Ship.new(ships.size(), "Juno", "freighter"))
 		economy = Economy.new(self)
 		freight = Freight.new()
+		government = Government.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -128,6 +131,11 @@ func advance(days: float, stop_on_reports: bool) -> bool:
 	return false
 
 
+## True once the player's office has been abolished. The screen then stops the clock.
+func is_over() -> bool:
+	return government != null and government.ending != ""
+
+
 ## Moves time forward one step. Returns true if an important report arrived.
 func tick() -> bool:
 	_tick += 1
@@ -137,6 +145,7 @@ func tick() -> bool:
 		_detect_raiders(day)
 		if economy:
 			economy.run_day(self, day)
+			government.run_day(self, day)
 		_last_detection_day = day
 	now = target
 	_known_cache.clear()

@@ -15,6 +15,9 @@ func _run() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(5)
+	await _save("0_briefing")
+	main.get_node("%CouncilScreen").close()
+	await _frames(2)
 	await _save("1_start")
 	var map: StarMap = main.get_node("%Map")
 	# Ship, then the star to send it to.
@@ -50,6 +53,7 @@ func _run() -> void:
 	main.get_node("%Seed").get_line_edit().text = "42"
 	main.get_node("%Era").select(2)
 	await _click(main.get_node("%NewSector"))
+	main.get_node("%CouncilScreen").close()
 	var sim: Simulation = main.sim
 	print("new sector: seed %d, %s, day %d" % [sim.seed_value, sim.era.name, sim.now])
 	var target: StarSystem = sim.stars.filter(

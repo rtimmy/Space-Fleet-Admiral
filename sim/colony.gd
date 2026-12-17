@@ -89,3 +89,12 @@ func _as_of(day: float) -> Snapshot:
 		if _history[i].day <= day:
 			return _history[i]
 	return _history[0]
+
+
+## A head count in round numbers.
+static func people_text(count: float) -> String:
+	if count >= 1e6:
+		return "%.1f million" % (count / 1e6)
+	if count >= 10000.0:
+		return "%d,000" % roundi(count / 1000.0)
+	return str(roundi(count / 10.0) * 10)

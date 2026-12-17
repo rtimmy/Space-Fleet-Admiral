@@ -1,0 +1,51 @@
+class_name Review
+extends RefCounted
+## The council's verdict on one year.
+
+## Grades from best to worst, the lowest score for each and what it does to Confidence.
+const GRADES: Array[String] = ["A", "B", "C", "D", "F"]
+const GRADE_SCORES: Array[float] = [85.0, 70.0, 55.0, 40.0, 0.0]
+const CONFIDENCE_CHANGES: Array[float] = [10.0, 5.0, 0.0, -8.0, -15.0]
+const PASSING := 2
+## The fleet's routine work: always part of the score, and all of it when no mandate
+## came due. It keeps one small mandate from deciding a whole year.
+const ROUTINE_SCORE := 0.7
+const ROUTINE_WEIGHT := 1.5
+
+var year: int
+## Mandates that were met or failed this year.
+var settled: Array[Mandate] = []
+## How far each of those had got, from 0 to 1.
+var partial := {}
+## Points for things other than mandates, with the reason for each.
+var notes: Array[String] = []
+var adjustment := 0.0
+## Each councillor's grade, in council order.
+var votes: Array[int] = []
+var grade: int
+var confidence_before: float
+var confidence_after: float
+## New mandates for the year ahead.
+var issued: Array[Mandate] = []
+## What it means for the commander, or "".
+var verdict := ""
+
+
+func add_note(text: String, points: float) -> void:
+	notes.append("%s (%s%d)" % [text, "+" if points > 0.0 else "−", absf(points)])
+	adjustment += points
+
+
+func failed_count() -> int:
+	return settled.filter(func(m: Mandate) -> bool: return m.state == Mandate.State.FAILED).size()
+
+
+func is_failing() -> bool:
+	return grade > PASSING
+
+
+static func grade_for(score: float) -> int:
+	for i in GRADES.size():
+		if score >= GRADE_SCORES[i]:
+			return i
+	return GRADES.size() - 1

@@ -57,7 +57,8 @@ func _show_budget(sim: Simulation, economy: Economy) -> void:
 	_council.visible = economy.shortfall > 0.0
 	if economy.shortfall > 0.0:
 		_budget.text = ("Upkeep is %.1f more than the fleet can pay. Lay up ships at Sol, or ask the council "
-				+ "to cover it from next year's budget.") % economy.shortfall
+				+ "to cover it from next year's budget, which costs %d Confidence.") % [
+						economy.shortfall, Government.BAILOUT_COST]
 		return
 	_budget.text = "Upkeep takes %d%% of this year's budget. %.1f left to build with." % [
 			roundi(share * 100.0), economy.funds]

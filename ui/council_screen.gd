@@ -1,0 +1,207 @@
+class_name CouncilScreen
+extends ColorRect
+## The council chamber: the latest review on the left, the council on the right. Opens
+## at the start of a campaign and after every review.
+
+signal brief_requested(member: Councillor)
+signal closed
+
+const GRADE_COLORS: Array[Color] = [
+	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
+]
+const BAND_COLORS: Array[Color] = [
+	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
+]
+
+var _title := _label("", "Title")
+var _report := VBoxContainer.new()
+var _chamber := CouncilChamber.new()
+var _members := VBoxContainer.new()
+var _close := Button.new()
+
+
+func _init() -> void:
+	color = Color(ConsoleTheme.BACKGROUND, 0.8)
+	visible = false
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var frame := PanelContainer.new()
+	center.add_child(frame)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	frame.add_child(rows)
+
+	var top := HBoxContainer.new()
+	rows.add_child(top)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_title)
+	_close.name = "Close"
+	_close.theme_type_variation = "Primary"
+	_close.pressed.connect(close)
+	top.add_child(_close)
+
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	rows.add_child(columns)
+	_report.custom_minimum_size.x = 400
+	_report.add_theme_constant_override("separation", 5)
+	columns.add_child(_report)
+	var council := VBoxContainer.new()
+	council.custom_minimum_size.x = 560
+	columns.add_child(council)
+	council.add_child(_chamber)
+	_members.add_theme_constant_override("separation", 5)
+	council.add_child(_members)
+
+
+func open(sim: Simulation) -> void:
+	show_council(sim)
+	visible = true
+	_close.grab_focus()
+
+
+func close() -> void:
+	visible = false
+	closed.emit()
+
+
+func show_council(sim: Simulation) -> void:
+	var government := sim.government
+	var review: Review = null if government.reviews.is_empty() else government.reviews.back()
+	for list: Control in [_report, _members]:
+		for child in list.get_children():
+			list.remove_child(child)
+			child.queue_free()
+	if government.ending:
+		_title.text = "THE END OF YOUR COMMAND"
+	elif review:
+		_title.text = "REVIEW OF YEAR %d" % review.year
+	else:
+		_title.text = "FIRST BRIEFING"
+	_close.text = "Look at the sector" if government.ending else "Back to work"
+
+	if government.ending:
+		_report.add_child(_label(government.ending + " Press New sector to start again.", "Value"))
+	if review:
+		_show_review(sim, review)
+	else:
+		_report.add_child(_label(("Commander %s, the council answers for a growing home world and you answer to the "
+				+ "council. It sets your mandates, reviews you at the end of each year and votes on your grade.")
+				% government.commander, "Value"))
+	_show_confidence(government)
+	if government.ending == "":
+		_report.add_child(_heading("YOUR MANDATES"))
+		for mandate in government.mandates:
+			var card := MandateCard.new()
+			_report.add_child(card)
+			card.show_mandate(sim, mandate)
+			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card.focus_mode = Control.FOCUS_NONE
+
+	var votes: Array[int] = []
+	if review:
+		votes = review.votes
+	_chamber.show_council(government.councillors, votes)
+	for i in government.councillors.size():
+		_members.add_child(_member_row(sim, government.councillors[i]))
+
+
+func _show_review(sim: Simulation, review: Review) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	var grade := _label(Review.GRADES[review.grade], "Clock")
+	grade.autowrap_mode = TextServer.AUTOWRAP_OFF
+	grade.add_theme_font_size_override("font_size", 46)
+	grade.add_theme_color_override("font_color", GRADE_COLORS[review.grade])
+	row.add_child(grade)
+	var text := "Confidence %d → %d" % [roundi(review.confidence_before), roundi(review.confidence_after)]
+	if review.verdict and sim.government.ending == "":
+		text += "\n" + review.verdict
+	var summary := _label(text, "Value")
+	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(summary)
+	_report.add_child(row)
+
+	for mandate in review.settled:
+		var met := mandate.state == Mandate.State.MET
+		var line := _label("%s  %s" % ["✓ Met" if met else "✗ Failed", mandate.describe(sim)], "Value")
+		line.add_theme_color_override("font_color", MandateCard.OUTCOME_COLORS[mandate.state])
+		_report.add_child(line)
+	if review.settled.is_empty():
+		_report.add_child(_label("No mandate came due. The council judged the fleet's routine work.", "Value"))
+	for note in review.notes:
+		_report.add_child(_label(note, "Note"))
+
+
+func _show_confidence(government: Government) -> void:
+	var text := "CONFIDENCE %d" % roundi(government.confidence)
+	if government.on_probation() and government.ending == "":
+		text += " · ON PROBATION"
+	_report.add_child(_heading(text))
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size.y = 8
+	bar.show_percentage = false
+	bar.value = government.confidence
+	bar.modulate = MandatesPanel.confidence_color(government.confidence)
+	_report.add_child(bar)
+	var service := "%s, in command since Year %d." % [government.commander, government.commander_since]
+	if government.removals and government.ending == "":
+		service += " The council has removed %d before. After %d removals it abolishes the office." % [
+				government.removals, Government.MAX_REMOVALS]
+	_report.add_child(_label(service, "Note"))
+
+
+func _member_row(sim: Simulation, member: Councillor) -> Control:
+	var card := PanelContainer.new()
+	card.theme_type_variation = "Card"
+	card.tooltip_text = "%s %s" % [Councillor.FACTION_AIMS[member.faction], Councillor.TRAIT_EFFECTS[member.character]]
+	var row := HBoxContainer.new()
+	card.add_child(row)
+	var lines := VBoxContainer.new()
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lines.add_theme_constant_override("separation", 1)
+	row.add_child(lines)
+	var top := HBoxContainer.new()
+	lines.add_child(top)
+	var who := _label(member.name, "SystemEntry")
+	who.autowrap_mode = TextServer.AUTOWRAP_OFF
+	who.add_theme_color_override("font_color", CouncilChamber.FACTION_COLORS[member.faction])
+	top.add_child(who)
+	var kind := _label("%s · %s" % [
+			Councillor.FACTION_NAMES[member.faction], Councillor.TRAIT_NAMES[member.character]], "Note")
+	kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(kind)
+	var band := _label(Councillor.BAND_NAMES[member.band()], "Note")
+	band.autowrap_mode = TextServer.AUTOWRAP_OFF
+	band.add_theme_color_override("font_color", BAND_COLORS[member.band()])
+	top.add_child(band)
+	lines.add_child(_label("Wants: " + member.project.describe(sim) if member.project
+			else "Has no request of their own", "Note"))
+	var brief := Button.new()
+	brief.text = "Brief"
+	brief.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	brief.disabled = not sim.government.can_brief(sim)
+	brief.tooltip_text = ("You have already briefed a councillor this year" if brief.disabled
+			else "Win some goodwill. You can brief one councillor a year.")
+	brief.pressed.connect(func() -> void: brief_requested.emit(member))
+	row.add_child(brief)
+	for child: Control in [row, lines, top, who, kind, band]:
+		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return card
+
+
+static func _heading(text: String) -> Label:
+	var label := _label(text, "Heading")
+	label.custom_minimum_size.y = 24
+	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return label
+
+
+static func _label(text: String, variation: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
