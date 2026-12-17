@@ -37,8 +37,7 @@ func show_order(sim: Simulation, order: Economy.Construction, captain: Officer) 
 	_captain.visible = order.role != "freighter"
 	_captain.add_theme_color_override("font_color", ConsoleTheme.INK if captain else ConsoleTheme.HOSTILE)
 	if captain:
-		_captain.text = "Captain available: %s, %s fit" % [
-				captain.name, Officer.FIT_NAMES[captain.fit(order.role, true)].to_lower()]
+		_captain.text = "Captain available: " + captain.name
 		if captain.status == Officer.Status.TRAINING:
 			_captain.text += ", back from a course on Day %d" % captain.back_from_course
 	else:

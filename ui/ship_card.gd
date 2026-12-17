@@ -147,21 +147,20 @@ func _show_captain(sim: Simulation, ship: Ship) -> void:
 	if not _captain_line.visible:
 		return
 	var captain := sim.roster.captain_of(ship)
-	_captain_line.text = ("%s · %s fit" % [captain.titled_name(),
-			Officer.FIT_NAMES[captain.fit(ship.role, true)].to_lower()] if captain
-			else "No captain: the first officer commands")
+	# How well an officer fits is shown on the officer cards only.
+	_captain_line.text = captain.titled_name() if captain else "No captain: the first officer commands"
 	_captain_line.add_theme_color_override("font_color", ConsoleTheme.INK if captain else ConsoleTheme.HOSTILE)
 	if not _captain.visible:
 		return
 	var choices := sim.roster.serving().filter(func(o: Officer) -> bool:
 		return o == captain or sim.roster.can_assign(sim, o, ship))
 	choices.sort_custom(func(a: Officer, b: Officer) -> bool:
-		return [-a.fit(ship.role, true), a.id] < [-b.fit(ship.role, true), b.id])
+		return [a.name, a.id] < [b.name, b.id])
 	var labels: Array[String] = ["No captain"]
 	for officer: Officer in choices:
 		var place := ("" if officer == captain or officer.ship < 0
 				else " · leaves " + sim.ships[officer.ship].name)
-		labels.append("%s · %s%s" % [officer.name, Officer.FIT_NAMES[officer.fit(ship.role, true)].to_lower(), place])
+		labels.append(officer.name + place)
 	var listed := "\n".join(labels)
 	if _captain.get_popup().visible:
 		return
