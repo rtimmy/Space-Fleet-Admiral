@@ -20,9 +20,9 @@ const COURSE_DAYS := 365
 ## Years in command needed for each rank.
 const RANK_YEARS: Array[int] = [0, 1, 3, 6]
 ## A first officer who brings a ship through this many days alone earns it.
-const PROVING_DAYS := 365.0
+const PROVING_DAYS := 730.0
 ## Confidence lost with a ship that had no captain.
-const LOSS_COST := 5.0
+const LOSS_COST := 10.0
 const YEARS_PER_SKILL := 3
 
 const LAST_NAMES: Array[String] = [

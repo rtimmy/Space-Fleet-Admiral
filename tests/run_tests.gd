@@ -919,7 +919,9 @@ func _test_leaving_without_a_captain() -> void:
 	sim.order_ship(wren, sim.lanes[0][1])
 	_check(officer.relationship == before - 8.0, "but only once a voyage")
 	var count := sim.roster.serving().size()
-	sim.advance(730.0, false)
+	sim.advance(Roster.PROVING_DAYS - 10.0, false)
+	_check(wren.captain < 0, "a first officer needs two years to earn the ship")
+	sim.advance(15.0, false)
 	_check(wren.captain >= 0 and sim.roster.officers[wren.captain].id >= count, "a first officer who copes earns the ship")
 
 
