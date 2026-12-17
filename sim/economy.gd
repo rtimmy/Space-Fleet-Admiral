@@ -60,11 +60,13 @@ const GROWTH_PER_YEAR := 0.75
 ## Jumps from a hub (home or a Colony-stage world) before a holding is overstretched.
 const REACH := 3
 const RAID_CHANCE := 0.12
-## How long a raider remembers how it fared against a frigate.
-const STANDOFF_DAYS := 90.0
 ## Another raider clan turns up for every so many materials the colonies produce a year.
 const OUTPUT_PER_RAIDER := 12.0
 const MAX_RAIDERS := 6
+## Chance a day that raiders slip away from a system with enough frigates to stop them.
+const SLIP_AWAY_CHANCE := 0.12
+## No new clan turns up for this long after one has been destroyed.
+const QUIET_DAYS := 365
 
 
 class Construction:
@@ -107,8 +109,6 @@ var _rng: SimRng
 var _deliveries: Array[Vector2] = []
 # When news of each robbery reaches headquarters.
 var _raid_news: Array[float] = []
-# How each meeting of a raider and a frigate on guard went: the day, and 1 if the frigate won.
-var _standoffs := {}
 # When news of the last robbery reaches headquarters.
 var _last_raid_news := INF
 var _last_raid_colony := ""
@@ -236,6 +236,7 @@ func build(sim: Simulation, role: String) -> void:
 func can_lay_up(sim: Simulation, ship: Ship) -> bool:
 	var state := ship.track.state_at(sim.now)
 	return (ship.alive and not ship.laid_up and ship.ordered_duty == null and not ship.ordered_exploring
+			and not ship.ordered_hunting
 			and state.kind == Leg.Kind.STAY
 			and state.star == 0 and state.f == 0.0 and ship.unconfirmed_orders() == 0)
 
@@ -244,6 +245,7 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 	if not can_lay_up(sim, ship):
 		return
 	ship.laid_up = true
+	sim.combat.stand_down(sim, ship)
 	sim.roster.laid_up(ship, sim.now)
 	shortfall = maxf(0.0, shortfall - SHIP_TYPES[ship.role].upkeep)
 	sim.add_log(sim.now, "%s is laid up at Sol and costs nothing to keep." % ship.name, "cmd")
@@ -466,17 +468,21 @@ func raiders_attracted() -> int:
 	return mini(MAX_RAIDERS, Simulation.STARTING_RAIDERS + floori(output / OUTPUT_PER_RAIDER))
 
 
-# Halfway through each year, at most one new clan arrives. None ever leave.
+# Halfway through each year, at most one new clan arrives. None come for a while after a
+# clan has been destroyed, and none without colonies to rob.
 func _attract_raiders(sim: Simulation, day: int) -> void:
-	if sim.raiders.size() >= raiders_attracted():
+	var active := sim.raiders.filter(func(r: Raider) -> bool: return not r.destroyed)
+	if (active.size() >= raiders_attracted() or colonies.is_empty()
+			or sim.raiders.any(func(r: Raider) -> bool: return r.destroyed and day - r.fought < QUIET_DAYS)):
 		return
 	sim.add_raider(day, _rng)
+	sim.combat.fit_out(sim.raiders.back())
 	sim.send_report(day, "Word of rich colonies is spreading. Another raider clan is active in the sector; "
 			+ "unguarded worlds and lone freighters are at greater risk.", "hos", true)
 
 
-# The system a ship is in, or jumped through since yesterday, or -1.
-func _system_of(ship: Ship, day: float) -> int:
+## The system a ship is in, or jumped through since yesterday, or -1.
+func system_of(ship: Ship, day: float) -> int:
 	var i := ship.track.leg_index_at(day)
 	var leg := ship.track.legs[i]
 	if leg.kind != Leg.Kind.JUMP:
@@ -486,57 +492,23 @@ func _system_of(ship: Ship, day: float) -> int:
 	return -1
 
 
-func _is_guarded(sim: Simulation, star_id: int, day: float) -> bool:
-	for ship in sim.ships:
-		if (ship.role == "frigate" and ship.alive and not ship.laid_up
-				and _system_of(ship, day) == star_id):
-			return true
-	return false
-
-
-# Whether a frigate on guard keeps a raider off. Each meeting is decided once and stands
-# for a while. A frigate's captain makes the difference.
-func _guard_holds(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
-	var held := false
-	for ship in sim.ships:
-		if ship.role != "frigate" or not ship.alive or ship.laid_up or _system_of(ship, day) != star_id:
-			continue
-		var key := "%s/%d/%d" % [raider.name, ship.id, star_id]
-		var met: Vector2 = _standoffs.get(key, Vector2(-1000, 0))
-		if day - met.x > STANDOFF_DAYS:
-			met = Vector2(day, 0.0 if sim.roster.has_mishap(ship, day) else 1.0)
-			_standoffs[key] = met
-			if met.y == 0.0 and sim.roster.is_fatal(ship):
-				sim.lose_ship(ship, sim.stars[star_id], day)
-				continue
-			var report := sim.send_report(day + sim.report_delay(ship.track.state_at(day)),
-					("%s drove raiders off at %s on Day %d." if met.y > 0.0
-					else "MISHAP: raiders got past %s at %s on Day %d.") % [
-					ship.name, sim.stars[star_id].full_name(), day], "rep" if met.y > 0.0 else "hos", false)
-			report.ship = ship
-			report.success = met.y > 0.0
-			report.mishap = not report.success
-		held = held or met.y > 0.0
-	return held
-
-
 # Raiders take the load of any freighter they catch away from orbit, whether it is
 # crossing a system or passing through between jumps, unless a frigate is there too.
 func _rob_freighters(sim: Simulation, day: int) -> void:
 	for raider in sim.raiders:
 		var place := raider.track.state_at(day)
-		if place.is_jumping() or place.star == 0:
+		if place.is_jumping() or place.star == 0 or raider.destroyed:
 			continue
 		for ship in sim.ships:
 			if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
 				continue
-			if _system_of(ship, day) != place.star:
+			if system_of(ship, day) != place.star:
 				continue
 			var state := ship.track.state_at(day)
 			if not state.is_jumping() and state.f <= 0.0:
 				continue
-			var guarded := _is_guarded(sim, place.star, day)
-			if guarded and _guard_holds(sim, raider, place.star, day):
+			var guarded := not Combat.defenders(sim, place.star, day).is_empty()
+			if sim.combat.protects(sim, raider, place.star, day):
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
 			var heard := day + sim.report_delay(state)
@@ -552,13 +524,14 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			report.raider = raider
 			report.star = place.star
 			report.day = day
+			report.count = sim.combat.count_raiders(raider)
 			ship.cargo = 0.0
 			ship.has_supplies = false
 
 
-# Where raiders could rob someone: unguarded colonies, and the systems that
-# freighters without an escort pass through.
-func _raid_targets(sim: Simulation, day: int) -> Array[int]:
+# Where raiders could rob someone: colonies, and the systems that freighters without an
+# escort pass through.
+func _raid_targets(sim: Simulation) -> Array[int]:
 	var places := PackedInt32Array()
 	for colony in colonies:
 		places.append(colony.star.id)
@@ -567,23 +540,28 @@ func _raid_targets(sim: Simulation, day: int) -> Array[int]:
 			places.append_array(sim.find_route(ship.duty.from, ship.duty.to))
 	var targets: Array[int] = []
 	for star_id in places:
-		if star_id != 0 and not targets.has(star_id) and not _is_guarded(sim, star_id, day):
+		if star_id != 0 and not targets.has(star_id):
 			targets.append(star_id)
 	return targets
 
 
-# Raiders are drawn to easy targets, and leave when a frigate turns up.
+# Raiders are drawn to easy targets, and leave where there are enough frigates to stop them.
 func _direct_raiders(sim: Simulation, day: int) -> void:
-	var all_targets := _raid_targets(sim, day)
+	var all_targets := _raid_targets(sim)
 	for raider in sim.raiders:
+		if raider.destroyed:
+			continue
 		if raider.track.legs.back().t0 < day + 100:
 			sim.extend_raider(raider, day + Simulation.RAIDER_PLAN_DAYS, _rng)
 		var place := raider.track.state_at(day)
 		var roll := _rng.next()
 		if place.is_jumping():
 			continue
-		var targets := all_targets.filter(func(id: int) -> bool: return id != place.star)
-		if _is_guarded(sim, place.star, day):
-			sim.send_raider(raider, day, -1, _rng)
+		var targets := all_targets.filter(func(id: int) -> bool:
+			return id != place.star and not Combat.is_deterred(sim, raider, id, day))
+		if Combat.is_deterred(sim, raider, place.star, day):
+			# They don't notice at once, which gives hunters a chance to catch them.
+			if roll < SLIP_AWAY_CHANCE:
+				sim.send_raider(raider, day, -1, _rng)
 		elif not targets.is_empty() and colony_at(place.star) == null and roll < RAID_CHANCE:
 			sim.send_raider(raider, day, targets[_rng.index(targets.size())], _rng)

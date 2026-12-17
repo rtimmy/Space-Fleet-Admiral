@@ -1,0 +1,528 @@
+class_name Combat
+extends RefCounted
+## Frigates and raiders: squadrons, who fights whom, hunting, and what headquarters
+## hears about it. The fights themselves are settled by Battle.
+##
+## A squadron is a leading frigate and those that follow it. Orders go to the leader.
+## As everywhere, what ships do (Ship.leader, hunting, posture) and what headquarters
+## last heard or ordered (Ship.ordered_*) can differ for a while.
+
+## Below this share of its hull a frigate has to go home for repairs.
+const REPAIR_BELOW := 0.5
+## How long a raider clan remembers being faced down at a system.
+const STANDOFF_DAYS := 90
+## The least time between two battles with the same clan.
+const REGROUP_DAYS := 10
+## Chance a day that a squadron looking for a fight corners a clan in the same system.
+const CATCH_CHANCE := 0.12
+## Days a raider ship needs to repair one point of hull.
+const RAIDER_REPAIR_DAYS := 60
+## Hunters look around a system for this long before moving on.
+const SEARCH_DAYS := 4
+## A trail is worth following for this long after raiders have left.
+const TRAIL_DAYS := 120
+## Without any news of raiders for this long, hunters wait at Sol, where news arrives first.
+const PATIENCE := 180.0
+## A lost frigate that had a captain costs this much Confidence. See also Roster.LOSS_COST.
+const LOSS_COST := 5.0
+const CLAN_REWARD := 4.0
+const KEPT_BATTLES := 20
+const FORECASTS := 300
+
+## Battles headquarters has heard about, newest first.
+var battles: Array[Battle] = []
+## How often raiders risk a fight, for tests: 1 is normal, 0 never.
+var boldness := 1.0
+
+var _rng: SimRng
+# When each clan last held back at a system: "name/star" -> day.
+var _standoffs := {}
+# When headquarters heard of clans destroyed and frigates lost in battle.
+var _clans_beaten: Array[float] = []
+var _frigates_lost: Array[float] = []
+var _forecast_cache := {}
+
+
+func _init(sim: Simulation) -> void:
+	_rng = SimRng.new(sim.seed_value * 23 + 17)
+	for raider in sim.raiders:
+		fit_out(raider)
+
+
+## Gives a new clan its ships: one, sometimes two, rarely three.
+func fit_out(raider: Raider) -> void:
+	var roll := _rng.next()
+	for i in 1 if roll < 0.5 else 2 if roll < 0.85 else 3:
+		raider.hulls.append(Battle.RAIDER_HULL)
+	raider.skill = 1 + _rng.index(3)
+
+
+# ---------- Squadrons ----------
+
+## The frigates that act together with this one, the leader first.
+static func squadron(sim: Simulation, ship: Ship) -> Array[Ship]:
+	var head := sim.ships[ship.leader] if ship.leader >= 0 else ship
+	var result: Array[Ship] = [head]
+	for other in sim.ships:
+		if other.leader == head.id and other.alive:
+			result.append(other)
+	return result
+
+
+## The same as far as headquarters knows.
+static func known_squadron(sim: Simulation, ship: Ship) -> Array[Ship]:
+	var head := sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+	var result: Array[Ship] = [head]
+	for other in sim.ships:
+		if other.ordered_leader == head.id and not other.gone:
+			result.append(other)
+	return result
+
+
+## Squadrons are put together at Sol, where orders take effect at once.
+static func can_join(sim: Simulation, ship: Ship, head: Ship) -> bool:
+	return (ship != head and ship.role == "frigate" and head.role == "frigate" and head.ordered_leader < 0
+			and sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head)
+			and known_squadron(sim, ship).size() == 1)
+
+
+## Puts a frigate under another's lead, or with null on its own again.
+func join(sim: Simulation, ship: Ship, head: Ship) -> void:
+	if head == null:
+		if ship.ordered_leader >= 0 and sim.economy.can_lay_up(sim, ship):
+			_leave(ship)
+			sim.add_log(sim.now, "%s leaves its squadron." % ship.name, "cmd")
+		return
+	if not can_join(sim, ship, head):
+		return
+	ship.leader = head.id
+	ship.ordered_leader = head.id
+	ship.station = -1
+	ship.ordered_star = -1
+	sim.add_log(sim.now, "%s joins %s's squadron." % [ship.name, head.name], "cmd")
+
+
+static func _leave(ship: Ship) -> void:
+	ship.leader = -1
+	ship.ordered_leader = -1
+
+
+## A ship is taken out of service at Sol. Any squadron it led goes on without it.
+func stand_down(sim: Simulation, ship: Ship) -> void:
+	var others := squadron(sim, ship).filter(func(s: Ship) -> bool: return s != ship)
+	if ship.leader < 0 and not others.is_empty():
+		_hand_over(sim, ship, others[0])
+		_hand_over_known(sim, ship, others[0])
+	_leave(ship)
+
+
+## The followers that are right beside their leader at a moment, and so move when it moves.
+static func beside(sim: Simulation, head: Ship, t: float) -> Array[Ship]:
+	var result: Array[Ship] = []
+	if head.role != "frigate":
+		return result
+	for other in sim.ships:
+		if other.leader == head.id and other.alive and not other.damaged and not other.laid_up:
+			if _together(head.track.state_at(t), other.track.state_at(t)):
+				result.append(other)
+	return result
+
+
+static func _together(a: TrackState, b: TrackState) -> bool:
+	return (a.star == b.star and a.from_star == b.from_star and a.to_star == b.to_star
+			and absf(a.f - b.f) < 1e-6 and (not a.is_jumping() or absf(a.progress - b.progress) < 1e-6))
+
+
+# Passes the lead, with its orders, from one frigate to another that was following it.
+func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
+	for other in sim.ships:
+		if other.leader == from.id:
+			other.leader = to.id
+	from.leader = to.id
+	to.leader = -1
+	to.duty = from.duty
+	to.hunting = from.hunting
+	to.hunting_since = from.hunting_since
+	to.posture = from.posture
+	to.withdraw = from.withdraw
+	to.station = from.station
+	to.searched = from.searched.duplicate()
+	if from.duty:
+		for id in from.duty.convoy:
+			if sim.ships[id].duty and sim.ships[id].duty.escort == from.id:
+				sim.ships[id].duty = sim.ships[id].duty.with_escort(to.id)
+	from.duty = null
+	from.hunting = false
+	from.station = -1
+
+
+# The same once headquarters has heard.
+func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
+	for other in sim.ships:
+		if other.ordered_leader == from.id:
+			other.ordered_leader = to.id
+	from.ordered_leader = to.id
+	to.ordered_leader = -1
+	to.ordered_duty = from.ordered_duty
+	to.ordered_hunting = from.ordered_hunting
+	to.ordered_posture = from.ordered_posture
+	to.ordered_withdraw = from.ordered_withdraw
+	to.ordered_star = from.ordered_star
+	if from.ordered_duty:
+		for id in from.ordered_duty.convoy:
+			if sim.ships[id].ordered_duty and sim.ships[id].ordered_duty.escort == from.id:
+				sim.ships[id].ordered_duty = sim.ships[id].ordered_duty.with_escort(to.id)
+	from.ordered_duty = null
+	from.ordered_hunting = false
+	from.ordered_star = -1
+
+
+# ---------- Who fights ----------
+
+## How many ships a lookout makes out. One time in four the count is off by one.
+func count_raiders(raider: Raider) -> int:
+	if _rng.next() < 0.75:
+		return raider.hulls.size()
+	return maxi(1, raider.hulls.size() + (1 if _rng.next() < 0.5 else -1))
+
+
+## Frigates in a system that are ready to fight.
+static func defenders(sim: Simulation, star_id: int, day: float) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return (s.role == "frigate" and s.alive and not s.laid_up and not s.damaged
+				and (_head(sim, s).hunting or _head(sim, s).posture != Ship.Posture.PEACEFUL)
+				and sim.economy.system_of(s, day) == star_id))
+
+
+# The ship whose orders a frigate follows.
+static func _head(sim: Simulation, ship: Ship) -> Ship:
+	return sim.ships[ship.leader] if ship.leader >= 0 else ship
+
+
+## Enough frigates that this clan would rather go elsewhere.
+static func is_deterred(sim: Simulation, raider: Raider, star_id: int, day: float) -> bool:
+	var count := defenders(sim, star_id, day).size()
+	return count > 0 and count >= raider.hulls.size()
+
+
+## A clan wants to rob a freighter where frigates are on hand. Returns true if they keep
+## it safe, by facing the raiders down or by beating them.
+func protects(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
+	var frigates := defenders(sim, star_id, day)
+	if frigates.is_empty():
+		return false
+	if day - raider.fought < REGROUP_DAYS:
+		return raider.beaten
+	var key := "%s/%d" % [raider.name, star_id]
+	if day - _standoffs.get(key, -1000) <= STANDOFF_DAYS:
+		return true
+	var ratio := raider.strength() / (frigates.size() * 1.6)
+	if _rng.next() < clampf((ratio - 0.4) * 1.1, 0.05, 0.9) * boldness:
+		return _fight(sim, raider, frigates, day, false).is_won()
+	_standoffs[key] = day
+	var report := sim.send_report(day + sim.report_delay(frigates[0].track.state_at(day)),
+			"%s kept raiders away from a freighter at %s on Day %d." % [
+			frigates[0].name, sim.stars[star_id].full_name(), day], "rep", false)
+	report.ship = frigates[0]
+	report.success = true
+	return true
+
+
+func run_day(sim: Simulation, day: int) -> void:
+	for raider in sim.raiders:
+		if raider.destroyed:
+			continue
+		if day % RAIDER_REPAIR_DAYS == 0:
+			for i in raider.hulls.size():
+				raider.hulls[i] = minf(Battle.RAIDER_HULL, raider.hulls[i] + 1.0)
+		_seek_battle(sim, raider, day)
+	for ship in sim.ships:
+		if ship.role != "frigate" or not ship.alive or ship.damaged or ship.laid_up:
+			continue
+		if ship.leader >= 0:
+			_catch_up(sim, ship, day)
+		elif ship.hunting:
+			_hunt(sim, ship, day)
+
+
+# Aggressive squadrons and hunters go after any clan they share a system with.
+func _seek_battle(sim: Simulation, raider: Raider, day: int) -> void:
+	var place := raider.track.state_at(day)
+	if place.is_jumping() or place.star == 0 or day - raider.fought < REGROUP_DAYS:
+		return
+	var frigates := defenders(sim, place.star, day)
+	var best := 0
+	for ship in frigates:
+		var head := _head(sim, ship)
+		if head.hunting or head.posture == Ship.Posture.AGGRESSIVE:
+			var captain := sim.roster.captain_of(ship)
+			best = maxi(best, captain.skills[Officer.Skill.TACTICS] if captain else 1)
+	if best and _rng.next() < CATCH_CHANCE * (0.7 + 0.15 * best):
+		_fight(sim, raider, frigates, day, true)
+
+
+func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pursuing: bool) -> Battle:
+	var battle := Battle.new()
+	battle.star = sim.stars[raider.track.state_at(day).star]
+	battle.day = day
+	battle.clan = raider
+	battle.pursuing = pursuing
+	for ship in frigates:
+		battle.add_frigate(ship, sim.roster.captain_of(ship))
+		for mate in squadron(sim, ship):
+			battle.leaders_before[mate.id] = mate.leader
+	for hull in raider.hulls:
+		battle.add_raider(hull, raider.skill)
+	battle.fight(_rng, Ship.WITHDRAW_LIMITS[_head(sim, frigates[0]).withdraw])
+
+	raider.hulls.clear()
+	for unit in battle.units:
+		if not unit.ours and not unit.destroyed:
+			raider.hulls.append(unit.hull)
+	raider.fought = day
+	raider.beaten = battle.is_won()
+	var delay := INF
+	for ship in frigates:
+		delay = minf(delay, sim.report_delay(ship.track.state_at(day)))
+	if raider.hulls.is_empty():
+		raider.destroyed = true
+		raider.track.legs.resize(raider.track.leg_index_at(day) + 1)
+	elif battle.is_won():
+		sim.send_raider(raider, day, -1, _rng)
+	_apply_damage(sim, battle, day)
+	for id: int in battle.leaders_before:
+		battle.leaders_after[id] = sim.ships[id].leader
+	battle.text = _describe(sim, battle)
+	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
+	report.effect = Simulation.Effect.BATTLE
+	report.battle = battle
+	return battle
+
+
+func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
+	# Hunters who had to break off go home together rather than try again at once.
+	var called_off := battle.pursuing and battle.outcome == Battle.Outcome.WITHDREW
+	for unit in battle.ours():
+		var ship := sim.ships[unit.ship]
+		ship.hull = unit.hull
+		if ship.captain < 0:
+			ship.alone_since = day
+		if unit.destroyed:
+			ship.alive = false
+			ship.arrival_pending = false
+		elif called_off or ship.hull < Battle.FRIGATE_HULL * REPAIR_BELOW:
+			ship.damaged = true
+	# Someone fit to fight takes over from a leader that is lost or has to go home. Failing
+	# that, a survivor takes over from one that is lost.
+	for unit in battle.ours():
+		var ship := sim.ships[unit.ship]
+		if ship.leader >= 0 or ship.alive and not ship.damaged:
+			continue
+		var mates := squadron(sim, ship).filter(func(s: Ship) -> bool: return s != ship)
+		var fit := mates.filter(func(s: Ship) -> bool: return not s.damaged)
+		if not fit.is_empty():
+			_hand_over(sim, ship, fit[0])
+		elif not ship.alive and not mates.is_empty():
+			_hand_over(sim, ship, mates[0])
+	for unit in battle.ours():
+		var ship := sim.ships[unit.ship]
+		if ship.alive and ship.damaged:
+			sim.replan(ship, day, 0)
+
+
+func _describe(sim: Simulation, battle: Battle) -> String:
+	var mine := battle.ours()
+	var met := battle.raiders_met()
+	var text := "BATTLE: %s met %d raider ship%s at %s on Day %d" % [
+			names(mine), met, "" if met == 1 else "s", battle.star.full_name(), battle.day]
+	var sunk := met - battle.raiders_left()
+	match battle.outcome:
+		Battle.Outcome.DESTROYED:
+			text += " and destroyed the clan."
+		Battle.Outcome.DROVE_OFF:
+			text += " and drove them off%s." % (", destroying %d" % sunk if sunk else "")
+		Battle.Outcome.WITHDREW:
+			text += " and had to withdraw%s." % (" after destroying %d" % sunk if sunk else "")
+		Battle.Outcome.LOST:
+			text += " and %s beaten." % ("was" if mine.size() == 1 else "were")
+	for unit in battle.ours(true):
+		var fate := " under its first officer"
+		if unit.captain:
+			fate = ("; %s was rescued" if unit.captain_saved else " with %s") % unit.captain.titled_name()
+		text += " %s was lost%s." % [unit.name, fate]
+	var hurt := mine.filter(func(u: Battle.Unit) -> bool: return not u.destroyed and sim.ships[u.ship].damaged)
+	if not hurt.is_empty():
+		text += " %s %s going home for repairs." % [names(hurt), "is" if hurt.size() == 1 else "are"]
+	return text + " What decided it: %s." % battle.reason
+
+
+## For example "Resolute, Dauntless and Vigilant".
+static func names(units: Array) -> String:
+	var list := units.map(func(it: Variant) -> String: return it.name)
+	if list.size() == 1:
+		return list[0]
+	return ", ".join(list.slice(0, -1)) + " and " + list[-1]
+
+
+# ---------- Hunting ----------
+
+# A hunter keeps to the jump limits, where raiders lurk. It follows a fresh trail if its
+# captain can read it, and otherwise goes to the latest sighting it has been told about.
+func _hunt(sim: Simulation, ship: Ship, day: int) -> void:
+	var state := ship.track.state_at(day)
+	if state.kind != Leg.Kind.STAY:
+		return
+	for raider in sim.raiders:
+		var there := raider.track.state_at(day)
+		if not raider.destroyed and not there.is_jumping() and there.star == state.star:
+			return
+	var arrived: float = ship.track.legs.back().t0
+	if state.f >= 1.0 and day - arrived < SEARCH_DAYS:
+		return
+	var next := -1
+	if state.f >= 1.0 and ship.searched.get(state.star, -1.0) < arrived:
+		next = _read_trail(sim, ship, state.star, day)
+		ship.searched[state.star] = float(day)
+	if next < 0:
+		next = _latest_sighting(sim, ship, state, day)
+	if next >= 0:
+		sim.replan(ship, day, next, 1.0)
+		return
+	if state.star == 0:
+		return
+	var latest := maxf(ship.hunting_since, arrived)
+	for raider in sim.raiders:
+		latest = maxf(latest, raider.known_day)
+	if day - latest > PATIENCE:
+		sim.replan(ship, day, 0)
+
+
+# Where the clan that left here last went, or -1 if there is no trail or it can't be read.
+func _read_trail(sim: Simulation, ship: Ship, star_id: int, day: int) -> int:
+	var latest := float(day - TRAIL_DAYS)
+	var next := -1
+	for raider in sim.raiders:
+		if raider.destroyed:
+			continue
+		for i in range(raider.track.leg_index_at(day), -1, -1):
+			var leg := raider.track.legs[i]
+			if leg.t0 <= latest:
+				break
+			if leg.kind == Leg.Kind.JUMP and leg.from_star == star_id:
+				latest = leg.t0
+				next = leg.to_star
+				break
+	var captain := sim.roster.captain_of(ship)
+	var skill := captain.skills[Officer.Skill.EXPLORATION] if captain else 1
+	return next if _rng.next() < 0.4 + 0.12 * skill else -1
+
+
+# The newest sighting that word has reached the ship about and that it hasn't checked yet.
+func _latest_sighting(sim: Simulation, ship: Ship, state: TrackState, day: int) -> int:
+	var best := -1
+	var best_day := -1
+	for raider in sim.raiders:
+		if (raider.is_known() and raider.known_day > best_day and raider.known_star != 0
+				and raider.known_heard + sim.report_delay(state) <= day
+				and raider.known_day > ship.searched.get(raider.known_star, -1.0)
+				and not sim.find_route(state.star, raider.known_star).is_empty()):
+			best = raider.known_star
+			best_day = raider.known_day
+	return best if best != state.star or state.f < 1.0 else -1
+
+
+# A frigate that was separated from its squadron, usually for repairs, rejoins it.
+func _catch_up(sim: Simulation, ship: Ship, day: int) -> void:
+	var head := sim.ships[ship.leader]
+	if not head.alive:
+		ship.leader = -1
+		return
+	var state := ship.track.state_at(day)
+	if state.kind != Leg.Kind.STAY or head.damaged or _together(head.track.state_at(day), state):
+		return
+	var last: Leg = head.track.legs.back()
+	if last.star != state.star or absf(last.f0 - state.f) > 1e-6:
+		sim.replan(ship, day, last.star, last.f0)
+
+
+# ---------- News at headquarters ----------
+
+func heard(sim: Simulation, battle: Battle, day: float) -> void:
+	battle.heard = day
+	battles.push_front(battle)
+	if battles.size() > KEPT_BATTLES:
+		battles.pop_back()
+	if battle.raiders_left() == 0:
+		battle.clan.known_destroyed = true
+		_clans_beaten.append(day)
+		sim.government.clan_destroyed()
+	else:
+		battle.clan.sighted(battle.star.id, battle.day, day, battle.raiders_left())
+	for unit in battle.ours():
+		var ship := sim.ships[unit.ship]
+		ship.known_hull = maxf(1.0, unit.hull)
+		if unit.destroyed:
+			ship.gone = true
+			_frigates_lost.append(day)
+			sim.roster.heard_of_battle_loss(sim, ship, unit, day)
+		else:
+			ship.damage_known = ship.damaged
+			if unit.captain:
+				sim.roster.tested_in_battle(unit.captain, battle.is_won())
+	if not battle.ours(true).is_empty():
+		sim.roster.mourn()
+	_learn_new_leaders(sim, battle)
+	for unit in battle.ours(true):
+		sim.freight.release_convoy(sim, sim.ships[unit.ship])
+		# Ship.leader stays, so that orders already on their way reach whoever took over.
+		sim.ships[unit.ship].ordered_leader = -1
+
+
+# Headquarters catches up with any change of leader, unless it has reorganized them since.
+func _learn_new_leaders(sim: Simulation, battle: Battle) -> void:
+	for id: int in battle.leaders_after:
+		var ship := sim.ships[id]
+		if battle.leaders_before[id] < 0 or battle.leaders_after[id] >= 0 or ship.gone:
+			continue
+		if ship.ordered_leader == battle.leaders_before[id]:
+			_hand_over_known(sim, sim.ships[ship.ordered_leader], ship)
+
+
+func clans_beaten(after: float, until: float) -> int:
+	return _clans_beaten.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+func frigates_lost(after: float, until: float) -> int:
+	return _frigates_lost.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+## What to expect if these frigates met a number of raiders, as far as headquarters can
+## tell: the chances of winning and of losing at least one frigate, from 0 to 1.
+func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
+	var limit := Ship.WITHDRAW_LIMITS[ships[0].ordered_withdraw]
+	var key := [raiders, limit]
+	for ship in ships:
+		var captain := sim.roster.captain_of(ship)
+		key.append_array([ship.id, ship.known_hull])
+		if captain:
+			key.append_array([captain.id, captain.skills[Officer.Skill.TACTICS],
+					captain.skills[Officer.Skill.LEADERSHIP], captain.traits_known, captain.rank])
+	if _forecast_cache.has(key):
+		return _forecast_cache[key]
+	# A stream of its own, so that looking at a forecast never changes the game.
+	var rng := SimRng.new(hash(key) & 0xffffff)
+	var won := 0
+	var lost := 0
+	for i in FORECASTS:
+		var battle := Battle.new()
+		for ship in ships:
+			battle.add_frigate(ship, sim.roster.captain_of(ship), true)
+		for j in raiders:
+			battle.add_raider(Battle.RAIDER_HULL, 1 + rng.index(3))
+		battle.fight(rng, limit, true)
+		won += int(battle.is_won())
+		lost += int(not battle.ours(true).is_empty())
+	if _forecast_cache.size() > 200:
+		_forecast_cache.clear()
+	_forecast_cache[key] = Vector2(won, lost) / FORECASTS
+	return _forecast_cache[key]

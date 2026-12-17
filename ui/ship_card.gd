@@ -10,8 +10,17 @@ signal escort_picked(frigate: Ship)
 signal explore_toggled
 ## An officer was chosen to command the ship, or null for none.
 signal captain_picked(officer: Officer)
+## Start or stop hunting raiders.
+signal hunt_toggled
+signal stance_picked(posture: Ship.Posture, withdraw: Ship.Withdraw)
+## A frigate to sail with was chosen, or null for none.
+signal squadron_picked(leader: Ship)
 ## The ship's name was clicked: show where it is.
 signal find_pressed
+
+const POSTURE_TIPS: Array[String] = [
+	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
+]
 
 var _service := Button.new()
 var _escort := OptionButton.new()
@@ -21,6 +30,13 @@ var _frigates: Array[Ship] = []
 var _listed := ""
 var _captain_line := Label.new()
 var _captain := OptionButton.new()
+var _hunt := Button.new()
+var _posture := OptionButton.new()
+var _withdraw := OptionButton.new()
+var _squadron := OptionButton.new()
+# The frigates listed, after "On its own".
+var _leaders: Array[Ship] = []
+var _listed_leaders := ""
 # The officers listed, after "No captain".
 var _choices: Array[Officer] = []
 var _listed_captains := ""
@@ -44,6 +60,23 @@ func _init() -> void:
 	_captain.item_selected.connect(func(index: int) -> void:
 		captain_picked.emit(_choices[index - 1] if index else null))
 	_rows.add_child(_captain)
+	for choice in Ship.POSTURE_NAMES:
+		_posture.add_item(choice)
+	for choice in Ship.WITHDRAW_NAMES:
+		_withdraw.add_item(choice)
+	for i in POSTURE_TIPS.size():
+		_posture.set_item_tooltip(i, POSTURE_TIPS[i])
+	for button: OptionButton in [_posture, _withdraw]:
+		button.fit_to_longest_item = false
+		button.item_selected.connect(func(_index: int) -> void:
+			stance_picked.emit(_posture.selected as Ship.Posture, _withdraw.selected as Ship.Withdraw))
+	_squadron.fit_to_longest_item = false
+	_squadron.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_squadron.item_selected.connect(func(index: int) -> void:
+		squadron_picked.emit(_leaders[index - 1] if index else null))
+	_hunt.pressed.connect(hunt_toggled.emit)
+	for control: Control in [_squadron, _posture, _withdraw, _hunt]:
+		_rows.add_child(control)
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
 	_rows.add_child(_explore)
@@ -73,6 +106,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
+	_show_frigate(sim, ship)
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
@@ -95,8 +129,12 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append(_describe_duty(sim, ship))
 	elif ship.ordered_exploring:
 		notes.append("Exploring on its own")
+	elif ship.ordered_hunting:
+		notes.append("Hunting raiders")
 	elif ship.role == "freighter":
 		notes.append("No route")
+	if ship.role == "frigate":
+		notes.append_array(_frigate_notes(sim, ship))
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
@@ -134,6 +172,65 @@ func _show_captain(sim: Simulation, ship: Ship) -> void:
 		for label in labels:
 			_captain.add_item(label)
 	_captain.select(_choices.find(captain) + 1)
+
+
+static func _frigate_notes(sim: Simulation, ship: Ship) -> Array[String]:
+	var notes: Array[String] = []
+	if ship.ordered_leader >= 0:
+		notes.append("Sails with " + sim.ships[ship.ordered_leader].name)
+	else:
+		var squadron := Combat.known_squadron(sim, ship)
+		if squadron.size() > 1:
+			notes.append("Leads " + Combat.names(squadron.slice(1)))
+	if ship.known_hull < Battle.FRIGATE_HULL:
+		notes.append("Hull at %d%%" % roundi(ship.known_hull / Battle.FRIGATE_HULL * 100.0))
+	return notes
+
+
+# How a frigate fights, whom it sails with and whether it hunts. Those that follow another
+# only have a choice of squadron.
+func _show_frigate(sim: Simulation, ship: Ship) -> void:
+	var shown := selected and ship.role == "frigate" and not ship.laid_up
+	var leads := shown and ship.ordered_leader < 0
+	_posture.visible = leads
+	_withdraw.visible = leads
+	_hunt.visible = leads and not ship.damage_known
+	_squadron.visible = false
+	if not shown:
+		return
+	if not _posture.get_popup().visible:
+		_posture.select(ship.ordered_posture)
+	if not _withdraw.get_popup().visible:
+		_withdraw.select(ship.ordered_withdraw)
+	var alone := ship.captain < 0 and not ship.ordered_hunting
+	_hunt.text = ("Stop hunting" if ship.ordered_hunting else "Hunt without a captain" if alone else "Hunt raiders")
+	_hunt.theme_type_variation = "Danger" if alone else ""
+	_hunt.tooltip_text = ("It goes into orbit where it is and waits for orders." if ship.ordered_hunting
+			else "Goes to the latest sighting, follows the trail and attacks, until you call it off.")
+	_show_squadrons(sim, ship)
+
+
+func _show_squadrons(sim: Simulation, ship: Ship) -> void:
+	var leaders := sim.ships.filter(func(s: Ship) -> bool:
+		return s.id == ship.ordered_leader or Combat.can_join(sim, ship, s))
+	_squadron.visible = not leaders.is_empty() and sim.economy.can_lay_up(sim, ship)
+	if not _squadron.visible or _squadron.get_popup().visible:
+		return
+	var labels: Array[String] = ["On its own"]
+	for leader: Ship in leaders:
+		labels.append("Sails with " + leader.name)
+	var listed := "\n".join(labels)
+	if listed != _listed_leaders:
+		_listed_leaders = listed
+		_leaders.assign(leaders)
+		_squadron.clear()
+		for label in labels:
+			_squadron.add_item(label)
+	var chosen := 0
+	for i in _leaders.size():
+		if _leaders[i].id == ship.ordered_leader:
+			chosen = i + 1
+	_squadron.select(chosen)
 
 
 func _show_service(sim: Simulation, ship: Ship) -> void:
@@ -182,6 +279,8 @@ func _show_escort(sim: Simulation, ship: Ship) -> void:
 static func _whereabouts(sim: Simulation, frigate: Ship) -> String:
 	if frigate.ordered_duty:
 		return "in convoy"
+	if frigate.ordered_hunting:
+		return "hunting"
 	if frigate.ordered_star >= 0:
 		var there := sim.last_known(frigate).state
 		if there.is_jumping() or there.star != frigate.ordered_star:

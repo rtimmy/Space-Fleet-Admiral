@@ -255,10 +255,13 @@ func _show_warning(sim: Simulation, ship: Ship) -> void:
 	var chance := roster.risk(ship, true)
 	var lines: Array[String] = ["NO CAPTAIN ABOARD"]
 	if ship.role == "frigate":
-		lines.append("Each time it meets raiders:")
-	lines.append("%d%% risk of losing the ship and %s." % [roundi(chance * roster.loss_share * 100.0),
-			"all its settlers" if ship.role == "colony" else "everyone aboard"])
-	lines.append("%d%% risk that %s." % [roundi(chance * (1.0 - roster.loss_share) * 100.0), Roster.MISHAPS[ship.role]])
+		lines.append("In a fight the first officer shoots worse, may panic or hang on too long, and is unlikely to "
+				+ "bring a crippled ship home.")
+	else:
+		lines.append("%d%% risk of losing the ship and %s." % [roundi(chance * roster.loss_share * 100.0),
+				"all its settlers" if ship.role == "colony" else "everyone aboard"])
+		lines.append("%d%% risk that %s." % [
+				roundi(chance * (1.0 - roster.loss_share) * 100.0), Roster.MISHAPS[ship.role]])
 	if not Roster.is_at_sol(sim, ship):
 		lines.append("A captain can only join at Sol.")
 		_warning.text = "\n".join(lines)
@@ -282,6 +285,8 @@ func _show_warning(sim: Simulation, ship: Ship) -> void:
 
 static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
 	var fit := officer.fit(ship.role, true)
+	if ship.role == "frigate":
+		return "%s fit" % Officer.FIT_NAMES[fit].to_lower()
 	return "%s fit, %d%% risk" % [Officer.FIT_NAMES[fit].to_lower(), roundi(Roster.RISKS[fit] * 100.0)]
 
 
@@ -320,6 +325,11 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
+	if ship.ordered_hunting:
+		_order_note.text = "%s is hunting raiders. Sending it here ends that." % ship.name
+	if ship.ordered_leader >= 0:
+		_order_note.text = "%s sails with %s. Sending it here takes it out of the squadron." % [
+				ship.name, sim.ships[ship.ordered_leader].name]
 	if ship.captain < 0:
 		_warning.visible = true
 		_show_warning(sim, ship)
@@ -333,9 +343,26 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
 		["Report reaches HQ", "+%d d" % plan.report_days],
 	]
-	if ship.captain >= 0:
-		rows.append(["Risk per raid" if ship.role == "frigate" else "Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
+	if ship.role == "frigate":
+		rows.append_array(_odds(sim, star, ship))
+	elif ship.captain >= 0:
+		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
+
+
+# How a squadron would fare against raiders, as far as headquarters can tell.
+static func _odds(sim: Simulation, star: StarSystem, ship: Ship) -> Array[Array]:
+	var rows: Array[Array] = []
+	for raider in sim.raiders:
+		if raider.is_known() and raider.known_star == star.id:
+			rows.append(["Raiders seen", "%d, %d d ago" % [raider.known_count, roundi(sim.now - raider.known_day)]])
+	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
+	rows.append(["Odds in a fight", "win/lose ship"])
+	for count: int in [1, 2, 3]:
+		var odds := sim.combat.forecast(sim, squadron, count)
+		rows.append(["  %d raider%s" % [count, "" if count == 1 else "s"],
+				"%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])
+	return rows
 
 
 static func _status(star: StarSystem) -> String:

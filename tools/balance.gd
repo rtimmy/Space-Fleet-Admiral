@@ -5,9 +5,12 @@ extends SceneTree
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
 ## and guarded. convoy: the same, but its frigates escort freighters instead of standing
 ## guard. dutiful: like steady, but puts what the council asks for first.
-## alone: like dutiful, but sends every new ship out under its first officer. greedy: settles anything, anywhere, and builds only colony ships.
+## hunter: like dutiful, but keeps a squadron of up to three frigates hunting raiders.
+## alone: like dutiful, but sends every new ship out under its first officer.
+## greedy: settles anything, anywhere, and builds only colony ships.
 
 const YEARS := 20
+const HUNTERS := 3
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
 
 # Mandates met and failed, by kind.
@@ -16,7 +19,7 @@ var _outcomes := {}
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "alone", "convoy", "greedy"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "alone", "convoy", "greedy"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -59,9 +62,10 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		mishaps += int(entry.text.begins_with("MISHAP") or entry.text.begins_with("LOST"))
 	var left := sim.roster.officers.size() - sim.roster.serving().size()
 	var lost := sim.roster.losses(0.0, INF)
-	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d" % [
+	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d  battles %d clans beaten %d frigates lost %d" % [
 			grades, gov.confidence, gov.removals, "  OVER" if gov.ending else "", sim.roster.serving().size(),
-			sim.roster.idle().size(), left, mishaps, lost])
+			sim.roster.idle().size(), left, mishaps, lost,
+			sim.combat.battles.size(), sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
 			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
 			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),
@@ -78,11 +82,14 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive and ship.ordered_star >= 0:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
-	if style in ["dutiful", "alone"]:
+	if style in ["dutiful", "alone", "hunter"]:
 		_obey(sim, targeted)
 
+	if style == "hunter":
+		_raise_hunters(sim)
 	for ship in sim.ships:
-		if not ship.alive or ship.laid_up or ship.unconfirmed_orders() > 0:
+		if (ship.gone or ship.laid_up or ship.damage_known or ship.unconfirmed_orders() > 0 or ship.ordered_hunting
+				or ship.ordered_leader >= 0):
 			continue
 		var state := sim.last_known(ship).state
 		if state.kind != Leg.Kind.STAY or state.f > 0.0:
@@ -119,8 +126,10 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if style in ["dutiful", "alone"]:
+	if style in ["dutiful", "alone", "hunter"]:
 		count.frigate -= int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
+	if style == "hunter" and eco.colonies.size() >= 5:
+		count.frigate -= HUNTERS
 	if count.freighter < sim.freight.total_wanted(sim):
 		want = "freighter"
 	elif count.frigate < (eco.colonies.size() + 1) / 2:
@@ -148,6 +157,17 @@ func _staff(sim: Simulation, style: String) -> void:
 	for officer in roster.idle():
 		if sim.now - officer.idle_since > 100.0:
 			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
+
+
+# Puts new frigates at Sol into a hunting squadron, once there are guards for the colonies.
+func _raise_hunters(sim: Simulation) -> void:
+	var frigates := sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.gone and not s.laid_up)
+	var hunting := frigates.filter(func(s: Ship) -> bool: return s.ordered_hunting or s.ordered_leader >= 0)
+	var docked := frigates.filter(func(s: Ship) -> bool: return Roster.is_open(sim, s) and s.captain >= 0)
+	if hunting.is_empty() and docked.size() >= 2:
+		for ship: Ship in docked.slice(1, HUNTERS):
+			sim.combat.join(sim, ship, docked[0])
+		sim.set_hunting(docked[0], true)
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
@@ -212,7 +232,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 	var best := -1
 	var best_score := 0.0
-	var rich := (style in ["dutiful", "alone"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
+	var rich := (style in ["dutiful", "alone", "hunter"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
 			func(s: StarSystem) -> bool:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))

@@ -45,7 +45,15 @@ func _initialize() -> void:
 	_test_survey_mishap()
 	_test_lost_ships()
 	_test_hard_landing()
-	_test_frigate_captains_matter()
+	_test_battle_odds()
+	_test_postures()
+	_test_battle_news()
+	_test_squadrons()
+	_test_repairs()
+	_test_convoy_changes_hands()
+	_test_hunting()
+	_test_clans_come_back()
+	_test_forecast()
 	_test_waiting_ashore()
 	_test_training_and_promotion()
 	_test_retiring_as_admiral()
@@ -357,6 +365,7 @@ func _test_raids_and_frigates() -> void:
 		var star := _first_site(sim)
 		var raider := sim.raiders[0]
 		sim.raiders.assign([raider])
+		sim.combat.boldness = 0.0
 		raider.track.legs.assign([Leg.stay(star.id, 1.0, 0.0, Leg.FOREVER)])
 		if guarded:
 			_ship_of(sim, "frigate").track.legs.assign([Leg.stay(star.id, 0.0, 0.0, Leg.FOREVER)])
@@ -595,6 +604,7 @@ func _test_ambush_between_jumps() -> void:
 		var route := sim.find_route(0, far.id)
 		var raider := sim.raiders[0]
 		sim.raiders.assign([raider])
+		sim.combat.boldness = 0.0
 		sim.advance(150.0, false)
 		var ship := _ship_of(sim, "freighter")
 		sim.freight.assign(sim, ship, 0, far.id)
@@ -993,17 +1003,335 @@ func _test_hard_landing() -> void:
 		_check(captain.status == Officer.Status.IDLE and captain.ship < 0, "and comes home with the news")
 
 
-func _test_frigate_captains_matter() -> void:
-	for danger: float in [0.0, 1000.0]:
-		var sim := Simulation.new(42, "Middle")
-		sim.roster.danger = danger
+func _test_battle_odds() -> void:
+	# Wins and frigates lost in many battles between some frigates and raiders.
+	var tally := func(frigates: int, raiders: int, tactics: int, limit: float) -> Vector2:
+		var rng := SimRng.new(5)
+		var result := Vector2.ZERO
+		for n in 400:
+			var battle := Battle.new()
+			for i in frigates:
+				var officer := Officer.new()
+				officer.skills[Officer.Skill.TACTICS] = tactics
+				battle.add_frigate(Ship.new(i, "F%d" % i, "frigate"), officer if tactics else null)
+			for i in raiders:
+				battle.add_raider(Battle.RAIDER_HULL, 2)
+			battle.fight(rng, limit)
+			result += Vector2(float(battle.is_won()), battle.ours(true).size()) / 400.0
+			var last := battle.events.back() as Battle.Event
+			_check(last.round_number <= Battle.MAX_ROUNDS and battle.reason != "", "battles end, for a reason")
+			for unit in battle.units:
+				_check(unit.hull >= 0.0 and (unit.hull > 0.0) != unit.destroyed, "a ship is lost or it isn't")
+		return result
+	_check(tally.call(1, 1, 3, 0.5).x > 0.75, "a frigate beats a raider")
+	_check(tally.call(1, 2, 3, 0.5).x < 0.55, "but two are a match for it")
+	_check(tally.call(2, 2, 3, 0.5).x > tally.call(1, 2, 3, 0.5).x + 0.3, "squadrons do far better")
+	_check(tally.call(1, 2, 5, 0.5).x > tally.call(1, 2, 1, 0.5).x + 0.1, "good captains win more")
+	_check(tally.call(1, 2, 5, 2.0).y < tally.call(1, 2, 1, 2.0).y - 0.1, "and lose fewer ships")
+	_check(tally.call(1, 3, 2, 0.25).y < tally.call(1, 3, 2, 2.0).y - 0.3, "breaking off early saves ships")
+
+
+# A campaign with one clan of a given size waiting at the jump limit of a star near Sol.
+func _with_clan(count: int) -> Simulation:
+	var sim := Simulation.new(42, "Middle")
+	sim.roster.danger = 0.0
+	var clan := sim.raiders[0]
+	sim.raiders.assign([clan])
+	clan.hulls.assign(range(count).map(func(_i: int) -> float: return Battle.RAIDER_HULL))
+	clan.track.legs.assign([Leg.stay(sim.lanes[0][0], 1.0, 0.0, Leg.FOREVER)])
+	return sim
+
+
+func _place(ship: Ship, star_id: int) -> void:
+	ship.track.legs.assign([Leg.stay(star_id, 0.0, 0.0, Leg.FOREVER)])
+
+
+func _test_postures() -> void:
+	for posture: Ship.Posture in Ship.Posture.values():
+		var sim := _with_clan(1)
 		var frigate := _ship_of(sim, "frigate")
-		sim.raiders[0].track.legs.assign([Leg.stay(0, 1.0, 0.0, Leg.FOREVER)])
-		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 1) == (danger == 0.0), "the captain decides")
-		sim.roster.danger = 0.0
-		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 30) == (danger == 0.0), "and it stands for a while")
-		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 200), "but not forever")
-		_check(frigate.alive, "nobody is sunk")
+		var star := sim.lanes[0][0]
+		_place(frigate, star)
+		sim.set_stance(frigate, posture, Ship.Withdraw.HALF)
+		var defends := sim.combat.protects(sim, sim.raiders[0], star, 0)
+		_check(defends, "a new order takes time to arrive")
+		sim.raiders[0].fought = -1000
+		sim.advance(20.0, false)
+		sim.raiders[0].track.legs.assign([Leg.stay(star, 1.0, 0.0, Leg.FOREVER)])
+		_check(frigate.posture == Ship.Posture.DEFENSIVE, "the courier is still on its way")
+		sim.advance(200.0, false)
+		_check(frigate.posture == posture and frigate.unconfirmed_orders() == 0, "posture arrives by courier")
+		_check((sim.raiders[0].fought > 0) == (posture == Ship.Posture.AGGRESSIVE), "only the aggressive start fights")
+		_check(Combat.defenders(sim, star, sim.now).is_empty() == (posture == Ship.Posture.PEACEFUL
+				or frigate.damaged), "the peaceful don't defend anyone")
+	# A hunt overrides a peaceful posture.
+	var hunters := _with_clan(1)
+	var hunter := _ship_of(hunters, "frigate")
+	_place(hunter, hunters.lanes[0][0])
+	hunter.posture = Ship.Posture.PEACEFUL
+	_check(Combat.defenders(hunters, hunters.lanes[0][0], 0).is_empty(), "peaceful")
+	hunter.hunting = true
+	_check(Combat.defenders(hunters, hunters.lanes[0][0], 0).size() == 1, "but not on a hunt")
+	# Orders about fighting don't cancel orders to go somewhere.
+	var sim := _with_clan(1)
+	var frigate := _ship_of(sim, "frigate")
+	sim.order_ship(frigate, sim.lanes[0][1])
+	sim.set_stance(frigate, Ship.Posture.AGGRESSIVE, Ship.Withdraw.NEVER)
+	sim.advance(1.0, false)
+	_check(frigate.arrival_star == sim.lanes[0][1] and frigate.withdraw == Ship.Withdraw.NEVER, "both orders count")
+
+
+func _test_battle_news() -> void:
+	var sim := _with_clan(3)
+	var star := sim.lanes[0][0]
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	_place(frigate, star)
+	sim.advance(50.0, false)
+	frigate.withdraw = Ship.Withdraw.NEVER
+	frigate.hull = 1.0
+	captain.traits.clear()
+	var battle: Battle
+	# Fight until it is lost.
+	for n in 60:
+		frigate.hull = 1.0
+		sim.raiders[0].hulls.assign([6.0, 6.0, 6.0])
+		battle = sim.combat._fight(sim, sim.raiders[0], [frigate] as Array[Ship], 50, false)
+		if not frigate.alive:
+			break
+		sim._reports.clear()
+		frigate.damaged = false
+		_place(frigate, star)
+	_check(not frigate.alive and battle.outcome == Battle.Outcome.LOST, "lost against the odds")
+	_check(not frigate.gone and captain.status == Officer.Status.COMMAND and sim.combat.battles.is_empty(),
+			"nobody at home knows")
+	var before := sim.government.confidence
+	while not frigate.gone and sim.now < 400.0:
+		sim.tick()
+	_check(sim.now > 50.0 + sim.courier_delay(star, 0.0) - 1.0, "the news takes as long as a courier")
+	_check(captain.status == Officer.Status.GONE and captain.killed, "the captain died with the ship")
+	_check(sim.government.confidence == before - Combat.LOSS_COST, "the council takes it badly")
+	_check(sim.combat.battles.size() == 1 and sim.log_entries[0].battle == battle, "the log leads to the replay")
+	_check(sim.raiders[0].known_count == battle.raiders_left(), "and the survivors have been counted")
+
+
+func _test_squadrons() -> void:
+	var sim := _with_clan(1)
+	sim.raiders[0].hulls.assign([0.5])
+	var head := _ship_of(sim, "frigate")
+	var mate := _add_ship(sim, "frigate")
+	var third := _add_ship(sim, "frigate")
+	sim.combat.join(sim, mate, head)
+	sim.combat.join(sim, third, head)
+	_check(Combat.squadron(sim, head).size() == 3, "three frigates together")
+	_check(not Combat.can_join(sim, head, mate), "a leader can't follow")
+	var there := sim.lanes[0][1]
+	sim.order_ship(head, there)
+	for day in 120:
+		sim.advance(1.0, false)
+		_check(_same(_state(head.track.state_at(sim.now)), _state(mate.track.state_at(sim.now))), "they move as one")
+	sim.advance(300.0, false)
+	_check(mate.track.state_at(sim.now).star == there, "and get there")
+	_check(sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+			return "on station" in e.text).size() == 1, "one report for all")
+	_check(not Combat.can_join(sim, third, head), "squadrons form at Sol only")
+
+	# The leader is lost: the next in line takes over, and headquarters hears later.
+	head.hull = 0.01
+	mate.station = -1
+	var battle := Battle.new()
+	battle.star = sim.stars[there]
+	battle.clan = sim.raiders[0]
+	for ship: Ship in [head, mate, third]:
+		battle.add_frigate(ship, sim.roster.captain_of(ship))
+		battle.leaders_before[ship.id] = ship.leader
+	battle.units[0].destroyed = true
+	battle.units[0].hull = 0.0
+	sim.combat._apply_damage(sim, battle, floori(sim.now))
+	for ship: Ship in [head, mate, third]:
+		battle.leaders_after[ship.id] = ship.leader
+	_check(mate.leader < 0 and third.leader == mate.id and mate.station == there, "the next frigate takes over")
+	_check(mate.ordered_leader == head.id, "headquarters doesn't know yet")
+	# An order to the old leader reaches whoever leads now.
+	sim.order_ship(head, 0)
+	sim.combat.heard(sim, battle, sim.now)
+	_check(head.gone and mate.ordered_leader < 0 and third.ordered_leader == mate.id, "now it does")
+	sim.advance(400.0, false)
+	_check(Roster.is_at_sol(sim, mate) and Roster.is_at_sol(sim, third), "the squadron came home")
+	sim.order_ship(third, there)
+	sim.advance(1.0, false)
+	_check(third.leader < 0 and third.ordered_leader < 0 and mate.track.state_at(sim.now).kind == Leg.Kind.STAY,
+			"a frigate with orders of its own leaves the squadron")
+	sim.combat.join(sim, third, mate)
+	_check(third.leader < 0, "and can't rejoin on the way out")
+
+
+func _test_repairs() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var head := _ship_of(sim, "frigate")
+	var mate := _add_ship(sim, "frigate")
+	sim.combat.join(sim, mate, head)
+	var there := sim.lanes[0][0]
+	sim.order_ship(head, there)
+	sim.advance(300.0, false)
+	var battle := Battle.new()
+	for ship: Ship in [head, mate]:
+		battle.add_frigate(ship, sim.roster.captain_of(ship))
+	battle.units[0].hull = 3.0
+	sim.combat._apply_damage(sim, battle, floori(sim.now))
+	_check(head.damaged and head.leader == mate.id and mate.leader < 0, "a battered leader hands over")
+	sim.advance(1.0, false)
+	_check(head.track.state_at(sim.now).kind == Leg.Kind.CROSS
+			and mate.track.state_at(sim.now).kind == Leg.Kind.STAY, "and goes home alone")
+	sim.advance(600.0, false)
+	_check(head.hull == Battle.FRIGATE_HULL and not head.damaged, "repaired at Sol")
+	_check(_same(_state(head.track.state_at(sim.now)), _state(mate.track.state_at(sim.now))), "then back with the others")
+
+	# A lone guard returns to its post.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	head = _ship_of(sim, "frigate")
+	sim.order_ship(head, there)
+	sim.advance(300.0, false)
+	battle = Battle.new()
+	battle.add_frigate(head, sim.roster.captain_of(head))
+	battle.units[0].hull = 3.0
+	sim.combat._apply_damage(sim, battle, floori(sim.now))
+	sim.advance(600.0, false)
+	_check(head.track.state_at(sim.now).star == there and head.hull == Battle.FRIGATE_HULL, "a guard goes back to its post")
+
+
+func _test_convoy_changes_hands() -> void:
+	var sim := _with_colonies(1)
+	var place := sim.economy.colonies[0].star.id
+	var head := _ship_of(sim, "frigate")
+	var mate := _add_ship(sim, "frigate")
+	var freighter := _ship_of(sim, "freighter")
+	sim.combat.join(sim, mate, head)
+	sim.freight.assign(sim, freighter, 0, place)
+	sim.freight.set_escort(sim, freighter, head)
+	_check(not sim.freight.can_escort(mate, freighter), "only a leader can be given a convoy")
+	sim.advance(400.0, false)
+	_check(mate.track.state_at(sim.now).star == head.track.state_at(sim.now).star, "the whole squadron escorts")
+	sim.combat._hand_over(sim, head, mate)
+	sim.combat._hand_over_known(sim, head, mate)
+	_check(freighter.duty.escort == mate.id and freighter.ordered_duty.escort == mate.id, "the convoy follows the new leader")
+	var brought := sim.economy.total_delivered
+	sim.advance(1500.0, false)
+	_check(sim.economy.total_delivered > brought and mate.duty != null, "and supplies keep moving")
+
+
+func _test_hunting() -> void:
+	var beaten := 0
+	var left_alone := 0
+	for seed_value in 8:
+		for hunting: bool in [true, false]:
+			var sim := Simulation.new(seed_value, "Middle")
+			sim.roster.danger = 0.0
+			var head := _ship_of(sim, "frigate")
+			for i in 2:
+				sim.combat.join(sim, _add_ship(sim, "frigate"), head)
+			if hunting:
+				sim.set_hunting(head, true)
+				_check(head.ordered_hunting and not sim.economy.can_lay_up(sim, head), "hunting")
+			for ship in sim.ships:
+				sim.set_exploring(ship, true)
+			sim.advance(365.0 * 6, false)
+			if hunting:
+				beaten += sim.combat.clans_beaten(0.0, INF)
+			else:
+				left_alone += sim.combat.clans_beaten(0.0, INF)
+	_check(left_alone == 0, "nobody destroys raiders by accident")
+	_check(beaten >= 5, "hunters find and destroy clans: %d of 16" % beaten)
+
+	# Hunters stop when told, and wait at Sol when there is nothing to find.
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	sim.set_hunting(frigate, true)
+	sim.advance(150.0, false)
+	_check(frigate.track.state_at(sim.now).star != 0, "waiting for word")
+	sim.advance(400.0, false)
+	_check(Roster.is_at_sol(sim, frigate) and frigate.hunting and frigate.ordered_hunting, "no news brings them home")
+	var clan := Raider.new()
+	clan.hulls.assign([6.0])
+	clan.track.legs.assign([Leg.stay(sim.lanes[0][1], 1.0, 0.0, Leg.FOREVER)])
+	clan.sighted(sim.lanes[0][0], floori(sim.now), sim.now, 1)
+	sim.raiders.assign([clan])
+	sim.advance(110.0, false)
+	_check(frigate.track.state_at(sim.now).star == sim.lanes[0][0], "and a new sighting sends them out again")
+	sim = _with_clan(1)
+	frigate = _ship_of(sim, "frigate")
+	sim.raiders[0].sighted(sim.lanes[0][0], 1, 0.0, 1)
+	sim.combat.boldness = 0.0
+	sim.raiders[0].track.legs.assign([Leg.stay(sim.lanes[0][1], 1.0, 0.0, Leg.FOREVER)])
+	sim.set_hunting(frigate, true)
+	sim.advance(110.0, false)
+	var state := frigate.track.state_at(sim.now)
+	_check(state.star == sim.lanes[0][0] and state.f == 1.0, "it goes to the jump limit where they were seen")
+	frigate.hunting_since = -1000.0
+	sim.advance(30.0, false)
+	_check(frigate.track.state_at(sim.now).star == state.star, "and stays a while, however long the trip was")
+	sim.set_hunting(frigate, false)
+	sim.advance(300.0, false)
+	_check(not frigate.hunting and frigate.track.state_at(sim.now).f == 0.0, "and then into orbit when called off")
+
+
+func _test_clans_come_back() -> void:
+	var sim := _with_colonies(1)
+	var eco := sim.economy
+	var count := sim.raiders.size()
+	eco._attract_raiders(sim, 182)
+	_check(sim.raiders.size() == count + 1 and not sim.raiders.back().hulls.is_empty(), "a colony attracts raiders")
+	sim.raiders[0].destroyed = true
+	sim.raiders[0].fought = 190
+	eco._attract_raiders(sim, 547)
+	_check(sim.raiders.size() == count + 1, "but none for a year after a clan is destroyed")
+	eco._attract_raiders(sim, 912)
+	_check(sim.raiders.size() == count + 2, "then they are back")
+	var names := {}
+	for raider in sim.raiders:
+		names[raider.name] = true
+	_check(names.size() == sim.raiders.size(), "names aren't reused")
+
+	var mandate := Mandate.new(Mandate.Kind.DESTROY_CLAN)
+	mandate.start(sim)
+	mandate.check(sim, false)
+	_check(mandate.state == Mandate.State.OPEN, "a clan is still wanted")
+	var battle := Battle.new()
+	battle.clan = sim.raiders[1]
+	battle.star = sim.stars[0]
+	sim.combat.heard(sim, battle, sim.now)
+	mandate.check(sim, false)
+	_check(mandate.state == Mandate.State.MET and not sim.raiders[1].is_known(), "and now it isn't")
+
+
+func _test_forecast() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var frigate := _ship_of(sim, "frigate")
+	var one := sim.combat.forecast(sim, [frigate] as Array[Ship], 1)
+	var three := sim.combat.forecast(sim, [frigate] as Array[Ship], 3)
+	_check(one.x > 0.6 and three.x < 0.2 and three.y > one.y, "more raiders are worse")
+	_check(sim.combat.forecast(sim, [frigate, _add_ship(sim, "frigate")] as Array[Ship], 3).x > three.x, "help helps")
+	var plain := _run_wars(false)
+	_check(plain == _run_wars(false), "the same seed gives the same wars")
+	_check(plain == _run_wars(true), "and looking at forecasts changes nothing")
+
+
+func _run_wars(with_forecasts: bool) -> Array:
+	var sim := _with_colonies(2)
+	sim.add_raider(0.0, SimRng.new(3))
+	sim.combat.fit_out(sim.raiders[0])
+	for i in 2:
+		sim.freight.assign(sim, _add_ship(sim, "freighter"), 0, sim.economy.colonies[i].star.id)
+	sim.set_hunting(_ship_of(sim, "frigate"), true)
+	for year in 8:
+		sim.advance(365.0, false)
+		if with_forecasts:
+			sim.combat.forecast(sim, [_ship_of(sim, "frigate")] as Array[Ship], 2)
+	return sim.log_entries.map(func(e: Simulation.LogEntry) -> String: return e.text)
 
 
 func _test_waiting_ashore() -> void:

@@ -79,7 +79,7 @@ func end_route(sim: Simulation, ship: Ship) -> void:
 
 
 func can_escort(frigate: Ship, freighter: Ship) -> bool:
-	return (frigate.role == "frigate" and not frigate.laid_up and not frigate.gone and freighter.ordered_duty != null
+	return (frigate.role == "frigate" and not frigate.laid_up and not frigate.gone and frigate.ordered_leader < 0 and freighter.ordered_duty != null
 			and (frigate.ordered_duty == null or frigate.ordered_duty.is_same_route(freighter.ordered_duty)))
 
 
@@ -181,7 +181,7 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 ## day and travel at the same speed, so they stay together.
 func run_convoys(sim: Simulation, day: int) -> void:
 	for frigate in sim.ships:
-		if frigate.role != "frigate" or frigate.duty == null or not frigate.alive:
+		if frigate.role != "frigate" or frigate.duty == null or not frigate.alive or frigate.damaged:
 			continue
 		var route := frigate.duty
 		if not _is_in_orbit(frigate, route.from, day):
@@ -204,7 +204,7 @@ func run_convoys(sim: Simulation, day: int) -> void:
 		for ship in ready:
 			sim.replan(ship, day, route.to)
 	for ship in sim.ships:
-		if (ship.alive and ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)
+		if (ship.alive and not ship.damaged and ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)
 				and _is_in_orbit(ship, ship.duty.to, day)):
 			sim.replan(ship, day, ship.duty.from)
 

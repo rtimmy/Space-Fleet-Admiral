@@ -96,9 +96,19 @@ func bailed_out(sim: Simulation) -> void:
 	_lose_confidence(sim, BAILOUT_COST)
 
 
-## A ship sent out without a captain never came back.
-func ship_lost(sim: Simulation) -> void:
-	_lose_confidence(sim, Roster.LOSS_COST)
+## A ship never came back.
+func ship_lost(sim: Simulation, cost: float) -> void:
+	_lose_confidence(sim, cost)
+
+
+## The fleet has wiped out a raider clan.
+func clan_destroyed() -> void:
+	if ending:
+		return
+	confidence = minf(100.0, confidence + Combat.CLAN_REWARD)
+	for member in councillors:
+		if member.faction == Councillor.Faction.HAWKS:
+			member.feel(5.0)
 
 
 func _lose_confidence(sim: Simulation, amount: float) -> void:
@@ -199,6 +209,14 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	var lost := sim.roster.losses(day - Economy.YEAR, day)
 	if lost:
 		review.add_note("%d ship%s lost without a captain aboard" % [lost, "" if lost == 1 else "s"], -minf(20.0, lost * 10.0))
+	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
+	if beaten:
+		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))
+	# Those without a captain have been counted already.
+	var fallen := (sim.combat.frigates_lost(day - Economy.YEAR, day)
+			- sim.roster.battle_losses(day - Economy.YEAR, day))
+	if fallen:
+		review.add_note("%d frigate%s lost in battle" % [fallen, "" if fallen == 1 else "s"], -minf(12.0, fallen * 4.0))
 	if mishaps:
 		review.add_note("%d mishap%s on ships sent out without a captain" % [mishaps, "" if mishaps == 1 else "s"],
 				-minf(15.0, mishaps * 5.0))
@@ -366,6 +384,9 @@ func _options(sim: Simulation, for_year: int) -> Array:
 				Economy.YEAR * 1.2)
 	if raids:
 		add.call(Mandate.new(Mandate.Kind.SAFE_SHIPPING, -1, 0 if raids == 1 else raids), 1.5 + raids * 0.5, 1.0)
+	if raids and sim.raiders.any(func(r: Raider) -> bool: return r.is_known()) and Mandate.frigates(sim) >= 2:
+		# Finding one takes a while.
+		add.call(Mandate.new(Mandate.Kind.DESTROY_CLAN), 1.0 + raids * 0.5, Economy.YEAR * 1.5)
 	if economy.upkeep_ahead(sim) + 4.0 < economy.budget * 0.8:
 		add.call(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 1), 1.5 + raids * 0.5,
 				_days_to_build(sim, "frigate"))
@@ -463,7 +484,7 @@ func _days_to_build(sim: Simulation, role: String) -> float:
 # A frigate with nothing to do: at home or somewhere without a colony, and not escorting.
 func _has_free_frigate(sim: Simulation) -> bool:
 	return sim.ships.any(func(s: Ship) -> bool:
-		if s.role != "frigate" or s.laid_up or s.gone or s.ordered_duty or s.ordered_star > 0:
+		if s.role != "frigate" or s.laid_up or s.gone or s.ordered_duty or s.ordered_hunting or s.ordered_leader >= 0 or s.ordered_star > 0:
 			return false
 		return sim.economy.colony_at(sim.last_known(s).state.star) == null)
 

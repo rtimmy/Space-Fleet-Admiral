@@ -11,7 +11,6 @@ const FIRST_OFFICER_RISK := 0.35
 ## What goes wrong, by kind of ship, when the ship survives.
 const MISHAPS := {
 	"survey": "the survey fails and the ship limps home",
-	"frigate": "raiders get past it",
 	"colony": "a hard landing costs half the settlers and supplies",
 }
 
@@ -24,6 +23,8 @@ const PROVING_DAYS := 730.0
 ## Confidence lost with a ship that had no captain.
 const LOSS_COST := 10.0
 const YEARS_PER_SKILL := 3
+## Battles an officer has to come through to get better at tactics.
+const BATTLES_PER_SKILL := 3
 
 const LAST_NAMES: Array[String] = [
 	"Abara", "Bakker", "Cardoso", "Delacroix", "Eriksen", "Farouk", "Galvez", "Hoshino", "Ivanova", "Jansen",
@@ -47,6 +48,8 @@ var _names_used := {}
 # When headquarters heard of each mishap on a ship without a captain.
 var _captainless_mishaps: Array[float] = []
 var _losses: Array[float] = []
+# Those of them that were frigates lost in battle.
+var _battle_losses: Array[float] = []
 
 
 func _init(sim: Simulation) -> void:
@@ -190,6 +193,11 @@ func losses(after: float, until: float) -> int:
 	return _losses.filter(func(t: float) -> bool: return t > after and t <= until).size()
 
 
+## Those of them that were frigates lost in battle.
+func battle_losses(after: float, until: float) -> int:
+	return _battle_losses.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
 # ---------- The player's decisions ----------
 
 func recruit(sim: Simulation, candidate: Officer) -> void:
@@ -319,10 +327,38 @@ func is_fatal(ship: Ship) -> bool:
 ## News that a ship without a captain was lost. The council and the whole fleet hear of it.
 func heard_of_loss(sim: Simulation, ship: Ship, day: float) -> void:
 	_losses.append(day)
+	mourn()
+	sim.freight.release_convoy(sim, ship)
+	sim.government.ship_lost(sim, LOSS_COST)
+
+
+## A frigate was lost in battle. Its captain may have been picked up by the others.
+func heard_of_battle_loss(sim: Simulation, ship: Ship, unit: Battle.Unit, day: float) -> void:
+	if unit.captain == null:
+		_losses.append(day)
+		_battle_losses.append(day)
+		sim.government.ship_lost(sim, LOSS_COST)
+		return
+	sim.government.ship_lost(sim, Combat.LOSS_COST)
+	_put_ashore(unit.captain, ship, day)
+	if not unit.captain_saved:
+		unit.captain.status = Officer.Status.GONE
+		unit.captain.killed = true
+
+
+## Officers who have been in a battle think more of an Admiral who sends them to win, and
+## learn from it.
+func tested_in_battle(officer: Officer, won: bool) -> void:
+	officer.battles += 1
+	officer.feel(4.0 if won else -2.0)
+	if officer.battles % BATTLES_PER_SKILL == 0 and officer.skills[Officer.Skill.TACTICS] < Officer.MAX_SKILL:
+		officer.skills[Officer.Skill.TACTICS] += 1
+
+
+## Losing a ship weighs on everyone.
+func mourn() -> void:
 	for officer in serving():
 		officer.feel(-3.0)
-	sim.freight.release_convoy(sim, ship)
-	sim.government.ship_lost(sim)
 
 
 func heard_of_mishap(ship: Ship, day: float) -> void:

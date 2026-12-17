@@ -5,7 +5,7 @@ extends RefCounted
 
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
-	FRIGATES, CALM,
+	FRIGATES, CALM, DESTROY_CLAN,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -23,6 +23,7 @@ const INFO := {
 	Kind.GUARD: ["Security", Councillor.Faction.HAWKS, 1.0],
 	Kind.SAFE_SHIPPING: ["Security", Councillor.Faction.HAWKS, 1.5],
 	Kind.FRIGATES: ["Prestige", Councillor.Faction.HAWKS, 1.0],
+	Kind.DESTROY_CLAN: ["Security", Councillor.Faction.HAWKS, 2.0],
 }
 
 var kind: Kind
@@ -63,7 +64,7 @@ func is_same_as(other: Mandate) -> bool:
 ## Notes the starting point, so that only what happens from now on counts.
 func start(sim: Simulation) -> void:
 	issued = sim.now
-	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER]:
+	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER, Kind.DESTROY_CLAN]:
 		baseline = _tally(sim)
 
 
@@ -92,6 +93,8 @@ func describe(sim: Simulation) -> String:
 			return "Lose no more than %d shipment%s to raiders" % [goal, "" if goal == 1.0 else "s"]
 		Kind.FRIGATES:
 			return "Have %d frigates in service" % goal
+		Kind.DESTROY_CLAN:
+			return "Destroy a raider clan"
 	return "Restore calm at %s" % place
 
 
@@ -178,6 +181,8 @@ func _tally(sim: Simulation) -> float:
 			return economy.raids_heard(issued, sim.now)
 		Kind.FRIGATES:
 			return frigates(sim)
+		Kind.DESTROY_CLAN:
+			return sim.combat.clans_beaten(0.0, INF)
 		Kind.CALM:
 			var restless := _colony(sim)
 			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0
@@ -197,7 +202,7 @@ static func frigates(sim: Simulation) -> int:
 ## Has headquarters heard that a frigate is standing guard in a system?
 static func is_guarded(sim: Simulation, star_id: int) -> bool:
 	for ship in sim.ships:
-		if ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null:
+		if ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null and not ship.ordered_hunting:
 			var state := sim.last_known(ship).state
 			if (not state.is_jumping() and state.star == star_id
 					and (ship.ordered_star < 0 or ship.ordered_star == star_id)):

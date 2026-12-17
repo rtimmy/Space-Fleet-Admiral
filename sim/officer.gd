@@ -51,6 +51,9 @@ var traits_known := 1
 var rank := Rank.LT_COMMANDER
 var age := 35
 var years_in_command := 0
+## Battles survived.
+var battles := 0
+var killed := false
 ## From 0 (Hostile) to 100 (Devoted).
 var relationship := NEUTRAL
 

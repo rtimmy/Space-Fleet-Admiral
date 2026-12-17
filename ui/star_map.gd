@@ -331,7 +331,8 @@ func _draw_raider(raider: Raider) -> void:
 		_draw_ring(_star_place(star.id), reach, Color(ConsoleTheme.HOSTILE, 0.35 * fade), true)
 	var at := star_position(star) + Vector2(23, 13)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
-	_label("RAIDER · %dd old" % age, at + Vector2(11, 18), Color("ff8080"), 11)
+	var count := "RAIDER" if raider.known_count <= 1 else "%d RAIDERS" % raider.known_count
+	_label("%s · %dd old" % [count, age], at + Vector2(11, 18), Color("ff8080"), 11)
 
 
 func _is_docked_at_sol(ship: Ship) -> bool:
@@ -361,4 +362,6 @@ func _draw_truth() -> void:
 			_circle(at, 5.0, color, 1.0)
 			_text(ship.name + " (true)", at + Vector2(8, -6), color, 10)
 	for raider in sim.raiders:
+		if raider.destroyed:
+			continue
 		_diamond(_ship_at(raider.track.state_at(sim.now), 5), 5.0, color)

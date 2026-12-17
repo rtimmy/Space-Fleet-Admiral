@@ -2,6 +2,16 @@ class_name Ship
 extends RefCounted
 ## One of the player's ships.
 
+## Peaceful frigates avoid fights, Defensive ones protect colonies and freighters, and
+## Aggressive ones attack raiders on sight.
+enum Posture { PEACEFUL, DEFENSIVE, AGGRESSIVE }
+enum Withdraw { EARLY, HALF, NEVER }
+
+const POSTURE_NAMES: Array[String] = ["Peaceful", "Defensive", "Aggressive"]
+const WITHDRAW_NAMES: Array[String] = ["Break off early", "Break off at half strength", "Fight to the end"]
+## The share of hulls a squadron may lose before it breaks off.
+const WITHDRAW_LIMITS: Array[float] = [0.25, 0.5, 2.0]
+
 var id: int
 var name: String
 ## "survey", "frigate", "freighter" or "colony".
@@ -39,6 +49,27 @@ var alone_since := -1.0
 var damaged := false
 ## True once headquarters has heard about that.
 var damage_known := false
+
+## How battered the ship is, and what headquarters has heard. Frigates are patched up at Sol.
+var hull := Battle.FRIGATE_HULL
+var known_hull := Battle.FRIGATE_HULL
+## How a frigate behaves around raiders, and what headquarters last ordered.
+var posture := Posture.DEFENSIVE
+var ordered_posture := Posture.DEFENSIVE
+## When it breaks off a fight.
+var withdraw := Withdraw.HALF
+var ordered_withdraw := Withdraw.HALF
+## A frigate that chases raiders on its own, and whether headquarters has told it to.
+var hunting := false
+var ordered_hunting := false
+var hunting_since := 0.0
+## When a hunter last looked for raiders in each system.
+var searched := {}
+## The frigate this one sails with, or -1 if it leads or is alone.
+var leader := -1
+var ordered_leader := -1
+## Where a frigate has been told to stand guard, or -1. It returns there after repairs.
+var station := -1
 
 ## False once a colony ship has become an outpost.
 var alive := true

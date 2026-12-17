@@ -17,6 +17,7 @@ var _selected_star := -1
 var _selected_body: SystemBody
 var _shown_revision := -1
 var _shown_reviews := 0
+var _told_the_end := false
 var _since_refresh := 0.0
 var _cards: Array[ShipCard] = []
 var _colony_cards: Array[ColonyCard] = []
@@ -34,6 +35,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _surveys: SurveyList = %Surveys
 @onready var _officers: OfficerList = %Officers
 @onready var _mandates: MandatesPanel = %MandatesPanel
+@onready var _battle: BattleScreen = %BattleScreen
 @onready var _council: CouncilScreen = %CouncilScreen
 @onready var _log: RichTextLabel = %Log
 
@@ -70,6 +72,9 @@ func _ready() -> void:
 	_system.route_start_picked.connect(refresh)
 	_mandates.star_picked.connect(open_star)
 	_mandates.council_requested.connect(open_council)
+	_mandates.battles_requested.connect(open_battles)
+	_battle.result_seen.connect(_rewrite_log)
+	_battle.closed.connect(_show_new_review)
 	_council.brief_requested.connect(brief)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
@@ -95,6 +100,7 @@ func _process(delta: float) -> void:
 		set_speed(0.0)
 	_maps.refresh()
 	_update_clock()
+	_show_new_battle()
 	_show_new_review()
 	_since_refresh += delta
 	if _since_refresh > PANEL_REFRESH_SECONDS or sim.revision != _shown_revision:
@@ -102,7 +108,9 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and _council.visible:
+	if event.is_action_pressed("ui_cancel") and _battle.visible:
+		_battle.close()
+	elif event.is_action_pressed("ui_cancel") and _council.visible:
 		_council.close()
 	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
@@ -127,6 +135,7 @@ func new_sector() -> void:
 	_shown_revision = -1
 	_selected_body = null
 	_shown_reviews = 0
+	_told_the_end = false
 	open_council()
 
 
@@ -134,6 +143,26 @@ func new_sector() -> void:
 func open_council() -> void:
 	set_speed(0.0)
 	_council.open(sim)
+
+
+func open_battles() -> void:
+	set_speed(0.0)
+	_battle.open(sim.combat.battles, sim.combat.battles[0])
+
+
+# Opens a new battle report when the clock has stopped for it. Otherwise the log tells the
+# result right away.
+func _show_new_battle() -> void:
+	var latest := sim.combat.battles[0] if not sim.combat.battles.is_empty() else null
+	if latest == null or latest.seen or _battle.visible:
+		return
+	if speed == 0.0:
+		open_battles()
+		_rewrite_log()
+	else:
+		for battle in sim.combat.battles:
+			battle.seen = true
+		_rewrite_log()
 
 
 func brief(member: Councillor) -> void:
@@ -144,8 +173,9 @@ func brief(member: Councillor) -> void:
 
 # Opens the council after a review, unless the player has chosen not to be interrupted.
 func _show_new_review() -> void:
-	if _shown_reviews == sim.government.reviews.size() and not sim.is_over():
+	if _battle.visible or _shown_reviews == sim.government.reviews.size() and (not sim.is_over() or _told_the_end):
 		return
+	_told_the_end = sim.is_over()
 	_shown_reviews = sim.government.reviews.size()
 	if speed == 0.0 or sim.is_over():
 		open_council()
@@ -251,6 +281,21 @@ func toggle_exploring(ship: Ship) -> void:
 	refresh()
 
 
+func toggle_hunting(ship: Ship) -> void:
+	sim.set_hunting(ship, not ship.ordered_hunting)
+	refresh()
+
+
+func set_stance(posture: Ship.Posture, withdraw: Ship.Withdraw, ship: Ship) -> void:
+	sim.set_stance(ship, posture, withdraw)
+	refresh()
+
+
+func set_squadron(leader: Ship, ship: Ship) -> void:
+	sim.combat.join(sim, ship, leader)
+	refresh()
+
+
 func toggle_service(ship: Ship) -> void:
 	if ship.laid_up:
 		sim.economy.reactivate(sim, ship)
@@ -301,9 +346,13 @@ func refresh() -> void:
 	_maps.select(_selected_star, _selected_ship, _selected_body, _system.route_start)
 	_maps.refresh()
 	if _shown_revision != sim.revision:
-		_shown_revision = sim.revision
-		_log.text = "\n".join(sim.log_entries.map(_format_entry))
-		_log.scroll_to_line(0)
+		_rewrite_log()
+
+
+func _rewrite_log() -> void:
+	_shown_revision = sim.revision
+	_log.text = "\n".join(sim.log_entries.map(_format_entry))
+	_log.scroll_to_line(0)
 
 
 # Ships and colonies are only ever added, so cards line up with the simulation's lists.
@@ -317,6 +366,9 @@ func _show_lists() -> void:
 		card.escort_picked.connect(set_escort.bind(ship))
 		card.explore_toggled.connect(toggle_exploring.bind(ship))
 		card.captain_picked.connect(assign_captain.bind(ship))
+		card.hunt_toggled.connect(toggle_hunting.bind(ship))
+		card.stance_picked.connect(set_stance.bind(ship))
+		card.squadron_picked.connect(set_squadron.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():
@@ -369,5 +421,10 @@ func _match_screen_scale() -> void:
 
 
 static func _format_entry(entry: Simulation.LogEntry) -> String:
-	return "[color=#8fc3ec]Day %d[/color]  [color=#%s]%s[/color]" % [
-			roundi(entry.time), LOG_COLORS[entry.type], entry.text.replace("[", "[lb]")]
+	var text := entry.text
+	var color: String = LOG_COLORS[entry.type]
+	if entry.battle and not entry.battle.seen:
+		# Don't give the result away before the player has had a chance to watch.
+		text = "BATTLE: a report has come in from %s." % entry.battle.star.full_name()
+		color = LOG_COLORS.rep
+	return "[color=#8fc3ec]Day %d[/color]  [color=#%s]%s[/color]" % [roundi(entry.time), color, text.replace("[", "[lb]")]

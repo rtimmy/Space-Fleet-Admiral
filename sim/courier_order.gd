@@ -13,6 +13,15 @@ var duty: Duty
 ## The order starts or stops exploring instead of sending the ship to dest.
 var is_explore := false
 var explore := false
+## The order sends a frigate hunting, or ends it.
+var is_hunt := false
+var hunt := false
+## The order only changes how a frigate fights.
+var is_stance := false
+var posture := Ship.Posture.DEFENSIVE
+var withdraw := Ship.Withdraw.HALF
+## Meant for the whole squadron, whoever leads it when the courier arrives.
+var to_squadron := false
 ## The ship has received it.
 var applied := false
 ## Headquarters has heard that the ship received it.

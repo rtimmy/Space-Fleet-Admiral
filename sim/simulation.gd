@@ -20,7 +20,7 @@ const STARTING_SHIPS: Array[Array] = [
 	["Kestrel", "survey"], ["Wren", "survey"], ["Resolute", "frigate"], ["Providence", "colony"],
 ]
 
-enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST }
+enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE }
 
 
 ## A line in the message log.
@@ -29,6 +29,8 @@ class LogEntry:
 	var text: String
 	## "cmd", "rep" or "hos".
 	var type: String
+	## The battle it is about, or null.
+	var battle: Battle
 
 
 ## News on its way to headquarters.
@@ -44,6 +46,11 @@ class Report:
 	var order: CourierOrder
 	var raider: Raider
 	var day := 0
+	## How many raider ships were counted.
+	var count := 0
+	var battle: Battle
+	## Where a repaired frigate is returning to, or -1.
+	var back_to := -1
 	## Where a ship that was told to explore says it will be next, or -1.
 	var next_star := -1
 	var stopped_exploring := false
@@ -86,6 +93,8 @@ var economy: Economy
 var freight: Freight
 ## The ships' captains. Null when there is no economy.
 var roster: Roster
+## Squadrons and battles. Null when there is no economy.
+var combat: Combat
 ## The council the player answers to. Null when there is no economy.
 var government: Government
 ## Newest first.
@@ -119,6 +128,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		economy = Economy.new(self)
 		freight = Freight.new()
 		roster = Roster.new(self)
+		combat = Combat.new(self)
 		government = Government.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
@@ -153,6 +163,7 @@ func tick() -> bool:
 		_detect_raiders(day)
 		if economy:
 			economy.run_day(self, day)
+			combat.run_day(self, day)
 			roster.run_day(self, day)
 			government.run_day(self, day)
 		_last_detection_day = day
@@ -174,6 +185,7 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
 func send_move(ship: Ship, dest: int, body: SystemBody = null) -> void:
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
+	ship.ordered_hunting = false
 	_send_order(ship, CourierOrder.new(now, _delivery_time(ship), dest, body),
 			"%s to proceed to %s" % [ship.name, stars[dest].full_name()])
 
@@ -184,6 +196,7 @@ func send_duty(ship: Ship, duty: Duty, what: String) -> void:
 	order.is_duty = true
 	order.duty = duty
 	ship.ordered_star = -1
+	ship.ordered_hunting = false
 	ship.ordered_duty = duty
 	_send_order(ship, order, what)
 
@@ -201,14 +214,49 @@ func set_exploring(ship: Ship, on: bool) -> void:
 			else "%s to stop exploring and hold at its next stop" % ship.name)
 
 
+## Tells a frigate and its squadron to chase raiders on their own, or to hold where they are.
+func set_hunting(ship: Ship, on: bool) -> void:
+	if (ship.role != "frigate" or ship.laid_up or ship.damage_known or ship.ordered_leader >= 0
+			or ship.ordered_hunting == on):
+		return
+	freight.release_convoy(self, ship)
+	var order := CourierOrder.new(now, _delivery_time(ship), -1)
+	order.is_hunt = true
+	order.hunt = on
+	ship.ordered_hunting = on
+	ship.ordered_star = -1
+	_send_order(ship, order, "%s to hunt raiders" % ship.name if on
+			else "%s to stop hunting and hold where it is" % ship.name)
+
+
+## Tells a frigate and its squadron how to behave around raiders.
+func set_stance(ship: Ship, posture: Ship.Posture, withdraw: Ship.Withdraw) -> void:
+	if (ship.role != "frigate" or ship.ordered_leader >= 0
+			or ship.ordered_posture == posture and ship.ordered_withdraw == withdraw):
+		return
+	var order := CourierOrder.new(now, _delivery_time(ship), -1)
+	order.is_stance = true
+	order.posture = posture
+	order.withdraw = withdraw
+	ship.ordered_posture = posture
+	ship.ordered_withdraw = withdraw
+	_send_order(ship, order, "%s to be %s and %s" % [ship.name, Ship.POSTURE_NAMES[posture].to_lower(),
+			Ship.WITHDRAW_NAMES[withdraw].to_lower()])
+
+
 func _delivery_time(ship: Ship) -> float:
 	return now + report_delay(ship.track.state_at(now))
 
 
 func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	ship.orders.append(order)
-	if roster:
-		roster.order_given(self, ship)
+	order.to_squadron = order.is_stance or ship.ordered_leader < 0
+	if not order.is_stance:
+		# Given orders of its own, a frigate leaves its squadron.
+		ship.ordered_leader = -1
+		if roster:
+			for mate in Combat.known_squadron(self, ship):
+				roster.order_given(self, mate)
 	add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
 
 
@@ -420,13 +468,17 @@ func _apply_ship_events(target: float) -> void:
 
 func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	order.applied = true
+	if order.to_squadron and ship.leader >= 0:
+		# Someone else leads the squadron now.
+		ship = ships[ship.leader]
 	if not ship.alive:
 		return
-	if economy and ship.orders.any(func(o: CourierOrder) -> bool: return o.applied and o.sent > order.sent):
+	if economy and ship.orders.any(func(o: CourierOrder) -> bool:
+			return o.applied and o.sent > order.sent and o.is_stance == order.is_stance):
 		# A newer order overtook this one.
 		order.acknowledged = true
 		return
-	if ship.damaged:
+	if ship.damaged and not order.is_stance:
 		ship.exploring = order.is_explore and order.explore
 		var refusal := send_report(order.delivered + report_delay(ship.track.state_at(order.delivered)),
 				"%s is damaged and can't follow its new orders. It is still on its way to Sol." % ship.name, "hos", false)
@@ -436,7 +488,20 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		return
 	var what := "new orders"
 	var heading := ""
-	if order.is_explore:
+	if not order.to_squadron:
+		ship.leader = -1
+	if not order.is_stance:
+		ship.hunting = order.is_hunt and order.hunt
+		ship.station = -1
+	if order.is_stance:
+		ship.posture = order.posture
+		ship.withdraw = order.withdraw
+	elif order.is_hunt:
+		ship.duty = null
+		ship.hunting_since = order.delivered
+		if not ship.hunting:
+			_hold(ship, order.delivered)
+	elif order.is_explore:
 		ship.exploring = order.explore
 		if ship.exploring:
 			heading = _explore_next(ship, order.delivered)
@@ -446,6 +511,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.duty = null
 		ship.exploring = false
 		ship.target_body = order.body
+		ship.station = order.dest
 		replan(ship, order.delivered, order.dest)
 		what = "orders for " + stars[order.dest].full_name()
 	var heard := order.delivered + report_delay(ship.track.state_at(order.delivered))
@@ -455,6 +521,12 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	report.order = order
 	if order.is_explore:
 		_add_plan(report, ship)
+
+
+# A hunter told to stop goes into orbit in the system it is in or jumping to.
+func _hold(ship: Ship, t: float) -> void:
+	ship.station = ship.track.state_at(t).next_star()
+	replan(ship, t, ship.station)
 
 
 # Sends an exploring ship to the unsurveyed system that is quickest to reach, leaning
@@ -531,8 +603,21 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	_turn_back(report, ship)
 
 
-## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
-func replan(ship: Ship, t: float, dest: int) -> void:
+## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first. It
+## stops in orbit, or with stop_at 1 at the jump limit. Followers move with their leader.
+func replan(ship: Ship, t: float, dest: int, stop_at := 0.0) -> void:
+	var followers := Combat.beside(self, ship, t)
+	var kept := ship.track.leg_index_at(t) + 1
+	_plan_legs(ship, t, dest, stop_at)
+	for follower in followers:
+		follower.track.legs.resize(follower.track.leg_index_at(t) + 1)
+		follower.track.legs.append_array(ship.track.legs.slice(kept))
+		follower.arrival_pending = ship.arrival_pending
+		follower.arrival_star = ship.arrival_star
+		follower.arrival_time = ship.arrival_time
+
+
+func _plan_legs(ship: Ship, t: float, dest: int, stop_at: float) -> void:
 	var legs := ship.track.legs
 	var current := ship.track.leg_index_at(t)
 	var state := ship.track.state_at(t)
@@ -558,10 +643,19 @@ func replan(ship: Ship, t: float, dest: int) -> void:
 			legs.append(Leg.jump(route[i - 1], route[i], t, t + JUMP_DAYS))
 			t += JUMP_DAYS
 		gate = route[-2]
-	var inbound := f * crossing_days(dest)
-	legs.append(Leg.cross(dest, f, 0.0, t, t + inbound).with_gates(gate, gate))
-	t += inbound
-	legs.append(Leg.stay(dest, 0.0, t, Leg.FOREVER))
+	if stop_at > 0.0:
+		if gate < 0:
+			gate = lanes[dest][0]
+		if f < stop_at:
+			var outbound := (stop_at - f) * crossing_days(dest)
+			legs.append(Leg.cross(dest, f, stop_at, t, t + outbound).with_gates(gate, gate))
+			t += outbound
+		legs.append(Leg.stay(dest, stop_at, t, Leg.FOREVER).with_gates(gate, gate))
+	else:
+		var inbound := f * crossing_days(dest)
+		legs.append(Leg.cross(dest, f, 0.0, t, t + inbound).with_gates(gate, gate))
+		t += inbound
+		legs.append(Leg.stay(dest, 0.0, t, Leg.FOREVER))
 	ship.arrival_star = dest
 	ship.arrival_time = t
 
@@ -570,7 +664,12 @@ func _arrive(ship: Ship) -> void:
 	var star := stars[ship.arrival_star]
 	var day := roundi(ship.arrival_time)
 	var heard := ship.arrival_time + courier_delay(star.id, 0.0)
+	if ship.track.legs.back().f0 > 0.0:
+		# Hunters stopping at a jump limit don't report it.
+		return
 	if roster and star.id == 0:
+		ship.hull = Battle.FRIGATE_HULL
+		ship.known_hull = ship.hull
 		if ship.damaged:
 			ship.damaged = false
 			ship.damage_known = false
@@ -578,14 +677,23 @@ func _arrive(ship: Ship) -> void:
 			var report := send_report(heard, "%s has been repaired at Sol." % ship.name, "rep", not ship.exploring)
 			if ship.exploring:
 				report.text += _explore_next(ship, ship.arrival_time)
+			elif ship.role == "frigate":
+				report.text += _resume(ship)
+				report.pauses = ship.leader < 0 and not ship.hunting and ship.duty == null and ship.station <= 0
+				report.back_to = ship.station
+				report.ship = ship
+				return
 			_add_plan(report, ship)
 			return
 		roster.back_at_sol(self, ship, ship.arrival_time)
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
 		return
-	if ship.duty:
-		# An escort doesn't report every stop.
+	if ship.duty or ship.leader >= 0:
+		# An escort doesn't report every stop, and a squadron's leader reports for all.
+		return
+	if ship.hunting:
+		send_report(heard, "%s has lost the raiders' trail and waits at Sol for a new sighting." % ship.name, "rep", false)
 		return
 	if economy and ship.role == "colony":
 		_settle(ship, star, heard)
@@ -632,6 +740,23 @@ func _arrive(ship: Ship) -> void:
 					% [ship.name, star.full_name(), day], "rep", true)
 
 
+# A repaired frigate goes back to what it was doing. Returns what to tell headquarters.
+func _resume(ship: Ship) -> String:
+	if ship.captain < 0:
+		ship.alone_since = ship.arrival_time
+	if ship.leader >= 0:
+		return " It is rejoining its squadron."
+	if ship.hunting:
+		return " It is resuming the hunt."
+	if ship.duty:
+		replan(ship, ship.arrival_time, ship.duty.from)
+		return " It is returning to its convoy."
+	if ship.station > 0:
+		replan(ship, ship.arrival_time, ship.station)
+		return " It is returning to %s." % stars[ship.station].full_name()
+	return ""
+
+
 func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 	var day := roundi(ship.arrival_time)
 	var body := ship.target_body
@@ -668,10 +793,11 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 func _detect_raiders(day: int) -> void:
 	for raider in raiders:
 		var state := raider.track.state_at(day)
-		if state.is_jumping():
+		if state.is_jumping() or raider.destroyed:
 			continue
 		var delay := INF
 		var source := ""
+		var by_hunter := false
 		if state.star == 0:
 			delay = 0.0
 			source = " (home sensors)"
@@ -683,6 +809,7 @@ func _detect_raiders(day: int) -> void:
 					and report_delay(ship_state) < delay):
 				delay = report_delay(ship_state)
 				source = " (sighted by %s)" % ship.name
+				by_hunter = ship.hunting or ship.leader >= 0
 		var star := stars[state.star]
 		if star.outpost and star.id != 0 and courier_delay(star.id, 0.0) < delay:
 			delay = courier_delay(star.id, 0.0)
@@ -700,6 +827,11 @@ func _detect_raiders(day: int) -> void:
 		report.raider = raider
 		report.star = star.id
 		report.day = day
+		if combat:
+			report.count = combat.count_raiders(raider)
+			report.text = "CONTACT: raiders, %d ship%s, at %s on Day %d%s." % [
+					report.count, "" if report.count == 1 else "s", star.full_name(), day, source]
+			report.pauses = not by_hunter
 
 
 # ---------- Reports and the log ----------
@@ -740,24 +872,40 @@ func _deliver_reports() -> bool:
 				report.ship.gone = true
 				roster.heard_of_loss(self, report.ship, report.arrives)
 			Effect.RAIDER_SIGHTED:
-				if not report.raider.is_known() or report.raider.known_day < report.day:
-					report.raider.known_star = report.star
-					report.raider.known_day = report.day
+				report.raider.sighted(report.star, report.day, report.arrives, report.count)
+			Effect.BATTLE:
+				combat.heard(self, report.battle, report.arrives)
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
 			roster.heard_of_mishap(report.ship, report.arrives)
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:
 			roster.heard_of_success(report.ship)
 		if report.turned_back and report.ship.damaged:
 			report.ship.damage_known = true
+		if report.back_to > 0 and _has_no_orders_coming(report.ship):
+			report.ship.ordered_star = report.back_to
 		# News from before the latest order says nothing about how the ship is following it.
-		if (report.next_star >= 0 and report.ship.orders.back().acknowledged
-				and (report.turned_back or report.ship.orders.back().is_explore)):
+		var latest := _latest_move(report.ship) if report.next_star >= 0 else null
+		if latest and latest.acknowledged and (report.turned_back or latest.is_explore):
 			report.ship.ordered_star = report.next_star
 			if report.stopped_exploring:
 				report.ship.ordered_exploring = false
 		add_log(report.arrives, report.text, report.type)
+		log_entries[0].battle = report.battle
 		important = important or report.pauses
 	return important
+
+
+static func _has_no_orders_coming(ship: Ship) -> bool:
+	var latest := _latest_move(ship)
+	return latest == null or latest.acknowledged
+
+
+# The last order sent to a ship about where to go, or null.
+static func _latest_move(ship: Ship) -> CourierOrder:
+	for i in range(ship.orders.size() - 1, -1, -1):
+		if not ship.orders[i].is_stance:
+			return ship.orders[i]
+	return null
 
 
 func add_log(time: float, text: String, type: String) -> void:

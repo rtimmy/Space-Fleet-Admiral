@@ -5,11 +5,13 @@ extends PanelContainer
 
 signal star_picked(star_id: int)
 signal council_requested
+signal battles_requested
 
 var _list := VBoxContainer.new()
 var _cards: Array[MandateCard] = []
 var _confidence := Label.new()
 var _bar := ProgressBar.new()
+var _battles := Button.new()
 
 
 func _init() -> void:
@@ -34,6 +36,11 @@ func _init() -> void:
 	button.tooltip_text = "Meet the council and see the latest review"
 	button.pressed.connect(council_requested.emit)
 	top.add_child(button)
+	_battles.name = "Battles"
+	_battles.text = "Battles"
+	_battles.tooltip_text = "Read battle reports and watch the battles"
+	_battles.pressed.connect(battles_requested.emit)
+	top.add_child(_battles)
 	_list.add_theme_constant_override("separation", 5)
 	rows.add_child(_list)
 
@@ -44,6 +51,7 @@ func show_mandates(sim: Simulation) -> void:
 			roundi(government.confidence),
 			" · relieved" if government.ending else " · on probation" if government.on_probation() else ""]
 	_bar.value = government.confidence
+	_battles.visible = not sim.combat.battles.is_empty()
 	_bar.modulate = confidence_color(government.confidence)
 	while _cards.size() < government.mandates.size():
 		var card := MandateCard.new()
