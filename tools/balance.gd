@@ -4,7 +4,8 @@ extends SceneTree
 ##
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
 ## and guarded. convoy: the same, but its frigates escort freighters instead of standing
-## guard. dutiful: like steady, but puts what the council asks for first. greedy: settles anything, anywhere, and builds only colony ships.
+## guard. dutiful: like steady, but puts what the council asks for first.
+## alone: like dutiful, but sends every new ship out under its first officer. greedy: settles anything, anywhere, and builds only colony ships.
 
 const YEARS := 20
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
@@ -15,7 +16,7 @@ var _outcomes := {}
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "convoy", "greedy"]:
+		for style: String in ["idle", "steady", "dutiful", "alone", "convoy", "greedy"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -53,8 +54,14 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		for mandate in review.settled:
 			var tally: Array = _outcomes.get_or_add(mandate.kind, [0, 0])
 			tally[0 if mandate.state == Mandate.State.MET else 1] += 1
-	print("         grades %s  confidence %d  removed %d%s" % [
-			grades, gov.confidence, gov.removals, "  OVER" if gov.ending else ""])
+	var mishaps := 0
+	for entry in sim.log_entries:
+		mishaps += int(entry.text.begins_with("MISHAP") or entry.text.begins_with("LOST"))
+	var left := sim.roster.officers.size() - sim.roster.serving().size()
+	var lost := sim.roster.losses(0.0, INF)
+	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d" % [
+			grades, gov.confidence, gov.removals, "  OVER" if gov.ending else "", sim.roster.serving().size(),
+			sim.roster.idle().size(), left, mishaps, lost])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
 			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
 			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),
@@ -62,6 +69,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 
 
 func _command(sim: Simulation, style: String) -> void:
+	_staff(sim, style)
 	var eco := sim.economy
 	if eco.shortfall > 0.0:
 		eco.ask_council(sim)
@@ -70,7 +78,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive and ship.ordered_star >= 0:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
-	if style == "dutiful":
+	if style in ["dutiful", "alone"]:
 		_obey(sim, targeted)
 
 	for ship in sim.ships:
@@ -111,7 +119,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if style == "dutiful":
+	if style in ["dutiful", "alone"]:
 		count.frigate -= int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
 	if count.freighter < sim.freight.total_wanted(sim):
 		want = "freighter"
@@ -122,6 +130,24 @@ func _command(sim: Simulation, style: String) -> void:
 	# Leave room in the budget for the new ship's upkeep.
 	if eco.can_build(want) and eco.upkeep + 2.0 < eco.budget * 0.9:
 		eco.build(sim, want)
+
+
+# Recruits whoever suits some ship, trains those with nothing to do and fills empty ships.
+func _staff(sim: Simulation, style: String) -> void:
+	var roster := sim.roster
+	if style == "alone":
+		return
+	var best: Officer
+	for candidate in roster.candidates:
+		for role: String in Officer.ROLE_SKILLS:
+			if candidate.fit(role, true) >= Officer.Fit.FAIR:
+				best = candidate
+	if best:
+		roster.recruit(sim, best)
+	roster.auto_assign(sim)
+	for officer in roster.idle():
+		if sim.now - officer.idle_since > 100.0:
+			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
@@ -186,7 +212,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 	var best := -1
 	var best_score := 0.0
-	var rich := (style == "dutiful" and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
+	var rich := (style in ["dutiful", "alone"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
 			func(s: StarSystem) -> bool:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))

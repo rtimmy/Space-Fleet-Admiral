@@ -21,6 +21,8 @@ var route_start := -1
 
 var _listed: Array[SystemBody] = []
 var _starts: Array[int] = []
+# What sending this ship risks, when it has no captain.
+var _warning := Label.new()
 # The ship and star the start was chosen for.
 var _start_for := Vector2i(-1, -1)
 
@@ -47,6 +49,11 @@ var _start_for := Vector2i(-1, -1)
 
 func _ready() -> void:
 	_send.pressed.connect(order_requested.emit)
+	_warning.name = "Warning"
+	_warning.theme_type_variation = "Value"
+	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_warning.add_theme_color_override("font_color", ConsoleTheme.STALE)
+	_estimate_box.add_sibling(_warning)
 	_open.pressed.connect(view_requested.emit)
 	_start.item_selected.connect(func(index: int) -> void:
 		route_start = _starts[index]
@@ -242,7 +249,45 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	] as Array[Array], "Data", "Data", true)
 
 
+# What it means to send a ship under its first officer, and what waiting could bring.
+func _show_warning(sim: Simulation, ship: Ship) -> void:
+	var roster := sim.roster
+	var chance := roster.risk(ship, true)
+	var lines: Array[String] = ["NO CAPTAIN ABOARD"]
+	if ship.role == "frigate":
+		lines.append("Each time it meets raiders:")
+	lines.append("%d%% risk of losing the ship and %s." % [roundi(chance * roster.loss_share * 100.0),
+			"all its settlers" if ship.role == "colony" else "everyone aboard"])
+	lines.append("%d%% risk that %s." % [roundi(chance * (1.0 - roster.loss_share) * 100.0), Roster.MISHAPS[ship.role]])
+	if not Roster.is_at_sol(sim, ship):
+		lines.append("A captain can only join at Sol.")
+		_warning.text = "\n".join(lines)
+		return
+	var waiting := roster.best_for(ship, Officer.Status.IDLE)
+	var studying := roster.best_for(ship, Officer.Status.TRAINING)
+	if waiting:
+		lines.append("Waiting at Sol: %s, %s." % [waiting.name, _fit_and_risk(waiting, ship)])
+		var offended := roster.who_would_resent(ship).size()
+		if offended:
+			lines.append("%d officer%s at Sol will resent being left behind." % [offended, "" if offended == 1 else "s"])
+	if studying:
+		lines.append("Back from a course on Day %d: %s, %s." % [
+				studying.back_from_course, studying.name, _fit_and_risk(studying, ship)])
+	if waiting == null:
+		lines.append("Recruit one of this year's candidates, or wait." if roster.can_recruit(sim)
+				else "Nobody at Sol can take it. New candidates apply on Day %d."
+				% ((floori(sim.now / Economy.YEAR) + 1) * Economy.YEAR))
+	_warning.text = "\n".join(lines)
+
+
+static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
+	var fit := officer.fit(ship.role, true)
+	return "%s fit, %d%% risk" % [Officer.FIT_NAMES[fit].to_lower(), roundi(Roster.RISKS[fit] * 100.0)]
+
+
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
+	_warning.visible = false
+	_send.theme_type_variation = "Primary"
 	if ship.role == "freighter" and not ship.laid_up:
 		_show_route_form(sim, star, ship)
 		return
@@ -255,6 +300,11 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_send.text = "Settle %s" % body.name
 	if ship.laid_up:
 		_order_note.text = "%s is laid up. Return it to service to give orders." % ship.name
+		return
+	if ship.damage_known:
+		_order_note.text = "%s is damaged and takes no orders until it is back at Sol." % ship.name
+		_estimate_box.visible = false
+		_send.disabled = true
 		return
 	if ship.gone:
 		_order_note.text = "Select a ship in the fleet list to give orders."
@@ -270,6 +320,11 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
+	if ship.captain < 0:
+		_warning.visible = true
+		_show_warning(sim, ship)
+		_send.theme_type_variation = "Danger"
+		_send.text = "Send without a captain"
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
@@ -278,6 +333,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
 		["Report reaches HQ", "+%d d" % plan.report_days],
 	]
+	if ship.captain >= 0:
+		rows.append(["Risk per raid" if ship.role == "frigate" else "Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
 
 

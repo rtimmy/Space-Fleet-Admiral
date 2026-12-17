@@ -1,0 +1,108 @@
+class_name Officer
+extends RefCounted
+## A ship commander, or a candidate for the post.
+
+enum Skill { TACTICS, LOGISTICS, DIPLOMACY, EXPLORATION, LEADERSHIP }
+enum Trait { BOLD, CAUTIOUS, HUMANITARIAN, GLORY_SEEKER, BY_THE_BOOK, MAVERICK, AMBITIOUS, POLITICAL }
+enum Rank { LT_COMMANDER, COMMANDER, CAPTAIN, COMMODORE }
+enum Status { IDLE, COMMAND, TRAINING, GONE }
+enum Fit { POOR, FAIR, GOOD, EXCELLENT }
+
+const SKILL_NAMES: Array[String] = ["Tactics", "Logistics", "Diplomacy", "Exploration", "Leadership"]
+const TRAIT_NAMES: Array[String] = [
+	"Bold", "Cautious", "Humanitarian", "Glory-seeker", "By-the-book", "Maverick", "Ambitious", "Political",
+]
+const RANK_NAMES: Array[String] = ["Lt. Commander", "Commander", "Captain", "Commodore"]
+const RANK_SHORT: Array[String] = ["Lt. Cdr", "Cdr", "Capt.", "Cdre"]
+const FIT_NAMES: Array[String] = ["Poor", "Fair", "Good", "Excellent"]
+## The lowest score for each fit rating.
+const FIT_SCORES: Array[float] = [0.0, 35.0, 50.0, 65.0]
+
+const MAX_SKILL := 5
+const NEUTRAL := 50.0
+const RETIREMENT_AGE := 60
+const MAX_COURSES := 2
+
+## The skill each kind of ship calls for most, and the one that also helps.
+const ROLE_SKILLS := {
+	"survey": [Skill.EXPLORATION, Skill.LEADERSHIP],
+	"frigate": [Skill.TACTICS, Skill.LOGISTICS],
+	"colony": [Skill.LEADERSHIP, Skill.LOGISTICS],
+}
+## What a trait adds to the fit score on each kind of ship.
+const TRAIT_FIT := {
+	Trait.BOLD: {"survey": 0.0, "frigate": 8.0, "colony": -4.0},
+	Trait.CAUTIOUS: {"survey": 8.0, "frigate": -8.0, "colony": 4.0},
+	Trait.HUMANITARIAN: {"survey": 0.0, "frigate": -4.0, "colony": 10.0},
+	Trait.GLORY_SEEKER: {"survey": 0.0, "frigate": 8.0, "colony": -8.0},
+	Trait.BY_THE_BOOK: {"survey": 3.0, "frigate": 3.0, "colony": 3.0},
+	Trait.MAVERICK: {"survey": 8.0, "frigate": 0.0, "colony": -6.0},
+	Trait.AMBITIOUS: {"survey": 4.0, "frigate": 4.0, "colony": 4.0},
+	Trait.POLITICAL: {"survey": -6.0, "frigate": -4.0, "colony": 2.0},
+}
+
+var id := -1
+var name: String
+## From 1 to 5, in the order of Skill.
+var skills: Array[int] = [1, 1, 1, 1, 1]
+var traits: Array[Trait] = []
+## How many of the traits the player can see. The rest come out in service.
+var traits_known := 1
+var rank := Rank.LT_COMMANDER
+var age := 35
+var years_in_command := 0
+## From 0 (Hostile) to 100 (Devoted).
+var relationship := NEUTRAL
+
+var status := Status.IDLE
+## The ship this officer commands, or -1.
+var ship := -1
+var took_command := 0.0
+## When they last came ashore.
+var idle_since := 0.0
+## Whether the player has been warned that waiting is wearing on them.
+var restless := false
+var courses := 0
+var studying := Skill.TACTICS
+var back_from_course := 0
+
+
+func titled_name() -> String:
+	return "%s %s" % [RANK_NAMES[rank], name]
+
+
+func band() -> int:
+	return clampi(floori(relationship / 20.0), 0, 4)
+
+
+func feel(change: float) -> void:
+	relationship = clampf(relationship + change, 0.0, 100.0)
+
+
+## How well the officer suits a kind of ship. With as_known, only by the traits the
+## player can see.
+func fit(role: String, as_known: bool) -> Fit:
+	var pair: Array = ROLE_SKILLS[role]
+	var score: float = (skills[pair[0]] * 0.7 + skills[pair[1]] * 0.3) * 16.0
+	for i in traits_known if as_known else traits.size():
+		score += TRAIT_FIT[traits[i]][role]
+	score += (relationship - NEUTRAL) * 0.2 + rank * 3.0
+	for level in range(Fit.EXCELLENT, Fit.POOR, -1):
+		if score >= FIT_SCORES[level]:
+			return level as Fit
+	return Fit.POOR
+
+
+## Days ashore before the wait starts to sour them.
+func patience() -> float:
+	var days := float(Economy.YEAR)
+	if traits.has(Trait.AMBITIOUS) or traits.has(Trait.GLORY_SEEKER):
+		days *= 0.6
+	if traits.has(Trait.BY_THE_BOOK):
+		days *= 1.5
+	# With a course behind them, they expect a ship.
+	return days * 0.6 if courses else days
+
+
+func can_train() -> bool:
+	return status == Status.IDLE and courses < MAX_COURSES

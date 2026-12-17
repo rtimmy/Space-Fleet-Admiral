@@ -60,6 +60,8 @@ const GROWTH_PER_YEAR := 0.75
 ## Jumps from a hub (home or a Colony-stage world) before a holding is overstretched.
 const REACH := 3
 const RAID_CHANCE := 0.12
+## How long a raider remembers how it fared against a frigate.
+const STANDOFF_DAYS := 90.0
 ## Another raider clan turns up for every so many materials the colonies produce a year.
 const OUTPUT_PER_RAIDER := 12.0
 const MAX_RAIDERS := 6
@@ -96,6 +98,8 @@ var _rng: SimRng
 var _deliveries: Array[Vector2] = []
 # When news of each robbery reaches headquarters.
 var _raid_news: Array[float] = []
+# How each meeting of a raider and a frigate on guard went: the day, and 1 if the frigate won.
+var _standoffs := {}
 # When news of the last robbery reaches headquarters.
 var _last_raid_news := INF
 var _last_raid_colony := ""
@@ -223,6 +227,7 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 	if not can_lay_up(sim, ship):
 		return
 	ship.laid_up = true
+	sim.roster.laid_up(ship, sim.now)
 	shortfall = maxf(0.0, shortfall - SHIP_TYPES[ship.role].upkeep)
 	sim.add_log(sim.now, "%s is laid up at Sol and costs nothing to keep." % ship.name, "cmd")
 
@@ -388,10 +393,14 @@ func colony_at(star_id: int) -> Colony:
 	return null
 
 
-func found_colony(sim: Simulation, star: StarSystem, body: SystemBody, day: float) -> void:
+## Starts a colony. After a hard landing only a share of the settlers and supplies is left.
+func found_colony(sim: Simulation, star: StarSystem, body: SystemBody, day: float, share := 1.0) -> Colony:
 	star.main_body = body
-	colonies.append(Colony.new(star, body, day, _numbers.supplies, sim.courier_delay(star.id, 0.0)))
+	var colony := Colony.new(star, body, day, _numbers.supplies * share, sim.courier_delay(star.id, 0.0))
+	colony.population *= share
+	colonies.append(colony)
 	_update_hubs(sim)
+	return colony
 
 
 func freighter_capacity() -> float:
@@ -468,6 +477,32 @@ func _is_guarded(sim: Simulation, star_id: int, day: float) -> bool:
 	return false
 
 
+# Whether a frigate on guard keeps a raider off. Each meeting is decided once and stands
+# for a while. A frigate's captain makes the difference.
+func _guard_holds(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
+	var held := false
+	for ship in sim.ships:
+		if ship.role != "frigate" or not ship.alive or ship.laid_up or _system_of(ship, day) != star_id:
+			continue
+		var key := "%s/%d/%d" % [raider.name, ship.id, star_id]
+		var met: Vector2 = _standoffs.get(key, Vector2(-1000, 0))
+		if day - met.x > STANDOFF_DAYS:
+			met = Vector2(day, 0.0 if sim.roster.has_mishap(ship, day) else 1.0)
+			_standoffs[key] = met
+			if met.y == 0.0 and sim.roster.is_fatal(ship):
+				sim.lose_ship(ship, sim.stars[star_id], day)
+				continue
+			var report := sim.send_report(day + sim.report_delay(ship.track.state_at(day)),
+					("%s drove raiders off at %s on Day %d." if met.y > 0.0
+					else "MISHAP: raiders got past %s at %s on Day %d.") % [
+					ship.name, sim.stars[star_id].full_name(), day], "rep" if met.y > 0.0 else "hos", false)
+			report.ship = ship
+			report.success = met.y > 0.0
+			report.mishap = not report.success
+		held = held or met.y > 0.0
+	return held
+
+
 # Raiders take the load of any freighter they catch away from orbit, whether it is
 # crossing a system or passing through between jumps, unless a frigate is there too.
 func _rob_freighters(sim: Simulation, day: int) -> void:
@@ -478,10 +513,13 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 		for ship in sim.ships:
 			if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
 				continue
-			if _system_of(ship, day) != place.star or _is_guarded(sim, place.star, day):
+			if _system_of(ship, day) != place.star:
 				continue
 			var state := ship.track.state_at(day)
 			if not state.is_jumping() and state.f <= 0.0:
+				continue
+			var guarded := _is_guarded(sim, place.star, day)
+			if guarded and _guard_holds(sim, raider, place.star, day):
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
 			var heard := day + sim.report_delay(state)
@@ -489,9 +527,10 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			_raid_news.append(heard)
 			_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
 			var report := sim.send_report(heard,
-					"RAID: raiders took %s from %s at %s on Day %d. It had no frigate to protect it."
+					"RAID: raiders took %s from %s at %s on Day %d. %s"
 					% ["the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo, ship.name,
-					sim.stars[place.star].full_name(), day], "hos", true)
+					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
+					else "It had no frigate to protect it."], "hos", true)
 			report.effect = Simulation.Effect.RAIDER_SIGHTED
 			report.raider = raider
 			report.star = place.star

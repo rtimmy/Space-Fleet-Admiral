@@ -40,6 +40,15 @@ func _initialize() -> void:
 	_test_votes()
 	_test_confidence_and_removal()
 	_test_council_favors()
+	_test_captains()
+	_test_leaving_without_a_captain()
+	_test_survey_mishap()
+	_test_lost_ships()
+	_test_hard_landing()
+	_test_frigate_captains_matter()
+	_test_waiting_ashore()
+	_test_training_and_promotion()
+	_test_retiring_as_admiral()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -631,6 +640,7 @@ func _test_wealth_attracts_raiders() -> void:
 func _test_auto_explore() -> void:
 	for era_name in Era.NAMES:
 		var sim := Simulation.new(42, era_name)
+		sim.roster.danger = 0.0
 		var scouts := sim.ships.filter(func(s: Ship) -> bool: return s.role == "survey")
 		for ship: Ship in scouts:
 			sim.set_exploring(ship, true)
@@ -810,14 +820,14 @@ func _bad_year(sim: Simulation) -> Review:
 func _test_confidence_and_removal() -> void:
 	var sim := Simulation.new(11, "Middle")
 	var gov := sim.government
-	var first := gov.commander
+	var first := gov.admiral
 	_check(_bad_year(sim).grade == 2 and gov.confidence == 50.0, "the first review is lenient")
 	_check(_bad_year(sim).grade == 4 and gov.confidence == 35.0, "an F costs 15")
 	_check("probation" in _bad_year(sim).verdict and gov.on_probation(), "probation below 25")
 	_bad_year(sim)
-	_check(gov.commander == first, "one failure on probation is survivable")
+	_check(gov.admiral == first, "one failure on probation is survivable")
 	_bad_year(sim)
-	_check(gov.commander != first and gov.removals == 1, "two are not")
+	_check(gov.admiral != first and gov.removals == 1, "two are not")
 	_check(gov.confidence == Government.SUCCESSOR_CONFIDENCE, "a successor starts at 40")
 	_check(gov.councillors.all(func(c: Councillor) -> bool: return c.band() == 2), "opinions start afresh")
 	_check(_bad_year(sim).grade == 2, "and so does the leniency")
@@ -853,3 +863,242 @@ func _test_council_favors() -> void:
 	_add_ship(sim, "frigate")
 	sim.advance(6.0, false)
 	_check(member.project == null and member.relationship == 65.0, "a finished project earns goodwill")
+
+
+func _test_captains() -> void:
+	_check(Simulation.new(5, "Middle", false).roster == null, "no officers without an economy")
+	var sim := Simulation.new(42, "Middle")
+	var roster := sim.roster
+	for ship in sim.ships:
+		_check((ship.captain >= 0) == (ship.role != "freighter"), ship.name + ": freighters have civilian crews")
+	_check(roster.capacity(sim) == 6, "four ships and a bench of two")
+	_check(roster.candidates.size() in [3, 4, 5], "3 to 5 candidates")
+	roster.recruit(sim, roster.candidates[0])
+	roster.recruit(sim, roster.candidates[0])
+	_check(roster.serving().size() == 6 and not roster.can_recruit(sim), "two recruits a year")
+	var fresh := roster.officers[4]
+	var wren := sim.ships[1]
+	var before := roster.captain_of(wren)
+	roster.assign(sim, fresh, wren)
+	_check(wren.captain == fresh.id and before.status == Officer.Status.IDLE and before.ship < 0, "captains swap at Sol")
+	_check(before.relationship < 50.0, "and the one put ashore minds")
+	roster.assign(sim, roster.officers[0], wren)
+	_check(sim.ships[0].captain < 0 and wren.captain == 0, "a captain can change ships at Sol")
+	roster.auto_assign(sim)
+	_check(sim.ships[0].captain >= 0, "auto-assign fills the empty ship")
+	sim.order_ship(wren, sim.lanes[0][0])
+	_check(not roster.can_assign(sim, before, wren), "not once it has orders")
+	sim.advance(5.0, false)
+	_check(not roster.can_assign(sim, before, wren), "nor once it has left")
+	var frigate := _ship_of(sim, "frigate")
+	var captain := roster.captain_of(frigate)
+	sim.economy.lay_up(sim, frigate)
+	_check(frigate.captain < 0 and captain.status == Officer.Status.IDLE, "laying up puts the captain ashore")
+
+
+func _strand(sim: Simulation, ship: Ship) -> Officer:
+	var officer := sim.roster.captain_of(ship)
+	sim.roster.relieve(sim, officer)
+	return officer
+
+
+func _test_leaving_without_a_captain() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.roster.danger = 0.0
+	var wren := sim.ships[1]
+	var officer := _strand(sim, wren)
+	var before := officer.relationship
+	_check(is_equal_approx(sim.roster.risk(wren, true) + 1.0, 1.0), "danger scales the risk")
+	sim.roster.danger = 1.0
+	_check(sim.roster.risk(wren, true) == Roster.FIRST_OFFICER_RISK, "a first officer is the riskiest choice")
+	for fit_risk in Roster.RISKS:
+		_check(fit_risk < Roster.FIRST_OFFICER_RISK, "any captain is better")
+	sim.roster.danger = 0.0
+	sim.order_ship(wren, sim.lanes[0][0])
+	_check(officer.relationship == before - 8.0, "the officer left behind resents it")
+	sim.order_ship(wren, sim.lanes[0][1])
+	_check(officer.relationship == before - 8.0, "but only once a voyage")
+	var count := sim.roster.serving().size()
+	sim.advance(730.0, false)
+	_check(wren.captain >= 0 and sim.roster.officers[wren.captain].id >= count, "a first officer who copes earns the ship")
+
+
+func _test_survey_mishap() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var wren := sim.ships[1]
+	var officer := _strand(sim, wren)
+	sim.roster.danger = 100.0
+	sim.roster.loss_share = 0.0
+	var star := sim.stars[sim.lanes[0][0]]
+	sim.order_ship(wren, star.id)
+	while not wren.damaged and sim.now < 600.0:
+		sim.tick()
+	_check(wren.damaged and not star.surveyed, "the survey failed")
+	_check(not wren.damage_known and sim.roster.captainless_mishaps(0.0, sim.now) == 0, "headquarters hasn't heard")
+	while not wren.damage_known and sim.now < 900.0:
+		sim.tick()
+	_check(wren.ordered_star == 0, "headquarters hears it is coming home")
+	_check(sim.roster.captainless_mishaps(0.0, sim.now) == 1, "and the council will count it")
+	var orders := wren.orders.size()
+	sim.order_ship(wren, star.id)
+	_check(wren.orders.size() == orders, "a damaged ship takes no orders")
+	while wren.damaged and sim.now < 2000.0:
+		sim.tick()
+	_check(Roster.is_at_sol(sim, wren), "repaired at Sol")
+	sim.advance(1.0, false)
+	_check(sim.roster.can_assign(sim, officer, wren) or officer.status != Officer.Status.IDLE, "and open to a captain")
+
+	# Orders that were already on their way are refused.
+	sim = Simulation.new(42, "Middle")
+	wren = sim.ships[1]
+	sim.roster.danger = 100.0
+	sim.roster.loss_share = 0.0
+	sim.order_ship(wren, star.id)
+	while not wren.damaged:
+		sim.tick()
+	sim.order_ship(wren, sim.lanes[0][1])
+	sim.advance(400.0, false)
+	_check(wren.unconfirmed_orders() == 0 and Roster.is_at_sol(sim, wren), "it comes home all the same")
+
+	# An explorer with a captain goes out again by itself, and in the end charts everything.
+	sim = Simulation.new(42, "Late")
+	for i in 2:
+		sim.set_exploring(sim.ships[i], true)
+	sim.roster.danger = 5.0
+	sim.advance(365.0 * 12, false)
+	_check(sim.stars.all(func(s: StarSystem) -> bool:
+		return s.id == 0 or s.survey_known or sim.hops[s.id] >= Simulation.UNREACHABLE), "explorers get there in the end")
+
+
+func _test_hard_landing() -> void:
+	for danger: float in [0.0, 1000.0]:
+		var sim := Simulation.new(42, "Middle")
+		sim.raiders.clear()
+		sim.roster.danger = danger
+		var ship := _ship_of(sim, "colony")
+		var captain := sim.roster.captain_of(ship)
+		var star: StarSystem = sim.stars.filter(
+				func(s: StarSystem) -> bool: return s.id != 0 and s.world == "good" and sim.hops[s.id] <= 3)[0]
+		sim.order_ship(ship, star.id)
+		while ship.alive:
+			sim.tick()
+		var colony := sim.economy.colonies[0]
+		_check_near(roundf(colony.population / 50.0), 10.0 if danger == 0.0 else 5.0, "settlers landed")
+		_check(captain.status == Officer.Status.COMMAND, "the captain isn't home yet")
+		while not ship.gone:
+			sim.tick()
+		_check(captain.status == Officer.Status.IDLE and captain.ship < 0, "and comes home with the news")
+
+
+func _test_frigate_captains_matter() -> void:
+	for danger: float in [0.0, 1000.0]:
+		var sim := Simulation.new(42, "Middle")
+		sim.roster.danger = danger
+		var frigate := _ship_of(sim, "frigate")
+		sim.raiders[0].track.legs.assign([Leg.stay(0, 1.0, 0.0, Leg.FOREVER)])
+		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 1) == (danger == 0.0), "the captain decides")
+		sim.roster.danger = 0.0
+		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 30) == (danger == 0.0), "and it stands for a while")
+		_check(sim.economy._guard_holds(sim, sim.raiders[0], 0, 200), "but not forever")
+		_check(frigate.alive, "nobody is sunk")
+
+
+func _test_waiting_ashore() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var officer := _strand(sim, sim.ships[1])
+	officer.traits.assign([Officer.Trait.CAUTIOUS])
+	officer.relationship = 50.0
+	sim.advance(360.0, false)
+	_check(not officer.restless and officer.relationship >= 48.0, "patient for a year")
+	sim.advance(25.0, false)
+	_check(officer.restless, "then restless, with a warning")
+	var warned := false
+	while officer.status == Officer.Status.IDLE and sim.now < 2000.0:
+		sim.advance(5.0, false)
+		warned = warned or sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+			return "thinking of resigning" in e.text)
+	_check(officer.status == Officer.Status.GONE and warned, "resigns after a second warning")
+	_check(sim.now > 500.0, "but not at once: day %d" % roundi(sim.now))
+
+	officer = Officer.new()
+	var patient := officer.patience()
+	officer.traits.assign([Officer.Trait.AMBITIOUS])
+	_check(officer.patience() < patient, "the ambitious tire sooner")
+
+
+func _test_training_and_promotion() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var roster := sim.roster
+	var officer := _strand(sim, sim.ships[1])
+	officer.skills[Officer.Skill.TACTICS] = 2
+	roster.train(sim, officer, Officer.Skill.TACTICS)
+	_check(not roster.can_assign(sim, officer, sim.ships[1]), "no recall from a course")
+	sim.advance(367.0, false)
+	_check(officer.status == Officer.Status.IDLE and officer.skills[0] == 3, "a year later, better at it")
+	_check(not officer.restless, "and not restless yet")
+	roster.train(sim, officer, Officer.Skill.TACTICS)
+	sim.advance(367.0, false)
+	_check(not officer.can_train(), "two courses at most")
+
+	var captain := roster.officers[0]
+	_check(captain.years_in_command == 2 and captain.traits_known == captain.traits.size(), "service shows their traits")
+	_check(roster.promotion_bar(sim, captain) == "", "a year in command is enough for Commander")
+	var before := captain.relationship
+	roster.promote(sim, captain)
+	_check(captain.rank == Officer.Rank.COMMANDER and captain.relationship > before, "promotion pleases")
+	_check(roster.promotion_bar(sim, captain) != "", "Captain takes longer")
+	captain.age = Officer.RETIREMENT_AGE
+	sim.advance(11.0, false)
+	_check(captain.status == Officer.Status.GONE and sim.ships[0].captain < 0, "the old retire")
+
+
+func _test_retiring_as_admiral() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var gov := sim.government
+	_check(gov.retirement_bar(sim) != "", "too soon")
+	gov.admiral_since = -5
+	_check(gov.retirement_bar(sim) != "", "nobody senior enough")
+	var heir := sim.roster.officers[0]
+	heir.rank = Officer.Rank.COMMANDER
+	_check(gov.retirement_bar(sim) == "" and gov.nominees(sim) == [heir], "one nominee")
+	gov.removals = 2
+	gov.retire(sim, heir)
+	_check(gov.admiral == heir.name and gov.confidence == 60.0, "the chosen officer takes over at 60")
+	_check(gov.removals == 0, "an honorable exit ends the run of removals")
+	_check(heir.status == Officer.Status.GONE and sim.ships[0].captain < 0, "and gives up their ship")
+	_check(sim.roster.officers[1].relationship == 30.0, "bonds drop one band")
+
+
+func _test_lost_ships() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.roster.danger = 100.0
+	sim.roster.loss_share = 1.0
+	var kestrel := sim.ships[0]
+	var wren := sim.ships[1]
+	sim.roster.relieve(sim, sim.roster.captain_of(wren))
+	sim.order_ship(kestrel, sim.lanes[0][0])
+	sim.order_ship(wren, sim.lanes[0][1])
+	while (wren.alive or not kestrel.damaged) and sim.now < 900.0:
+		sim.tick()
+	_check(not wren.alive and not wren.gone, "lost, but headquarters hopes")
+	_check(kestrel.alive, "a captain brings the ship home")
+	var before := sim.government.confidence
+	while not wren.gone and sim.now < 900.0:
+		sim.tick()
+	_check(sim.government.confidence == before - Roster.LOSS_COST, "the news costs Confidence")
+	_check(sim.roster.losses(0.0, sim.now) == 1, "and counts at the review")
+
+	# Freighters whose escort is lost carry on alone.
+	sim = _with_colonies(1)
+	var place := sim.economy.colonies[0].star.id
+	var frigate := _ship_of(sim, "frigate")
+	var freighter := _ship_of(sim, "freighter")
+	sim.freight.assign(sim, freighter, 0, place)
+	sim.freight.set_escort(sim, freighter, frigate)
+	sim.advance(150.0, false)
+	sim.lose_ship(frigate, sim.stars[0], sim.now)
+	sim.advance(400.0, false)
+	_check(freighter.ordered_duty.escort < 0 and freighter.duty.escort < 0, "the convoy is dissolved")
+	var brought := sim.economy.total_delivered
+	sim.advance(1200.0, false)
+	_check(sim.economy.total_delivered > brought, "and supplies keep moving")

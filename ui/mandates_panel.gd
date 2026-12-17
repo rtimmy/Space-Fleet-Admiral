@@ -1,6 +1,6 @@
 class_name MandatesPanel
 extends PanelContainer
-## What the council wants and how much it trusts the commander. Always in view, over
+## What the council wants and how much it trusts the Admiral. Always in view, over
 ## a corner of the map.
 
 signal star_picked(star_id: int)

@@ -1,14 +1,17 @@
 class_name Government
 extends RefCounted
 ## The player's employer. A council of seven issues mandates, reviews each year and
-## gains or loses Confidence in the commander. It knows only what headquarters knows.
+## gains or loses Confidence in the Admiral, who is the player. It knows only what headquarters knows.
 
 const SEATS := 7
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
-## Below this the commander is on probation.
+## An Admiral in good standing can retire after this many years and name a successor.
+const YEARS_TO_RETIRE := 5
+const NOMINEE_CONFIDENCE := 60.0
+## Below this the Admiral is on probation.
 const PROBATION := 25.0
-## Once this many commanders have been removed, the office is abolished.
+## Once this many Admirals in a row have been removed, the office is abolished.
 const MAX_REMOVALS := 3
 const BRIEFING_GAIN := 8.0
 ## Confidence lost each time the council has to cover a shortfall.
@@ -33,15 +36,15 @@ var councillors: Array[Councillor] = []
 ## Mandates in force, and those settled since the last review.
 var mandates: Array[Mandate] = []
 var reviews: Array[Review] = []
-var commander: String
-var commander_since := 1
+var admiral: String
+var admiral_since := 1
 var removals := 0
 ## Why the game ended, or "" while it goes on.
 var ending := ""
 
 var _rng: SimRng
 var _names_used := {}
-# The next review goes easy on a new commander.
+# The next review goes easy on a new Admiral.
 var _grace := true
 var _failing_reviews := 0
 var _bailouts := 0
@@ -52,7 +55,7 @@ var _just_settled: Array[Mandate.Kind] = []
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 17 + 3)
-	commander = _new_name()
+	admiral = _new_name()
 	# Two seats for each faction and one more for whichever leads.
 	var leaders := _rng.index(3)
 	for i in SEATS:
@@ -84,13 +87,22 @@ func brief(sim: Simulation, member: Councillor) -> void:
 		return
 	_last_briefing_year = _year(sim)
 	member.feel(BRIEFING_GAIN)
-	sim.add_log(sim.now, "%s briefs Councillor %s in person." % [commander, member.name], "cmd")
+	sim.add_log(sim.now, "Admiral %s briefs Councillor %s in person." % [admiral, member.name], "cmd")
 
 
 ## The council had to cover the fleet's upkeep.
 func bailed_out(sim: Simulation) -> void:
 	_bailouts += 1
-	confidence = maxf(0.0, confidence - BAILOUT_COST)
+	_lose_confidence(sim, BAILOUT_COST)
+
+
+## A ship sent out without a captain never came back.
+func ship_lost(sim: Simulation) -> void:
+	_lose_confidence(sim, Roster.LOSS_COST)
+
+
+func _lose_confidence(sim: Simulation, amount: float) -> void:
+	confidence = maxf(0.0, confidence - amount)
 	if confidence <= 0.0 and ending == "":
 		sim.send_report(sim.now, _relieve(sim), "hos", true)
 
@@ -158,7 +170,7 @@ func _review(sim: Simulation, day: int) -> void:
 	review.grade = Review.grade_for(total / councillors.size())
 	if _grace and review.is_failing():
 		review.grade = Review.PASSING
-		review.verdict = "The council goes easy on a new commander's first review."
+		review.verdict = "The council goes easy on a new Admiral's first review."
 	_grace = false
 	_update_relationships(review)
 	_settle_confidence(sim, review)
@@ -183,6 +195,13 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	if raids:
 		var sent := raids + sim.economy.deliveries_since(day - Economy.YEAR)
 		review.add_note("Raiders took %d of %d shipments" % [raids, sent], -ceilf(15.0 * raids / sent))
+	var mishaps := sim.roster.captainless_mishaps(day - Economy.YEAR, day)
+	var lost := sim.roster.losses(day - Economy.YEAR, day)
+	if lost:
+		review.add_note("%d ship%s lost without a captain aboard" % [lost, "" if lost == 1 else "s"], -minf(20.0, lost * 10.0))
+	if mishaps:
+		review.add_note("%d mishap%s on ships sent out without a captain" % [mishaps, "" if mishaps == 1 else "s"],
+				-minf(15.0, mishaps * 5.0))
 	if _bailouts:
 		review.add_note("The council had to cover the fleet's upkeep", -6.0)
 	_bailouts = 0
@@ -216,31 +235,65 @@ func _settle_confidence(sim: Simulation, review: Review) -> void:
 	if confidence <= 0.0 or _failing_reviews >= 2:
 		review.verdict = _relieve(sim)
 	elif on_probation() and not was_on_probation:
-		review.verdict = "%s is on probation. Two failing reviews in a row will end this command." % commander
+		review.verdict = "Admiral %s is on probation. Two failing reviews in a row will end this command." % admiral
 	elif was_on_probation and not on_probation():
 		review.verdict = "Probation is over."
 
 
-# The commander is replaced. The council's opinions start afresh, and unfinished
+# The Admiral is replaced. The council's opinions start afresh, and unfinished
 # mandates get another year. Returns what to tell the player.
 func _relieve(sim: Simulation) -> String:
 	removals += 1
-	var text := "%s is relieved of command." % commander
+	var text := "Admiral %s is relieved of command." % admiral
 	if removals >= MAX_REMOVALS:
-		ending = ("The council has removed %d fleet commanders. It abolishes the office and hands the fleet "
+		ending = ("The council has removed %d Admirals in a row. It abolishes the office and hands the fleet "
 				+ "to someone else.") % MAX_REMOVALS
 		return text + " " + ending
-	commander = _new_name()
-	commander_since = _year(sim)
+	admiral = _new_name()
+	admiral_since = _year(sim)
 	confidence = SUCCESSOR_CONFIDENCE
 	_failing_reviews = 0
 	_grace = true
 	for member in councillors:
 		member.relationship = Councillor.NEUTRAL
+	sim.roster.change_admiral(true)
 	for mandate in mandates:
 		mandate.deadline_year += 1
-	return text + " %s takes over, and you carry on as the new commander with Confidence at %d." % [
-			commander, SUCCESSOR_CONFIDENCE]
+	return text + " Admiral %s takes over, and you carry on with Confidence at %d." % [
+			admiral, SUCCESSOR_CONFIDENCE]
+
+
+## Why the Admiral can't retire and name a successor now, or "" if they can.
+func retirement_bar(sim: Simulation) -> String:
+	if _year(sim) - admiral_since < YEARS_TO_RETIRE:
+		return "An Admiral can retire after %d years in office" % YEARS_TO_RETIRE
+	if confidence < STARTING_CONFIDENCE:
+		return "The council accepts your choice only with Confidence at %d or more" % STARTING_CONFIDENCE
+	return "" if not nominees(sim).is_empty() else "Nobody of Commander's rank or above is at Sol"
+
+
+## Officers who could succeed the Admiral: experienced enough, and at Sol.
+func nominees(sim: Simulation) -> Array[Officer]:
+	return sim.roster.serving().filter(func(o: Officer) -> bool:
+		return o.rank >= Officer.Rank.COMMANDER and (o.status == Officer.Status.IDLE
+				or o.status == Officer.Status.COMMAND and Roster.is_open(sim, sim.ships[o.ship])))
+
+
+## The Admiral retires with honor, and the player carries on as the officer they chose.
+func retire(sim: Simulation, successor: Officer) -> void:
+	if ending or retirement_bar(sim) != "" or not nominees(sim).has(successor):
+		return
+	sim.add_log(sim.now, "Admiral %s retires with honor. %s becomes Admiral." % [admiral, successor.titled_name()], "cmd")
+	sim.roster.leave_service(sim, successor)
+	admiral = successor.name
+	admiral_since = _year(sim)
+	confidence = NOMINEE_CONFIDENCE
+	removals = 0
+	_failing_reviews = 0
+	_grace = true
+	sim.roster.change_admiral(false)
+	for mandate in mandates:
+		mandate.deadline_year += 1
 
 
 # ---------- Choosing mandates ----------

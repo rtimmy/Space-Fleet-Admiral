@@ -27,7 +27,7 @@ var confidence_before: float
 var confidence_after: float
 ## New mandates for the year ahead.
 var issued: Array[Mandate] = []
-## What it means for the commander, or "".
+## What it means for the Admiral, or "".
 var verdict := ""
 
 

@@ -1,7 +1,7 @@
 extends Control
 ## The sector command screen: connects the controls, map and panels to the simulation.
 
-enum List { FLEET, COLONIES, SURVEYS }
+enum List { FLEET, COLONIES, SURVEYS, OFFICERS }
 
 ## Game days per real second.
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
@@ -31,6 +31,7 @@ var _speed_buttons: Array[Button] = []
 @onready var _home: HomePanel = %HomePanel
 @onready var _freight: FreightCard = %FreightCard
 @onready var _surveys: SurveyList = %Surveys
+@onready var _officers: OfficerList = %Officers
 @onready var _mandates: MandatesPanel = %MandatesPanel
 @onready var _council: CouncilScreen = %CouncilScreen
 @onready var _log: RichTextLabel = %Log
@@ -71,6 +72,14 @@ func _ready() -> void:
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
+	%OfficersTab.pressed.connect(show_list.bind(List.OFFICERS))
+	_officers.auto_assign_requested.connect(auto_assign)
+	_officers.recruited.connect(recruit)
+	_officers.training_picked.connect(train)
+	_officers.promoted.connect(promote)
+	_officers.removed.connect(remove_officer)
+	_officers.changed.connect(refresh)
+	_council.successor_picked.connect(retire)
 	_surveys.star_picked.connect(open_star)
 	_surveys.sort_changed.connect(refresh)
 	new_sector()
@@ -109,6 +118,7 @@ func new_sector() -> void:
 	_cards.clear()
 	_colony_cards.clear()
 	_surveys.clear()
+	_officers.clear()
 	show_list(List.FLEET)
 	_selected_ship = 0
 	_selected_star = -1
@@ -191,6 +201,49 @@ func set_escort(frigate: Ship, freighter: Ship) -> void:
 	refresh()
 
 
+func assign_captain(officer: Officer, ship: Ship) -> void:
+	if officer:
+		sim.roster.assign(sim, officer, ship)
+	elif ship.captain >= 0:
+		sim.roster.relieve(sim, sim.roster.captain_of(ship))
+	refresh()
+
+
+func auto_assign() -> void:
+	sim.roster.auto_assign(sim)
+	refresh()
+
+
+func recruit(candidate: Officer) -> void:
+	sim.roster.recruit(sim, candidate)
+	refresh()
+
+
+func train(officer: Officer, skill: Officer.Skill) -> void:
+	sim.roster.train(sim, officer, skill)
+	refresh()
+
+
+func promote(officer: Officer) -> void:
+	sim.roster.promote(sim, officer)
+	refresh()
+
+
+func remove_officer(officer: Officer) -> void:
+	if officer.status == Officer.Status.COMMAND:
+		sim.roster.relieve(sim, officer)
+	else:
+		sim.roster.discharge(sim, officer)
+	refresh()
+
+
+## The Admiral retires and the player carries on as the officer they chose.
+func retire(successor: Officer) -> void:
+	sim.government.retire(sim, successor)
+	_council.show_council(sim)
+	refresh()
+
+
 func toggle_exploring(ship: Ship) -> void:
 	sim.set_exploring(ship, not ship.ordered_exploring)
 	refresh()
@@ -206,11 +259,13 @@ func toggle_service(ship: Ship) -> void:
 	refresh()
 
 
-## Switches the left-hand list between the fleet, the colonies and surveyed systems.
+## Switches the left-hand list between the fleet, colonies, surveyed systems and officers.
 func show_list(list: List) -> void:
 	%FleetTab.set_pressed_no_signal(list == List.FLEET)
 	%ColoniesTab.set_pressed_no_signal(list == List.COLONIES)
 	%SurveysTab.set_pressed_no_signal(list == List.SURVEYS)
+	%OfficersTab.set_pressed_no_signal(list == List.OFFICERS)
+	_officers.visible = list == List.OFFICERS
 	%Ships.visible = list == List.FLEET
 	_freight.visible = list == List.FLEET
 	%Colonies.visible = list == List.COLONIES
@@ -249,6 +304,7 @@ func _show_lists() -> void:
 		card.service_toggled.connect(toggle_service.bind(ship))
 		card.escort_picked.connect(set_escort.bind(ship))
 		card.explore_toggled.connect(toggle_exploring.bind(ship))
+		card.captain_picked.connect(assign_captain.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():
@@ -274,6 +330,9 @@ func _show_lists() -> void:
 	%ColoniesTab.text = "Colonies (%d)" % known
 	%SurveysTab.text = "Surveyed (%d)" % SurveyList.surveyed(sim).size()
 	_surveys.show_surveys(sim, _selected_star)
+	var waiting := sim.roster.idle().size()
+	%OfficersTab.text = "Officers (%d)" % sim.roster.serving().size() if waiting == 0 else "Officers · %d idle" % waiting
+	_officers.show_officers(sim)
 
 
 func _update_clock() -> void:

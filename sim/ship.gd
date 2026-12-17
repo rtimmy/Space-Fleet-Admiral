@@ -31,6 +31,15 @@ var cargo_from := ""
 ## A freighter carries supplies on the way out.
 var has_supplies := true
 
+## The officer in command, or -1 when the first officer has to do it.
+var captain := -1
+## When it last left Sol without a captain, or -1.
+var alone_since := -1.0
+## After a mishap the ship takes no orders until it is back at Sol.
+var damaged := false
+## True once headquarters has heard about that.
+var damage_known := false
+
 ## False once a colony ship has become an outpost.
 var alive := true
 ## True once headquarters has heard about that.

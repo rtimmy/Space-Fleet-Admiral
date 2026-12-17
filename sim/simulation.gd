@@ -20,7 +20,7 @@ const STARTING_SHIPS: Array[Array] = [
 	["Kestrel", "survey"], ["Wren", "survey"], ["Resolute", "frigate"], ["Providence", "colony"],
 ]
 
-enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED }
+enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST }
 
 
 ## A line in the message log.
@@ -47,6 +47,11 @@ class Report:
 	## Where a ship that was told to explore says it will be next, or -1.
 	var next_star := -1
 	var stopped_exploring := false
+	## How the mission of the ship went, if that is news.
+	var mishap := false
+	var success := false
+	## The ship is on its way home for repairs.
+	var turned_back := false
 
 
 ## Latest position headquarters has heard for a ship.
@@ -79,6 +84,8 @@ var raiders: Array[Raider] = []
 var economy: Economy
 ## Supply routes and convoys. Null when there is no economy.
 var freight: Freight
+## The ships' captains. Null when there is no economy.
+var roster: Roster
 ## The council the player answers to. Null when there is no economy.
 var government: Government
 ## Newest first.
@@ -111,6 +118,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		ships.append(Ship.new(ships.size(), "Juno", "freighter"))
 		economy = Economy.new(self)
 		freight = Freight.new()
+		roster = Roster.new(self)
 		government = Government.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
@@ -145,6 +153,7 @@ func tick() -> bool:
 		_detect_raiders(day)
 		if economy:
 			economy.run_day(self, day)
+			roster.run_day(self, day)
 			government.run_day(self, day)
 		_last_detection_day = day
 	now = target
@@ -155,7 +164,7 @@ func tick() -> bool:
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
 ## told which body to settle. Freighters are given routes instead: see Freight.
 func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
-	if ship.laid_up or (economy and ship.role == "freighter"):
+	if ship.laid_up or ship.damage_known or (economy and ship.role == "freighter"):
 		return
 	if freight:
 		freight.release_convoy(self, ship)
@@ -182,7 +191,7 @@ func send_duty(ship: Ship, duty: Duty, what: String) -> void:
 ## Tells a survey ship to choose its own targets from now on, or to hold once it has
 ## surveyed the next one.
 func set_exploring(ship: Ship, on: bool) -> void:
-	if ship.role != "survey" or ship.laid_up or ship.ordered_exploring == on:
+	if ship.role != "survey" or ship.laid_up or ship.damage_known or ship.ordered_exploring == on:
 		return
 	var order := CourierOrder.new(now, _delivery_time(ship), -1)
 	order.is_explore = true
@@ -198,6 +207,8 @@ func _delivery_time(ship: Ship) -> float:
 
 func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	ship.orders.append(order)
+	if roster:
+		roster.order_given(self, ship)
 	add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
 
 
@@ -415,6 +426,14 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		# A newer order overtook this one.
 		order.acknowledged = true
 		return
+	if ship.damaged:
+		ship.exploring = order.is_explore and order.explore
+		var refusal := send_report(order.delivered + report_delay(ship.track.state_at(order.delivered)),
+				"%s is damaged and can't follow its new orders. It is still on its way to Sol." % ship.name, "hos", false)
+		refusal.effect = Effect.ORDER_ACKNOWLEDGED
+		refusal.order = order
+		_turn_back(refusal, ship)
+		return
 	var what := "new orders"
 	var heading := ""
 	if order.is_explore:
@@ -479,6 +498,39 @@ func _add_plan(report: Report, ship: Ship) -> void:
 	report.stopped_exploring = not ship.exploring
 
 
+func _turn_back(report: Report, ship: Ship) -> void:
+	_add_plan(report, ship)
+	report.turned_back = true
+
+
+## A ship is destroyed. Headquarters learns of it when a distress buoy's message arrives.
+func lose_ship(ship: Ship, star: StarSystem, t: float) -> void:
+	ship.alive = false
+	ship.arrival_pending = false
+	var aboard := " and all its settlers" if ship.role == "colony" else ""
+	var report := send_report(t + report_delay(ship.track.state_at(t)),
+			"LOST: %s%s were lost at %s on Day %d, under the first officer. Only a distress buoy got home."
+			% [ship.name, aboard, star.full_name(), roundi(t)], "hos", true)
+	if aboard == "":
+		report.text = report.text.replace(" were lost", " was lost with all hands")
+	report.effect = Effect.SHIP_LOST
+	report.ship = ship
+
+
+# The survey fails and the ship has to go home for repairs.
+func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
+	var day := roundi(ship.arrival_time)
+	ship.damaged = true
+	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at Sol.
+	ship.exploring = ship.exploring and ship.captain >= 0
+	replan(ship, ship.arrival_time, 0)
+	var report := send_report(heard, ("MISHAP: %s was damaged at %s on Day %d%s. The survey failed and the ship is "
+			+ "limping home to Sol for repairs.") % [ship.name, star.full_name(), day,
+			"" if ship.captain >= 0 else " under its first officer"], "hos", true)
+	report.mishap = true
+	_turn_back(report, ship)
+
+
 ## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first.
 func replan(ship: Ship, t: float, dest: int) -> void:
 	var legs := ship.track.legs
@@ -518,6 +570,17 @@ func _arrive(ship: Ship) -> void:
 	var star := stars[ship.arrival_star]
 	var day := roundi(ship.arrival_time)
 	var heard := ship.arrival_time + courier_delay(star.id, 0.0)
+	if roster and star.id == 0:
+		if ship.damaged:
+			ship.damaged = false
+			ship.damage_known = false
+			roster.back_at_sol(self, ship, ship.arrival_time)
+			var report := send_report(heard, "%s has been repaired at Sol." % ship.name, "rep", not ship.exploring)
+			if ship.exploring:
+				report.text += _explore_next(ship, ship.arrival_time)
+			_add_plan(report, ship)
+			return
+		roster.back_at_sol(self, ship, ship.arrival_time)
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
 		return
@@ -529,6 +592,12 @@ func _arrive(ship: Ship) -> void:
 		return
 	if economy and ship.role == "survey" and star.id == 0:
 		send_report(heard, "%s is back at Sol (dated Day %d)." % [ship.name, day], "rep", true)
+		return
+	if roster and ship.role == "survey" and not star.surveyed and roster.has_mishap(ship, ship.arrival_time):
+		if roster.is_fatal(ship):
+			lose_ship(ship, star, ship.arrival_time)
+		else:
+			_limp_home(ship, star, heard)
 		return
 	match ship.role:
 		"survey":
@@ -575,11 +644,21 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 		send_report(heard, ("%s reports no livable world at %s (dated Day %d). To found a mining outpost, "
 				+ "pick a planet or belt in the system view.") % [ship.name, star.full_name(), day], "rep", true)
 	else:
+		var hard_landing := roster.has_mishap(ship, ship.arrival_time)
+		if hard_landing and roster.is_fatal(ship):
+			lose_ship(ship, star, ship.arrival_time)
+			return
 		star.outpost = true
 		ship.alive = false
-		economy.found_colony(self, star, body, ship.arrival_time)
+		var colony := economy.found_colony(self, star, body, ship.arrival_time, 0.5 if hard_landing else 1.0)
 		var report := send_report(heard, "%s founded an outpost at %s on Day %d. It has supplies until about Day %d."
-				% [ship.name, body.name, day, roundi(ship.arrival_time + economy.full_supplies())], "rep", true)
+				% [ship.name, body.name, day, roundi(ship.arrival_time + colony.supplies)], "rep", true)
+		if hard_landing:
+			report.text = "MISHAP: %s came down hard at %s on Day %d%s. Half the settlers and supplies were lost." % [
+					ship.name, body.name, day, "" if ship.captain >= 0 else " under its first officer"]
+			report.type = "hos"
+		report.mishap = hard_landing
+		report.success = not hard_landing
 		report.effect = Effect.OUTPOST_KNOWN
 		report.star = star.id
 		report.ship = ship
@@ -651,15 +730,28 @@ func _deliver_reports() -> bool:
 			Effect.OUTPOST_KNOWN:
 				stars[report.star].outpost_known = true
 				report.ship.gone = true
+				if roster:
+					if report.mishap:
+						roster.heard_of_mishap(report.ship, report.arrives)
+					roster.ship_used_up(report.ship, report.arrives)
 			Effect.ORDER_ACKNOWLEDGED:
 				report.order.acknowledged = true
+			Effect.SHIP_LOST:
+				report.ship.gone = true
+				roster.heard_of_loss(self, report.ship, report.arrives)
 			Effect.RAIDER_SIGHTED:
 				if not report.raider.is_known() or report.raider.known_day < report.day:
 					report.raider.known_star = report.star
 					report.raider.known_day = report.day
+		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
+			roster.heard_of_mishap(report.ship, report.arrives)
+		elif report.effect != Effect.OUTPOST_KNOWN and report.success:
+			roster.heard_of_success(report.ship)
+		if report.turned_back and report.ship.damaged:
+			report.ship.damage_known = true
 		# News from before the latest order says nothing about how the ship is following it.
-		if (report.next_star >= 0 and report.ship.orders.back().is_explore
-				and report.ship.orders.back().acknowledged):
+		if (report.next_star >= 0 and report.ship.orders.back().acknowledged
+				and (report.turned_back or report.ship.orders.back().is_explore)):
 			report.ship.ordered_star = report.next_star
 			if report.stopped_exploring:
 				report.ship.ordered_exploring = false

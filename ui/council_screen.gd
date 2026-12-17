@@ -4,6 +4,8 @@ extends ColorRect
 ## at the start of a campaign and after every review.
 
 signal brief_requested(member: Councillor)
+## The Admiral retires in favor of this officer.
+signal successor_picked(officer: Officer)
 signal closed
 
 const GRADE_COLORS: Array[Color] = [
@@ -86,10 +88,12 @@ func show_council(sim: Simulation) -> void:
 	if review:
 		_show_review(sim, review)
 	else:
-		_report.add_child(_label(("Commander %s, the council answers for a growing home world and you answer to the "
+		_report.add_child(_label(("Admiral %s, the council answers for a growing home world and you answer to the "
 				+ "council. It sets your mandates, reviews you at the end of each year and votes on your grade.")
-				% government.commander, "Value"))
+				% government.admiral, "Value"))
 	_show_confidence(government)
+	if government.ending == "":
+		_show_retirement(sim)
 	if government.ending == "":
 		_report.add_child(_heading("YOUR MANDATES"))
 		for mandate in government.mandates:
@@ -146,11 +150,27 @@ func _show_confidence(government: Government) -> void:
 	bar.value = government.confidence
 	bar.modulate = MandatesPanel.confidence_color(government.confidence)
 	_report.add_child(bar)
-	var service := "%s, in command since Year %d." % [government.commander, government.commander_since]
+	var service := "Admiral %s, in office since Year %d." % [government.admiral, government.admiral_since]
 	if government.removals and government.ending == "":
 		service += " The council has removed %d before. After %d removals it abolishes the office." % [
 				government.removals, Government.MAX_REMOVALS]
 	_report.add_child(_label(service, "Note"))
+
+
+func _show_retirement(sim: Simulation) -> void:
+	var button := MenuButton.new()
+	button.name = "Retire"
+	button.flat = false
+	button.text = "Retire and name a successor…"
+	var bar := sim.government.retirement_bar(sim)
+	button.disabled = bar != ""
+	button.tooltip_text = bar if bar else ("You carry on as the officer you choose, with Confidence at %d. "
+			+ "The other officers start out one band cooler.") % Government.NOMINEE_CONFIDENCE
+	var nominees := sim.government.nominees(sim)
+	for officer in nominees:
+		button.get_popup().add_item("%s · %s" % [officer.titled_name(), Councillor.BAND_NAMES[officer.band()]])
+	button.get_popup().index_pressed.connect(func(index: int) -> void: successor_picked.emit(nominees[index]))
+	_report.add_child(button)
 
 
 func _member_row(sim: Simulation, member: Councillor) -> Control:

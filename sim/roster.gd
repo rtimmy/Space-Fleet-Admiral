@@ -1,0 +1,493 @@
+class_name Roster
+extends RefCounted
+## The officers who command the ships, and those waiting at Sol for a ship. A captain
+## can only join or leave a ship that is docked at Sol. Freighters have civilian crews
+## and need no captain.
+
+## Chance of a mishap on a mission, by how well the captain suits the ship.
+const RISKS: Array[float] = [0.2, 0.08, 0.03, 0.01]
+## The same when the first officer has to command.
+const FIRST_OFFICER_RISK := 0.35
+## What goes wrong, by kind of ship, when the ship survives.
+const MISHAPS := {
+	"survey": "the survey fails and the ship limps home",
+	"frigate": "raiders get past it",
+	"colony": "a hard landing costs half the settlers and supplies",
+}
+
+const RECRUITS_PER_YEAR := 2
+const COURSE_DAYS := 365
+## Years in command needed for each rank.
+const RANK_YEARS: Array[int] = [0, 1, 3, 6]
+## A first officer who brings a ship through this many days alone earns it.
+const PROVING_DAYS := 365.0
+## Confidence lost with a ship that had no captain.
+const LOSS_COST := 5.0
+const YEARS_PER_SKILL := 3
+
+const LAST_NAMES: Array[String] = [
+	"Abara", "Bakker", "Cardoso", "Delacroix", "Eriksen", "Farouk", "Galvez", "Hoshino", "Ivanova", "Jansen",
+	"Kapoor", "Laurent", "Maddox", "Nakamura", "Oyelaran", "Pacheco", "Quintero", "Rahman", "Salgado", "Thorne",
+	"Underwood", "Vasquez", "Winther", "Xu", "Yilmaz", "Zielinski", "Ashworth", "Bergström", "Chaudhry", "Dragan",
+	"Espinoza", "Fitzgerald", "Grigoryan", "Hollis", "Ito", "Juarez", "Kuznetsov", "Lindgren", "Mwangi", "Nyström",
+]
+
+## Multiplies every chance of a mishap.
+var danger := 1.0
+## Share of mishaps under a first officer that cost the whole ship. A captain always saves it.
+var loss_share := 0.4
+## Everyone who has ever joined. An officer's id is their place in this list.
+var officers: Array[Officer] = []
+## This year's applicants.
+var candidates: Array[Officer] = []
+var recruits_left := RECRUITS_PER_YEAR
+
+var _rng: SimRng
+var _names_used := {}
+# When headquarters heard of each mishap on a ship without a captain.
+var _captainless_mishaps: Array[float] = []
+var _losses: Array[float] = []
+
+
+func _init(sim: Simulation) -> void:
+	_rng = SimRng.new(sim.seed_value * 19 + 11)
+	for ship in sim.ships:
+		if needs_captain(ship):
+			var officer := _new_officer(Officer.ROLE_SKILLS[ship.role][0])
+			_enlist(officer)
+			_take_command(officer, ship, 0.0)
+	_find_candidates()
+
+
+# ---------- Questions ----------
+
+static func needs_captain(ship: Ship) -> bool:
+	return ship.role != "freighter" and not ship.gone and not ship.laid_up
+
+
+func captain_of(ship: Ship) -> Officer:
+	return officers[ship.captain] if ship.captain >= 0 else null
+
+
+## Officers still in the service.
+func serving() -> Array[Officer]:
+	return officers.filter(func(o: Officer) -> bool: return o.status != Officer.Status.GONE)
+
+
+func idle() -> Array[Officer]:
+	return officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.IDLE)
+
+
+## The most officers the service will pay for: one for each ship and a small bench.
+func capacity(sim: Simulation) -> int:
+	var ships := _ships(sim)
+	return ships + maxi(2, ceili(ships / 3.0))
+
+
+func _ships(sim: Simulation) -> int:
+	return sim.ships.filter(needs_captain).size()
+
+
+## Chance of a mishap on the ship's next mission. With as_known, as far as the player can tell.
+func risk(ship: Ship, as_known: bool) -> float:
+	var captain := captain_of(ship)
+	return danger * (RISKS[captain.fit(ship.role, as_known)] if captain else FIRST_OFFICER_RISK)
+
+
+static func is_at_sol(sim: Simulation, ship: Ship) -> bool:
+	var state := ship.track.state_at(sim.now)
+	return ship.alive and state.kind == Leg.Kind.STAY and state.star == 0 and state.f == 0.0
+
+
+## A captain can be changed only while a ship is docked at Sol without orders.
+static func is_open(sim: Simulation, ship: Ship) -> bool:
+	return needs_captain(ship) and sim.economy.can_lay_up(sim, ship)
+
+
+func can_assign(sim: Simulation, officer: Officer, ship: Ship) -> bool:
+	if not is_open(sim, ship) or officer.ship == ship.id:
+		return false
+	return (officer.status == Officer.Status.IDLE
+			or officer.status == Officer.Status.COMMAND and is_open(sim, sim.ships[officer.ship]))
+
+
+func can_recruit(sim: Simulation) -> bool:
+	return recruits_left > 0 and not candidates.is_empty() and serving().size() < capacity(sim)
+
+
+## Places left at a rank.
+func rank_slots(sim: Simulation, rank: Officer.Rank) -> int:
+	var ships := _ships(sim)
+	var places: int = [ships + 99, ceili(ships / 2.0), ceili(ships / 4.0), floori(ships / 8.0)][rank]
+	return places - serving().filter(func(o: Officer) -> bool: return o.rank == rank).size()
+
+
+## Why an officer can't be promoted now, or "" if they can.
+func promotion_bar(sim: Simulation, officer: Officer) -> String:
+	if officer.rank == Officer.Rank.COMMODORE:
+		return "Already at the highest rank"
+	var next := (officer.rank + 1) as Officer.Rank
+	if officer.years_in_command < RANK_YEARS[next]:
+		return "Needs %d year%s in command" % [RANK_YEARS[next], "" if RANK_YEARS[next] == 1 else "s"]
+	if rank_slots(sim, next) <= 0:
+		return "No %s's post is free in a fleet this size" % Officer.RANK_NAMES[next].to_lower()
+	return ""
+
+
+## Officers at Sol who would resent seeing a ship leave without a captain.
+func who_would_resent(ship: Ship) -> Array[Officer]:
+	return idle().filter(func(o: Officer) -> bool: return o.fit(ship.role, true) >= Officer.Fit.FAIR)
+
+
+## The officer at Sol, waiting or in training, who suits a ship best. Null if there is none.
+func best_for(ship: Ship, status: Officer.Status) -> Officer:
+	var best: Officer
+	for officer in officers:
+		if officer.status == status and (best == null
+				or officer.fit(ship.role, true) > best.fit(ship.role, true)):
+			best = officer
+	return best
+
+
+## Mishaps on ships without a captain that headquarters heard of between two days.
+func captainless_mishaps(after: float, until: float) -> int:
+	return _captainless_mishaps.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+## The same for ships lost.
+func losses(after: float, until: float) -> int:
+	return _losses.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+# ---------- The player's decisions ----------
+
+func recruit(sim: Simulation, candidate: Officer) -> void:
+	if not can_recruit(sim) or not candidates.has(candidate):
+		return
+	candidates.erase(candidate)
+	recruits_left -= 1
+	candidate.idle_since = sim.now
+	_enlist(candidate)
+	sim.add_log(sim.now, "%s joins the fleet and awaits a command at Sol." % candidate.titled_name(), "cmd")
+
+
+func assign(sim: Simulation, officer: Officer, ship: Ship) -> void:
+	if not can_assign(sim, officer, ship):
+		return
+	var waited := sim.now - officer.idle_since if officer.status == Officer.Status.IDLE else 0.0
+	if officer.status == Officer.Status.COMMAND:
+		if sim.now - officer.took_command > Economy.YEAR:
+			officer.feel(-4.0)
+		sim.ships[officer.ship].captain = -1
+	var before := captain_of(ship)
+	if before:
+		_put_ashore(before, ship, sim.now)
+		before.feel(-8.0)
+	for other in idle():
+		# Those who have waited longer feel passed over.
+		if (other != officer and other != before and sim.now - other.idle_since > waited + 90.0
+				and other.fit(ship.role, true) >= Officer.Fit.FAIR):
+			other.feel(-5.0)
+	_take_command(officer, ship, sim.now)
+	sim.add_log(sim.now, "%s takes command of %s." % [officer.titled_name(), ship.name], "cmd")
+
+
+## Gives every ship waiting at Sol without a captain the best officer available.
+func auto_assign(sim: Simulation) -> void:
+	while true:
+		var best_officer: Officer
+		var best_ship: Ship
+		for ship in sim.ships:
+			if ship.captain >= 0 or not is_open(sim, ship):
+				continue
+			for officer in idle():
+				if best_officer == null or officer.fit(ship.role, true) > best_officer.fit(best_ship.role, true):
+					best_officer = officer
+					best_ship = ship
+		if best_officer == null:
+			return
+		assign(sim, best_officer, best_ship)
+
+
+func relieve(sim: Simulation, officer: Officer) -> void:
+	if officer.status != Officer.Status.COMMAND or not is_open(sim, sim.ships[officer.ship]):
+		return
+	var ship := sim.ships[officer.ship]
+	_put_ashore(officer, ship, sim.now)
+	officer.feel(-12.0)
+	_everyone_notices(officer)
+	sim.add_log(sim.now, "%s is relieved of command of %s." % [officer.titled_name(), ship.name], "cmd")
+
+
+## Lets an idle officer go, which frees their place.
+func discharge(sim: Simulation, officer: Officer) -> void:
+	if officer.status != Officer.Status.IDLE:
+		return
+	officer.status = Officer.Status.GONE
+	_everyone_notices(officer)
+	sim.add_log(sim.now, "%s is discharged from the fleet." % officer.titled_name(), "cmd")
+
+
+func train(sim: Simulation, officer: Officer, skill: Officer.Skill) -> void:
+	if not officer.can_train() or officer.skills[skill] >= Officer.MAX_SKILL:
+		return
+	officer.status = Officer.Status.TRAINING
+	officer.studying = skill
+	officer.courses += 1
+	officer.restless = false
+	officer.back_from_course = ceili(sim.now) + COURSE_DAYS
+	sim.add_log(sim.now, "%s starts a course in %s at Sol. It ends on Day %d." % [
+			officer.titled_name(), Officer.SKILL_NAMES[skill].to_lower(), officer.back_from_course], "cmd")
+
+
+func promote(sim: Simulation, officer: Officer) -> void:
+	if promotion_bar(sim, officer) != "":
+		return
+	for other in serving():
+		if (other != officer and other.rank == officer.rank
+				and other.years_in_command > officer.years_in_command):
+			other.feel(-5.0)
+	officer.rank = (officer.rank + 1) as Officer.Rank
+	officer.feel(15.0)
+	sim.add_log(sim.now, "%s is promoted to %s." % [
+			officer.name, Officer.RANK_NAMES[officer.rank]], "cmd")
+
+
+# ---------- What ships report ----------
+
+## A ship has been given orders. Leaving Sol without a captain offends those who could have led it.
+func order_given(sim: Simulation, ship: Ship) -> void:
+	if not needs_captain(ship) or ship.captain >= 0 or ship.alone_since >= 0.0 or not is_at_sol(sim, ship):
+		return
+	ship.alone_since = sim.now
+	var offended := who_would_resent(ship)
+	for officer in offended:
+		officer.feel(-8.0)
+	var text := "%s leaves Sol under its first officer." % ship.name
+	if not offended.is_empty():
+		text += " %d idle officer%s at Sol could have led it, and took note." % [
+				offended.size(), "" if offended.size() == 1 else "s"]
+	sim.add_log(sim.now, text, "cmd")
+
+
+## Decides whether a ship's mission goes wrong.
+func has_mishap(ship: Ship, t: float) -> bool:
+	if _rng.next() >= risk(ship, false):
+		return false
+	if ship.captain < 0:
+		# The first officer has to start proving themselves again.
+		ship.alone_since = t
+	return true
+
+
+## Decides whether a mishap destroys the ship.
+func is_fatal(ship: Ship) -> bool:
+	return ship.captain < 0 and _rng.next() < loss_share
+
+
+## News that a ship without a captain was lost. The council and the whole fleet hear of it.
+func heard_of_loss(sim: Simulation, ship: Ship, day: float) -> void:
+	_losses.append(day)
+	for officer in serving():
+		officer.feel(-3.0)
+	sim.freight.release_convoy(sim, ship)
+	sim.government.ship_lost(sim)
+
+
+func heard_of_mishap(ship: Ship, day: float) -> void:
+	var captain := captain_of(ship)
+	if captain:
+		captain.feel(-5.0)
+	else:
+		_captainless_mishaps.append(day)
+
+
+func heard_of_success(ship: Ship) -> void:
+	var captain := captain_of(ship)
+	if captain:
+		captain.feel(2.0)
+
+
+## A colony ship has been taken apart. Its captain came home with the courier.
+func ship_used_up(ship: Ship, day: float) -> void:
+	var captain := captain_of(ship)
+	if captain:
+		_put_ashore(captain, ship, day)
+
+
+func laid_up(ship: Ship, day: float) -> void:
+	var captain := captain_of(ship)
+	if captain:
+		_put_ashore(captain, ship, day)
+		captain.feel(-5.0)
+
+
+func back_at_sol(sim: Simulation, ship: Ship, t: float) -> void:
+	_prove_first_officer(sim, ship, t)
+	ship.alone_since = -1.0
+
+
+# A first officer who has managed alone for long enough becomes the captain.
+func _prove_first_officer(sim: Simulation, ship: Ship, t: float) -> void:
+	if not needs_captain(ship) or ship.captain >= 0 or ship.alone_since < 0.0 or t - ship.alone_since < PROVING_DAYS:
+		return
+	var officer := _new_officer(Officer.ROLE_SKILLS[ship.role][0])
+	# Able enough, but not the best there is.
+	officer.skills[Officer.ROLE_SKILLS[ship.role][0]] = 2 + _rng.index(2)
+	officer.feel(10.0)
+	_enlist(officer)
+	_take_command(officer, ship, t)
+	sim.send_report(t, "%s's first officer has earned the ship. %s takes command."
+			% [ship.name, officer.titled_name()], "rep", true)
+
+
+## An officer at Sol leaves the fleet for another post.
+func leave_service(sim: Simulation, officer: Officer) -> void:
+	if officer.status == Officer.Status.COMMAND:
+		_put_ashore(officer, sim.ships[officer.ship], sim.now)
+	officer.status = Officer.Status.GONE
+
+
+## A new Admiral knows nobody, or is known to them less well.
+func change_admiral(removed: bool) -> void:
+	for officer in serving():
+		if removed:
+			officer.relationship = Officer.NEUTRAL
+		else:
+			officer.feel(-20.0)
+
+
+# ---------- Each day ----------
+
+func run_day(sim: Simulation, day: int) -> void:
+	for officer in officers:
+		if officer.status == Officer.Status.TRAINING and officer.back_from_course <= day:
+			officer.status = Officer.Status.IDLE
+			officer.idle_since = day
+			officer.skills[officer.studying] += 1
+			officer.feel(3.0)
+			sim.send_report(day, "%s has finished a course in %s and awaits a command." % [
+					officer.titled_name(), Officer.SKILL_NAMES[officer.studying].to_lower()], "rep", true)
+	if day % 10 == 0:
+		for officer in idle():
+			_wait(sim, officer, day)
+		_retire_the_old(sim, day)
+	if day % Economy.YEAR == 0:
+		_end_year(sim, day)
+
+
+# Waiting too long sours an officer, and in the end they resign.
+func _wait(sim: Simulation, officer: Officer, day: int) -> void:
+	var overdue := day - officer.idle_since - officer.patience()
+	if overdue < 0.0:
+		return
+	if not officer.restless:
+		officer.restless = true
+		sim.send_report(day, "%s is growing restless without a command." % officer.titled_name(), "hos", true)
+		return
+	# Once every 60 days.
+	if floori(overdue / 60.0) == floori((overdue - 10.0) / 60.0):
+		return
+	var was := officer.band()
+	officer.feel(-10.0)
+	if officer.band() == 0:
+		officer.status = Officer.Status.GONE
+		sim.send_report(day, "%s has resigned, tired of waiting for a ship." % officer.titled_name(), "hos", true)
+	elif officer.band() == 1 and was > 1:
+		sim.send_report(day, "%s is thinking of resigning. A command or a course would keep them."
+				% officer.titled_name(), "hos", true)
+
+
+func _retire_the_old(sim: Simulation, day: int) -> void:
+	for officer in serving():
+		if officer.age < Officer.RETIREMENT_AGE or officer.status == Officer.Status.TRAINING:
+			continue
+		if officer.status == Officer.Status.COMMAND:
+			if not is_open(sim, sim.ships[officer.ship]):
+				continue
+			_put_ashore(officer, sim.ships[officer.ship], day)
+		officer.status = Officer.Status.GONE
+		sim.send_report(day, "%s retires after a full career." % officer.titled_name(), "rep", true)
+
+
+func _end_year(sim: Simulation, day: int) -> void:
+	var news: Array[String] = []
+	for officer in serving():
+		officer.age += 1
+		if officer.status != Officer.Status.COMMAND:
+			continue
+		officer.years_in_command += 1
+		officer.traits_known = officer.traits.size()
+		var role := sim.ships[officer.ship].role
+		officer.feel([-4.0, 3.0, 6.0, 6.0][officer.fit(role, false)])
+		if officer.years_in_command % YEARS_PER_SKILL == 0:
+			for skill: Officer.Skill in Officer.ROLE_SKILLS[role]:
+				if officer.skills[skill] < Officer.MAX_SKILL:
+					officer.skills[skill] += 1
+					news.append("%s has improved in %s" % [officer.name, Officer.SKILL_NAMES[skill].to_lower()])
+					break
+	for ship in sim.ships:
+		_prove_first_officer(sim, ship, day)
+	_find_candidates()
+	recruits_left = RECRUITS_PER_YEAR
+	news.push_front("%d candidates are applying" % candidates.size())
+	sim.send_report(day, "Personnel: %s." % "; ".join(news), "rep", false)
+
+
+# ---------- People ----------
+
+func _enlist(officer: Officer) -> void:
+	officer.id = officers.size()
+	officers.append(officer)
+
+
+func _take_command(officer: Officer, ship: Ship, t: float) -> void:
+	officer.status = Officer.Status.COMMAND
+	officer.ship = ship.id
+	officer.took_command = t
+	officer.restless = false
+	ship.captain = officer.id
+	ship.alone_since = -1.0
+
+
+func _put_ashore(officer: Officer, ship: Ship, t: float) -> void:
+	ship.captain = -1
+	officer.status = Officer.Status.IDLE
+	officer.ship = -1
+	officer.idle_since = t
+
+
+func _everyone_notices(except: Officer) -> void:
+	for other in serving():
+		if other != except:
+			other.feel(-2.0)
+
+
+func _find_candidates() -> void:
+	candidates.clear()
+	for i in 3 + _rng.index(3):
+		# Suited to ships more often than not, but some are diplomats by training.
+		candidates.append(_new_officer(_rng.index(Officer.SKILL_NAMES.size()) as Officer.Skill))
+
+
+func _new_officer(specialty: Officer.Skill) -> Officer:
+	var officer := Officer.new()
+	officer.name = _new_name()
+	for i in officer.skills.size():
+		officer.skills[i] = 1 + _rng.index(3)
+	officer.skills[specialty] = 3 + _rng.index(2)
+	var options: Array = Officer.Trait.values()
+	for i in 1 + _rng.index(3):
+		officer.traits.append(options.pop_at(_rng.index(options.size())))
+	officer.age = 31 + _rng.index(17)
+	return officer
+
+
+func _new_name() -> String:
+	while true:
+		var full := "%s %s" % [Government.FIRST_NAMES[_rng.index(Government.FIRST_NAMES.size())],
+				LAST_NAMES[_rng.index(LAST_NAMES.size())]]
+		if not _names_used.has(full):
+			_names_used[full] = true
+			return full
+	return ""

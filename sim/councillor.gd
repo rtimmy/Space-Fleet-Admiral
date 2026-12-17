@@ -14,7 +14,7 @@ const TRAIT_NAMES: Array[String] = ["Pragmatist", "Hardliner", "Idealist", "Corr
 const TRAIT_EFFECTS: Array[String] = [
 	"Judges results; liking you matters little.", "Marks you down for every failed mandate.",
 	"Cares most about what their own faction asked for.", "Will do a lot for whoever delivers their project.",
-	"Backs commanders who are winning and drops those who aren't.",
+	"Backs Admirals who are winning and drops those who aren't.",
 ]
 const BAND_NAMES: Array[String] = ["Hostile", "Wary", "Professional", "Loyal", "Devoted"]
 const NEUTRAL := 50.0

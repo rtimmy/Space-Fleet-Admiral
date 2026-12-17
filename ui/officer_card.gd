@@ -1,0 +1,122 @@
+class_name OfficerCard
+extends RosterCard
+## One officer in the list, or a candidate who could be recruited.
+
+signal recruit_pressed
+signal training_picked(skill: Officer.Skill)
+signal promote_pressed
+## Relieve a captain of command, or let an idle officer go.
+signal removal_pressed
+
+const BAND_COLORS: Array[Color] = [
+	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
+]
+## Courses on offer. Diplomacy waits until there is someone to talk to.
+const COURSES: Array[Officer.Skill] = [
+	Officer.Skill.TACTICS, Officer.Skill.LOGISTICS, Officer.Skill.EXPLORATION, Officer.Skill.LEADERSHIP,
+]
+
+var _band := Label.new()
+var _recruit := Button.new()
+var _train := MenuButton.new()
+var _promote := Button.new()
+var _remove := Button.new()
+
+
+func _init() -> void:
+	super()
+	_name.theme_type_variation = "SystemEntry"
+	_age.theme_type_variation = "Note"
+	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_kind.clip_text = true
+	_band.theme_type_variation = "Note"
+	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name.get_parent().add_child(_band)
+	_recruit.text = "Recruit"
+	_recruit.pressed.connect(recruit_pressed.emit)
+	_train.flat = false
+	_train.text = "Send on a course…"
+	for skill in COURSES:
+		_train.get_popup().add_item("")
+	_train.get_popup().index_pressed.connect(func(index: int) -> void: training_picked.emit(COURSES[index]))
+	_promote.pressed.connect(promote_pressed.emit)
+	_remove.pressed.connect(removal_pressed.emit)
+	for button: Button in [_recruit, _train, _promote, _remove]:
+		_rows.add_child(button)
+
+
+func show_candidate(sim: Simulation, officer: Officer) -> void:
+	_show_person(officer)
+	_kind.text = "age %d" % officer.age
+	_band.visible = false
+	_note.visible = false
+	for button: Button in [_train, _promote, _remove]:
+		button.visible = false
+	_recruit.visible = true
+	_recruit.disabled = not sim.roster.can_recruit(sim)
+
+
+func show_officer(sim: Simulation, officer: Officer) -> void:
+	_show_person(officer)
+	_kind.text = Officer.RANK_SHORT[officer.rank]
+	_band.visible = true
+	_note.visible = true
+	_band.text = Councillor.BAND_NAMES[officer.band()]
+	_band.add_theme_color_override("font_color", BAND_COLORS[officer.band()])
+	_note.text = _whereabouts(sim, officer)
+	_note.add_theme_color_override("font_color",
+			ConsoleTheme.STALE if officer.restless else ConsoleTheme.FRIENDLY)
+	tooltip_text = "%s, age %d, %d year%s in command" % [
+			Officer.RANK_NAMES[officer.rank], officer.age, officer.years_in_command, "" if officer.years_in_command == 1 else "s"]
+	_show_actions(sim, officer)
+
+
+func _show_person(officer: Officer) -> void:
+	_name.text = officer.name
+	var skills: Array[String] = []
+	for i in officer.skills.size():
+		skills.append("%s %d" % [Officer.SKILL_NAMES[i].left(4), officer.skills[i]])
+	_status.text = "  ".join(skills)
+	var traits: Array[String] = []
+	for i in officer.traits_known:
+		traits.append(Officer.TRAIT_NAMES[officer.traits[i]])
+	var hidden := officer.traits.size() > officer.traits_known
+	_age.text = ", ".join(traits) + (" · more to learn" if hidden else "")
+
+
+static func _whereabouts(sim: Simulation, officer: Officer) -> String:
+	match officer.status:
+		Officer.Status.COMMAND:
+			var ship := sim.ships[officer.ship]
+			return "Commands %s · %s fit" % [ship.name, Officer.FIT_NAMES[officer.fit(ship.role, true)].to_lower()]
+		Officer.Status.TRAINING:
+			return "Studying %s until Day %d" % [
+					Officer.SKILL_NAMES[officer.studying].to_lower(), officer.back_from_course]
+	var waited := roundi(sim.now - officer.idle_since)
+	return "Waiting at Sol for %d days%s" % [waited, " · restless" if officer.restless else ""]
+
+
+func _show_actions(sim: Simulation, officer: Officer) -> void:
+	_recruit.visible = false
+	var idle := officer.status == Officer.Status.IDLE
+	_train.visible = selected and idle
+	_train.disabled = not officer.can_train()
+	_train.tooltip_text = ("%s has taken every course allowed" % officer.name if _train.disabled
+			else "Takes a year at Sol and raises the skill by 1. There is no calling them back early.")
+	var menu := _train.get_popup()
+	for i in COURSES.size():
+		var level := officer.skills[COURSES[i]]
+		menu.set_item_text(i, "%s  %d → %d" % [Officer.SKILL_NAMES[COURSES[i]], level, level + 1]
+				if level < Officer.MAX_SKILL else Officer.SKILL_NAMES[COURSES[i]] + "  at its best")
+		menu.set_item_disabled(i, level >= Officer.MAX_SKILL)
+	var bar := sim.roster.promotion_bar(sim, officer)
+	_promote.visible = selected and officer.rank < Officer.Rank.COMMODORE
+	if _promote.visible:
+		_promote.text = "Promote to " + Officer.RANK_NAMES[officer.rank + 1]
+	_promote.disabled = bar != ""
+	_promote.tooltip_text = bar if bar else "They will think better of you. Others with longer service may not."
+	var can_relieve := (officer.status == Officer.Status.COMMAND and Roster.is_open(sim, sim.ships[officer.ship]))
+	_remove.visible = selected and (idle or can_relieve)
+	_remove.text = "Discharge" if idle else "Relieve of command"
+	_remove.tooltip_text = ("Frees a place in the fleet. The other officers will notice." if idle
+			else "Puts them ashore at Sol. They will resent it, and the others will notice.")

@@ -34,7 +34,7 @@ func _draw() -> void:
 			var angle := PI * i / 48.0
 			arc.append(floor_center + Vector2(cos(angle) * 190.0, -sin(angle) * 112.0) * ring)
 		draw_polyline(arc, ConsoleTheme.LINE, 1.0, true)
-	# Where the commander stands.
+	# Where the Admiral stands.
 	draw_circle(floor_center, 4.0, ConsoleTheme.FRIENDLY, true, -1.0, true)
 	for i in councillors.size():
 		var at := _seat(i)
