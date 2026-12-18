@@ -112,6 +112,8 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 		facts.append(["Supplies", "Until about Day %d" % ends if known.supplies > 0.0 else "None"])
 	else:
 		facts.append(["Supplies", "Supports itself"])
+	if known.stage >= Colony.Stage.COLONY:
+		facts.append(["Repairs", "Orbital repair yard"])
 	facts.append(["Yields", "%.1f a year" % known.output])
 	facts.append(["Waiting", "%.1f to ship" % known.stock])
 	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
@@ -308,7 +310,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		return
 	if ship.damage_known:
 		_order_note.text = "%s %s and takes no orders until it has been repaired." % [ship.name,
-				"is being repaired" if Roster.is_at_sol(sim, ship) else "is going home for repairs"]
+				"is being repaired" if Roster.is_at_sol(sim, ship) else "is going for repairs"]
 		_estimate_box.visible = false
 		_send.disabled = true
 		return

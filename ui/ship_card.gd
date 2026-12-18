@@ -139,7 +139,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	if ship.known_hull < Ship.FULL_HULL and Roster.is_at_sol(sim, ship):
 		notes.append(_repair_note(sim, ship))
 	elif ship.damage_known:
-		notes.append("Damaged: going home for repairs")
+		notes.append("Damaged: going %s for repairs" % sim.yard_name(ship.ordered_star) if ship.ordered_star >= 0
+				else "Damaged: going for repairs")
 	elif ship.ordered_duty:
 		notes.append(_describe_duty(sim, ship))
 	elif ship.ordered_exploring:

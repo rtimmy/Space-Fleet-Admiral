@@ -62,8 +62,10 @@ var ask_again_below := 2.0
 var request_known := false
 ## Headquarters refused a request since the last repair.
 var refused := false
-## Repairs at Sol wait for money.
+## Repairs wait for money.
 var repair_stalled := false
+## Where it goes or went to be repaired: Sol, or a colony with an orbital repair yard.
+var yard := 0
 ## How a frigate behaves around raiders, and what headquarters last ordered.
 var posture := Posture.DEFENSIVE
 var ordered_posture := Posture.DEFENSIVE

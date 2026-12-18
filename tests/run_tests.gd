@@ -51,6 +51,7 @@ func _initialize() -> void:
 	_test_squadrons()
 	_test_repairs()
 	_test_damage_requests()
+	_test_field_repairs()
 	_test_convoy_changes_hands()
 	_test_hunting()
 	_test_clans_come_back()
@@ -1335,6 +1336,63 @@ func _test_damage_requests() -> void:
 	battle.outcome = Battle.Outcome.DROVE_OFF
 	sim.combat.heard(sim, battle, sim.now)
 	_check(sim.raiders[0].known_damaged and battle.raiders_damaged(), "a wounded clan")
+
+
+func _test_field_repairs() -> void:
+	var sim := _with_colonies(1)
+	var colony := sim.economy.colonies[0]
+	var here := colony.star.id
+	_check(not sim.economy.has_yard(here) and sim.nearest_yard(here) == 0, "an outpost has no yard")
+	colony.population = Colony.STAGE_POPULATION[Colony.Stage.COLONY]
+	sim.advance(3.0, false)
+	_check(colony.stage == Colony.Stage.COLONY and sim.economy.has_yard(here), "a colony has one")
+	_check(not sim.is_known_yard(here), "headquarters hears of it later")
+	sim.advance(sim.courier_delay(here, 0.0) + 10.0, false)
+	_check(sim.is_known_yard(here) and sim.nearest_yard(here, true) == here, "now it knows")
+	var clan := Raider.new()
+	clan.hulls.assign([Battle.RAIDER_HULL])
+	clan.track.legs.assign([Leg.stay(here, 1.0, 0.0, Leg.FOREVER)])
+	sim.raiders.assign([clan])
+	sim.combat.boldness = 0.0
+
+	# Badly damaged at the colony: repaired where it is.
+	var frigate := _ship_of(sim, "frigate")
+	sim.order_ship(frigate, here)
+	sim.advance(400.0, false)
+	_check(frigate.track.state_at(sim.now).star == here, "on guard at the colony")
+	_check(not sim.can_send_home(frigate) or frigate.known_hull >= Ship.FULL_HULL, "nothing to send home")
+	sim.combat.heard(sim, _battered(sim, frigate, 2.0), sim.now)
+	_check(frigate.damaged and frigate.yard == here and frigate.ordered_star == here, "repaired at the colony")
+	var field := sim.economy.repair_rate(frigate, here)
+	_check(is_equal_approx(field, sim.economy.repair_rate(frigate, 0) * Economy.FIELD_YARD_SPEED), "more slowly than Sol")
+	var start := sim.now
+	while frigate.damaged and sim.now < start + 200.0:
+		sim.advance(1.0, false)
+	_check(not frigate.damaged and frigate.hull == Ship.FULL_HULL, "repaired")
+	# 80% of the hull at 60% of Sol's speed.
+	_check(sim.now - start > 45.0 and sim.now - start < 60.0, "in about 53 days: %d" % (sim.now - start))
+	_check(frigate.track.state_at(sim.now).star == here, "without leaving")
+	_check(frigate.damage_known, "the news is still on its way")
+	sim.advance(sim.courier_delay(here, 0.0) + 2.0, false)
+	_check(not frigate.damage_known and frigate.known_hull == Ship.FULL_HULL, "and then arrives")
+
+	# A guard at a colony with a yard is patched up between fights.
+	frigate.hull = 8.0
+	sim.advance(15.0, false)
+	_check(frigate.hull == Ship.FULL_HULL and frigate.track.state_at(sim.now).star == here, "topped up on station")
+
+	# A ship nearer the colony than Sol goes there.
+	var beyond := -1
+	for star in sim.stars:
+		if star.id != here and sim._jumps(star.id, here) < sim._jumps(star.id, 0):
+			beyond = star.id
+	_check(beyond >= 0, "there is a system closer to the colony")
+	var other := _add_ship(sim, "frigate")
+	_place(other, beyond)
+	_battered(sim, other, 2.0)
+	_check(other.yard == here, "goes to the nearer yard")
+	sim.advance(400.0, false)
+	_check(not other.damaged and other.track.state_at(sim.now).star == here, "and is repaired there")
 
 
 func _test_convoy_changes_hands() -> void:

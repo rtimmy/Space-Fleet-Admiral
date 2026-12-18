@@ -33,6 +33,8 @@ const REPAIR_COST_SHARE := 0.3
 const REPAIR_TIME_SHARE := 1.0 / 3.0
 ## How fast the yard works on repairs, by home's condition.
 const YARD_SPEED: Array[float] = [0.4, 0.55, 0.75, 1.0, 1.0]
+## How fast a colony's orbital repair yard works, whatever home's condition.
+const FIELD_YARD_SPEED := 0.6
 const MINIMUM_BUDGET := 6.0
 
 ## Per era: yearly budget, yearly growth of home's needs, millions more people who
@@ -354,24 +356,33 @@ func _report(sim: Simulation, colony: Colony, day: float, text: String, type: St
 	sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
 
 
-## Hull points the yard restores to a ship in a day.
-func repair_rate(ship: Ship) -> float:
-	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days * REPAIR_TIME_SHARE) * YARD_SPEED[condition]
+## Sol has the fleet's yard. Colonies that have reached the Colony stage have an orbital
+## repair yard.
+func has_yard(star_id: int) -> bool:
+	var colony := colony_at(star_id)
+	return star_id == 0 or colony != null and colony.stage >= Colony.Stage.COLONY
+
+
+## Hull points a yard restores to a ship in a day.
+func repair_rate(ship: Ship, star_id := 0) -> float:
+	var speed := YARD_SPEED[condition] if star_id == 0 else FIELD_YARD_SPEED
+	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days * REPAIR_TIME_SHARE) * speed
 
 
 func repair_days_left(ship: Ship) -> int:
-	return maxi(1, ceili((Ship.FULL_HULL - ship.hull) / repair_rate(ship) - 1e-6))
+	return maxi(1, ceili((Ship.FULL_HULL - ship.hull) / repair_rate(ship, ship.yard) - 1e-6))
 
 
-# Ships docked at Sol are repaired a little each day, as long as there is money.
+# Ships in orbit at a yard are repaired a little each day, as long as there is money.
 func _repair_ships(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
 		if not ship.alive or ship.laid_up or ship.hull >= Ship.FULL_HULL:
 			continue
 		var state := ship.track.state_at(day)
-		if state.kind != Leg.Kind.STAY or state.star != 0 or state.f > 0.0:
+		if state.kind != Leg.Kind.STAY or state.f > 0.0 or not has_yard(state.star):
 			continue
-		var points := minf(repair_rate(ship), Ship.FULL_HULL - ship.hull)
+		ship.yard = state.star
+		var points := minf(repair_rate(ship, state.star), Ship.FULL_HULL - ship.hull)
 		var cost: float = points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
 		if funds < cost:
 			if not ship.repair_stalled:
@@ -384,8 +395,10 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 		ship.hull = minf(Ship.FULL_HULL, ship.hull + points)
 		if Ship.FULL_HULL - ship.hull < 1e-6:
 			ship.hull = Ship.FULL_HULL
-		ship.known_hull = ship.hull
-		if ship.hull >= Ship.FULL_HULL:
+		if state.star == 0:
+			# Headquarters sees what happens at Sol. News from colonies comes by courier.
+			ship.known_hull = ship.hull
+		if ship.hull >= Ship.FULL_HULL and ship.damaged:
 			sim.finish_repairs(ship, day)
 
 

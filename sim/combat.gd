@@ -271,9 +271,11 @@ func _await_answer(sim: Simulation, ship: Ship, day: int) -> void:
 		return
 	go_home(sim, ship, day)
 	var report := sim.send_report(day + sim.report_delay(state),
-			"%s had no answer to its request and is coming home for repairs without orders." % ship.name, "hos", true)
+			"%s had no answer to its request and is going %s for repairs without orders." % [
+			ship.name, sim.yard_name(ship.yard)], "hos", true)
 	report.ship = ship
 	report.went_home = true
+	report.yard = ship.yard
 
 
 # Aggressive squadrons and hunters go after any clan they share a system with.
@@ -366,7 +368,8 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 	for unit in battle.ours():
 		var ship := sim.ships[unit.ship]
 		if ship.alive and ship.damaged:
-			sim.replan(ship, day, 0)
+			sim.send_to_yard(ship, day)
+			unit.yard = ship.yard
 
 
 ## The share of its hull at which a ship's commander asks to come home. A first officer
@@ -389,7 +392,7 @@ func go_home(sim: Simulation, ship: Ship, t: float) -> void:
 		var fit := squadron(sim, ship).filter(func(s: Ship) -> bool: return s != ship and not s.damaged)
 		if not fit.is_empty():
 			_hand_over(sim, ship, fit[0])
-	sim.replan(ship, t, 0)
+	sim.send_to_yard(ship, t)
 
 
 ## Headquarters tells a squadron's leader to go home: the next in line takes over.
@@ -427,9 +430,9 @@ func _describe(sim: Simulation, battle: Battle) -> String:
 		if unit.captain:
 			fate = ("; %s was rescued" if unit.captain_saved else " with %s") % unit.captain.titled_name()
 		text += " %s was lost%s." % [unit.name, fate]
-	var hurt := mine.filter(func(u: Battle.Unit) -> bool: return u.sent_home)
-	if not hurt.is_empty():
-		text += " %s %s going home for repairs." % [names(hurt), "is" if hurt.size() == 1 else "are"]
+	for unit in mine:
+		if unit.sent_home:
+			text += " %s is going %s for repairs." % [unit.name, sim.yard_name(unit.yard)]
 	for unit in mine:
 		if unit.asks_home:
 			text += " %s asks to bring %s home for repairs, with %d%% of the hull left." % [
@@ -553,6 +556,7 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 			if unit.sent_home:
 				ship.damage_known = true
 				ship.request_known = false
+				ship.ordered_star = unit.yard
 			elif unit.asks_home:
 				ship.request_known = true
 			if unit.captain:

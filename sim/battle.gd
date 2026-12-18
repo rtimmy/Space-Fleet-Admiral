@@ -42,6 +42,8 @@ class Unit:
 	## Afterwards the ship asked to come home for repairs, or had to go.
 	var asks_home := false
 	var sent_home := false
+	## Where it went to be repaired.
+	var yard := 0
 
 
 class Event:

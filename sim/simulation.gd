@@ -49,8 +49,11 @@ class Report:
 	## How many raider ships were counted.
 	var count := 0
 	var battle: Battle
-	## The ship turned for home to be repaired.
+	## The ship turned for home to be repaired, at this yard.
 	var went_home := false
+	var yard := 0
+	## The ship has been repaired.
+	var repaired := false
 	## The raiders seen looked damaged.
 	var raider_damaged := false
 	## Where a repaired frigate is returning to, or -1.
@@ -252,17 +255,79 @@ func set_stance(ship: Ship, posture: Ship.Posture, withdraw: Ship.Withdraw) -> v
 func send_home(ship: Ship) -> void:
 	if not can_send_home(ship):
 		return
-	var order := CourierOrder.new(now, _delivery_time(ship), 0)
+	var yard := nearest_yard(last_known(ship).state.next_star(), true)
+	var order := CourierOrder.new(now, _delivery_time(ship), yard)
 	order.is_repair = true
 	ship.request_known = false
 	ship.damage_known = true
+	ship.ordered_star = yard
 	combat.hand_over_known(self, ship)
-	_send_order(ship, order, "%s to come home for repairs" % ship.name)
+	_send_order(ship, order, "%s to go %s for repairs" % [ship.name, yard_name(yard)])
 
 
 func can_send_home(ship: Ship) -> bool:
-	return (combat != null and ship.role == "frigate" and not ship.gone and not ship.laid_up
-			and not ship.damage_known and ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(self, ship))
+	if (combat == null or ship.role != "frigate" or ship.gone or ship.laid_up or ship.damage_known
+			or ship.known_hull >= Ship.FULL_HULL):
+		return false
+	# Not when it is in orbit at a yard already.
+	var state := last_known(ship).state
+	return not (state.kind == Leg.Kind.STAY and state.f == 0.0 and is_known_yard(state.star))
+
+
+## The yard fewest jumps away: Sol, or a colony with an orbital repair yard. With as_known,
+## as far as headquarters knows.
+func nearest_yard(from_star: int, as_known := false) -> int:
+	var best := 0
+	var best_jumps := _jumps(from_star, 0)
+	for colony in economy.colonies:
+		if not (is_known_yard(colony.star.id) if as_known else economy.has_yard(colony.star.id)):
+			continue
+		var jumps := _jumps(from_star, colony.star.id)
+		if jumps < best_jumps:
+			best = colony.star.id
+			best_jumps = jumps
+	return best
+
+
+## Headquarters knows the system has a yard.
+func is_known_yard(star_id: int) -> bool:
+	var colony := economy.colony_at(star_id) if economy else null
+	return star_id == 0 or (colony != null and colony.is_known(now)
+			and colony.last_known(now).stage >= Colony.Stage.COLONY)
+
+
+## For example "home" or "to Halcyon".
+func yard_name(star_id: int) -> String:
+	return "home" if star_id == 0 else "to " + stars[star_id].full_name()
+
+
+func _jumps(from: int, to: int) -> int:
+	if from == to:
+		return 0
+	var route := find_route(from, to)
+	return route.size() - 1 if not route.is_empty() else 1 << 20
+
+
+## Sends a damaged ship to the nearest yard. It may be there already.
+func send_to_yard(ship: Ship, t: float) -> void:
+	var state := ship.track.state_at(t)
+	ship.yard = nearest_yard(state.next_star())
+	if state.kind == Leg.Kind.STAY and state.star == ship.yard and state.f == 0.0:
+		ship.track.legs.resize(ship.track.leg_index_at(t) + 1)
+		ship.arrival_pending = false
+		_at_yard(ship, t)
+	else:
+		replan(ship, t, ship.yard)
+
+
+# A damaged ship has reached a yard.
+func _at_yard(ship: Ship, t: float) -> void:
+	if ship.hull >= Ship.FULL_HULL:
+		finish_repairs(ship, t)
+		return
+	var star := stars[ship.yard]
+	send_report(t + courier_delay(star.id, 0.0), "%s is at %s for repairs, which should take about %d days." % [
+			ship.name, "Sol" if star.id == 0 else star.full_name(), economy.repair_days_left(ship)], "rep", false)
 
 
 ## Refuses a captain's request to come home: the ship is to carry on as it is.
@@ -644,12 +709,12 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	var day := roundi(ship.arrival_time)
 	ship.damaged = true
 	ship.hull = Ship.FULL_HULL * 0.4
-	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at Sol.
+	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at the yard.
 	ship.exploring = ship.exploring and ship.captain >= 0
-	replan(ship, ship.arrival_time, 0)
+	send_to_yard(ship, ship.arrival_time)
 	var report := send_report(heard, ("MISHAP: %s was damaged at %s on Day %d%s. The survey failed and the ship is "
-			+ "limping home to Sol for repairs.") % [ship.name, star.full_name(), day,
-			"" if ship.captain >= 0 else " under its first officer"], "hos", true)
+			+ "limping %s for repairs.") % [ship.name, star.full_name(), day,
+			"" if ship.captain >= 0 else " under its first officer", yard_name(ship.yard)], "hos", true)
 	report.mishap = true
 	_turn_back(report, ship)
 
@@ -721,13 +786,10 @@ func _arrive(ship: Ship) -> void:
 	if roster and star.id == 0:
 		roster.back_at_sol(self, ship, ship.arrival_time)
 		ship.known_hull = ship.hull
-		if ship.damaged:
-			if ship.hull >= Ship.FULL_HULL:
-				finish_repairs(ship, ship.arrival_time)
-			else:
-				send_report(heard, "%s is at Sol for repairs, which should take about %d days." % [
-						ship.name, economy.repair_days_left(ship)], "rep", false)
-			return
+	if roster and ship.damaged and economy.has_yard(star.id):
+		ship.yard = star.id
+		_at_yard(ship, ship.arrival_time)
+		return
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
 		return
@@ -785,12 +847,13 @@ func _arrive(ship: Ship) -> void:
 ## A ship sent home for repairs is fit again and goes back to what it was doing.
 func finish_repairs(ship: Ship, t: float) -> void:
 	ship.damaged = false
-	ship.damage_known = false
 	ship.asked = false
-	ship.request_known = false
-	ship.refused = false
 	ship.ask_again_below = 2.0
-	var report := send_report(t, "%s has been repaired at Sol." % ship.name, "rep", not ship.exploring)
+	var star := stars[ship.yard]
+	var report := send_report(t + courier_delay(star.id, 0.0), "%s has been repaired at %s." % [
+			ship.name, "Sol" if star.id == 0 else star.full_name()], "rep", not ship.exploring)
+	report.repaired = true
+	report.ship = ship
 	if ship.exploring:
 		report.text += _explore_next(ship, t)
 	elif ship.role == "frigate":
@@ -948,7 +1011,12 @@ func _deliver_reports() -> bool:
 		if report.went_home:
 			report.ship.request_known = false
 			report.ship.damage_known = report.ship.damaged
-			report.ship.ordered_star = 0
+			report.ship.ordered_star = report.yard
+		if report.repaired:
+			report.ship.damage_known = false
+			report.ship.request_known = false
+			report.ship.refused = false
+			report.ship.known_hull = Ship.FULL_HULL
 		if report.back_to > 0 and _has_no_orders_coming(report.ship):
 			report.ship.ordered_star = report.back_to
 		# News from before the latest order says nothing about how the ship is following it.
