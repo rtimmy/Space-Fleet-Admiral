@@ -1218,7 +1218,7 @@ func _battered(sim: Simulation, ship: Ship, hull: float) -> Battle:
 
 
 func _test_damage_requests() -> void:
-	_check(is_equal_approx(Battle.firepower(5.0, 10.0), 0.75), "half a hull, a quarter less firepower")
+	_check(is_equal_approx(Battle.firepower(5.0, 10.0), 0.85), "half a hull, 15% less firepower")
 	var sim := _with_clan(1)
 	var star := sim.lanes[0][0]
 	var frigate := _ship_of(sim, "frigate")

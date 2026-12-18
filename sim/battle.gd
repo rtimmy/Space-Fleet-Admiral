@@ -220,9 +220,9 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 			_note(round_number, Act.DESTROYED, unit, null, 0.0, distance)
 
 
-## A damaged ship hits less often: at half its hull, a quarter less.
+## A damaged ship hits less often: at half its hull, 15% less.
 static func firepower(hull: float, full: float) -> float:
-	return 0.5 + 0.5 * clampf(hull / full, 0.0, 1.0)
+	return 0.7 + 0.3 * clampf(hull / full, 0.0, 1.0)
 
 
 static func _save_chance(unit: Unit) -> float:
