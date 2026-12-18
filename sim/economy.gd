@@ -35,6 +35,8 @@ const REPAIR_TIME_SHARE := 1.0 / 3.0
 const YARD_SPEED: Array[float] = [0.4, 0.55, 0.75, 1.0, 1.0]
 ## How fast a colony's orbital repair yard works, whatever home's condition.
 const FIELD_YARD_SPEED := 0.6
+## What a frigate's torpedo salvo costs to replace.
+const SALVO_COST := 0.05
 const MINIMUM_BUDGET := 6.0
 
 ## Per era: yearly budget, yearly growth of home's needs, millions more people who
@@ -370,19 +372,23 @@ func repair_rate(ship: Ship, star_id := 0) -> float:
 
 
 func repair_days_left(ship: Ship) -> int:
-	return maxi(1, ceili((Ship.FULL_HULL - ship.hull) / repair_rate(ship, ship.yard) - 1e-6))
+	return maxi(1, ceili(ship.repair_needed() / repair_rate(ship, ship.yard) - 1e-6))
 
 
-# Ships in orbit at a yard are repaired a little each day, as long as there is money.
+# Ships in orbit at a yard are rearmed and repaired a little each day, as long as there is
+# money.
 func _repair_ships(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
-		if not ship.alive or ship.laid_up or ship.hull >= Ship.FULL_HULL:
+		if not ship.alive or ship.laid_up or ship.repair_needed() <= 0.0 and ship.salvos >= Ship.FULL_SALVOS:
 			continue
 		var state := ship.track.state_at(day)
 		if state.kind != Leg.Kind.STAY or state.f > 0.0 or not has_yard(state.star):
 			continue
 		ship.yard = state.star
-		var points := minf(repair_rate(ship, state.star), Ship.FULL_HULL - ship.hull)
+		rearm(sim, ship, state.star, day)
+		if ship.repair_needed() <= 0.0:
+			continue
+		var points := minf(repair_rate(ship, state.star), ship.repair_needed())
 		var cost: float = points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
 		if funds < cost:
 			if not ship.repair_stalled:
@@ -392,14 +398,39 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 		ship.repair_stalled = false
 		funds -= cost
 		spent_on_repairs += cost
-		ship.hull = minf(Ship.FULL_HULL, ship.hull + points)
+		# The hull first, then any knocked-out systems.
+		var to_hull := minf(points, Ship.FULL_HULL - ship.hull)
+		ship.hull = minf(Ship.FULL_HULL, ship.hull + to_hull)
 		if Ship.FULL_HULL - ship.hull < 1e-6:
 			ship.hull = Ship.FULL_HULL
+		ship.system_work = maxf(0.0, ship.system_work - (points - to_hull))
+		if ship.hull >= Ship.FULL_HULL and ship.system_work < 1e-6:
+			ship.system_work = 0.0
+			ship.drive_hit = false
+			ship.pdc_hit = false
 		if state.star == 0:
 			# Headquarters sees what happens at Sol. News from colonies comes by courier.
-			ship.known_hull = ship.hull
-		if ship.hull >= Ship.FULL_HULL and ship.damaged:
+			ship.learn()
+		if ship.repair_needed() <= 0.0 and ship.damaged:
 			sim.finish_repairs(ship, day)
+
+
+## A frigate at a yard restocks its torpedoes, if there is money for them.
+func rearm(sim: Simulation, ship: Ship, star_id: int, day: int) -> void:
+	var missing := Ship.FULL_SALVOS - ship.salvos
+	if missing <= 0 or funds < missing * SALVO_COST:
+		return
+	funds -= missing * SALVO_COST
+	spent_on_repairs += missing * SALVO_COST
+	ship.salvos = Ship.FULL_SALVOS
+	if star_id == 0:
+		ship.known_salvos = ship.salvos
+	elif not ship.damaged:
+		# A ship being repaired says so when it is done.
+		var report := sim.send_report(day + sim.courier_delay(star_id, 0.0), "%s has restocked its torpedoes at %s." % [
+				ship.name, sim.stars[star_id].full_name()], "rep", false)
+		report.ship = ship
+		report.salvos = ship.salvos
 
 
 func _finish_construction(sim: Simulation, day: int) -> void:

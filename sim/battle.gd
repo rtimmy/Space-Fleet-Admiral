@@ -2,24 +2,56 @@ class_name Battle
 extends RefCounted
 ## One fight between frigates and a raider clan, settled in rounds. Everything that
 ## happens is kept as a list of events, so the screen can play it back.
+##
+## Each range has its weapon. At long range ships fire torpedoes, which only the target
+## side's point defense can stop. At medium range they fire railguns, which the target
+## can dodge. Close in, railguns hardly miss and point-defense cannons rake the hull.
 
 enum Outcome { DESTROYED, DROVE_OFF, WITHDREW, LOST }
 enum Act { RANGE, HIT, MISS, DISABLED, DESTROYED, LEAVE }
+enum Weapon { PDC, RAILGUN, TORPEDO }
+enum System { NONE = -1, DRIVE, PDC }
 
 const FRIGATE_HULL := Ship.FULL_HULL
 const RAIDER_HULL := 6.0
 const MAX_ROUNDS := 16
-## Chance to hit at close, medium and long range.
-const HIT: Array[float] = [0.5, 0.38, 0.24]
+## Torpedoes in a salvo, for frigates and raiders, and the salvos a raider carries into
+## a fight.
+const SALVO: Array[int] = [2, 1]
+const RAIDER_SALVOS := 1
+## Torpedo damage for frigates and raiders.
+const TORPEDO_DAMAGE: Array[float] = [1.5, 2.0]
+## The chance one ship's point defense stops a torpedo, and how many it can engage in a
+## round. Ships on the same side cover each other.
+const PDC_STOP := 0.6
+const PDC_CAPACITY := 2
+## Railgun hits at medium and close range.
+const RAILGUN_HIT: Array[float] = [0.75, 0.32]
+## A railgun hit passes through critical systems this often. Otherwise it passes clean
+## through.
+const RAILGUN_CRITICAL := 0.35
+## Railgun damage, critical and clean, for frigates and raiders.
+const RAILGUN_DAMAGE: Array[Array] = [[4.0, 1.0], [3.5, 1.0]]
+## Point-defense fire at close range. Frigates carry heavier batteries than raiders.
+const PDC_HIT := 0.6
+const PDC_DAMAGE: Array[float] = [1.5, 1.0]
+## The chance a hit also knocks out a system, by weapon.
+const SYSTEM_CHANCE: Array[float] = [0.35, 0.5, 0.15]
 ## Chance that a side breaking off gets away in a round, at each range.
-const ESCAPE: Array[float] = [0.35, 0.65, 0.9]
+const ESCAPE: Array[float] = [0.35, 0.6, 0.6]
+## A side with a knocked-out drive gets away and keeps its distance less well.
+const DRIVE_ESCAPE := 0.3
+const DRIVE_EDGE := 0.1
 ## Each point of skill above or below 2 changes the chance to hit by this much.
 const HIT_PER_SKILL := 0.05
+const STOP_PER_SKILL := 0.03
 ## Hunters are harder to shake off.
 const PURSUIT := 0.25
 ## Raiders run once they have lost this share of their hulls.
 const RAIDER_NERVE := 0.5
 const RANGE_NAMES: Array[String] = ["Close range", "Medium range", "Long range"]
+const WEAPON_NAMES: Array[String] = ["point defense", "railguns", "torpedoes"]
+const SYSTEM_NAMES: Array[String] = ["drive", "point defense"]
 
 
 ## A ship in the fight.
@@ -41,9 +73,19 @@ class Unit:
 	var captain_saved := false
 	## Afterwards the ship asked to come home for repairs, or had to go.
 	var asks_home := false
+	## Why it asks, for example "with 40% of the hull left".
+	var ask_reason := ""
 	var sent_home := false
 	## Where it went to be repaired.
 	var yard := 0
+	var salvos := Ship.FULL_SALVOS
+	var salvos_before := Ship.FULL_SALVOS
+	var drive_ok := true
+	var pdc_ok := true
+	## Systems knocked out in this fight.
+	var lost_systems: Array[System] = []
+	# Torpedoes its point defense can still engage this round.
+	var capacity := 0
 
 
 class Event:
@@ -52,8 +94,15 @@ class Event:
 	var unit: Unit
 	var target: Unit
 	var damage := 0.0
-	## RANGE only: 0 close, 1 medium, 2 long.
+	## 0 close, 1 medium, 2 long.
 	var distance := 2
+	var weapon := Weapon.RAILGUN
+	## A railgun hit that went through critical systems.
+	var critical := false
+	## The system it knocked out.
+	var system := System.NONE
+	## A torpedo stopped by this ship's point defense.
+	var stopped_by: Unit
 
 
 var star: StarSystem
@@ -72,6 +121,8 @@ var commander: Officer
 var text := ""
 ## Our side went looking for this fight.
 var pursuing := false
+## How our side means to fight.
+var posture := Ship.Posture.DEFENSIVE
 ## The player has seen how it ended.
 var seen := false
 ## Who led whom before and after (ship id -> id of the ship it follows, or -1).
@@ -120,6 +171,10 @@ func add_frigate(ship: Ship, captain: Officer, as_known := false) -> void:
 	unit.full = FRIGATE_HULL
 	unit.hull = ship.known_hull if as_known else ship.hull
 	unit.before = unit.hull
+	unit.salvos = ship.known_salvos if as_known else ship.salvos
+	unit.salvos_before = unit.salvos
+	unit.drive_ok = not (ship.known_drive_hit if as_known else ship.drive_hit)
+	unit.pdc_ok = not (ship.known_pdc_hit if as_known else ship.pdc_hit)
 	units.append(unit)
 
 
@@ -130,6 +185,8 @@ func add_raider(hull: float, skill: int) -> void:
 	unit.full = RAIDER_HULL
 	unit.hull = hull
 	unit.before = hull
+	unit.salvos = RAIDER_SALVOS
+	unit.salvos_before = RAIDER_SALVOS
 	units.append(unit)
 
 
@@ -138,16 +195,17 @@ func add_raider(hull: float, skill: int) -> void:
 func fight(rng: SimRng, limit: float, as_known := false) -> void:
 	commander = _senior()
 	_limit = limit
-	var wanted := 1
+	# Frigates keep their distance and use torpedoes; an aggressive posture closes in.
+	var wanted := 0 if posture == Ship.Posture.AGGRESSIVE else 2
 	if commander:
 		for i in commander.traits_known if as_known else commander.traits.size():
 			match commander.traits[i]:
 				Officer.Trait.BOLD, Officer.Trait.GLORY_SEEKER:
 					_limit += 0.15
-					wanted = 0
+					wanted = maxi(0, wanted - 1)
 				Officer.Trait.CAUTIOUS:
 					_limit -= 0.15
-					wanted = 2
+					wanted = mini(2, wanted + 1)
 				Officer.Trait.MAVERICK:
 					_limit += (rng.next() - 0.5) * 0.4
 	else:
@@ -156,8 +214,10 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 	var distance := 2
 	_note(0, Act.RANGE, null, null, 0.0, distance)
 	for round_number in range(1, MAX_ROUNDS + 1):
-		var edge := 0.5 + 0.06 * (_skill(true) - _skill(false))
-		var goal := wanted if rng.next() < edge else 0
+		# Raiders try to close to railgun range. Frigates without torpedoes must too.
+		var ours := wanted if _active(true).any(func(u: Unit) -> bool: return u.salvos > 0) else mini(wanted, 1)
+		var edge := 0.5 + 0.06 * (_skill(true) - _skill(false)) - DRIVE_EDGE * (_drives_hit(true) - _drives_hit(false))
+		var goal := ours if rng.next() < edge else 1
 		if goal != distance:
 			distance += signi(goal - distance)
 			_note(round_number, Act.RANGE, null, null, 0.0, distance)
@@ -168,11 +228,11 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 		if _active(true).is_empty():
 			outcome = Outcome.LOST
 			break
-		if _lost_share(false) >= RAIDER_NERVE and rng.next() < ESCAPE[distance] - (PURSUIT if pursuing else 0.0):
+		if _lost_share(false) >= RAIDER_NERVE and rng.next() < _escape(false, distance) - (PURSUIT if pursuing else 0.0):
 			_leave(round_number, false)
 			outcome = Outcome.DROVE_OFF
 			break
-		if _lost_share(true) >= _limit and rng.next() < ESCAPE[distance]:
+		if _lost_share(true) >= _limit and rng.next() < _escape(true, distance):
 			_leave(round_number, true)
 			outcome = Outcome.WITHDREW
 			break
@@ -187,27 +247,35 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 	# Everyone fires at once, so a ship destroyed this round still gets its shot.
 	var shots: Array[Event] = []
+	var torpedoes: Array[Event] = []
+	for unit in units:
+		unit.capacity = PDC_CAPACITY if unit.active and unit.pdc_ok else 0
 	for unit in units:
 		if not unit.active:
 			continue
-		var targets := _active(not unit.ours)
-		var target: Unit = targets[rng.index(targets.size())]
-		# Half the time, go for the weakest.
-		if rng.next() < 0.5:
-			for other in targets:
-				if other.hull < target.hull:
-					target = other
-		var chance := HIT[distance] + (unit.skill - 2) * HIT_PER_SKILL
-		if unit.ours and commander:
-			chance += (commander.skills[Officer.Skill.LEADERSHIP] - 2) * 0.015
-		chance *= firepower(unit.hull, unit.full)
-		_expected[unit.ours] += chance
-		var hit := rng.next() < chance
-		_hits[unit.ours] += int(hit)
-		shots.append(_note(round_number, Act.HIT if hit else Act.MISS, unit, target,
-				float(1 + rng.index(3 if unit.ours else 2)) if hit else 0.0, distance))
+		var target := _pick_target(rng, unit)
+		if distance == 2:
+			if unit.salvos <= 0:
+				continue
+			unit.salvos -= 1
+			for i in SALVO[0 if unit.ours else 1]:
+				var torpedo := _note(round_number, Act.HIT, unit, target, 0.0, distance)
+				torpedo.weapon = Weapon.TORPEDO
+				torpedoes.append(torpedo)
+			continue
+		shots.append(_fire_railgun(rng, round_number, unit, target, distance))
+		if distance == 0 and unit.pdc_ok:
+			var chance := _aim(unit, PDC_HIT)
+			var shot := _shot(rng, round_number, unit, target, distance, Weapon.PDC, chance)
+			shot.damage = PDC_DAMAGE[0 if unit.ours else 1] if shot.act == Act.HIT else 0.0
+			shots.append(shot)
+	for torpedo in torpedoes:
+		_defend(rng, torpedo)
+		shots.append(torpedo)
 	for shot in shots:
 		shot.target.hull -= shot.damage
+		if shot.act == Act.HIT and shot.target.hull > 0.0 and rng.next() < SYSTEM_CHANCE[shot.weapon]:
+			_knock_out(rng, shot)
 	for unit in units:
 		if not unit.active or unit.hull > 0.0:
 			continue
@@ -220,6 +288,91 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 		else:
 			unit.destroyed = true
 			_note(round_number, Act.DESTROYED, unit, null, 0.0, distance)
+
+
+func _pick_target(rng: SimRng, unit: Unit) -> Unit:
+	var targets := _active(not unit.ours)
+	var target: Unit = targets[rng.index(targets.size())]
+	# Half the time, go for the weakest.
+	if rng.next() < 0.5:
+		for other in targets:
+			if other.hull < target.hull:
+				target = other
+	return target
+
+
+# The chance to hit with a gun: skill, the commander's leadership and the ship's damage.
+func _aim(unit: Unit, base: float) -> float:
+	var chance := base + (unit.skill - 2) * HIT_PER_SKILL
+	if unit.ours and commander:
+		chance += (commander.skills[Officer.Skill.LEADERSHIP] - 2) * 0.015
+	return chance * firepower(unit.hull, unit.full)
+
+
+func _shot(rng: SimRng, round_number: int, unit: Unit, target: Unit, distance: int, weapon: Weapon,
+		chance: float) -> Event:
+	_expected[unit.ours] += chance
+	var hit := rng.next() < chance
+	_hits[unit.ours] += int(hit)
+	var shot := _note(round_number, Act.HIT if hit else Act.MISS, unit, target, 0.0, distance)
+	shot.weapon = weapon
+	return shot
+
+
+# A railgun slug can be dodged at medium range. A hit either passes through critical
+# systems or clean through.
+func _fire_railgun(rng: SimRng, round_number: int, unit: Unit, target: Unit, distance: int) -> Event:
+	var shot := _shot(rng, round_number, unit, target, distance, Weapon.RAILGUN, _aim(unit, RAILGUN_HIT[distance]))
+	if shot.act == Act.HIT:
+		shot.critical = rng.next() < RAILGUN_CRITICAL
+		shot.damage = RAILGUN_DAMAGE[0 if unit.ours else 1][0 if shot.critical else 1]
+	return shot
+
+
+# The target's side tries to stop a torpedo. Each ship's point defense can engage a few
+# torpedoes a round, so a big salvo gets through.
+func _defend(rng: SimRng, torpedo: Event) -> void:
+	var through := 1.0
+	for unit in units:
+		if unit.ours != torpedo.target.ours or unit.capacity <= 0:
+			continue
+		unit.capacity -= 1
+		var chance := (PDC_STOP + (unit.skill - 2) * STOP_PER_SKILL) * firepower(unit.hull, unit.full)
+		through *= 1.0 - chance
+		if rng.next() < chance:
+			torpedo.act = Act.MISS
+			torpedo.stopped_by = unit
+			break
+	_expected[torpedo.unit.ours] += through
+	if torpedo.act == Act.HIT:
+		_hits[torpedo.unit.ours] += 1
+		torpedo.damage = TORPEDO_DAMAGE[0 if torpedo.unit.ours else 1]
+
+
+func _knock_out(rng: SimRng, shot: Event) -> void:
+	var target := shot.target
+	var working: Array[System] = []
+	if target.drive_ok:
+		working.append(System.DRIVE)
+	if target.pdc_ok:
+		working.append(System.PDC)
+	if working.is_empty():
+		return
+	shot.system = working[rng.index(working.size())]
+	if shot.system == System.DRIVE:
+		target.drive_ok = false
+	else:
+		target.pdc_ok = false
+	target.lost_systems.append(shot.system)
+
+
+func _drives_hit(our_side: bool) -> int:
+	return _active(our_side).filter(func(u: Unit) -> bool: return not u.drive_ok).size()
+
+
+# A side waits for its slowest ship.
+func _escape(our_side: bool, distance: int) -> float:
+	return ESCAPE[distance] - (DRIVE_ESCAPE if _drives_hit(our_side) > 0 else 0.0)
 
 
 ## A damaged ship hits less often: at half its hull, 15% less.
@@ -260,6 +413,8 @@ func _find_reason() -> void:
 		reason = "numbers"
 	elif not won and worn:
 		reason = "the frigates went in already damaged"
+	elif not won and ours().all(func(u: Unit) -> bool: return u.salvos_before == 0):
+		reason = "the frigates had no torpedoes left"
 	elif not won and commander == null:
 		reason = "no captain was aboard to lead the fight"
 	elif won and skill_gap >= 1.0:

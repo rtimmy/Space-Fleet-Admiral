@@ -86,6 +86,22 @@ var station := -1
 
 ## Every ship's hull rating when it is in good repair.
 const FULL_HULL := 10.0
+## Torpedo salvos a frigate carries when fully armed.
+const FULL_SALVOS := 8
+## Hull points of yard work to put right a knocked-out system.
+const SYSTEM_WORK := 1.5
+
+## Torpedo salvos left, and as headquarters last heard.
+var salvos := FULL_SALVOS
+var known_salvos := FULL_SALVOS
+## A knocked-out drive or point defense, and as headquarters last heard.
+var drive_hit := false
+var pdc_hit := false
+var known_drive_hit := false
+var known_pdc_hit := false
+## Yard work still needed on knocked-out systems, in hull points.
+var system_work := 0.0
+
 
 ## False once a colony ship has become an outpost.
 var alive := true
@@ -108,3 +124,21 @@ func unconfirmed_orders() -> int:
 		if not order.acknowledged:
 			count += 1
 	return count
+
+
+## Yard work still needed, in hull points.
+func repair_needed() -> float:
+	return FULL_HULL - hull + system_work
+
+
+## Headquarters knows it needs yard work.
+func known_needs_repair() -> bool:
+	return known_hull < FULL_HULL or known_drive_hit or known_pdc_hit
+
+
+## Headquarters sees its true state, as it does at Sol.
+func learn() -> void:
+	known_hull = hull
+	known_salvos = salvos
+	known_drive_hit = drive_hit
+	known_pdc_hit = pdc_hit

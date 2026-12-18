@@ -51,6 +51,8 @@ func _initialize() -> void:
 	_test_squadrons()
 	_test_repairs()
 	_test_damage_requests()
+	_test_weapons()
+	_test_magazines_and_systems()
 	_test_field_repairs()
 	_test_convoy_changes_hands()
 	_test_hunting()
@@ -1065,7 +1067,7 @@ func _test_postures() -> void:
 		_check(frigate.posture == posture and frigate.unconfirmed_orders() == 0, "posture arrives by courier")
 		_check((sim.raiders[0].fought > 0) == (posture == Ship.Posture.AGGRESSIVE), "only the aggressive start fights")
 		_check(Combat.defenders(sim, star, sim.now).is_empty() == (posture == Ship.Posture.PEACEFUL
-				or frigate.damaged), "the peaceful don't defend anyone")
+				or frigate.damaged or not frigate.alive), "the peaceful don't defend anyone")
 	# A hunt overrides a peaceful posture.
 	var hunters := _with_clan(1)
 	var hunter := _ship_of(hunters, "frigate")
@@ -1677,3 +1679,161 @@ func _test_captains_for_new_ships() -> void:
 	_check(found.size() == 1 and found[orders[2]] == last, "or in time for a later ship")
 	sim.advance(61.0, false)
 	_check(eco.building().size() == 2 and sim.ships.back().name == orders[0].ship_name, "finished ships join the fleet")
+
+
+# Torpedoes are stopped by the target's point defense; railguns pass through or wreck.
+func _test_weapons() -> void:
+	# How often torpedoes get through to a side of so many ships.
+	var through := func(defenders: int, salvo: int, working: bool) -> float:
+		var rng := SimRng.new(9)
+		var hits := 0
+		for n in 2000:
+			var battle := Battle.new()
+			battle.add_frigate(Ship.new(0, "F", "frigate"), null)
+			for i in defenders:
+				battle.add_raider(Battle.RAIDER_HULL, 2)
+			for unit in battle.units:
+				unit.pdc_ok = working or unit.ours
+				unit.capacity = Battle.PDC_CAPACITY if unit.pdc_ok else 0
+			for i in salvo:
+				var torpedo := battle._note(1, Battle.Act.HIT, battle.units[0], battle.units[1], 0.0, 2)
+				torpedo.weapon = Battle.Weapon.TORPEDO
+				battle._defend(rng, torpedo)
+				hits += int(torpedo.act == Battle.Act.HIT)
+		return hits / (2000.0 * salvo)
+	_check_near(roundf(through.call(1, 1, true) * 10.0), 4.0, "one ship's point defense stops most torpedoes")
+	_check(through.call(3, 2, true) < through.call(1, 2, true) - 0.2, "ships cover each other")
+	_check(through.call(1, 6, true) > through.call(1, 2, true) + 0.2, "a big salvo overwhelms point defense")
+	_check(through.call(1, 2, false) == 1.0, "without point defense every torpedo hits")
+
+	var rng := SimRng.new(4)
+	var damages := {}
+	var close_hits := 0
+	var medium_hits := 0
+	for n in 400:
+		for distance in [0, 1]:
+			var battle := Battle.new()
+			battle.add_frigate(Ship.new(0, "F", "frigate"), null)
+			battle.add_raider(Battle.RAIDER_HULL, 2)
+			var shot := battle._fire_railgun(rng, 1, battle.units[0], battle.units[1], distance)
+			if shot.act == Battle.Act.HIT:
+				damages[shot.damage] = true
+				_check(shot.critical == (shot.damage == 4.0), "a critical hit does the most damage")
+				if distance == 0:
+					close_hits += 1
+				else:
+					medium_hits += 1
+	_check(damages.keys().size() == 2 and damages.has(4.0) and damages.has(1.0), "a slug wrecks or passes clean through")
+	_check(close_hits > medium_hits * 1.8, "railguns hardly miss close in")
+
+	# Who keeps the range: frigates stand off, raiders close in, and frigates with no
+	# torpedoes must close in too.
+	var ranges := func(posture: Ship.Posture, salvos: int) -> Vector2:
+		var count := Vector2.ZERO
+		var fights := SimRng.new(3)
+		for n in 300:
+			var ship := Ship.new(0, "F", "frigate")
+			ship.salvos = salvos
+			var battle := Battle.new()
+			battle.add_frigate(ship, null)
+			battle.add_raider(Battle.RAIDER_HULL, 2)
+			battle.posture = posture
+			battle.fight(fights, 0.5)
+			for event in battle.events:
+				if event.act in [Battle.Act.HIT, Battle.Act.MISS] and event.unit.ours:
+					count += Vector2(float(event.weapon == Battle.Weapon.TORPEDO), float(event.distance == 0))
+		return count
+	var standing_off: Vector2 = ranges.call(Ship.Posture.DEFENSIVE, Ship.FULL_SALVOS)
+	var closing: Vector2 = ranges.call(Ship.Posture.AGGRESSIVE, Ship.FULL_SALVOS)
+	var empty: Vector2 = ranges.call(Ship.Posture.DEFENSIVE, 0)
+	_check(standing_off.x > 0.0 and standing_off.y == 0.0, "defensive frigates stand off with torpedoes")
+	_check(closing.y > 300.0, "aggressive ones close in")
+	_check(empty.x == 0.0, "no torpedoes, none fired")
+
+	# Defensive frigates win more; aggressive ones destroy more clans, at a price.
+	var tally := func(posture: Ship.Posture) -> Vector3:
+		var result := Vector3.ZERO
+		var fights := SimRng.new(6)
+		for n in 600:
+			var battle := Battle.new()
+			battle.add_frigate(Ship.new(0, "F", "frigate"), null)
+			battle.add_raider(Battle.RAIDER_HULL, 2)
+			battle.posture = posture
+			battle.fight(fights, 0.5)
+			result += Vector3(float(battle.is_won()), float(battle.outcome == Battle.Outcome.DESTROYED),
+					battle.ours(true).size()) / 600.0
+		return result
+	var careful: Vector3 = tally.call(Ship.Posture.DEFENSIVE)
+	var bold: Vector3 = tally.call(Ship.Posture.AGGRESSIVE)
+	_check(bold.y > careful.y + 0.1, "closing in destroys more clans: %.2f vs %.2f" % [bold.y, careful.y])
+	_check(bold.z > careful.z, "but loses more ships")
+
+	# A knocked-out drive makes it harder to get away.
+	var battle := Battle.new()
+	battle.add_frigate(Ship.new(0, "F", "frigate"), null)
+	battle.add_raider(Battle.RAIDER_HULL, 2)
+	var fine := battle._escape(true, 2)
+	battle.units[0].drive_ok = false
+	_check(battle._escape(true, 2) < fine - 0.2, "a damaged drive slows a getaway")
+
+
+# Torpedoes are used up and restocked at a yard. Knocked-out systems stay out until the
+# yard has put them right, which adds to the repair time.
+func _test_magazines_and_systems() -> void:
+	var sim := _with_clan(1)
+	var frigate := _ship_of(sim, "frigate")
+	var battle := Battle.new()
+	battle.star = sim.stars[0]
+	battle.clan = sim.raiders[0]
+	battle.add_frigate(frigate, sim.roster.captain_of(frigate))
+	battle.add_raider(Battle.RAIDER_HULL, 2)
+	battle.units[0].hull = 8.0
+	battle.units[0].salvos = 1
+	battle.units[0].pdc_ok = false
+	battle.units[0].lost_systems.append(Battle.System.PDC)
+	sim.combat._apply_damage(sim, battle, floori(sim.now))
+	_check(frigate.salvos == 1 and frigate.pdc_hit and not frigate.drive_hit, "the ship keeps what the fight left it")
+	_check(is_equal_approx(frigate.repair_needed(), 2.0 + Ship.SYSTEM_WORK), "the mount adds to the yard work")
+	var text := sim.combat._describe(sim, battle)
+	_check(text.contains("lost a point-defense mount"), "the report names the damage: " + text)
+	_check(battle.units[0].asks_home and text.contains("home for repairs, with its point defense out"),
+			"and the captain wants a yard for it: " + text)
+	sim.combat.heard(sim, battle, sim.now)
+	_check(frigate.known_pdc_hit and frigate.known_salvos == 1, "headquarters hears of it")
+	var known := sim.combat.forecast(sim, [frigate], 2)
+	frigate.known_salvos = Ship.FULL_SALVOS
+	frigate.known_pdc_hit = false
+	_check(sim.combat.forecast(sim, [frigate], 2).x > known.x, "the odds account for it")
+	frigate.known_salvos = 1
+	frigate.known_pdc_hit = true
+
+	# A captain out of torpedoes asks to rearm, and can be sent home for it.
+	var other := _add_ship(sim, "frigate")
+	_place(other, sim.lanes[0][0])
+	var empty := Battle.new()
+	empty.star = sim.stars[0]
+	empty.clan = sim.raiders[0]
+	empty.add_frigate(other, null)
+	empty.units[0].salvos = 0
+	sim.combat._apply_damage(sim, empty, floori(sim.now))
+	_check(empty.units[0].asks_home and sim.combat._describe(sim, empty).contains("home to rearm, with no torpedoes left"),
+			"out of torpedoes: asks to rearm")
+	sim.combat.heard(sim, empty, sim.now)
+	_check(sim.can_send_home(other), "and can be sent home for it")
+
+	# At Sol it is rearmed at once and repaired over a few days.
+	var funds := sim.economy.funds
+	var days := sim.economy.repair_days_left(frigate)
+	frigate.hull = Ship.FULL_HULL
+	_check(sim.economy.repair_days_left(frigate) < days and frigate.repair_needed() > 0.0, "a mount alone still needs the yard")
+	frigate.hull = 8.0
+	_check(Roster.is_at_sol(sim, frigate), "the frigate is at Sol")
+	sim.advance(1.0, false)
+	_check(frigate.salvos == Ship.FULL_SALVOS and frigate.known_salvos == Ship.FULL_SALVOS, "rearmed at Sol")
+	_check(sim.economy.funds < funds, "for money")
+	_check(frigate.pdc_hit, "the mount waits for the hull")
+	var start := sim.now
+	while frigate.pdc_hit and sim.now < start + 100.0:
+		sim.advance(1.0, false)
+	_check(not frigate.pdc_hit and not frigate.known_pdc_hit and frigate.repair_needed() == 0.0, "repaired")
+	_check(sim.now - start >= days - 2 and sim.now - start <= days + 2, "in the time the yard said: %d vs %d" % [sim.now - start, days])

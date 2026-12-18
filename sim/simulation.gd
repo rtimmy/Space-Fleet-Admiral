@@ -54,6 +54,8 @@ class Report:
 	var yard := 0
 	## The ship has been repaired.
 	var repaired := false
+	## Torpedo salvos it now has, or -1.
+	var salvos := -1
 	## The raiders seen looked damaged.
 	var raider_damaged := false
 	## Where a repaired frigate is returning to, or -1.
@@ -267,7 +269,7 @@ func send_home(ship: Ship) -> void:
 
 func can_send_home(ship: Ship) -> bool:
 	if (combat == null or ship.role != "frigate" or ship.gone or ship.laid_up or ship.damage_known
-			or ship.known_hull >= Ship.FULL_HULL):
+			or not (ship.known_needs_repair() or ship.known_salvos < Ship.FULL_SALVOS or ship.request_known)):
 		return false
 	# Not when it is in orbit at a yard already.
 	var state := last_known(ship).state
@@ -330,7 +332,8 @@ func send_to_yard(ship: Ship, t: float) -> void:
 
 # A damaged ship has reached a yard.
 func _at_yard(ship: Ship, t: float) -> void:
-	if ship.hull >= Ship.FULL_HULL:
+	economy.rearm(self, ship, ship.yard, floori(t))
+	if ship.repair_needed() <= 0.0:
 		finish_repairs(ship, t)
 		return
 	var star := stars[ship.yard]
@@ -793,7 +796,7 @@ func _arrive(ship: Ship) -> void:
 		return
 	if roster and star.id == 0:
 		roster.back_at_sol(self, ship, ship.arrival_time)
-		ship.known_hull = ship.hull
+		ship.learn()
 	if roster and ship.damaged and economy.has_yard(star.id):
 		ship.yard = star.id
 		_at_yard(ship, ship.arrival_time)
@@ -862,6 +865,7 @@ func finish_repairs(ship: Ship, t: float) -> void:
 			ship.name, "Sol" if star.id == 0 else star.full_name()], "rep", not ship.exploring)
 	report.repaired = true
 	report.ship = ship
+	report.salvos = ship.salvos
 	if ship.exploring:
 		report.text += _explore_next(ship, t)
 	elif ship.role == "frigate":
@@ -1025,6 +1029,10 @@ func _deliver_reports() -> bool:
 			report.ship.request_known = false
 			report.ship.refused = false
 			report.ship.known_hull = Ship.FULL_HULL
+			report.ship.known_drive_hit = false
+			report.ship.known_pdc_hit = false
+		if report.salvos >= 0:
+			report.ship.known_salvos = report.salvos
 		if report.back_to > 0 and _has_no_orders_coming(report.ship):
 			report.ship.ordered_star = report.back_to
 		# News from before the latest order says nothing about how the ship is following it.

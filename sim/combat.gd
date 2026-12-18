@@ -306,6 +306,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 			battle.leaders_before[mate.id] = mate.leader
 	for hull in raider.hulls:
 		battle.add_raider(hull, raider.skill)
+	battle.posture = _head(sim, frigates[0]).posture
 	battle.fight(_rng, Ship.WITHDRAW_LIMITS[_head(sim, frigates[0]).withdraw])
 
 	raider.hulls.clear()
@@ -338,6 +339,10 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 	for unit in battle.ours():
 		var ship := sim.ships[unit.ship]
 		ship.hull = unit.hull
+		ship.salvos = unit.salvos
+		ship.drive_hit = not unit.drive_ok
+		ship.pdc_hit = not unit.pdc_ok
+		ship.system_work += Ship.SYSTEM_WORK * unit.lost_systems.size()
 		if ship.captain < 0:
 			ship.alone_since = day
 		if unit.destroyed:
@@ -349,10 +354,21 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 				ship.damaged = true
 				ship.asked = false
 				unit.sent_home = true
-			elif not ship.asked and share < minf(ship.ask_again_below, asks_home_at(unit.captain)):
-				ship.asked = true
-				ship.asked_day = day
-				unit.asks_home = true
+			elif not ship.asked:
+				# Captains also want a yard for knocked-out systems or empty magazines, unless
+				# headquarters has already told them to carry on.
+				if share < minf(ship.ask_again_below, asks_home_at(unit.captain)):
+					unit.ask_reason = "with %d%% of the hull left" % roundi(share * 100.0)
+				elif not ship.refused and ship.pdc_hit:
+					unit.ask_reason = "with its point defense out"
+				elif not ship.refused and ship.drive_hit:
+					unit.ask_reason = "with its drive damaged"
+				elif not ship.refused and ship.salvos == 0:
+					unit.ask_reason = "to rearm, with no torpedoes left"
+				if unit.ask_reason != "":
+					ship.asked = true
+					ship.asked_day = day
+					unit.asks_home = true
 	# Someone fit to fight takes over from a leader that is lost or has to go home. Failing
 	# that, a survivor takes over from one that is lost.
 	for unit in battle.ours():
@@ -431,13 +447,22 @@ func _describe(sim: Simulation, battle: Battle) -> String:
 			fate = ("; %s was rescued" if unit.captain_saved else " with %s") % unit.captain.titled_name()
 		text += " %s was lost%s." % [unit.name, fate]
 	for unit in mine:
+		if unit.destroyed:
+			continue
+		if Battle.System.PDC in unit.lost_systems:
+			text += " %s lost a point-defense mount." % unit.name
+		if Battle.System.DRIVE in unit.lost_systems:
+			text += " %s's drive was damaged." % unit.name
+		if unit.salvos == 0 and unit.salvos_before > 0:
+			text += " %s has used all its torpedoes." % unit.name
+	for unit in mine:
 		if unit.sent_home:
 			text += " %s is going %s for repairs." % [unit.name, sim.yard_name(unit.yard)]
 	for unit in mine:
 		if unit.asks_home:
-			text += " %s asks to bring %s home for repairs, with %d%% of the hull left." % [
+			text += " %s asks to bring %s home %s." % [
 					unit.captain.titled_name() if unit.captain else "The first officer", unit.name,
-					roundi(unit.hull / unit.full * 100.0)]
+					unit.ask_reason if unit.ask_reason.begins_with("to ") else "for repairs, " + unit.ask_reason]
 	if battle.raiders_left() and battle.raiders_damaged():
 		text += " The raiders who got away are badly damaged."
 	return text + " What decided it: %s." % battle.reason
@@ -548,6 +573,9 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 	for unit in battle.ours():
 		var ship := sim.ships[unit.ship]
 		ship.known_hull = maxf(1.0, unit.hull)
+		ship.known_salvos = unit.salvos
+		ship.known_drive_hit = not unit.drive_ok
+		ship.known_pdc_hit = not unit.pdc_ok
 		if unit.destroyed:
 			ship.gone = true
 			_frigates_lost.append(day)
@@ -592,10 +620,10 @@ func frigates_lost(after: float, until: float) -> int:
 ## tell: the chances of winning and of losing at least one frigate, from 0 to 1.
 func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
 	var limit := Ship.WITHDRAW_LIMITS[ships[0].ordered_withdraw]
-	var key := [raiders, limit]
+	var key := [raiders, limit, ships[0].ordered_posture]
 	for ship in ships:
 		var captain := sim.roster.captain_of(ship)
-		key.append_array([ship.id, ship.known_hull])
+		key.append_array([ship.id, ship.known_hull, ship.known_salvos, ship.known_drive_hit, ship.known_pdc_hit])
 		if captain:
 			key.append_array([captain.id, captain.skills[Officer.Skill.TACTICS],
 					captain.skills[Officer.Skill.LEADERSHIP], captain.traits_known, captain.rank])
@@ -611,6 +639,7 @@ func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
 			battle.add_frigate(ship, sim.roster.captain_of(ship), true)
 		for j in raiders:
 			battle.add_raider(Battle.RAIDER_HULL, 1 + rng.index(3))
+		battle.posture = ships[0].ordered_posture
 		battle.fight(rng, limit, true)
 		won += int(battle.is_won())
 		lost += int(not battle.ours(true).is_empty())

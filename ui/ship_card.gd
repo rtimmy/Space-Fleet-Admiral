@@ -136,7 +136,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	var notes: Array[String] = []
 	if ship.request_known:
 		notes.append("Asks to come home for repairs")
-	if ship.known_hull < Ship.FULL_HULL and Roster.is_at_sol(sim, ship):
+	if ship.known_needs_repair() and Roster.is_at_sol(sim, ship):
 		notes.append(_repair_note(sim, ship))
 	elif ship.damage_known:
 		notes.append("Damaged: going %s for repairs" % sim.yard_name(ship.ordered_star) if ship.ordered_star >= 0
@@ -153,6 +153,18 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append_array(_frigate_notes(sim, ship))
 	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):
 		notes.append("Hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
+	if ship.role == "frigate":
+		var harm: Array[String] = []
+		if ship.known_drive_hit:
+			harm.append("drive damaged")
+		if ship.known_pdc_hit:
+			harm.append("point defense out")
+		if not harm.is_empty():
+			var text := ", ".join(harm)
+			notes.append(text.left(1).to_upper() + text.substr(1))
+		if ship.known_salvos < Ship.FULL_SALVOS:
+			notes.append("Torpedoes: %d of %d salvos" % [ship.known_salvos, Ship.FULL_SALVOS] if ship.known_salvos > 0
+					else "Out of torpedoes")
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
