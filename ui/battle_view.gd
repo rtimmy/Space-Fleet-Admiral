@@ -5,10 +5,16 @@ extends Control
 
 signal finished
 
-const ROUND_SECONDS := 2.2
-const SHOT_SECONDS := 0.45
-const SHOT_SPACING := 0.22
-const LEAVE_SECONDS := 2.0
+## Played slowly enough to give a sense of the distances. The approach, the moves between
+## ranges and the shots at long range take longest.
+const APPROACH_SECONDS := 4.0
+const ROUND_SECONDS := 5.0
+const SHOT_SPACING := 0.6
+## How long a shot takes to cross the gap at close, medium and long range.
+const FLIGHT_SECONDS: Array[float] = [0.6, 1.3, 2.4]
+const MOVE_SECONDS := 3.0
+const HIT_SECONDS := 0.9
+const LEAVE_SECONDS := 4.0
 ## Space between the two lines at close, medium and long range, as a share of the width.
 const GAPS: Array[float] = [0.24, 0.42, 0.62]
 const SHIP_SIZE := 15.0
@@ -21,6 +27,8 @@ var duration := 0.0
 
 # When each event happens, in seconds.
 var _times: Array[float] = []
+# How long each event's shot is in flight.
+var _flights: Array[float] = []
 
 
 func _init() -> void:
@@ -78,37 +86,47 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-# Shots of a round follow each other closely, and then their effects show.
+# Shots of a round follow each other, and their effects show once they land.
 func _schedule() -> void:
 	_times.clear()
-	var start := 1.0
+	_flights.clear()
+	var start := APPROACH_SECONDS
 	var at := start
+	# When the last shot so far lands.
+	var landed := 0.0
+	var distance := 2
 	var round_number := 0
 	for event in battle.events:
+		var flight := 0.0
 		if event.round_number != round_number:
 			round_number = event.round_number
-			start = maxf(start + ROUND_SECONDS, at + 0.7) if round_number > 1 else start
+			start = maxf(start + ROUND_SECONDS, maxf(at, landed) + 1.2) if round_number > 1 else start
 			at = start
 		match event.act:
 			Battle.Act.RANGE:
+				distance = event.distance
 				_times.append(at if round_number else 0.0)
-				at += 0.5 if round_number else 0.0
+				at += MOVE_SECONDS if round_number else 0.0
 			Battle.Act.HIT, Battle.Act.MISS:
+				flight = FLIGHT_SECONDS[distance]
 				_times.append(at)
+				landed = maxf(landed, at + flight)
 				at += SHOT_SPACING
 			_:
-				at += SHOT_SECONDS
+				at = maxf(at + 0.45, landed + 0.3)
 				_times.append(at)
-	duration = at + LEAVE_SECONDS
+		_flights.append(flight)
+	duration = maxf(at, landed + HIT_SECONDS) + LEAVE_SECONDS
 
 
 # ---------- Where things are ----------
 
 func _gap() -> float:
-	var gap := GAPS[2] + 0.12
+	# They come in from beyond long range.
+	var gap := lerpf(GAPS[2] + 0.3, GAPS[2] + 0.1, smoothstep(0.0, APPROACH_SECONDS, time))
 	for i in _times.size():
 		if battle.events[i].act == Battle.Act.RANGE:
-			var share := clampf((time - _times[i]) / 1.0, 0.0, 1.0)
+			var share := clampf((time - _times[i]) / MOVE_SECONDS, 0.0, 1.0)
 			gap = lerpf(gap, GAPS[battle.events[i].distance], smoothstep(0.0, 1.0, share))
 	return gap
 
@@ -123,7 +141,7 @@ func _place(unit: Battle.Unit) -> Vector2:
 	at += Vector2(side * 12.0 * (index % 2), sin(time * 0.8 + index * 2.1) * 4.0)
 	var left := _moment(unit, Battle.Act.LEAVE)
 	if left <= time:
-		at.x += side * pow(time - left, 1.6) * 150.0
+		at.x += side * pow(time - left, 1.6) * 70.0
 	return at
 
 
@@ -139,7 +157,7 @@ func _hull(unit: Battle.Unit) -> float:
 	var hull := unit.before
 	for i in _times.size():
 		var event := battle.events[i]
-		if event.act == Battle.Act.HIT and event.target == unit and _times[i] + SHOT_SECONDS <= time:
+		if event.act == Battle.Act.HIT and event.target == unit and _times[i] + _flights[i] <= time:
 			hull -= event.damage
 	return maxf(0.0, hull)
 
@@ -161,7 +179,7 @@ func _draw() -> void:
 	for i in _times.size():
 		var event := battle.events[i]
 		if event.act in [Battle.Act.HIT, Battle.Act.MISS]:
-			_draw_shot(event, time - _times[i])
+			_draw_shot(event, time - _times[i], _flights[i])
 
 
 func _draw_unit(unit: Battle.Unit) -> void:
@@ -203,8 +221,8 @@ func _draw_unit(unit: Battle.Unit) -> void:
 	_write(unit.name + (" · crippled" if crippled else ""), at + Vector2(0, 33), Color(color.lightened(0.3), 0.9))
 
 
-func _draw_shot(event: Battle.Event, age: float) -> void:
-	if age < 0.0 or age > SHOT_SECONDS + 0.6:
+func _draw_shot(event: Battle.Event, age: float, flight: float) -> void:
+	if age < 0.0 or age > flight * 1.5 + HIT_SECONDS:
 		return
 	var from := _place(event.unit)
 	var to := _place(event.target)
@@ -213,18 +231,18 @@ func _draw_shot(event: Battle.Event, age: float) -> void:
 		to += Vector2(0, -34 if event.unit.ours else 30)
 	var color := Color("9feeff") if event.unit.ours else Color("ff9a7a")
 	var reach := 1.5 if missed else 1.0
-	var head := age / SHOT_SECONDS
+	var head := age / flight
 	if head < reach:
-		draw_line(from.lerp(to, maxf(0.0, head - 0.18)), from.lerp(to, head), color, 2.0, true)
+		draw_line(from.lerp(to, maxf(0.0, head - 0.12)), from.lerp(to, head), color, 2.0, true)
 	elif not missed:
-		var ring := (age - SHOT_SECONDS) / 0.6
+		var ring := (age - flight) / HIT_SECONDS
 		draw_arc(to, 5.0 + ring * 16.0, 0.0, TAU, 24, Color(color, 1.0 - ring), 1.5, true)
 		_write("−%d" % event.damage, to + Vector2(0, -20.0 - ring * 10.0), Color(Color.WHITE, 1.0 - ring))
 
 
 func _draw_explosion(at: Vector2, age: float, color: Color) -> void:
 	for i in 3:
-		var share := clampf((age - i * 0.15) / 1.2, 0.0, 1.0)
+		var share := clampf((age - i * 0.25) / 2.0, 0.0, 1.0)
 		if share > 0.0 and share < 1.0:
 			draw_arc(at, share * (34.0 + i * 12.0), 0.0, TAU, 32, Color(color.lightened(0.3), 1.0 - share), 2.0, true)
 	# Debris that never quite goes away.

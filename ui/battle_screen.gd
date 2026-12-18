@@ -7,7 +7,7 @@ extends ColorRect
 signal result_seen
 signal closed
 
-const SPEEDS: Array[float] = [1.0, 2.0, 4.0]
+const SPEEDS: Array[float] = [1.0, 2.0, 4.0, 8.0]
 const OUTCOME_NAMES: Array[String] = ["Clan destroyed", "Driven off", "Withdrew", "Beaten"]
 const OUTCOME_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
