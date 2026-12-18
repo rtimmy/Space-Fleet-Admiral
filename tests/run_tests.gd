@@ -1388,11 +1388,24 @@ func _test_field_repairs() -> void:
 			beyond = star.id
 	_check(beyond >= 0, "there is a system closer to the colony")
 	var other := _add_ship(sim, "frigate")
+	var officer := sim.roster._new_officer(Officer.Skill.TACTICS)
+	sim.roster._enlist(officer)
+	sim.roster._take_command(officer, other, sim.now)
 	_place(other, beyond)
 	_battered(sim, other, 2.0)
 	_check(other.yard == here, "goes to the nearer yard")
 	sim.advance(400.0, false)
 	_check(not other.damaged and other.track.state_at(sim.now).star == here, "and is repaired there")
+
+	# Without a captain it goes to Sol, where one can be put aboard.
+	var alone := _add_ship(sim, "frigate")
+	_place(alone, beyond)
+	_check(alone.captain < 0, "no captain")
+	_battered(sim, alone, 2.0)
+	_check(alone.yard == 0, "goes to Sol")
+	alone.known_hull = 4.0
+	alone.damage_known = false
+	_check(sim.yard_for(alone, beyond, true) == 0, "headquarters sends it there too")
 
 
 func _test_convoy_changes_hands() -> void:

@@ -255,7 +255,7 @@ func set_stance(ship: Ship, posture: Ship.Posture, withdraw: Ship.Withdraw) -> v
 func send_home(ship: Ship) -> void:
 	if not can_send_home(ship):
 		return
-	var yard := nearest_yard(last_known(ship).state.next_star(), true)
+	var yard := yard_for(ship, last_known(ship).state.next_star(), true)
 	var order := CourierOrder.new(now, _delivery_time(ship), yard)
 	order.is_repair = true
 	ship.request_known = false
@@ -308,10 +308,18 @@ func _jumps(from: int, to: int) -> int:
 	return route.size() - 1 if not route.is_empty() else 1 << 20
 
 
-## Sends a damaged ship to the nearest yard. It may be there already.
+## Where a damaged ship goes to be repaired. Ships without a captain go to Sol, where one
+## can be put aboard.
+func yard_for(ship: Ship, from_star: int, as_known := false) -> int:
+	if ship.captain < 0 and Roster.needs_captain(ship):
+		return 0
+	return nearest_yard(from_star, as_known)
+
+
+## Sends a damaged ship to its yard. It may be there already.
 func send_to_yard(ship: Ship, t: float) -> void:
 	var state := ship.track.state_at(t)
-	ship.yard = nearest_yard(state.next_star())
+	ship.yard = yard_for(ship, state.next_star())
 	if state.kind == Leg.Kind.STAY and state.star == ship.yard and state.f == 0.0:
 		ship.track.legs.resize(ship.track.leg_index_at(t) + 1)
 		ship.arrival_pending = false
@@ -709,7 +717,7 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	var day := roundi(ship.arrival_time)
 	ship.damaged = true
 	ship.hull = Ship.FULL_HULL * 0.4
-	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at the yard.
+	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at Sol.
 	ship.exploring = ship.exploring and ship.captain >= 0
 	send_to_yard(ship, ship.arrival_time)
 	var report := send_report(heard, ("MISHAP: %s was damaged at %s on Day %d%s. The survey failed and the ship is "
