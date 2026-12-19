@@ -39,7 +39,12 @@ func show_years(sim: Simulation, back: int, ahead: int) -> void:
 		if mandate.kind == Mandate.Kind.FRIGATES and mandate.state == Mandate.State.OPEN:
 			_goal = maxi(_goal, mandate.goal)
 	_live = economy.fleet_by_role(sim, false)
+	_planned = economy.planned_this_year()
 	queue_redraw()
+
+
+# Money planned for new ships later this year, by role.
+var _planned := {}
 
 
 # This year's fleet so far, since the ledger fills it in only when the year ends.
@@ -122,8 +127,17 @@ func _draw_bars() -> void:
 			if amount <= 0.0:
 				continue
 			var rect := Rect2(_x(i) - width / 2.0, _y(below + amount) + 1.0, width, _y(below) - _y(below + amount) - 2.0)
-			draw_rect(rect, MoneyBar.COLORS[role])
+			draw_rect(rect, MoneyBar.COLORS[role] if not _years[i].projected else Color(MoneyBar.COLORS[role], PROJECTED_ALPHA))
 			below += amount
+		if i == _now:
+			for role in ROLES:
+				var amount: float = _planned.get(role, 0.0)
+				if amount <= 0.0:
+					continue
+				var rect := Rect2(_x(i) - width / 2.0, _y(below + amount) + 1.0, width, _y(below) - _y(below + amount) - 2.0)
+				draw_rect(rect, Color(MoneyBar.COLORS[role], PROJECTED_ALPHA))
+				draw_rect(rect.grow(-0.5), ConsoleTheme.CHROME, false, 1.0)
+				below += amount
 
 
 func _draw_areas(font: Font, font_size: int) -> void:
@@ -165,16 +179,20 @@ func _get_tooltip(at: Vector2) -> String:
 	var slot := (size.x - LEFT - RIGHT) / _years.size()
 	var index := clampi(floori((at.x - LEFT) / slot), 0, _years.size() - 1)
 	var year := _years[index]
-	var when := " (under current orders)" if year.projected else " (so far)" if index == _now else ""
+	var when := " (under current orders and plans)" if year.projected else " (so far)" if index == _now else ""
 	var lines: Array[String] = ["Year %d%s" % [year.year, when]]
 	if mode == Mode.PURCHASES:
-		if year.projected:
-			lines.append("No ships ordered yet")
+		if year.projected and _total(index) <= 0.0:
+			lines.append("No ships planned")
 		else:
-			lines.append("Spent on new ships: %.1f" % _total(index))
+			lines.append("%s on new ships: %.1f" % ["Planned" if year.projected else "Spent", _total(index)])
 			for role in ROLES:
 				if _value(index, role) > 0.0:
 					lines.append("  %s %.1f" % [ROLE_NAMES[role], _value(index, role)])
+		if index == _now:
+			for role in ROLES:
+				if _planned.get(role, 0.0) > 0.0:
+					lines.append("  Planned later this year: %s %.1f" % [ROLE_NAMES[role].to_lower(), _planned[role]])
 	else:
 		lines.append("Ships in service: %d" % _total(index))
 		for role in ROLES:

@@ -711,6 +711,7 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 		ship.known_pdc_hit = not unit.pdc_ok
 		if unit.destroyed:
 			ship.gone = true
+			ship.gone_day = day
 			_frigates_lost.append(day)
 			sim.roster.heard_of_battle_loss(sim, ship, unit, day)
 		else:

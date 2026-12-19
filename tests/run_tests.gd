@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_stop_exploring()
 	_test_budget()
 	_test_ledger()
+	_test_build_plans()
 	_test_home_condition()
 	_test_economy_repeats()
 	_test_mandates_make_sense()
@@ -474,6 +475,52 @@ func _test_ledger() -> void:
 	_check(extra.laid_up and eco.shortfall < short and balanced.call(), "laying up cuts the upkeep owed")
 	eco.ask_council(sim)
 	_check(eco.this_year().covered > 0.0 and balanced.call(), "the council's cover is counted")
+
+
+func _test_build_plans() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var eco := sim.economy
+	var plan := eco.plan_build(sim, "survey", 50.0)
+	_check(eco.plans.size() == 1 and plan.day == 50, "a build can be planned")
+	eco.move_plan(sim, plan, -20.0)
+	_check(plan.day == 0, "never before today")
+	eco.move_plan(sim, plan, 50.0)
+	_check(is_equal_approx(eco.planned_this_year()["survey"], 3.0), "planned money this year")
+	sim.advance(49.0, false)
+	_check(eco.construction.is_empty(), "not before its day")
+	sim.advance(2.0, false)
+	_check(eco.plans.is_empty() and eco.construction.size() == 1 and eco.construction[0].ready_day == 50 + 60,
+			"ordered on its day")
+	sim.advance(70.0, false)
+	var built: Ship = sim.ships.back()
+	_check(built.role == "survey" and built.ordered_day == 50.0 and built.ready_day == 110.0, "the ship knows when it was built")
+
+	# Not enough money: it waits, says so once, and goes ahead with next year's budget.
+	var frigate_plan := eco.plan_build(sim, "frigate", sim.now)
+	var second := eco.plan_build(sim, "frigate", sim.now)
+	var third := eco.plan_build(sim, "frigate", sim.now)
+	var gaps := eco.plan_gaps(sim, 3)
+	_check(gaps[frigate_plan] == 0.0 and gaps[third] > 0.0, "the staff see which plans the money won't reach: %s" % [gaps.values()])
+	var warnings := func() -> int:
+		return sim.log_entries.filter(func(e) -> bool: return e.text.begins_with("A planned frigate")).size()
+	sim.advance(5.0, false)
+	_check(eco.plans.size() >= 1 and eco.plans.has(third) and third.waiting, "the last waits for money")
+	var told: int = warnings.call()
+	sim.advance(30.0, false)
+	_check(warnings.call() == told and told >= 1, "told once")
+	var waiting := eco.plans.size()
+	while sim.now < 370.0:
+		sim.advance(1.0, false)
+	_check(eco.plans.size() == waiting - 1, "next year's budget starts the next one")
+
+	# Plans count in the projection: money the year they are ordered, upkeep once ready.
+	sim = Simulation.new(7, "Middle")
+	eco = sim.economy
+	eco.plan_build(sim, "frigate", 400.0)
+	var ahead := eco.projection(sim, 3)
+	_check(ahead[0].ships["frigate"] == 6.0 and ahead[1].ships["frigate"] == 0.0, "its cost falls in Year 2")
+	_check(ahead[1].upkeep["frigate"] - ahead[0].upkeep["frigate"] == 2.0 and ahead[1].fleet["frigate"] == ahead[0].fleet["frigate"] + 1,
+			"its upkeep starts the year after it is ready")
 
 
 # Home moves one step a year at most, and always shows where it is heading first.

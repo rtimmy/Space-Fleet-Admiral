@@ -11,13 +11,13 @@ const COLORS := {
 	"frigate": Color("338ced"), "freighter": Color("e76624"), "survey": Color("00a888"),
 	"colony": Color("d28e05"), "holding": Color("e24d8b"),
 	"ships": Color("5b7fa3"), "repairs": Color("3f5f80"), "other": Color("2f4a66"),
-	"left": Color("0f2236"), "unpaid": ConsoleTheme.HOSTILE,
+	"left": Color("0f2236"), "planned": Color("1c3a5a"), "unpaid": ConsoleTheme.HOSTILE,
 }
 const NAMES := {
 	"frigate": "Upkeep: frigates", "freighter": "Upkeep: freighters", "survey": "Upkeep: survey ships",
 	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "ships": "New ships ordered",
 	"repairs": "Repairs and torpedoes", "other": "Ships brought back into service",
-	"left": "Left to build with", "unpaid": "Upkeep still unpaid",
+	"left": "Left to build with", "planned": "Planned builds later this year", "unpaid": "Upkeep still unpaid",
 }
 const GAP := 2.0
 
@@ -33,15 +33,17 @@ func _init() -> void:
 	tooltip_text = " "
 
 
-## Shows a year's money. left is what remains now, unpaid the shortfall.
-func show_year(year: Economy.Year, left: float, unpaid: float) -> void:
+## Shows a year's money. left is what remains now, unpaid the shortfall, and planned
+## what planned builds later this year would take out of what is left.
+func show_year(year: Economy.Year, left: float, unpaid: float, planned := 0.0) -> void:
 	segments.clear()
 	for kind in Economy.UPKEEP_KINDS:
 		segments.append([kind, year.upkeep.get(kind, 0.0)])
 	segments.append(["ships", year.total_ships()])
 	segments.append(["repairs", year.repairs])
 	segments.append(["other", year.other])
-	segments.append(["left", left])
+	segments.append(["planned", minf(planned, left)])
+	segments.append(["left", left - minf(planned, left)])
 	segments = segments.filter(func(s: Array) -> bool: return s[1] > 0.005)
 	_unpaid = unpaid
 	_total = 0.0
@@ -61,6 +63,8 @@ func _draw() -> void:
 		draw_rect(rect, COLORS[segment[0]])
 		if segment[0] == "left":
 			draw_rect(rect.grow(-0.5), ConsoleTheme.LINE, false, 1.0)
+		elif segment[0] == "planned":
+			draw_rect(rect.grow(-0.5), ConsoleTheme.CHROME, false, 1.0)
 		x += w + GAP
 	if _unpaid > 0.0:
 		var start := _upkeep_end() - width * _unpaid / _total

@@ -1036,6 +1036,7 @@ func _deliver_reports() -> bool:
 			Effect.OUTPOST_KNOWN:
 				stars[report.star].outpost_known = true
 				report.ship.gone = true
+				report.ship.gone_day = report.arrives
 				if roster:
 					if report.mishap:
 						roster.heard_of_mishap(report.ship, report.arrives)
@@ -1044,6 +1045,7 @@ func _deliver_reports() -> bool:
 				report.order.acknowledged = true
 			Effect.SHIP_LOST:
 				report.ship.gone = true
+				report.ship.gone_day = report.arrives
 				roster.heard_of_loss(self, report.ship, report.arrives)
 				readiness.heard_of_loss(self, report.ship, report.arrives, "at " + stars[report.star].full_name())
 			Effect.RAIDER_SIGHTED:

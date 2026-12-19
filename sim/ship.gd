@@ -107,6 +107,11 @@ var system_work := 0.0
 var alive := true
 ## True once headquarters has heard about that.
 var gone := false
+## When headquarters heard the ship was gone, or -1.
+var gone_day := -1.0
+## When construction began and ended. Ships the fleet started with were never built.
+var ordered_day := -1.0
+var ready_day := 0.0
 ## Last destination headquarters ordered, or -1.
 var ordered_star := -1
 

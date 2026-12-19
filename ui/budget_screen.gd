@@ -23,6 +23,10 @@ var _money_tab := VBoxContainer.new()
 var _fleet_tab := VBoxContainer.new()
 var _purchases := FleetChart.new(FleetChart.Mode.PURCHASES)
 var _fleet := FleetChart.new(FleetChart.Mode.FLEET)
+var _plan_tab := VBoxContainer.new()
+var _plan := BuildPlan.new()
+var _plan_menu := MenuButton.new()
+var _sim: Simulation
 
 
 func _init() -> void:
@@ -60,6 +64,7 @@ func _init() -> void:
 
 	_tabs.add_tab("Budget and upkeep")
 	_tabs.add_tab("Purchases and ships in service")
+	_tabs.add_tab("Build plan")
 	_tabs.tab_changed.connect(_show_tab)
 	rows.add_child(_tabs)
 
@@ -91,6 +96,40 @@ func _init() -> void:
 			+ "ships you have yet to order don't show until you order them.", "Note")
 	fleet_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_fleet_tab.add_child(fleet_note)
+
+	_plan_tab.add_theme_constant_override("separation", 6)
+	rows.add_child(_plan_tab)
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 12)
+	_plan_tab.add_child(tools)
+	_plan_menu.text = "Plan a build…"
+	_plan_menu.flat = false
+	for role in FleetChart.ROLES:
+		var type: Dictionary = Economy.SHIP_TYPES[role]
+		_plan_menu.get_popup().add_item("%s · cost %d · %d days · upkeep %d" % [
+				HomePanel.BUILD_NAMES[role], type.cost, type.days, type.upkeep])
+	_plan_menu.get_popup().index_pressed.connect(_add_plan)
+	tools.add_child(_plan_menu)
+	var hint := _label("A planned build is ordered on its day, or when there is money. It starts at the next quarter: "
+			+ "drag it to another day, or right-click to remove it.", "Note")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tools.add_child(hint)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 400
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_plan_tab.add_child(scroll)
+	_plan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_plan.changed.connect(func() -> void: show_budget(_sim))
+	scroll.add_child(_plan)
+	var plan_legend := HFlowContainer.new()
+	plan_legend.add_theme_constant_override("h_separation", 16)
+	plan_legend.add_child(_swatch(BuildPlan.BUILD_COLOR, "Construction"))
+	plan_legend.add_child(_swatch(BuildPlan.SERVICE_FILL, "In service (outlined in the ship type's colour)"))
+	plan_legend.add_child(_swatch(ConsoleTheme.CHROME, "Planned, not ordered (dashed)", true))
+	plan_legend.add_child(_swatch(ConsoleTheme.HOSTILE, "Planned, money short (dashed)", true))
+	plan_legend.add_child(_swatch(ConsoleTheme.STALE, "Commitment due"))
+	_plan_tab.add_child(plan_legend)
 	_show_tab(0)
 
 
@@ -106,10 +145,14 @@ func close() -> void:
 
 
 func show_budget(sim: Simulation) -> void:
+	_sim = sim
 	var economy := sim.economy
 	var year := economy.this_year()
 	_title.text = "FLEET BUDGET · YEAR %d" % year.year
-	_bar.show_year(year, economy.funds, economy.shortfall)
+	var planned := 0.0
+	for amount: float in economy.planned_this_year().values():
+		planned += amount
+	_bar.show_year(year, economy.funds, economy.shortfall, planned)
 
 	for child in _legend.get_children():
 		_legend.remove_child(child)
@@ -161,6 +204,7 @@ func show_budget(sim: Simulation) -> void:
 	_chart.show_years(economy, sim, YEARS_BACK, YEARS_AHEAD)
 	_purchases.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
 	_fleet.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
+	_plan.show_plan(sim)
 	var next := economy.projection(sim, 1)[0]
 	_note.text = ("Projected years count the ships being built as in service and colonies paying what they "
 			+ "pay now, and assume home keeps heading toward %s. Next year: budget about %.1f, upkeep about "
@@ -171,6 +215,14 @@ func show_budget(sim: Simulation) -> void:
 func _show_tab(tab: int) -> void:
 	_money_tab.visible = tab == 0
 	_fleet_tab.visible = tab == 1
+	_plan_tab.visible = tab == 2
+
+
+# A new plan starts at the beginning of the next quarter.
+func _add_plan(index: int) -> void:
+	var quarter := Economy.YEAR / 4.0
+	_sim.economy.plan_build(_sim, FleetChart.ROLES[index], ceilf((_sim.now + 1.0) / quarter) * quarter)
+	show_budget(_sim)
 
 
 static func _short_name(kind: String) -> String:

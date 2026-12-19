@@ -63,7 +63,10 @@ func show_home(sim: Simulation) -> void:
 
 func _show_budget(sim: Simulation, economy: Economy) -> void:
 	var share := economy.upkeep / economy.budget
-	_money.show_year(economy.this_year(), economy.funds, economy.shortfall)
+	var planned := 0.0
+	for amount: float in economy.planned_this_year().values():
+		planned += amount
+	_money.show_year(economy.this_year(), economy.funds, economy.shortfall, planned)
 	_council.visible = economy.shortfall > 0.0
 	if economy.shortfall > 0.0:
 		_budget.text = ("Upkeep is %.1f more than the fleet can pay. Lay up ships at Sol, or ask the council "

@@ -108,6 +108,8 @@ var owed := 0.0
 
 ## Where each year's money came from and went, oldest first. The last is this year.
 var ledger: Array[Year] = []
+## Ships the Admiral plans to build, the earliest first.
+var plans: Array[Plan] = []
 
 ## Materials brought home since the start.
 var total_delivered := 0.0
@@ -187,6 +189,15 @@ class Year:
 		return carried + budget + grants + covered
 
 
+## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
+## there is money for it.
+class Plan:
+	var role: String
+	var day: int
+	## The Admiral has been told it is waiting for money.
+	var waiting := false
+
+
 ## Kinds of upkeep, in the order they are shown.
 const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding"]
 
@@ -237,20 +248,111 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		var known := colony.last_known(sim.now)
 		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
 	var kinds := upkeep_by_kind(sim, true)
+	var fleet := fleet_by_role(sim, true)
 	for i in years:
 		heading = (heading + signi(ahead - heading)) as Condition
 		var year := Year.new()
 		year.year = this_year().year + i + 1
 		year.projected = true
+		var start := (year.year - 1) * YEAR
 		var gross: float = _numbers.budget * BUDGET_SHARE[heading] + revenue
 		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
 		year.repaid = maxf(0.0, gross - year.budget)
 		year.upkeep = kinds.duplicate()
-		year.fleet = fleet_by_role(sim, true)
+		year.fleet = fleet.duplicate()
 		for role in SHIP_TYPES:
 			year.ships[role] = 0.0
+		# Planned ships count once they would be ready, and cost money the year they are ordered.
+		for plan in plans:
+			if plan.day + SHIP_TYPES[plan.role].days <= start:
+				year.upkeep[plan.role] += SHIP_TYPES[plan.role].upkeep
+				year.fleet[plan.role] += 1
+			if plan.day >= start and plan.day < start + YEAR:
+				year.ships[plan.role] += SHIP_TYPES[plan.role].cost
 		result.append(year)
 	return result
+
+
+# ---------- Planned builds ----------
+
+func plan_build(sim: Simulation, role: String, day: float) -> Plan:
+	var plan := Plan.new()
+	plan.role = role
+	plan.day = maxi(ceili(sim.now), roundi(day))
+	plans.append(plan)
+	_sort_plans()
+	return plan
+
+
+## Moves a plan to another day, never before today.
+func move_plan(sim: Simulation, plan: Plan, day: float) -> void:
+	plan.day = maxi(ceili(sim.now), roundi(day))
+	plan.waiting = false
+	_sort_plans()
+
+
+## Money planned for new ships later this year, by role.
+func planned_this_year() -> Dictionary:
+	var result := {}
+	for role in SHIP_TYPES:
+		result[role] = 0.0
+	for plan in plans:
+		if plan.day < this_year().year * YEAR:
+			result[plan.role] += SHIP_TYPES[plan.role].cost
+	return result
+
+
+func cancel_plan(plan: Plan) -> void:
+	plans.erase(plan)
+
+
+func _sort_plans() -> void:
+	plans.sort_custom(func(a: Plan, b: Plan) -> bool: return a.day < b.day)
+
+
+## How short of money each plan would be on its day, as far as the staff can see: 0 if
+## there will be enough. A plan in a year beyond the projection is left out.
+func plan_gaps(sim: Simulation, years: int) -> Dictionary:
+	var result := {}
+	var ahead := projection(sim, years)
+	var money := 0.0 if shortfall > 0.0 else funds
+	var waiting: Array[Plan] = []
+	for i in years + 1:
+		var finish := (this_year().year + i) * YEAR
+		if i > 0:
+			var year := ahead[i - 1]
+			money = minf(money + year.budget - year.total_upkeep(), year.budget)
+		var due: Array[Plan] = waiting.duplicate()
+		due.append_array(plans.filter(func(p: Plan) -> bool:
+			return p.day < finish and p.day >= finish - YEAR or i == 0 and p.day < finish))
+		waiting.clear()
+		for plan in due:
+			var cost: float = SHIP_TYPES[plan.role].cost
+			if money >= cost:
+				money -= cost
+				if not result.has(plan):
+					result[plan] = 0.0
+			else:
+				if not result.has(plan):
+					result[plan] = cost - maxf(money, 0.0)
+				waiting.append(plan)
+	return result
+
+
+# Orders each plan whose day has come, if there is money; otherwise tells the Admiral once.
+func _order_plans(sim: Simulation, day: int) -> void:
+	for plan: Plan in plans.duplicate():
+		if plan.day > day:
+			break
+		if can_build(plan.role):
+			plans.erase(plan)
+			sim.add_log(day, "As planned, the yard at Sol starts a new %s." % plan.role, "cmd")
+			build(sim, plan.role, day)
+		elif not plan.waiting:
+			plan.waiting = true
+			sim.send_report(day, "A planned %s can't be started: %s. It waits until there is money." % [plan.role,
+					"upkeep is unpaid" if shortfall > 0.0 else "%.1f left of the %.1f it costs" % [
+					funds, SHIP_TYPES[plan.role].cost]], "hos", false)
 
 
 func _open_ledger(sim: Simulation, number: int, carried_before: float, repaid: float) -> void:
@@ -362,17 +464,19 @@ func building() -> Array[Construction]:
 	return orders
 
 
-func build(sim: Simulation, role: String) -> void:
+func build(sim: Simulation, role: String, day := -1.0) -> void:
 	if not can_build(role):
 		return
+	if day < 0.0:
+		day = sim.now
 	funds -= SHIP_TYPES[role].cost
 	this_year().ships[role] += SHIP_TYPES[role].cost
 	var order := Construction.new()
 	order.role = role
 	order.ship_name = _next_name(role)
-	order.ready_day = ceili(sim.now) + int(SHIP_TYPES[role].days)
+	order.ready_day = ceili(day) + int(SHIP_TYPES[role].days)
 	construction.append(order)
-	sim.add_log(sim.now, "Construction of %s (%s) has begun at Sol. Ready on Day %d."
+	sim.add_log(day, "Construction of %s (%s) has begun at Sol. Ready on Day %d."
 			% [order.ship_name, role, order.ready_day], "cmd")
 
 
@@ -452,6 +556,8 @@ func run_day(sim: Simulation, day: int) -> void:
 		sim.combat.new_year(sim, day)
 	elif day % YEAR == floori(YEAR / 2.0):
 		_attract_raiders(sim, day)
+	if not plans.is_empty():
+		_order_plans(sim, day)
 
 
 func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
@@ -587,6 +693,8 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 		if order.ready_day <= day:
 			construction.erase(order)
 			var ship := Ship.new(sim.ships.size(), order.ship_name, order.role)
+			ship.ordered_day = order.ready_day - SHIP_TYPES[order.role].days
+			ship.ready_day = order.ready_day
 			sim.ships.append(ship)
 			sim.send_report(day, "%s (%s) is complete and waiting at Sol%s." % [order.ship_name, order.role,
 					" for a supply route" if order.role == "freighter" else ""], "rep", true)
