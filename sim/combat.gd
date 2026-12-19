@@ -70,6 +70,23 @@ func fit_out(raider: Raider) -> void:
 
 # ---------- Squadrons ----------
 
+## Frigates sailing together are a squadron from this many on. Fewer are a section.
+const SQUADRON_SIZE := 3
+## A squadron fights better, and rates better in personnel, with a leader of this rank or above.
+const SQUADRON_RANK := Officer.Rank.CAPTAIN
+
+
+## The skill a frigate gains in a fight from its squadron: something when at least three of
+## the squadron are there, led by a Captain or above. With as_known, as headquarters sees it.
+static func drill(sim: Simulation, ship: Ship, present: Array[Ship], as_known := false) -> int:
+	var mates := known_squadron(sim, ship) if as_known else squadron(sim, ship)
+	var leader := sim.roster.captain_of(mates[0])
+	if leader == null or leader.rank < SQUADRON_RANK:
+		return 0
+	var there := mates.filter(func(s: Ship) -> bool: return present.has(s)).size()
+	return Battle.SQUADRON_DRILL if there >= SQUADRON_SIZE else 0
+
+
 ## The frigates that act together with this one, the leader first.
 static func squadron(sim: Simulation, ship: Ship) -> Array[Ship]:
 	var head := sim.ships[ship.leader] if ship.leader >= 0 else ship
@@ -301,7 +318,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	battle.clan = raider
 	battle.pursuing = pursuing
 	for ship in frigates:
-		battle.add_frigate(ship, sim.roster.captain_of(ship))
+		battle.add_frigate(ship, sim.roster.captain_of(ship), false, drill(sim, ship, frigates))
 		for mate in squadron(sim, ship):
 			battle.leaders_before[mate.id] = mate.leader
 	for hull in raider.hulls:
@@ -624,7 +641,8 @@ func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
 	var key := [raiders, limit, ships[0].ordered_posture]
 	for ship in ships:
 		var captain := sim.roster.captain_of(ship)
-		key.append_array([ship.id, ship.known_hull, ship.known_salvos, ship.known_drive_hit, ship.known_pdc_hit])
+		key.append_array([ship.id, ship.known_hull, ship.known_salvos, ship.known_drive_hit, ship.known_pdc_hit,
+				drill(sim, ship, ships, true)])
 		if captain:
 			key.append_array([captain.id, captain.skills[Officer.Skill.TACTICS],
 					captain.skills[Officer.Skill.LEADERSHIP], captain.traits_known, captain.rank])
@@ -637,7 +655,7 @@ func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
 	for i in FORECASTS:
 		var battle := Battle.new()
 		for ship in ships:
-			battle.add_frigate(ship, sim.roster.captain_of(ship), true)
+			battle.add_frigate(ship, sim.roster.captain_of(ship), true, drill(sim, ship, ships, true))
 		for j in raiders:
 			battle.add_raider(Battle.RAIDER_HULL, 1 + rng.index(3))
 		battle.posture = ships[0].ordered_posture

@@ -66,6 +66,7 @@ func _initialize() -> void:
 	_test_readiness_reports()
 	_test_misreporting()
 	_test_squadron_readiness()
+	_test_squadron_drill()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -2079,3 +2080,30 @@ func _test_squadron_readiness() -> void:
 	_check(sim.readiness.misreports(0.0, INF) == 1, "a lost ship shows the squadron was not ready")
 	sim.readiness.heard_of_loss(sim, second, sim.now + 2.0, "in a test")
 	_check(sim.readiness.misreports(0.0, INF) == 1, "found out once")
+
+
+func _test_squadron_drill() -> void:
+	var sim := _with_clan(3)
+	var head := _ship_of(sim, "frigate")
+	var leader := sim.roster.captain_of(head)
+	var second := _add_ship(sim, "frigate")
+	var third := _add_ship(sim, "frigate")
+	sim.combat.join(sim, second, head)
+	var pair: Array[Ship] = [head, second]
+	leader.rank = Officer.Rank.CAPTAIN
+	_check(Combat.drill(sim, head, pair) == 0, "a section gets no bonus")
+	sim.combat.join(sim, third, head)
+	var all: Array[Ship] = [head, second, third]
+	_check(Combat.drill(sim, third, all) == Battle.SQUADRON_DRILL, "a squadron under a Captain does")
+	_check(Combat.drill(sim, third, all, true) == Battle.SQUADRON_DRILL, "and headquarters knows it")
+	_check(Combat.drill(sim, head, pair) == 0, "but only with three of it there")
+	var won_with := sim.combat.forecast(sim, all, 3)
+	leader.rank = Officer.Rank.COMMANDER
+	_check(Combat.drill(sim, head, all) == 0, "under a Commander it sails together without the bonus")
+	var won_without := sim.combat.forecast(sim, all, 3)
+	_check(won_with.x > won_without.x, "the bonus shows in the odds (%.2f against %.2f)" % [won_with.x, won_without.x])
+
+	var battle := Battle.new()
+	battle.add_frigate(head, leader, false, 1)
+	battle.add_frigate(second, null)
+	_check(battle.units[0].drill == 1 and battle.units[1].drill == 0, "each ship carries its own bonus")

@@ -211,6 +211,11 @@ static func _frigate_notes(sim: Simulation, ship: Ship) -> Array[String]:
 		var squadron := Combat.known_squadron(sim, ship)
 		if squadron.size() > 1:
 			notes.append("Leads " + Combat.names(squadron.slice(1)))
+		if squadron.size() >= Combat.SQUADRON_SIZE:
+			var drill := Combat.drill(sim, ship, squadron, true)
+			notes.append("Squadron drill: +%d%% to hit, +%d%% torpedoes stopped" % [
+					roundi(drill * Battle.HIT_PER_SKILL * 100), roundi(drill * Battle.STOP_PER_SKILL * 100)]
+					if drill else "No squadron drill: a Captain or above must lead")
 	return notes
 
 

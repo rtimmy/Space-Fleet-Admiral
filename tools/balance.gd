@@ -5,7 +5,8 @@ extends SceneTree
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
 ## and guarded. convoy: the same, but its frigates escort freighters instead of standing
 ## guard. dutiful: like steady, but puts what the council asks for first.
-## hunter: like dutiful, but keeps a squadron of up to three frigates hunting raiders.
+## hunter: like dutiful, but keeps a squadron of up to three frigates hunting raiders, and
+##   promotes its leader to Captain when it can, for the squadron's bonus.
 ## alone: like dutiful, but sends every new ship out under its first officer.
 ## greedy: settles anything, anywhere, and builds only colony ships.
 
@@ -62,10 +63,12 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		mishaps += int(entry.text.begins_with("MISHAP") or entry.text.begins_with("LOST"))
 	var left := sim.roster.officers.size() - sim.roster.serving().size()
 	var lost := sim.roster.losses(0.0, INF)
-	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d  battles %d clans beaten %d frigates lost %d" % [
+	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d  battles %d (%d drilled) clans beaten %d frigates lost %d" % [
 			grades, gov.confidence, gov.removals, "  OVER" if gov.ending else "", sim.roster.serving().size(),
 			sim.roster.idle().size(), left, mishaps, lost,
-			sim.combat.battles.size(), sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
+			sim.combat.battles.size(), sim.combat.battles.filter(func(b: Battle) -> bool:
+				return b.units.any(func(u: Battle.Unit) -> bool: return u.drill > 0)).size(),
+			sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
 			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
 			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),
@@ -163,7 +166,8 @@ func _staff(sim: Simulation, style: String) -> void:
 			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
 
 
-# Puts new frigates at Sol into a hunting squadron, once there are guards for the colonies.
+# Puts frigates at Sol into a hunting squadron once there are guards for the colonies,
+# and tops it up when it is back at Sol.
 func _raise_hunters(sim: Simulation) -> void:
 	var frigates := sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.gone and not s.laid_up)
 	var hunting := frigates.filter(func(s: Ship) -> bool: return s.ordered_hunting or s.ordered_leader >= 0)
@@ -172,6 +176,16 @@ func _raise_hunters(sim: Simulation) -> void:
 		for ship: Ship in docked.slice(1, HUNTERS):
 			sim.combat.join(sim, ship, docked[0])
 		sim.set_hunting(docked[0], true)
+	# A squadron back at Sol takes on frigates waiting there.
+	for head: Ship in hunting:
+		if head.ordered_leader < 0 and docked.has(head):
+			for ship: Ship in docked:
+				if Combat.known_squadron(sim, head).size() < HUNTERS and Combat.can_join(sim, ship, head):
+					sim.combat.join(sim, ship, head)
+	for ship in hunting:
+		var captain := sim.roster.captain_of(ship)
+		if ship.ordered_leader < 0 and captain and captain.rank < Combat.SQUADRON_RANK:
+			sim.roster.promote(sim, captain)
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:

@@ -45,6 +45,9 @@ const DRIVE_EDGE := 0.1
 ## Each point of skill above or below 2 changes the chance to hit by this much.
 const HIT_PER_SKILL := 0.05
 const STOP_PER_SKILL := 0.03
+## A frigate fighting with its squadron, under a leader of high enough rank, aims and
+## defends as if it had this much more skill.
+const SQUADRON_DRILL := 1
 ## Hunters are harder to shake off.
 const PURSUIT := 0.25
 ## Raiders run once they have lost this share of their hulls.
@@ -63,6 +66,8 @@ class Unit:
 	## Who commands it, or null for a first officer or a raider.
 	var captain: Officer
 	var skill := 1
+	## Skill it gains from fighting with its squadron.
+	var drill := 0
 	var full := 1.0
 	var before := 1.0
 	var hull := 1.0
@@ -161,13 +166,14 @@ func is_won() -> bool:
 	return outcome in [Outcome.DESTROYED, Outcome.DROVE_OFF]
 
 
-func add_frigate(ship: Ship, captain: Officer, as_known := false) -> void:
+func add_frigate(ship: Ship, captain: Officer, as_known := false, drill := 0) -> void:
 	var unit := Unit.new()
 	unit.name = ship.name
 	unit.ours = true
 	unit.ship = ship.id
 	unit.captain = captain
 	unit.skill = captain.skills[Officer.Skill.TACTICS] if captain else 1
+	unit.drill = drill
 	unit.full = FRIGATE_HULL
 	unit.hull = ship.known_hull if as_known else ship.hull
 	unit.before = unit.hull
@@ -303,7 +309,7 @@ func _pick_target(rng: SimRng, unit: Unit) -> Unit:
 
 # The chance to hit with a gun: skill, the commander's leadership and the ship's damage.
 func _aim(unit: Unit, base: float) -> float:
-	var chance := base + (unit.skill - 2) * HIT_PER_SKILL
+	var chance := base + (unit.skill + unit.drill - 2) * HIT_PER_SKILL
 	if unit.ours and commander:
 		chance += (commander.skills[Officer.Skill.LEADERSHIP] - 2) * 0.015
 	return chance * firepower(unit.hull, unit.full)
@@ -337,7 +343,7 @@ func _defend(rng: SimRng, torpedo: Event) -> void:
 		if unit.ours != torpedo.target.ours or unit.capacity <= 0:
 			continue
 		unit.capacity -= 1
-		var chance := (PDC_STOP + (unit.skill - 2) * STOP_PER_SKILL) * firepower(unit.hull, unit.full)
+		var chance := (PDC_STOP + (unit.skill + unit.drill - 2) * STOP_PER_SKILL) * firepower(unit.hull, unit.full)
 		through *= 1.0 - chance
 		if rng.next() < chance:
 			torpedo.act = Act.MISS

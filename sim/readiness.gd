@@ -36,9 +36,9 @@ const MISREPORT_LIMIT := 15.0
 const CASUALTY_SHARE := 0.5
 ## Frigates sailing together make a squadron from this many on. Fewer are a section,
 ## rated ship by ship.
-const SQUADRON_SIZE := 3
+const SQUADRON_SIZE := Combat.SQUADRON_SIZE
 ## A squadron led by a captain of lower rank is no better than C2 in personnel.
-const LEADER_RANK := Officer.Rank.CAPTAIN
+const LEADER_RANK := Combat.SQUADRON_RANK
 ## Days of true ratings kept for each ship, so a captain's rating can be as of their last report.
 const HISTORY_DAYS := 400
 ## How a captain explains a change in the area that moved most, made worse or better.
