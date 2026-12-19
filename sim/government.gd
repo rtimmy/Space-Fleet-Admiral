@@ -225,6 +225,14 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 		review.notes.append("Misreported readiness found out %s (−%d, twice that for Hawks)" % [
 				"once" if review.misreports == 1 else "%d times" % review.misreports,
 				Readiness.misreport_points(review.misreports)])
+	var kept := sim.readiness.commitments_settled(Readiness.Kept.MET, day - Economy.YEAR, day)
+	if kept:
+		review.add_note("%d fix%s delivered as committed" % [kept, "" if kept == 1 else "es"],
+				Readiness.kept_points(kept))
+	review.broken = sim.readiness.commitments_settled(Readiness.Kept.MISSED, day - Economy.YEAR, day)
+	if review.broken:
+		review.notes.append("%d fix%s not delivered as committed (−%d, twice that for Industrialists)" % [
+				review.broken, "" if review.broken == 1 else "es", Readiness.broken_points(review.broken)])
 	if _bailouts:
 		review.add_note("The council had to cover the fleet's upkeep", -6.0)
 	_bailouts = 0

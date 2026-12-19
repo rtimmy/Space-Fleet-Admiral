@@ -8,6 +8,7 @@ extends RefCounted
 
 enum Area { PERSONNEL, SUPPLY, EQUIPMENT, TRAINING }
 enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES }
+enum Kept { OPEN, MET, MISSED }
 
 const AREA_NAMES: Array[String] = ["Personnel", "Supply", "Equipment", "Training"]
 ## Ratings run from C1 (fully ready) to C4 (not ready). C5 is a ship in a yard or laid
@@ -32,6 +33,15 @@ const OVERRULE_FEELING := 5.0
 ## Points off the annual review for each misreport found out, and the most in a year.
 const MISREPORT_POINTS := 5.0
 const MISREPORT_LIMIT := 15.0
+## Points at the annual review for each fix delivered by its due date, and the most in a year.
+const KEPT_POINTS := 2.0
+const KEPT_LIMIT := 8.0
+## Points off for each fix not delivered by its due date, and the most in a year.
+## Industrialists mind it twice as much.
+const BROKEN_POINTS := 3.0
+const BROKEN_LIMIT := 12.0
+## Days the staff allow for news of a fix to reach headquarters, beyond the courier's own time.
+const NEWS_MARGIN := 5.0
 ## Damage kills this share of the crew for the share of the hull lost.
 const CASUALTY_SHARE := 0.5
 ## Frigates sailing together make a squadron from this many on. Fewer are a section,
@@ -118,6 +128,41 @@ class Issue:
 	var cause: String
 	## The Admiral leaves it out of the report.
 	var left_out := false
+	## The staff's fix: what to do, how many days until headquarters can hear it is done,
+	## and what it costs.
+	var fix := ""
+	var estimate := 0
+	var cost := 0.0
+	## Frigates the fleet must have, for a FRIGATES problem.
+	var goal := 0
+	## The day the Admiral commits to have it fixed by, or 0 for no commitment.
+	var due := 0
+	## The commitment already made to fix it, from an earlier report, or null.
+	var commitment: Commitment
+
+
+## A fix the Admiral promised the council. Like a mandate, it is judged only on news
+## that has reached headquarters.
+class Commitment:
+	var kind: Problem
+	var ship := -1
+	var star := -1
+	var goal := 0
+	var fix: String
+	var made: float
+	var due: int
+	var state := Kept.OPEN
+	## The day it was met or missed.
+	var settled := -1.0
+	## Why it was missed, or "".
+	var why := ""
+
+	func covers(issue: Issue) -> bool:
+		return (_same_kind(kind, issue.kind) and ship == issue.ship and star == issue.star)
+
+	static func _same_kind(a: Problem, b: Problem) -> bool:
+		var repairs := [Problem.REPAIRS, Problem.STALLED]
+		return a == b or a in repairs and b in repairs
 
 
 class Report:
@@ -131,6 +176,8 @@ class Report:
 	## Ships destroyed or damaged since the last report, and the crew killed.
 	var losses: Array[String] = []
 	var crew_killed := 0
+	## Commitments open when the report was drafted, or met or missed since the last report.
+	var commitments: Array[Commitment] = []
 	var approved := false
 
 	func title() -> String:
@@ -165,6 +212,8 @@ class Watch:
 
 ## Oldest first. The last one waits for approval until approved is true.
 var reports: Array[Report] = []
+## Every fix the Admiral has committed to, oldest first.
+var commitments: Array[Commitment] = []
 
 var _rng: SimRng
 # For each ship id, its true ratings by day: [day, personnel, supply, equipment, training, in yard].
@@ -207,11 +256,26 @@ static func misreport_points(count: int) -> float:
 	return minf(MISREPORT_LIMIT, MISREPORT_POINTS * count)
 
 
+## Commitments met, or missed, after one day and up to another.
+func commitments_settled(state: Kept, after: float, until: float) -> int:
+	return commitments.filter(func(c: Commitment) -> bool:
+		return c.state == state and c.settled > after and c.settled <= until).size()
+
+
+static func kept_points(count: int) -> float:
+	return minf(KEPT_LIMIT, KEPT_POINTS * count)
+
+
+static func broken_points(count: int) -> float:
+	return minf(BROKEN_LIMIT, BROKEN_POINTS * count)
+
+
 func run_day(sim: Simulation, day: int) -> void:
 	if sim.government.ending:
 		return
 	_remember(sim, day)
 	_check_watches(sim, day)
+	_check_commitments(sim, day)
 	var in_year := day % Economy.YEAR
 	if QUARTER_DAYS.has(in_year) or in_year == 0 and day > 0:
 		_draft(sim, day)
@@ -357,8 +421,15 @@ func _draft(sim: Simulation, day: int) -> void:
 		if not ship.gone and not listed.has(ship.id):
 			report.entries.append(_entry(sim, ship))
 	_find_problems(sim, report)
-	_describe_support(sim, report)
 	var since: int = reports.back().day if not reports.is_empty() else 0
+	for issue in report.issues:
+		_plan_fix(sim, issue, day)
+		for commitment in commitments:
+			if commitment.state == Kept.OPEN and commitment.covers(issue):
+				issue.commitment = commitment
+	report.commitments.assign(commitments.filter(func(c: Commitment) -> bool:
+		return c.state == Kept.OPEN or c.settled > since))
+	_describe_support(sim, report)
 	for event in _events:
 		if event[0] > since and event[0] <= day:
 			report.losses.append(event[1])
@@ -479,11 +550,12 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 			if have < mandate.goal:
 				var building := sim.economy.construction.filter(
 						func(c: Economy.Construction) -> bool: return c.role == "frigate").size()
-				_add_issue(report, Problem.FRIGATES, -1,
+				var issue := _add_issue(report, Problem.FRIGATES, -1,
 						"The council wants %d frigates in service; the fleet has %d." % [mandate.goal, have],
 						("%d %s being built." % [building, "is" if building == 1 else "are"]) if building
 						else "The budget can't pay for another." if not sim.economy.can_build("frigate")
 						else "None is being built.")
+				issue.goal = mandate.goal
 
 
 func _repair_cause(sim: Simulation, ship: Ship, cause: String) -> String:
@@ -580,9 +652,142 @@ func approve(sim: Simulation) -> void:
 	for issue in report.issues:
 		if issue.left_out:
 			_watch_issue(issue, day)
+		elif issue.due > 0 and issue.commitment == null:
+			_commit(sim, issue, day)
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")
+
+
+# ---------- Commitments ----------
+
+## The days the Admiral can commit to have a problem fixed by: the first report day by
+## which the staff expect headquarters to hear it is done, and the one after.
+static func due_choices(report: Report, issue: Issue) -> Array[int]:
+	var first := next_report_day(report.day + maxi(1, issue.estimate))
+	return [first, next_report_day(first + 1)]
+
+
+## The first day on or after this one when a report is drafted.
+static func next_report_day(day: int) -> int:
+	var year := floori(float(day - 1) / Economy.YEAR)
+	for in_year in QUARTER_DAYS + [Economy.YEAR]:
+		if year * Economy.YEAR + in_year >= day:
+			return year * Economy.YEAR + in_year
+	return (year + 1) * Economy.YEAR + QUARTER_DAYS[0]
+
+
+# What the staff would do about a problem, how long until headquarters hears it is done,
+# and what it costs.
+func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
+	var ship: Ship = sim.ships[issue.ship] if issue.ship >= 0 else null
+	var to_year_end := Economy.YEAR - day % Economy.YEAR
+	match issue.kind:
+		Problem.REPAIRS, Problem.STALLED:
+			var yard := sim.nearest_yard(sim.last_known(ship).state.next_star(), true)
+			var damage := maxf(0.0, Ship.FULL_HULL - ship.known_hull) + (Ship.FULL_HULL * 0.25
+					if ship.known_drive_hit or ship.known_pdc_hit else 0.0)
+			var rate := sim.economy.repair_rate(ship, yard)
+			issue.cost = damage / Ship.FULL_HULL * Economy.SHIP_TYPES[ship.role].cost * Economy.REPAIR_COST_SHARE
+			issue.estimate = _days_to(sim, ship, yard, day) + ceili(damage / rate)
+			if issue.kind == Problem.STALLED:
+				issue.fix = "Find the money to finish repairs to %s." % ship.name
+				if sim.economy.funds < issue.cost:
+					issue.estimate += to_year_end
+			else:
+				issue.fix = "Repair %s at %s." % [ship.name, _yard_name(sim, yard)]
+		Problem.TORPEDOES:
+			var yard := sim.nearest_yard(sim.last_known(ship).state.next_star(), true)
+			issue.fix = "Restock %s's torpedoes at %s." % [ship.name, _yard_name(sim, yard)]
+			issue.cost = (Ship.FULL_SALVOS - ship.known_salvos) * Economy.SALVO_COST
+			issue.estimate = _days_to(sim, ship, yard, day)
+		Problem.NO_CAPTAIN:
+			issue.fix = "Give %s a captain." % ship.name
+			issue.estimate = _days_to(sim, ship, 0, day)
+			if sim.roster.idle().is_empty():
+				issue.estimate = maxi(issue.estimate, to_year_end + roundi(NEWS_MARGIN))
+		Problem.UNGUARDED:
+			issue.fix = "Post a frigate on guard at %s." % sim.stars[issue.star].full_name()
+			issue.estimate = roundi(2.0 * sim.courier_delay(issue.star, 1.0) + NEWS_MARGIN)
+		Problem.FRIGATES:
+			issue.fix = "Bring the fleet up to %d frigates." % issue.goal
+			var frigate: Dictionary = Economy.SHIP_TYPES["frigate"]
+			var short := issue.goal - Mandate.frigates(sim)
+			var building := sim.economy.construction.filter(
+					func(c: Economy.Construction) -> bool: return c.role == "frigate")
+			issue.cost = maxi(0, short - building.size()) * frigate.cost
+			issue.estimate = roundi(frigate.days)
+			if short <= building.size():
+				issue.estimate = building[short - 1].ready_day - day
+			elif sim.economy.funds < issue.cost:
+				issue.estimate += to_year_end
+
+
+# Days until headquarters could hear a ship reached a star, if it were ordered there now.
+func _days_to(sim: Simulation, ship: Ship, star: int, day: int) -> int:
+	var estimate := sim.estimate(ship, star)
+	if estimate == null:
+		return Economy.YEAR
+	return maxi(1, ceili(estimate.arrival_day - day + estimate.report_days + NEWS_MARGIN))
+
+
+static func _yard_name(sim: Simulation, star: int) -> String:
+	return "Sol" if star == 0 else sim.stars[star].full_name()
+
+
+func _commit(sim: Simulation, issue: Issue, day: float) -> void:
+	var commitment := Commitment.new()
+	commitment.kind = issue.kind
+	commitment.ship = issue.ship
+	commitment.star = issue.star
+	commitment.goal = issue.goal
+	commitment.fix = issue.fix
+	commitment.made = day
+	commitment.due = issue.due
+	commitments.append(commitment)
+	issue.commitment = commitment
+	sim.add_log(day, "The Admiral commits to the council: %s By Day %d." % [commitment.fix, commitment.due], "cmd")
+
+
+func _check_commitments(sim: Simulation, day: int) -> void:
+	for commitment in commitments:
+		if commitment.state != Kept.OPEN:
+			continue
+		if _delivered(sim, commitment):
+			_settle(sim, commitment, Kept.MET, day, "")
+		elif day >= commitment.due:
+			_settle(sim, commitment, Kept.MISSED, day, "not done by Day %d" % commitment.due)
+
+
+# Has headquarters heard that the fix is done?
+func _delivered(sim: Simulation, commitment: Commitment) -> bool:
+	var ship: Ship = sim.ships[commitment.ship] if commitment.ship >= 0 else null
+	if ship and (ship.gone or ship.laid_up):
+		return false
+	match commitment.kind:
+		Problem.REPAIRS, Problem.STALLED:
+			return not ship.known_needs_repair()
+		Problem.TORPEDOES:
+			return ship.known_salvos > 3
+		Problem.NO_CAPTAIN:
+			return ship.captain >= 0
+		Problem.UNGUARDED:
+			return Mandate.is_guarded(sim, commitment.star)
+		Problem.FRIGATES:
+			return Mandate.frigates(sim) >= commitment.goal
+	return false
+
+
+func _settle(sim: Simulation, commitment: Commitment, state: Kept, day: float, why: String) -> void:
+	commitment.state = state
+	commitment.settled = day
+	commitment.why = why
+	if state == Kept.MET:
+		sim.send_report(day, "COMMITMENT MET: %s The council counts it at the annual review." % commitment.fix,
+				"rep", false)
+	else:
+		sim.send_report(day, "COMMITMENT MISSED: %s (%s). The council counts it at the annual review." % [
+				commitment.fix.trim_suffix("."), why], "hos", true)
 
 
 func _overrule(sim: Simulation, entry: Entry, name: String) -> void:
@@ -665,6 +870,9 @@ func _found_out(sim: Simulation, day: float, text: String) -> void:
 func heard_of_loss(sim: Simulation, ship: Ship, day: float, where: String) -> void:
 	var crew: int = Economy.SHIP_TYPES[ship.role].crew
 	_events.append([day, "%s was lost %s, with %d crew." % [ship.name, where, crew], crew])
+	for commitment in commitments:
+		if commitment.state == Kept.OPEN and commitment.ship == ship.id:
+			_settle(sim, commitment, Kept.MISSED, day, "%s was lost" % ship.name)
 	_ship_news(sim, ship, day, "was lost")
 
 

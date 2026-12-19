@@ -117,6 +117,11 @@ func show_report(sim: Simulation) -> void:
 	for issue in report.issues:
 		_body.add_child(_issue_row(issue, draft))
 
+	if not report.commitments.is_empty():
+		_body.add_child(_heading("COMMITMENTS"))
+		for commitment in report.commitments:
+			_body.add_child(_commitment_row(commitment))
+
 	_body.add_child(_heading("SUPPORT"))
 	for line in report.support:
 		_body.add_child(_label(line, "Value"))
@@ -229,13 +234,30 @@ func _column_headings(draft: bool) -> Control:
 func _issue_row(issue: Readiness.Issue, draft: bool) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
+	var pick: OptionButton
 	if draft:
 		var include := CheckBox.new()
 		include.button_pressed = not issue.left_out
 		include.tooltip_text = "Untick to leave it out of the report"
-		include.toggled.connect(func(on: bool) -> void: issue.left_out = not on)
 		include.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(include)
+		if issue.commitment == null:
+			pick = OptionButton.new()
+			pick.tooltip_text = ("Promise the council a fix by a report day. Delivered on time it counts for you at "
+					+ "the annual review; missed, it counts against you.")
+			pick.add_item("No commitment", 0)
+			for day in Readiness.due_choices(report, issue):
+				pick.add_item("Fix by Day %d" % day, day)
+			pick.select(pick.get_item_index(issue.due))
+			pick.disabled = issue.left_out
+			pick.item_selected.connect(func(index: int) -> void: issue.due = pick.get_item_id(index))
+		include.toggled.connect(func(on: bool) -> void:
+			issue.left_out = not on
+			if pick:
+				pick.disabled = not on
+				if not on:
+					issue.due = 0
+					pick.select(0))
 	var lines := VBoxContainer.new()
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lines.add_theme_constant_override("separation", 1)
@@ -245,6 +267,41 @@ func _issue_row(issue: Readiness.Issue, draft: bool) -> Control:
 		text.add_theme_color_override("font_color", ConsoleTheme.STALE)
 	lines.add_child(text)
 	lines.add_child(_label(issue.cause, "Note"))
+	if issue.commitment:
+		lines.add_child(_label("Committed: %s By Day %d." % [issue.commitment.fix, issue.commitment.due], "Note"))
+	elif issue.fix and (draft or issue.due == 0):
+		var estimate := "Staff's fix: %s About %d days until headquarters hears it is done" % [issue.fix, issue.estimate]
+		if issue.cost > 0.0:
+			estimate += ", costing %.1f" % issue.cost
+		lines.add_child(_label(estimate + ".", "Note"))
+	if pick:
+		pick.custom_minimum_size.x = 170
+		pick.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(pick)
+	return row
+
+
+func _commitment_row(commitment: Readiness.Commitment) -> Control:
+	var state := ""
+	var color := ConsoleTheme.INK
+	match commitment.state:
+		Readiness.Kept.OPEN:
+			state = "Due Day %d" % commitment.due
+		Readiness.Kept.MET:
+			state = "Met on Day %d" % roundi(commitment.settled)
+			color = ConsoleTheme.SURVEYED
+		Readiness.Kept.MISSED:
+			state = "Missed: %s" % commitment.why
+			color = ConsoleTheme.HOSTILE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var fix := _label(commitment.fix, "Value")
+	fix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(fix)
+	var status := _label(state, "Note")
+	status.custom_minimum_size.x = 260
+	status.add_theme_color_override("font_color", color)
+	row.add_child(status)
 	return row
 
 

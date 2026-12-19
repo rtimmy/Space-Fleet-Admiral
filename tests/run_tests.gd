@@ -65,6 +65,7 @@ func _initialize() -> void:
 	_test_readiness_ratings()
 	_test_readiness_reports()
 	_test_misreporting()
+	_test_commitments()
 	_test_squadron_readiness()
 	_test_squadron_drill()
 	_test_clans_grow()
@@ -1940,6 +1941,114 @@ func _test_readiness_reports() -> void:
 	_check(later.crew_killed == 10 and later.losses.size() == 1, "half a hull kills a quarter of the crew")
 	_check(later.issues.any(func(i: Readiness.Issue) -> bool: return i.cause.contains("in a test")),
 			"and the damage explains the repairs")
+
+
+func _test_commitments() -> void:
+	_check(Readiness.next_report_day(1) == 91 and Readiness.next_report_day(91) == 91
+			and Readiness.next_report_day(92) == 182 and Readiness.next_report_day(300) == 365
+			and Readiness.next_report_day(366) == 456, "commitments fall due on report days")
+
+	# A damaged frigate away from a yard: commit to repair it, and don't.
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	var repairs: Array = report.issues.filter(func(i: Readiness.Issue) -> bool:
+		return i.kind == Readiness.Problem.REPAIRS and i.ship == frigate.id)
+	_check(repairs.size() == 1, "the damage is a problem")
+	var issue: Readiness.Issue = repairs[0]
+	_check(issue.fix.begins_with("Repair") and issue.estimate > 0 and issue.cost > 0.0, "the staff plan a fix: %s %d days, %.1f" % [issue.fix, issue.estimate, issue.cost])
+	var choices := Readiness.due_choices(report, issue)
+	_check(choices[0] >= report.day + issue.estimate and choices[1] > choices[0]
+			and choices.all(func(d: int) -> bool: return Readiness.next_report_day(d) == d), "due on report days after the estimate")
+	issue.due = choices[1]
+	sim.readiness.approve(sim)
+	_check(sim.readiness.commitments.size() == 1 and issue.commitment != null, "approving makes the fix a commitment")
+	sim.advance(choices[0] - sim.now + 0.5, false)
+	_check(sim.readiness.commitments[0].state == Readiness.Kept.OPEN, "open until it is due")
+	var next := sim.readiness.draft()
+	_check(next != null and next.day == choices[0], "the next report is drafted")
+	var again: Array = next.issues.filter(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.REPAIRS)
+	_check(not again.is_empty() and again[0].commitment == sim.readiness.commitments[0], "a later report shows the commitment")
+	_check(next.commitments.has(sim.readiness.commitments[0]), "and lists it")
+	again[0].due = Readiness.due_choices(next, again[0])[0]
+	sim.readiness.approve(sim)
+	_check(sim.readiness.commitments.size() == 1, "no second commitment to the same fix")
+	sim.advance(choices[1] - sim.now + 0.5, false)
+	_check(sim.readiness.commitments[0].state == Readiness.Kept.MISSED, "not repaired by the due date: missed")
+	_check(sim.readiness.commitments_settled(Readiness.Kept.MISSED, 0.0, INF) == 1, "counted once")
+
+	# Delivered: headquarters hears the ship is repaired.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	frigate = _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	issue = report.issues.filter(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.REPAIRS)[0]
+	issue.due = Readiness.due_choices(report, issue)[1]
+	sim.readiness.approve(sim)
+	frigate.hull = Ship.FULL_HULL
+	sim.advance(3.0, false)
+	_check(sim.readiness.commitments[0].state == Readiness.Kept.OPEN, "nothing counts until headquarters hears")
+	frigate.known_hull = Ship.FULL_HULL
+	sim.advance(1.0, false)
+	_check(sim.readiness.commitments[0].state == Readiness.Kept.MET, "delivered once headquarters hears")
+
+	# A ship lost before the fix is done: missed.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	frigate = _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.known_salvos = 2
+	frigate.salvos = 2
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	issue = report.issues.filter(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.TORPEDOES)[0]
+	_check(issue.fix.begins_with("Restock"), "torpedoes are restocked at a yard")
+	issue.due = Readiness.due_choices(report, issue)[0]
+	sim.readiness.approve(sim)
+	sim.readiness.heard_of_loss(sim, frigate, sim.now + 1.0, "in a test")
+	_check(sim.readiness.commitments[0].state == Readiness.Kept.MISSED
+			and sim.readiness.commitments[0].why.contains("lost"), "a lost ship can't be fixed")
+
+	# A problem left out can't be promised.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	frigate = _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	issue = report.issues[0]
+	issue.left_out = true
+	issue.due = Readiness.due_choices(report, issue)[0]
+	sim.readiness.approve(sim)
+	_check(sim.readiness.commitments.is_empty(), "no commitment on a problem left out")
+
+	# At the review: kept fixes add points; broken ones cost, twice as much with Industrialists.
+	_check(Readiness.kept_points(1) == 2.0 and Readiness.kept_points(9) == 8.0, "+2 each, up to +8")
+	_check(Readiness.broken_points(1) == 3.0 and Readiness.broken_points(9) == 12.0, "−3 each, up to −12")
+	var review := Review.new()
+	var member := Councillor.new()
+	member.character = Councillor.Trait.PRAGMATIST
+	member.relationship = Councillor.NEUTRAL
+	var scores := {}
+	for faction in [Councillor.Faction.HAWKS, Councillor.Faction.INDUSTRIALISTS]:
+		member.faction = faction
+		review.broken = 0
+		var clean := member.score(review, 50.0)
+		review.broken = 2
+		scores[faction] = clean - member.score(review, 50.0)
+	_check(is_equal_approx(scores[Councillor.Faction.HAWKS], 6.0)
+			and is_equal_approx(scores[Councillor.Faction.INDUSTRIALISTS], 12.0), "Industrialists mind broken fixes twice as much")
 
 
 func _test_misreporting() -> void:
