@@ -66,6 +66,7 @@ func _initialize() -> void:
 	_test_readiness_reports()
 	_test_misreporting()
 	_test_commitments()
+	_test_requests_for_funds()
 	_test_squadron_readiness()
 	_test_squadron_drill()
 	_test_clans_grow()
@@ -2049,6 +2050,71 @@ func _test_commitments() -> void:
 		scores[faction] = clean - member.score(review, 50.0)
 	_check(is_equal_approx(scores[Councillor.Faction.HAWKS], 6.0)
 			and is_equal_approx(scores[Councillor.Faction.INDUSTRIALISTS], 12.0), "Industrialists mind broken fixes twice as much")
+
+
+func _test_requests_for_funds() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	var issue: Readiness.Issue = report.issues.filter(func(i: Readiness.Issue) -> bool:
+		return i.kind == Readiness.Problem.REPAIRS)[0]
+	_check(Readiness.can_ask(issue), "a fix that costs money can be asked for")
+	for member in sim.government.councillors:
+		member.relationship = 80.0
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool:
+		return c.faction == Councillor.Faction.HAWKS)[0]
+	var industrialist: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool:
+		return c.faction == Councillor.Faction.INDUSTRIALISTS)[0]
+	_check(sim.readiness.lean(sim, hawk, issue) > sim.readiness.lean(sim, industrialist, issue),
+			"Hawks lean toward readiness requests, Industrialists against")
+	var cheap := sim.readiness.lean(sim, industrialist, issue)
+	issue.cost *= 3.0
+	_check(sim.readiness.lean(sim, industrialist, issue) < cheap, "Industrialists mind costly ones more")
+	issue.cost /= 3.0
+	var funds := sim.economy.funds
+	var owed := sim.economy.owed
+	issue.ask = true
+	sim.readiness.approve(sim)
+	_check(issue.grant != null and issue.grant.granted, "a friendly council grants it: %s" % issue.grant.tally())
+	_check(is_equal_approx(sim.economy.funds, funds + issue.cost) and is_equal_approx(sim.economy.owed, owed + issue.cost),
+			"the money comes now, out of next year's budget")
+	sim.advance(91.0, false)
+	var again: Array = sim.readiness.draft().issues.filter(func(i: Readiness.Issue) -> bool:
+		return i.kind == Readiness.Problem.REPAIRS)
+	_check(not again.is_empty() and again[0].grant == issue.grant and not Readiness.can_ask(again[0]),
+			"a problem already paid for can't be asked for again")
+
+	# A hostile council refuses, and it costs nothing.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	frigate = _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	issue = report.issues.filter(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.REPAIRS)[0]
+	for member in sim.government.councillors:
+		member.relationship = 10.0
+	funds = sim.economy.funds
+	var confidence := sim.government.confidence
+	issue.ask = true
+	sim.readiness.approve(sim)
+	_check(issue.grant != null and not issue.grant.granted, "a hostile council refuses: %s" % issue.grant.tally())
+	_check(sim.economy.funds == funds and sim.government.confidence == confidence, "a refusal costs nothing")
+
+	# Misreporting makes the council doubt the next request.
+	for member in sim.government.councillors:
+		member.relationship = Councillor.NEUTRAL
+	var before := sim.readiness.lean(sim, sim.government.councillors[0], issue)
+	sim.readiness._misreports.append(sim.now)
+	_check(sim.readiness.lean(sim, sim.government.councillors[0], issue)
+			< before, "misreports found out count against a request")
 
 
 func _test_misreporting() -> void:

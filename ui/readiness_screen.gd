@@ -115,7 +115,7 @@ func show_report(sim: Simulation) -> void:
 	if report.issues.is_empty():
 		_body.add_child(_label("None that headquarters knows of.", "Note"))
 	for issue in report.issues:
-		_body.add_child(_issue_row(issue, draft))
+		_body.add_child(_issue_row(sim, issue, draft))
 
 	if not report.commitments.is_empty():
 		_body.add_child(_heading("COMMITMENTS"))
@@ -231,12 +231,13 @@ func _column_headings(draft: bool) -> Control:
 	return row
 
 
-func _issue_row(issue: Readiness.Issue, draft: bool) -> Control:
+func _issue_row(sim: Simulation, issue: Readiness.Issue, draft: bool) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var pick: OptionButton
+	var include: CheckBox
 	if draft:
-		var include := CheckBox.new()
+		include = CheckBox.new()
 		include.button_pressed = not issue.left_out
 		include.tooltip_text = "Untick to leave it out of the report"
 		include.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -274,11 +275,44 @@ func _issue_row(issue: Readiness.Issue, draft: bool) -> Control:
 		if issue.cost > 0.0:
 			estimate += ", costing %.1f" % issue.cost
 		lines.add_child(_label(estimate + ".", "Note"))
+	if issue.grant:
+		var answer := _label("The council %s %.1f, %s, on Day %d." % ["granted" if issue.grant.granted else "refused",
+				issue.grant.amount, issue.grant.tally(), roundi(issue.grant.day)], "Note")
+		answer.add_theme_color_override("font_color",
+				ConsoleTheme.SURVEYED if issue.grant.granted else ConsoleTheme.HOSTILE)
+		lines.add_child(answer)
+	elif draft and issue.cost > 0.0:
+		var ask := CheckBox.new()
+		ask.text = "Ask the council for %.1f" % issue.cost
+		ask.button_pressed = issue.ask
+		ask.disabled = issue.left_out
+		ask.tooltip_text = _vote_forecast(sim, issue)
+		ask.toggled.connect(func(on: bool) -> void: issue.ask = on)
+		lines.add_child(ask)
+		include.toggled.connect(func(on: bool) -> void:
+			ask.disabled = not on
+			if not on:
+				ask.button_pressed = false)
 	if pick:
 		pick.custom_minimum_size.x = 170
 		pick.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(pick)
 	return row
+
+
+# How the council would vote at the briefing, seat by seat.
+func _vote_forecast(sim: Simulation, issue: Readiness.Issue) -> String:
+	var votes := sim.readiness.votes(sim, issue)
+	var yes := votes.count(true)
+	var lines: Array[String] = ["The council votes at the briefing. Money granted comes out of next year's budget; "
+			+ "a refusal costs nothing.",
+			"As things stand: %d for, %d against, so it would be %s." % [
+			yes, votes.size() - yes, "granted" if yes * 2 > votes.size() else "refused"]]
+	for i in votes.size():
+		var member := sim.government.councillors[i]
+		lines.append("%s (%s, %s): %s" % [member.name, Councillor.FACTION_NAMES[member.faction],
+				Councillor.BAND_NAMES[member.band()], "for" if votes[i] else "against"])
+	return "\n".join(lines)
 
 
 func _commitment_row(commitment: Readiness.Commitment) -> Control:

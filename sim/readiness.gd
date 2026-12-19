@@ -40,6 +40,22 @@ const KEPT_LIMIT := 8.0
 ## Industrialists mind it twice as much.
 const BROKEN_POINTS := 3.0
 const BROKEN_LIMIT := 12.0
+## How a councillor leans on a request for funds: for it above 0. Every request starts
+## with this much in its favor, since it is backed by a reported problem.
+const REQUEST_BASE := 5.0
+## Each point of relationship above or below neutral moves the lean this much.
+const REQUEST_LIKING := 0.5
+const HAWK_LEAN := 15.0
+## Doves lean toward fixes that protect colonies and crews.
+const DOVE_LEAN := 10.0
+## Industrialists lean against anything, and more against what costs more.
+const INDUSTRIALIST_LEAN := 5.0
+const INDUSTRIALIST_PER_COST := 4.0
+const HARDLINER_LEAN := 5.0
+## Each misreport found out in the last year, and each request already granted this year,
+## counts against a new one.
+const DOUBT_LEAN := 10.0
+const GRANTED_LEAN := 3.0
 ## Days the staff allow for news of a fix to reach headquarters, beyond the courier's own time.
 const NEWS_MARGIN := 5.0
 ## Damage kills this share of the crew for the share of the hull lost.
@@ -139,6 +155,34 @@ class Issue:
 	var due := 0
 	## The commitment already made to fix it, from an earlier report, or null.
 	var commitment: Commitment
+	## The Admiral asks the council for the cost of the fix.
+	var ask := false
+	## The council's answer to a request for funds for it, made now or on an earlier report, or null.
+	var grant: Grant
+
+
+## Whether two problems are the same one, as listed on different reports.
+static func same_problem(kind: Problem, ship: int, star: int, issue: Issue) -> bool:
+	var repairs := [Problem.REPAIRS, Problem.STALLED]
+	return ((kind == issue.kind or kind in repairs and issue.kind in repairs)
+			and ship == issue.ship and star == issue.star)
+
+
+## The Admiral asked the council for money to fix a problem.
+class Grant:
+	var kind: Problem
+	var ship := -1
+	var star := -1
+	var fix: String
+	var amount: float
+	var day: float
+	## How each councillor voted, in council order.
+	var votes: Array[bool] = []
+	var granted := false
+
+	func tally() -> String:
+		var yes := votes.count(true)
+		return "%d–%d" % [yes, votes.size() - yes]
 
 
 ## A fix the Admiral promised the council. Like a mandate, it is judged only on news
@@ -158,11 +202,7 @@ class Commitment:
 	var why := ""
 
 	func covers(issue: Issue) -> bool:
-		return (_same_kind(kind, issue.kind) and ship == issue.ship and star == issue.star)
-
-	static func _same_kind(a: Problem, b: Problem) -> bool:
-		var repairs := [Problem.REPAIRS, Problem.STALLED]
-		return a == b or a in repairs and b in repairs
+		return Readiness.same_problem(kind, ship, star, issue)
 
 
 class Report:
@@ -214,6 +254,8 @@ class Watch:
 var reports: Array[Report] = []
 ## Every fix the Admiral has committed to, oldest first.
 var commitments: Array[Commitment] = []
+## Every request for funds, oldest first.
+var grants: Array[Grant] = []
 
 var _rng: SimRng
 # For each ship id, its true ratings by day: [day, personnel, supply, equipment, training, in yard].
@@ -427,6 +469,9 @@ func _draft(sim: Simulation, day: int) -> void:
 		for commitment in commitments:
 			if commitment.state == Kept.OPEN and commitment.covers(issue):
 				issue.commitment = commitment
+		for grant in grants:
+			if grant.granted and same_problem(grant.kind, grant.ship, grant.star, issue):
+				issue.grant = grant
 	report.commitments.assign(commitments.filter(func(c: Commitment) -> bool:
 		return c.state == Kept.OPEN or c.settled > since))
 	_describe_support(sim, report)
@@ -654,9 +699,74 @@ func approve(sim: Simulation) -> void:
 			_watch_issue(issue, day)
 		elif issue.due > 0 and issue.commitment == null:
 			_commit(sim, issue, day)
+	for issue in report.issues:
+		if issue.ask and can_ask(issue):
+			_request_funds(sim, issue, day)
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")
+
+
+# ---------- Requests for funds ----------
+
+## Can the Admiral ask the council to pay for fixing this problem?
+static func can_ask(issue: Issue) -> bool:
+	return issue.cost > 0.0 and not issue.left_out and issue.grant == null
+
+
+## How a councillor leans on paying for a fix: for it above 0.
+func lean(sim: Simulation, member: Councillor, issue: Issue) -> float:
+	var liking := REQUEST_LIKING * (1.5 if member.character == Councillor.Trait.CORRUPT else 1.0)
+	var result := REQUEST_BASE + (member.relationship - Councillor.NEUTRAL) * liking
+	match member.faction:
+		Councillor.Faction.HAWKS:
+			result += HAWK_LEAN
+		Councillor.Faction.DOVES:
+			if issue.kind in [Problem.UNGUARDED, Problem.NO_CAPTAIN]:
+				result += DOVE_LEAN
+		Councillor.Faction.INDUSTRIALISTS:
+			result -= INDUSTRIALIST_LEAN + INDUSTRIALIST_PER_COST * issue.cost
+	if member.character == Councillor.Trait.HARDLINER:
+		result -= HARDLINER_LEAN
+	result -= DOUBT_LEAN * misreports(sim.now - Economy.YEAR, sim.now)
+	result -= GRANTED_LEAN * _granted_this_year(sim.now)
+	return result
+
+
+## How each councillor would vote on paying for a fix now, in council order.
+func votes(sim: Simulation, issue: Issue) -> Array[bool]:
+	var result: Array[bool] = []
+	for member in sim.government.councillors:
+		result.append(lean(sim, member, issue) > 0.0)
+	return result
+
+
+func _granted_this_year(day: float) -> int:
+	var year_start := floorf((day - 1.0) / Economy.YEAR) * Economy.YEAR
+	return grants.filter(func(g: Grant) -> bool: return g.granted and g.day > year_start).size()
+
+
+# The council votes at the briefing. Granted money comes out of next year's budget, like
+# an advance, but costs no Confidence. A refusal costs nothing.
+func _request_funds(sim: Simulation, issue: Issue, day: float) -> void:
+	var grant := Grant.new()
+	grant.kind = issue.kind
+	grant.ship = issue.ship
+	grant.star = issue.star
+	grant.fix = issue.fix
+	grant.amount = issue.cost
+	grant.day = day
+	grant.votes = votes(sim, issue)
+	grant.granted = grant.votes.count(true) * 2 > grant.votes.size()
+	grants.append(grant)
+	issue.grant = grant
+	if grant.granted:
+		sim.economy.funds += grant.amount
+		sim.economy.owed += grant.amount
+		sim.add_log(day, "The council grants %.1f, %s: %s It comes out of next year's budget." % [
+				grant.amount, grant.tally(), grant.fix], "rep")
+	else:
+		sim.add_log(day, "The council refuses %.1f, %s: %s" % [grant.amount, grant.tally(), grant.fix], "hos")
 
 
 # ---------- Commitments ----------
