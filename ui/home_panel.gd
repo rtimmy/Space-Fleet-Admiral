@@ -6,6 +6,8 @@ signal build_requested(role: String)
 signal council_asked
 ## The line about ships under construction was clicked.
 signal yard_pressed
+## The budget bar was clicked.
+signal budget_requested
 
 const BUILD_ORDER: Array[String] = ["survey", "freighter", "frigate", "colony"]
 const BUILD_NAMES := {
@@ -27,11 +29,17 @@ const MOODS: Array[String] = [
 @onready var _council: Button = %AskCouncil
 @onready var _build: MenuButton = %Build
 @onready var _yard: Button = %Yard
+var _money := MoneyBar.new()
 
 
 func _ready() -> void:
 	_council.pressed.connect(council_asked.emit)
 	_yard.pressed.connect(yard_pressed.emit)
+	# The money bar takes the place of the plain upkeep bar.
+	_money.custom_minimum_size.y = 12
+	_money.pressed.connect(budget_requested.emit)
+	_upkeep.add_sibling(_money)
+	_upkeep.visible = false
 	for role in BUILD_ORDER:
 		_build.get_popup().add_item("")
 	_build.get_popup().index_pressed.connect(
@@ -55,8 +63,7 @@ func show_home(sim: Simulation) -> void:
 
 func _show_budget(sim: Simulation, economy: Economy) -> void:
 	var share := economy.upkeep / economy.budget
-	_upkeep.value = minf(share, 1.0) * 100.0
-	_upkeep.modulate = CONDITION_COLORS[0] if share > 1.0 else CONDITION_COLORS[2] if share > 0.8 else Color.WHITE
+	_money.show_year(economy.this_year(), economy.funds, economy.shortfall)
 	_council.visible = economy.shortfall > 0.0
 	if economy.shortfall > 0.0:
 		_budget.text = ("Upkeep is %.1f more than the fleet can pay. Lay up ships at Sol, or ask the council "
@@ -65,9 +72,12 @@ func _show_budget(sim: Simulation, economy: Economy) -> void:
 		return
 	_budget.text = "Upkeep takes %d%% of this year's budget. %.1f left to build with." % [
 			roundi(share * 100.0), economy.funds]
-	var next := economy.upkeep_ahead(sim) / economy.budget
+	var ahead := economy.projection(sim, 1)[0]
+	var next := ahead.total_upkeep() / maxf(ahead.budget, 0.01)
 	if absf(next - share) >= 0.01:
 		_budget.text += " Next year upkeep would take about %d%%." % roundi(next * 100.0)
+	_budget.add_theme_color_override("font_color", CONDITION_COLORS[2] if next > 0.8 else ConsoleTheme.DIM)
+	_budget.tooltip_text = "Click the bar for the full budget"
 
 
 func _show_yard(sim: Simulation, economy: Economy) -> void:

@@ -106,6 +106,9 @@ var shortfall := 0.0
 ## Advance from the council, taken out of next year's budget.
 var owed := 0.0
 
+## Where each year's money came from and went, oldest first. The last is this year.
+var ledger: Array[Year] = []
+
 ## Materials brought home since the start.
 var total_delivered := 0.0
 ## Money spent on repairs since the start.
@@ -133,6 +136,115 @@ func _init(sim: Simulation) -> void:
 	budget = _numbers.budget
 	upkeep = total_upkeep(sim)
 	funds = budget - upkeep
+	_open_ledger(sim, 1, 0.0, 0.0)
+
+
+## One year of the fleet's money. What came in always equals what went out and what is
+## left, less any upkeep still unpaid:
+## carried + budget + grants + covered = upkeep + ships + repairs + other + left - unpaid.
+class Year:
+	var year: int
+	## True for a year that hasn't started: only budget and upkeep are filled in.
+	var projected := false
+	## The council's budget for the year, after any advance was taken out of it.
+	var budget := 0.0
+	## Advances from last year taken out of the budget.
+	var repaid := 0.0
+	## Savings from last year that the fleet kept, and those over the limit it had to give back.
+	var carried := 0.0
+	var lapsed := 0.0
+	## Upkeep by kind: a ship role, or "holding" for colonies held.
+	var upkeep := {}
+	## Money spent on new ships, by role.
+	var ships := {}
+	## Repairs and torpedoes.
+	var repairs := 0.0
+	## Bringing laid-up ships back into service.
+	var other := 0.0
+	## Granted on readiness reports, and the shortfall the council covered.
+	var grants := 0.0
+	var covered := 0.0
+	## Left at the end of the year. While the year runs, see Economy.funds.
+	var left := 0.0
+
+	func total_upkeep() -> float:
+		var total := 0.0
+		for value: float in upkeep.values():
+			total += value
+		return total
+
+	func total_ships() -> float:
+		var total := 0.0
+		for value: float in ships.values():
+			total += value
+		return total
+
+	## Everything the fleet had to spend.
+	func money_in() -> float:
+		return carried + budget + grants + covered
+
+
+## Kinds of upkeep, in the order they are shown.
+const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding"]
+
+
+func this_year() -> Year:
+	return ledger.back()
+
+
+## Upkeep by kind for the fleet in service now, with ships being built when with_orders.
+func upkeep_by_kind(sim: Simulation, with_orders: bool) -> Dictionary:
+	var result := {}
+	for kind in UPKEEP_KINDS:
+		result[kind] = 0.0
+	for ship in sim.ships:
+		if ship.alive and not ship.laid_up:
+			result[ship.role] += SHIP_TYPES[ship.role].upkeep
+	if with_orders:
+		for order in construction:
+			result[order.role] += SHIP_TYPES[order.role].upkeep
+	for colony in known_colonies(sim.now):
+		result["holding"] += holding_upkeep(colony)
+	return result
+
+
+## Budget and upkeep for the years ahead, if the ships being built join the fleet, the
+## colonies pay what they pay now, and home keeps moving toward the condition it is
+## heading for, one step a year. Next year's budget also repays any advance.
+func projection(sim: Simulation, years: int) -> Array[Year]:
+	var result: Array[Year] = []
+	var ahead := condition_ahead(sim.now)
+	var heading := condition
+	var revenue := 0.0
+	for colony in known_colonies(sim.now):
+		var known := colony.last_known(sim.now)
+		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
+	var kinds := upkeep_by_kind(sim, true)
+	for i in years:
+		heading = (heading + signi(ahead - heading)) as Condition
+		var year := Year.new()
+		year.year = this_year().year + i + 1
+		year.projected = true
+		var gross: float = _numbers.budget * BUDGET_SHARE[heading] + revenue
+		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
+		year.repaid = maxf(0.0, gross - year.budget)
+		year.upkeep = kinds.duplicate()
+		result.append(year)
+	return result
+
+
+func _open_ledger(sim: Simulation, number: int, carried_before: float, repaid: float) -> void:
+	var year := Year.new()
+	year.year = number
+	year.budget = budget
+	year.repaid = repaid
+	year.upkeep = upkeep_by_kind(sim, false)
+	for role in SHIP_TYPES:
+		year.ships[role] = 0.0
+	# Savings over the limit go back; a shortfall is upkeep still unpaid.
+	year.carried = funds - budget + upkeep - shortfall
+	year.lapsed = carried_before - year.carried
+	ledger.append(year)
 
 
 # ---------- What home needs ----------
@@ -234,6 +346,7 @@ func build(sim: Simulation, role: String) -> void:
 	if not can_build(role):
 		return
 	funds -= SHIP_TYPES[role].cost
+	this_year().ships[role] += SHIP_TYPES[role].cost
 	var order := Construction.new()
 	order.role = role
 	order.ship_name = _next_name(role)
@@ -258,7 +371,10 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 	ship.laid_up = true
 	sim.combat.stand_down(sim, ship)
 	sim.roster.laid_up(ship, sim.now)
+	var before := shortfall
 	shortfall = maxf(0.0, shortfall - SHIP_TYPES[ship.role].upkeep)
+	# Upkeep no longer owed this year.
+	this_year().upkeep[ship.role] -= before - shortfall
 	sim.add_log(sim.now, "%s is laid up at Sol and costs nothing to keep." % ship.name, "cmd")
 
 
@@ -270,12 +386,21 @@ func reactivate(sim: Simulation, ship: Ship) -> void:
 	if not can_reactivate(ship):
 		return
 	funds -= REACTIVATION_COST
+	this_year().other += REACTIVATION_COST
 	ship.laid_up = false
 	sim.add_log(sim.now, "%s is back in service." % ship.name, "cmd")
 
 
+## Money the council granted for a readiness fix, taken out of next year's budget.
+func grant(amount: float) -> void:
+	funds += amount
+	owed += amount
+	this_year().grants += amount
+
+
 func ask_council(sim: Simulation) -> void:
 	owed += shortfall
+	this_year().covered += shortfall
 	sim.add_log(sim.now, "The council covers the shortfall of %.1f. It comes out of next year's budget."
 			% shortfall, "cmd")
 	shortfall = 0.0
@@ -400,6 +525,7 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 		ship.repair_stalled = false
 		funds -= cost
 		spent_on_repairs += cost
+		this_year().repairs += cost
 		# The hull first, then any knocked-out systems.
 		var to_hull := minf(points, Ship.FULL_HULL - ship.hull)
 		ship.hull = minf(Ship.FULL_HULL, ship.hull + to_hull)
@@ -424,6 +550,7 @@ func rearm(sim: Simulation, ship: Ship, star_id: int, day: int) -> void:
 		return
 	funds -= missing * SALVO_COST
 	spent_on_repairs += missing * SALVO_COST
+	this_year().repairs += missing * SALVO_COST
 	ship.salvos = Ship.FULL_SALVOS
 	if star_id == 0:
 		ship.known_salvos = ship.salvos
@@ -455,12 +582,17 @@ func _start_year(sim: Simulation, day: int) -> void:
 	if shortfall > 0.0:
 		sim.government.bailed_out(sim)
 	owed += shortfall
+	this_year().covered += shortfall
 	shortfall = 0.0
+	this_year().left = funds
+	var carried_before := funds
 	budget = _numbers.budget * BUDGET_SHARE[condition]
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
 		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
+	var gross := budget
 	budget = maxf(MINIMUM_BUDGET, budget - owed)
+	var repaid := maxf(0.0, gross - budget)
 	owed = 0.0
 	upkeep = total_upkeep(sim)
 	# The council lets the fleet save up to one year's budget.
@@ -468,6 +600,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	if funds < 0.0:
 		shortfall = -funds
 		funds = 0.0
+	_open_ledger(sim, floori(float(day) / YEAR) + 1, carried_before, repaid)
 
 	var text := "Year %d begins. Home is %s" % [floori(float(day) / YEAR) + 1, _describe_change(before)]
 	text += ". %s Upkeep takes %d%% of this year's budget." % [condition_reason(day), roundi(upkeep / budget * 100.0)]

@@ -23,6 +23,7 @@ var _cards: Array[ShipCard] = []
 var _colony_cards: Array[ColonyCard] = []
 var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
+var _budget := BudgetScreen.new()
 
 @onready var _clock: Label = %Clock
 @onready var _auto_pause: CheckBox = %AutoPause
@@ -82,6 +83,9 @@ func _ready() -> void:
 	_readiness.approved.connect(approve_readiness)
 	_mandates.readiness_requested.connect(open_readiness)
 	add_child(_readiness)
+	_mandates.budget_requested.connect(open_budget)
+	_home.budget_requested.connect(open_budget)
+	add_child(_budget)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
@@ -121,6 +125,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_council.close()
 	elif event.is_action_pressed("ui_cancel") and _readiness.visible:
 		_readiness.close()
+	elif event.is_action_pressed("ui_cancel") and _budget.visible:
+		_budget.close()
 	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
 
@@ -146,6 +152,7 @@ func new_sector() -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_readiness.visible = false
+	_budget.visible = false
 	open_council()
 
 
@@ -183,6 +190,12 @@ func open_readiness() -> void:
 	if shown:
 		set_speed(0.0)
 		_readiness.open(sim, shown)
+
+
+## Shows the fleet's money. The clock stops while it is open.
+func open_budget() -> void:
+	set_speed(0.0)
+	_budget.open(sim)
 
 
 # A new report stops the clock until the Admiral approves it, once nothing else is on screen.

@@ -7,6 +7,7 @@ signal star_picked(star_id: int)
 signal council_requested
 signal battles_requested
 signal readiness_requested
+signal budget_requested
 
 var _list := VBoxContainer.new()
 var _cards: Array[MandateCard] = []
@@ -48,6 +49,12 @@ func _init() -> void:
 	_readiness.tooltip_text = "Read the latest quarterly readiness report"
 	_readiness.pressed.connect(readiness_requested.emit)
 	top.add_child(_readiness)
+	var budget := Button.new()
+	budget.name = "Budget"
+	budget.text = "Budget"
+	budget.tooltip_text = "Where the fleet's money comes from and goes, this year and ahead"
+	budget.pressed.connect(budget_requested.emit)
+	top.add_child(budget)
 	_list.add_theme_constant_override("separation", 5)
 	rows.add_child(_list)
 

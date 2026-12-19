@@ -32,6 +32,7 @@ func _initialize() -> void:
 	_test_auto_explore()
 	_test_stop_exploring()
 	_test_budget()
+	_test_ledger()
 	_test_home_condition()
 	_test_economy_repeats()
 	_test_mandates_make_sense()
@@ -419,6 +420,58 @@ func _test_budget() -> void:
 	while sim.now < 731.0:
 		sim.advance(1.0, false)
 	_check(eco.budget >= Economy.MINIMUM_BUDGET, "there is always a minimum budget")
+
+
+# Every year's money adds up: what came in equals what went out, what is left and what is unpaid.
+func _test_ledger() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var eco := sim.economy
+	var balanced := func() -> bool:
+		var y := eco.this_year()
+		return absf(y.money_in() - (y.total_upkeep() + y.total_ships() + y.repairs + y.other
+				+ eco.funds - eco.shortfall)) < 1e-6
+	_check(eco.ledger.size() == 1 and eco.this_year().year == 1 and balanced.call(), "the first year opens balanced")
+	_check_near(eco.this_year().total_upkeep(), eco.upkeep, "upkeep by kind adds up")
+	eco.build(sim, "survey")
+	_check(eco.this_year().ships["survey"] == 3.0 and balanced.call(), "a new ship is counted")
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.salvos = 2
+	frigate.track.legs.assign([Leg.stay(0, 0.0, 0.0, Leg.FOREVER)])
+	sim.advance(40.0, false)
+	_check(eco.this_year().repairs > 0.0 and balanced.call(), "repairs and torpedoes are counted")
+	eco.grant(1.5)
+	_check(eco.this_year().grants == 1.5 and balanced.call(), "a grant is counted")
+	var ahead := eco.projection(sim, 3)
+	_check(ahead.size() == 3 and ahead[0].year == 2 and ahead.all(func(y: Economy.Year) -> bool: return y.projected),
+			"three projected years")
+	_check_near(ahead[0].total_upkeep(), eco.upkeep_ahead(sim), "projected upkeep counts ships being built")
+	_check_near(ahead[0].repaid, 1.5, "next year repays the grant")
+	while sim.now < 366.0:
+		sim.advance(1.0, false)
+		if not balanced.call():
+			break
+	_check(balanced.call(), "balanced every day")
+	var first := eco.ledger[0]
+	_check(eco.ledger.size() == 2 and absf(first.money_in() - (first.total_upkeep() + first.total_ships()
+			+ first.repairs + first.other + first.left)) < 1e-6, "a closed year adds up")
+	_check_near(eco.this_year().repaid, 1.5, "the advance is repaid")
+	_check_near(eco.this_year().carried + eco.this_year().lapsed, first.left, "savings carry over, less any over the limit")
+
+	# A shortfall: lay up a ship, then the council covers the rest.
+	for i in 20:
+		sim.ships.append(Ship.new(sim.ships.size(), "Extra %d" % i, "frigate"))
+	while sim.now < 731.0:
+		sim.advance(1.0, false)
+	_check(eco.shortfall > 0.0 and balanced.call(), "a shortfall is upkeep still unpaid")
+	var extra := sim.ships[sim.ships.size() - 1]
+	extra.track.legs.assign([Leg.stay(0, 0.0, 0.0, Leg.FOREVER)])
+	var short := eco.shortfall
+	eco.lay_up(sim, extra)
+	_check(extra.laid_up and eco.shortfall < short and balanced.call(), "laying up cuts the upkeep owed")
+	eco.ask_council(sim)
+	_check(eco.this_year().covered > 0.0 and balanced.call(), "the council's cover is counted")
 
 
 # Home moves one step a year at most, and always shows where it is heading first.

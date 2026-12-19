@@ -761,8 +761,7 @@ func _request_funds(sim: Simulation, issue: Issue, day: float) -> void:
 	grants.append(grant)
 	issue.grant = grant
 	if grant.granted:
-		sim.economy.funds += grant.amount
-		sim.economy.owed += grant.amount
+		sim.economy.grant(grant.amount)
 		sim.add_log(day, "The council grants %.1f, %s: %s It comes out of next year's budget." % [
 				grant.amount, grant.tally(), grant.fix], "rep")
 	else:

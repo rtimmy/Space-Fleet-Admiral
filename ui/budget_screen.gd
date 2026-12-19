@@ -1,0 +1,166 @@
+class_name BudgetScreen
+extends ColorRect
+## Where the fleet's money comes from and goes: this year's money as one bar, with the
+## figures beside it, and budget against upkeep over the years before and ahead.
+
+signal closed
+
+const YEARS_BACK := 3
+const YEARS_AHEAD := 3
+
+var _title := _label("", "Title")
+var _bar := MoneyBar.new()
+var _legend := HFlowContainer.new()
+var _figures := GridContainer.new()
+var _chart := BudgetChart.new()
+var _chart_legend := HFlowContainer.new()
+var _note := _label("", "Note")
+var _close := Button.new()
+
+
+func _init() -> void:
+	color = Color(ConsoleTheme.BACKGROUND, 0.8)
+	visible = false
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var frame := PanelContainer.new()
+	center.add_child(frame)
+	var rows := VBoxContainer.new()
+	rows.custom_minimum_size.x = 900
+	rows.add_theme_constant_override("separation", 10)
+	frame.add_child(rows)
+
+	var top := HBoxContainer.new()
+	rows.add_child(top)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_title)
+	_close.name = "Close"
+	_close.text = "Close"
+	_close.pressed.connect(close)
+	top.add_child(_close)
+
+	rows.add_child(_heading("THIS YEAR"))
+	_bar.custom_minimum_size.y = 30
+	rows.add_child(_bar)
+	_legend.add_theme_constant_override("h_separation", 16)
+	rows.add_child(_legend)
+	_figures.columns = 4
+	_figures.add_theme_constant_override("h_separation", 24)
+	_figures.add_theme_constant_override("v_separation", 3)
+	rows.add_child(_figures)
+
+	rows.add_child(_heading("BUDGET AND UPKEEP"))
+	rows.add_child(_chart)
+	_chart_legend.add_theme_constant_override("h_separation", 16)
+	for kind in Economy.UPKEEP_KINDS:
+		_chart_legend.add_child(_swatch(MoneyBar.COLORS[kind], _short_name(kind)))
+	_chart_legend.add_child(_swatch(ConsoleTheme.INK, "Budget", true))
+	_chart_legend.add_child(_swatch(Color(ConsoleTheme.HOSTILE, 0.7), "Upkeep over the budget"))
+	rows.add_child(_chart_legend)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rows.add_child(_note)
+
+
+func open(sim: Simulation) -> void:
+	show_budget(sim)
+	visible = true
+	_close.grab_focus()
+
+
+func close() -> void:
+	visible = false
+	closed.emit()
+
+
+func show_budget(sim: Simulation) -> void:
+	var economy := sim.economy
+	var year := economy.this_year()
+	_title.text = "FLEET BUDGET · YEAR %d" % year.year
+	_bar.show_year(year, economy.funds, economy.shortfall)
+
+	for child in _legend.get_children():
+		_legend.remove_child(child)
+		child.queue_free()
+	for segment in _bar.segments:
+		_legend.add_child(_swatch(MoneyBar.COLORS[segment[0]], MoneyBar.NAMES[segment[0]]))
+	if economy.shortfall > 0.0:
+		_legend.add_child(_swatch(MoneyBar.COLORS["unpaid"], MoneyBar.NAMES["unpaid"]))
+
+	for child in _figures.get_children():
+		_figures.remove_child(child)
+		child.queue_free()
+	var came_in: Array = [["Budget from the council", year.budget]]
+	if year.repaid > 0.005:
+		came_in.append(["  after repaying last year's advance", -year.repaid])
+	came_in.append(["Savings carried over", year.carried])
+	if year.lapsed > 0.005:
+		came_in.append(["  savings over the limit, given back", -year.lapsed])
+	if year.grants > 0.005:
+		came_in.append(["Granted for readiness fixes", year.grants])
+	if year.covered > 0.005:
+		came_in.append(["Shortfall covered by the council", year.covered])
+	var went_out: Array = [["Upkeep", year.total_upkeep()], ["New ships ordered", year.total_ships()],
+			["Repairs and torpedoes", year.repairs]]
+	if year.other > 0.005:
+		went_out.append(["Ships brought back into service", year.other])
+	went_out.append(["Left to build with", economy.funds])
+	if economy.shortfall > 0.0:
+		went_out.insert(1, ["  of which still unpaid", economy.shortfall])
+	for i in maxi(came_in.size(), went_out.size()):
+		for column: Array in [came_in, went_out]:
+			if i < column.size():
+				var name := _label(column[i][0], "Note" if column[i][0].begins_with("  ") else "Value")
+				_figures.add_child(name)
+				var amount := _label("%.1f" % column[i][1], "Value")
+				amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				amount.custom_minimum_size.x = 60
+				if column[i][0] == "Left to build with":
+					amount.add_theme_color_override("font_color", ConsoleTheme.FRIENDLY)
+					name.add_theme_color_override("font_color", ConsoleTheme.FRIENDLY)
+				elif column[i][0] == "  of which still unpaid":
+					amount.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+					name.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+				_figures.add_child(amount)
+			else:
+				_figures.add_child(Control.new())
+				_figures.add_child(Control.new())
+
+	_chart.show_years(economy, sim, YEARS_BACK, YEARS_AHEAD)
+	var next := economy.projection(sim, 1)[0]
+	_note.text = ("Projected years count the ships being built as in service and colonies paying what they "
+			+ "pay now, and assume home keeps heading toward %s. Next year: budget about %.1f, upkeep about "
+			+ "%.1f (%d%%).") % [Economy.CONDITION_NAMES[economy.condition_ahead(sim.now)], next.budget,
+			next.total_upkeep(), roundi(next.total_upkeep() / maxf(next.budget, 0.01) * 100.0)]
+
+
+static func _short_name(kind: String) -> String:
+	var text: String = MoneyBar.NAMES[kind].trim_prefix("Upkeep: ")
+	return text.left(1).to_upper() + text.substr(1)
+
+
+static func _swatch(color: Color, text: String, line := false) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var box := ColorRect.new()
+	box.color = color
+	box.custom_minimum_size = Vector2(12, 2 if line else 12)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(box)
+	row.add_child(_label(text, "Note"))
+	return row
+
+
+static func _heading(text: String) -> Label:
+	var label := _label(text, "Heading")
+	label.custom_minimum_size.y = 22
+	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return label
+
+
+static func _label(text: String, variation: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	return label
