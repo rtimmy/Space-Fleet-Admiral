@@ -40,11 +40,16 @@ func _run() -> void:
 	main.set_speed(30.0)
 	var frames := 0
 	var slowest := 0.0
+	var readiness_saved := false
 	started = Time.get_ticks_msec()
 	while main.sim.now < 420.0 and Time.get_ticks_msec() - started < 30000:
 		await process_frame
 		frames += 1
 		slowest = maxf(slowest, Performance.get_monitor(Performance.TIME_PROCESS))
+		if main.sim.readiness.draft() and not readiness_saved:
+			readiness_saved = true
+			await _save("3b_readiness")
+		_approve_reports(main, 30.0)
 	print("fastest speed: %.0f fps, slowest script frame %.1f ms" % [
 			frames * 1000.0 / (Time.get_ticks_msec() - started), slowest * 1000.0])
 	main.set_speed(0.0)
@@ -73,6 +78,7 @@ func _run() -> void:
 	while (not (sim.ships[3].gone and sim.raiders.any(func(r: Raider) -> bool: return r.is_known()))
 			and Time.get_ticks_msec() - started < 30000):
 		await process_frame
+		_approve_reports(main, 30.0)
 	main.set_speed(7.0)
 	await create_timer(8.0).timeout
 	main.set_speed(0.0)
@@ -90,6 +96,13 @@ func _run() -> void:
 	await create_timer(1.0).timeout
 	await _save("7_sol_system")
 	quit()
+
+
+# Readiness reports stop the clock until approved. Approve them as drafted and carry on.
+func _approve_reports(main: Control, speed: float) -> void:
+	if main.sim.readiness.draft():
+		main.approve_readiness()
+		main.set_speed(speed)
 
 
 func _click(control: Control) -> void:

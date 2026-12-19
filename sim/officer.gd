@@ -87,7 +87,7 @@ func feel(change: float) -> void:
 func fit(role: String, as_known: bool) -> Fit:
 	var pair: Array = ROLE_SKILLS[role]
 	var score: float = (skills[pair[0]] * 0.7 + skills[pair[1]] * 0.3) * 16.0
-	for i in traits_known if as_known else traits.size():
+	for i in mini(traits_known, traits.size()) if as_known else traits.size():
 		score += TRAIT_FIT[traits[i]][role]
 	score += (relationship - NEUTRAL) * 0.2 + rank * 3.0
 	for level in range(Fit.EXCELLENT, Fit.POOR, -1):

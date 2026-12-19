@@ -20,6 +20,8 @@ var partial := {}
 ## Points for things other than mandates, with the reason for each.
 var notes: Array[String] = []
 var adjustment := 0.0
+## Misreported readiness the council found out about this year. Hawks mind it twice as much.
+var misreports := 0
 ## Each councillor's grade, in council order.
 var votes: Array[int] = []
 var grade: int

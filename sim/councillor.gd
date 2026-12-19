@@ -48,6 +48,7 @@ func score(review: Review, confidence: float) -> float:
 		# Getting most of the way there earns something.
 		total += weight * (1.0 if mandate.state == Mandate.State.MET else review.partial[mandate] * 0.4)
 	var result := total / most * 100.0 + review.adjustment
+	result -= Readiness.misreport_points(review.misreports) * (2.0 if faction == Faction.HAWKS else 1.0)
 	var liking := (relationship - NEUTRAL) * 0.3
 	match character:
 		Trait.PRAGMATIST:

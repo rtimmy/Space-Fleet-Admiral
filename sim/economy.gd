@@ -14,12 +14,12 @@ const CONDITION_LEVELS: Array[float] = [0.0, 0.6, 0.8, 0.95, 1.15]
 const BUDGET_SHARE: Array[float] = [0.65, 0.8, 1.0, 1.0, 1.2]
 const YEAR := 365
 
-## Cost to build, yearly upkeep and days to build.
+## Cost to build, yearly upkeep, days to build and crew, not counting settlers.
 const SHIP_TYPES := {
-	"survey": {"cost": 3.0, "upkeep": 1.0, "days": 60},
-	"freighter": {"cost": 4.0, "upkeep": 1.0, "days": 90},
-	"frigate": {"cost": 6.0, "upkeep": 2.0, "days": 120},
-	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150},
+	"survey": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 12},
+	"freighter": {"cost": 4.0, "upkeep": 1.0, "days": 90, "crew": 8},
+	"frigate": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 40},
+	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150, "crew": 30},
 }
 const SHIP_NAMES := {
 	"survey": ["Sandpiper", "Heron", "Petrel", "Swift", "Plover", "Tern"],

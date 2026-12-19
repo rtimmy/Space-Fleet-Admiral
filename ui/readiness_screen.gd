@@ -1,0 +1,216 @@
+class_name ReadinessScreen
+extends ColorRect
+## The quarterly readiness report. A draft can be changed before the Admiral approves it
+## and briefs the council: any rating can be reported differently and any problem left
+## out. An approved report is shown as it was briefed.
+
+signal approved
+signal closed
+
+const RATING_COLORS: Array[Color] = [
+	ConsoleTheme.STALE, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
+	ConsoleTheme.DIM,
+]
+
+var report: Readiness.Report
+
+var _title := _label("", "Title")
+var _approve := Button.new()
+var _close := Button.new()
+var _body := VBoxContainer.new()
+var _scroll := ScrollContainer.new()
+
+
+func _init() -> void:
+	color = Color(ConsoleTheme.BACKGROUND, 0.8)
+	visible = false
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var frame := PanelContainer.new()
+	center.add_child(frame)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	frame.add_child(rows)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	rows.add_child(top)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_title)
+	_approve.name = "Approve"
+	_approve.text = "Approve and brief the council"
+	_approve.theme_type_variation = "Primary"
+	_approve.pressed.connect(func() -> void: approved.emit())
+	top.add_child(_approve)
+	_close.name = "Close"
+	_close.pressed.connect(close)
+	top.add_child(_close)
+
+	_scroll.custom_minimum_size = Vector2(980, 600)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rows.add_child(_scroll)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_theme_constant_override("separation", 5)
+	_scroll.add_child(_body)
+
+
+func open(sim: Simulation, shown: Readiness.Report) -> void:
+	report = shown
+	show_report(sim)
+	_scroll.scroll_vertical = 0
+	visible = true
+	(_approve if _approve.visible else _close).grab_focus()
+
+
+func close() -> void:
+	visible = false
+	closed.emit()
+
+
+func show_report(sim: Simulation) -> void:
+	for child in _body.get_children():
+		_body.remove_child(child)
+		child.queue_free()
+	var draft := not report.approved
+	_title.text = "READINESS REPORT · %s" % report.title().to_upper()
+	_approve.visible = draft
+	_close.text = "Later" if draft else "Close"
+	_close.tooltip_text = "The clock stays stopped until you approve the report" if draft else ""
+	if draft:
+		_body.add_child(_label(("Your staff drafted this from what headquarters knows on Day %d, reporting the worse "
+				+ "of their rating and the captain's. You can report any ship differently or leave a problem out. "
+				+ "Nobody can tell at the briefing, but news that contradicts the report will come out, and the "
+				+ "council counts it at the annual review.")
+				% report.day, "Value"))
+	else:
+		_body.add_child(_label("Briefed to the council. Drafted on Day %d." % report.day, "Value"))
+
+	_body.add_child(_heading("FORCE ELEMENTS"))
+	for entry in report.entries:
+		_body.add_child(_entry_row(sim, entry, draft))
+
+	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
+	if not changes.is_empty():
+		_body.add_child(_heading("CAPTAINS' CHANGES"))
+		for entry: Readiness.Entry in changes:
+			var captain := sim.roster.officers[entry.captain_id]
+			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(), sim.ships[entry.ship].name,
+					"lowered" if entry.change > 0 else "raised", Readiness.rating_name(entry.captain.overall()),
+					entry.reason], "Value"))
+
+	_body.add_child(_heading("PROBLEMS"))
+	if report.issues.is_empty():
+		_body.add_child(_label("None that headquarters knows of.", "Note"))
+	for issue in report.issues:
+		_body.add_child(_issue_row(issue, draft))
+
+	_body.add_child(_heading("SUPPORT"))
+	for line in report.support:
+		_body.add_child(_label(line, "Value"))
+
+	_body.add_child(_heading("LOSSES AND DAMAGE"))
+	if report.losses.is_empty():
+		_body.add_child(_label("No ship was lost or damaged this quarter, as far as headquarters has heard.", "Note"))
+	for line in report.losses:
+		_body.add_child(_label(line, "Value"))
+	if report.crew_killed:
+		_body.add_child(_label("Crew killed this quarter: %d." % report.crew_killed, "Value"))
+
+
+func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control:
+	var ship := sim.ships[entry.ship]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var name_label := _label(ship.name, "ShipName")
+	name_label.custom_minimum_size.x = 150
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(name_label)
+	var role := _label(ship.role.capitalize(), "Note")
+	role.custom_minimum_size.x = 80
+	row.add_child(role)
+
+	var staff := entry.staff_overall()
+	var rating := _label("%s %s" % [Readiness.rating_name(staff), Readiness.RATING_NAMES[staff]], "Value")
+	rating.custom_minimum_size.x = 210
+	rating.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rating.add_theme_color_override("font_color", RATING_COLORS[staff])
+	rating.tooltip_text = "Your staff's rating, from what headquarters knows"
+	rating.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(rating)
+	var detail := entry.staff.text() if not entry.staff.in_yard else ""
+	if entry.staff_overall() == Readiness.UNKNOWN:
+		detail = "Not heard from in %d days" % entry.age
+	elif entry.is_stale():
+		detail += "  · %d days old" % entry.age
+	var areas := _label(detail, "Note")
+	areas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	areas.tooltip_text = "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"
+	areas.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(areas)
+
+	var own := _label("Captain: %s" % Readiness.rating_name(entry.captain.overall()) if entry.captain
+			else "No captain's rating", "Note")
+	own.custom_minimum_size.x = 150
+	if entry.captain:
+		own.add_theme_color_override("font_color", RATING_COLORS[entry.captain.overall()])
+		own.tooltip_text = "The captain's own rating: %s" % entry.captain.text()
+		own.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(own)
+
+	if draft:
+		var pick := OptionButton.new()
+		pick.custom_minimum_size.x = 120
+		pick.tooltip_text = "What you tell the council"
+		for value in range(1, Readiness.IN_YARD + 1):
+			pick.add_item("Report %s" % Readiness.rating_name(value), value)
+		if staff == Readiness.UNKNOWN:
+			pick.add_item("Report C?", Readiness.UNKNOWN)
+		pick.select(pick.get_item_index(entry.reported))
+		pick.item_selected.connect(func(index: int) -> void: entry.reported = pick.get_item_id(index))
+		row.add_child(pick)
+	else:
+		var told := _label("Reported %s" % Readiness.rating_name(entry.reported), "Note")
+		told.custom_minimum_size.x = 120
+		if entry.reported != staff:
+			told.add_theme_color_override("font_color", ConsoleTheme.STALE)
+		row.add_child(told)
+	return row
+
+
+func _issue_row(issue: Readiness.Issue, draft: bool) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	if draft:
+		var include := CheckBox.new()
+		include.button_pressed = not issue.left_out
+		include.tooltip_text = "Untick to leave it out of the report"
+		include.toggled.connect(func(on: bool) -> void: issue.left_out = not on)
+		include.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(include)
+	var lines := VBoxContainer.new()
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lines.add_theme_constant_override("separation", 1)
+	row.add_child(lines)
+	var text := _label(issue.text + (" (left out)" if issue.left_out and not draft else ""), "Value")
+	if issue.left_out and not draft:
+		text.add_theme_color_override("font_color", ConsoleTheme.STALE)
+	lines.add_child(text)
+	lines.add_child(_label(issue.cause, "Note"))
+	return row
+
+
+static func _heading(text: String) -> Label:
+	var label := _label(text, "Heading")
+	label.custom_minimum_size.y = 24
+	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return label
+
+
+static func _label(text: String, variation: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label

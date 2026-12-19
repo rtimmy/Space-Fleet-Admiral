@@ -37,6 +37,8 @@ var issued := 0.0
 ## Judged at the review that ends this year. 0 means there is no deadline.
 var deadline_year := 0
 var state := State.OPEN
+## When it was met or failed.
+var settled := -1.0
 
 
 func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
@@ -137,6 +139,12 @@ func progress(sim: Simulation) -> float:
 func check(sim: Simulation, at_deadline: bool) -> void:
 	if state != State.OPEN:
 		return
+	_settle(sim, at_deadline)
+	if state != State.OPEN:
+		settled = sim.now
+
+
+func _settle(sim: Simulation, at_deadline: bool) -> void:
 	var done := _tally(sim) - baseline
 	if kind == Kind.SAFE_SHIPPING:
 		if done > goal:

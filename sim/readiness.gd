@@ -1,0 +1,605 @@
+class_name Readiness
+extends RefCounted
+## Quarterly readiness reports. Four times a year headquarters staff draft a report from
+## what headquarters knows, the Admiral approves it and briefs the council. The Admiral
+## can make the fleet look readier than it is; the council finds out when the news
+## contradicts the report. A report never moves Confidence itself: what is found out
+## counts at the annual review.
+
+enum Area { PERSONNEL, SUPPLY, EQUIPMENT, TRAINING }
+enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES }
+
+const AREA_NAMES: Array[String] = ["Personnel", "Supply", "Equipment", "Training"]
+## Ratings run from C1 (fully ready) to C4 (not ready). C5 is a ship in a yard or laid
+## up, and 0 means headquarters hasn't heard for too long to say.
+const UNKNOWN := 0
+const IN_YARD := 5
+const RATING_NAMES: Array[String] = [
+	"Unknown", "Fully ready", "Mostly ready", "Partly ready", "Not ready", "In the yard or laid up",
+]
+## Days of the year on which a report is drafted. The fourth comes with the annual review.
+const QUARTER_DAYS: Array[int] = [91, 182, 273]
+## A rating older than this is stale, and older still it is unknown.
+const STALE_DAYS := 90.0
+const UNKNOWN_DAYS := 180.0
+## How long after a report news can show it was wrong.
+const WATCH_DAYS := 90.0
+## What a misreport found out costs with each councillor, and with a Hardliner.
+const COUNCIL_FEELING := 3.0
+const HARDLINER_FEELING := 6.0
+## What overruling a captain's own rating costs with that captain.
+const OVERRULE_FEELING := 5.0
+## Points off the annual review for each misreport found out, and the most in a year.
+const MISREPORT_POINTS := 5.0
+const MISREPORT_LIMIT := 15.0
+## Damage kills this share of the crew for the share of the hull lost.
+const CASUALTY_SHARE := 0.5
+## Days of true ratings kept for each ship, so a captain's rating can be as of their last report.
+const HISTORY_DAYS := 400
+## How a captain explains a change in the area that moved most, made worse or better.
+const LOWERED_BECAUSE: Array[String] = [
+	"I'm not the right officer for this ship", "torpedoes are running low", "battle damage", "the crew needs drill",
+]
+const RAISED_BECAUSE: Array[String] = [
+	"the command has settled", "the magazines are full again", "the repairs are done", "drill is paying off",
+]
+
+
+## A ship's rating in each area, from 1 to 4. An area that doesn't apply to the ship is 0.
+class Rating:
+	var areas := PackedInt32Array([0, 0, 0, 0])
+	var in_yard := false
+
+	func overall() -> int:
+		if in_yard:
+			return IN_YARD
+		var worst := 1
+		for value in areas:
+			worst = maxi(worst, value)
+		return worst
+
+	func copy() -> Rating:
+		var other := Rating.new()
+		other.areas = areas.duplicate()
+		other.in_yard = in_yard
+		return other
+
+	func text() -> String:
+		var parts: Array[String] = []
+		for area in AREA_NAMES.size():
+			if areas[area] > 0:
+				parts.append("%s %d" % [AREA_NAMES[area].left(1), areas[area]])
+		return " · ".join(parts)
+
+
+## One force element in a report: for now, one ship.
+class Entry:
+	var ship: int
+	## The staff's rating, from what headquarters knows.
+	var staff: Rating
+	## Days since headquarters last heard from the ship.
+	var age := 0.0
+	## The captain's own rating and who sent it, or null and -1.
+	var captain: Rating
+	var captain_id := -1
+	## How the captain's rating moved since their last one: down (worse) is positive.
+	var change := 0
+	## The captain's reason for the change, in their words.
+	var reason := ""
+	## What the Admiral reports to the council.
+	var reported := 0
+
+	func staff_overall() -> int:
+		return UNKNOWN if age > UNKNOWN_DAYS else staff.overall()
+
+	func is_stale() -> bool:
+		return age > STALE_DAYS
+
+
+## A readiness problem and what led to it.
+class Issue:
+	var kind: Problem
+	var ship := -1
+	var star := -1
+	var text: String
+	var cause: String
+	## The Admiral leaves it out of the report.
+	var left_out := false
+
+
+class Report:
+	var year: int
+	## 1 to 4.
+	var quarter: int
+	var day: int
+	var entries: Array[Entry] = []
+	var issues: Array[Issue] = []
+	var support: Array[String] = []
+	## Ships destroyed or damaged since the last report, and the crew killed.
+	var losses: Array[String] = []
+	var crew_killed := 0
+	var approved := false
+
+	func title() -> String:
+		return "Year %d, Quarter %d" % [year, quarter]
+
+	func entry_for(ship_id: int) -> Entry:
+		for entry in entries:
+			if entry.ship == ship_id:
+				return entry
+		return null
+
+
+# Something in an approved report that news may yet contradict.
+class Watch:
+	var ship := -1
+	## A mandate whose failure would show the report was wrong, and the system it is about.
+	var mandate_kinds: Array[Mandate.Kind] = []
+	var star := -1
+	var since: float
+	var until: float
+	var what: String
+
+
+## Oldest first. The last one waits for approval until approved is true.
+var reports: Array[Report] = []
+
+var _rng: SimRng
+# For each ship id, its true ratings by day: [day, personnel, supply, equipment, training, in yard].
+var _history := {}
+# Each captain's last rating of their ship, by ship id: [captain id, Rating].
+var _captain_last := {}
+var _watches: Array[Watch] = []
+# Days on which a misreport was found out.
+var _misreports: Array[float] = []
+# Losses and damage headquarters has heard of: [day, text, crew killed].
+var _events: Array[Array] = []
+# Why each ship is damaged, as headquarters heard it.
+var _causes := {}
+
+
+func _init(sim: Simulation) -> void:
+	_rng = SimRng.new(sim.seed_value * 31 + 7)
+
+
+## The report waiting for the Admiral's approval, or null.
+func draft() -> Report:
+	return reports.back() if not reports.is_empty() and not reports.back().approved else null
+
+
+## The latest approved report, or null.
+func latest() -> Report:
+	for i in range(reports.size() - 1, -1, -1):
+		if reports[i].approved:
+			return reports[i]
+	return null
+
+
+## Misreports found out after one day and up to another.
+func misreports(after: float, until: float) -> int:
+	return _misreports.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+static func misreport_points(count: int) -> float:
+	return minf(MISREPORT_LIMIT, MISREPORT_POINTS * count)
+
+
+func run_day(sim: Simulation, day: int) -> void:
+	if sim.government.ending:
+		return
+	_remember(sim, day)
+	_check_watches(sim, day)
+	var in_year := day % Economy.YEAR
+	if QUARTER_DAYS.has(in_year) or in_year == 0 and day > 0:
+		_draft(sim, day)
+
+
+# ---------- Ratings ----------
+
+## A ship's readiness. With as_known, as headquarters sees it; otherwise as it really is.
+static func rate(sim: Simulation, ship: Ship, as_known: bool) -> Rating:
+	var rating := Rating.new()
+	rating.in_yard = ship.laid_up or (ship.damage_known if as_known else ship.damaged)
+	var captain := sim.roster.captain_of(ship)
+	if Officer.ROLE_SKILLS.has(ship.role):
+		if captain:
+			var fit := captain.fit(ship.role, as_known)
+			rating.areas[Area.PERSONNEL] = 1 if fit >= Officer.Fit.GOOD else 2 if fit == Officer.Fit.FAIR else 3
+			var skill: int = captain.skills[Officer.ROLE_SKILLS[ship.role][0]]
+			rating.areas[Area.TRAINING] = clampi(5 - skill, 1, 4)
+		else:
+			rating.areas[Area.PERSONNEL] = 4
+			rating.areas[Area.TRAINING] = 4
+	if ship.role == "frigate":
+		var salvos := ship.known_salvos if as_known else ship.salvos
+		rating.areas[Area.SUPPLY] = 1 if salvos >= 6 else 2 if salvos >= 4 else 3 if salvos >= 2 else 4
+	var hull := (ship.known_hull if as_known else ship.hull) / Ship.FULL_HULL
+	var system_out := (ship.known_drive_hit or ship.known_pdc_hit) if as_known else (ship.drive_hit or ship.pdc_hit)
+	rating.areas[Area.EQUIPMENT] = (4 if hull < 0.5 else 3 if hull < 0.7 or system_out
+			else 2 if hull < 0.9 else 1)
+	return rating
+
+
+static func rating_name(value: int) -> String:
+	return "C%d" % value if value > 0 else "C?"
+
+
+# Keeps each ship's true ratings, once a day.
+func _remember(sim: Simulation, day: int) -> void:
+	for ship in sim.ships:
+		if not ship.alive:
+			continue
+		var rating := rate(sim, ship, false)
+		var row := PackedInt32Array([day])
+		row.append_array(rating.areas)
+		row.append(int(rating.in_yard))
+		var rows: Array = _history.get_or_add(ship.id, [])
+		rows.append(row)
+		if rows.size() > HISTORY_DAYS:
+			rows.pop_front()
+
+
+# The ship's true rating on a day, as near as the history has it.
+func _truth_on(sim: Simulation, ship: Ship, day: float) -> Rating:
+	var rows: Array = _history.get(ship.id, [])
+	for i in range(rows.size() - 1, -1, -1):
+		var row: PackedInt32Array = rows[i]
+		if row[0] <= day:
+			var rating := Rating.new()
+			rating.areas = row.slice(1, 5)
+			rating.in_yard = row[5] == 1
+			return rating
+	return rate(sim, ship, false)
+
+
+# What a captain says about their own ship: the truth as of their last report, colored
+# by their character.
+func _captain_rating(sim: Simulation, ship: Ship, captain: Officer) -> Rating:
+	var rating := _truth_on(sim, ship, sim.last_known(ship).time).copy()
+	if rating.in_yard:
+		return rating
+	var counted: Array[int] = []
+	for area in AREA_NAMES.size():
+		if rating.areas[area] > 0:
+			counted.append(area)
+	var traits := captain.traits
+	if traits.has(Officer.Trait.BY_THE_BOOK):
+		return rating
+	if traits.has(Officer.Trait.CAUTIOUS):
+		var weakest := counted[0]
+		for area in counted:
+			if rating.areas[area] > rating.areas[weakest]:
+				weakest = area
+		rating.areas[weakest] = mini(4, rating.areas[weakest] + 1)
+	elif traits.has(Officer.Trait.BOLD) or traits.has(Officer.Trait.GLORY_SEEKER):
+		for area: int in [Area.EQUIPMENT, Area.SUPPLY]:
+			if rating.areas[area] > 0:
+				rating.areas[area] = maxi(1, rating.areas[area] - 1)
+	elif traits.has(Officer.Trait.POLITICAL) and sim.government.confidence < 50.0:
+		for area in counted:
+			rating.areas[area] = maxi(1, rating.areas[area] - 1)
+	else:
+		var area := counted[_rng.index(counted.size())]
+		rating.areas[area] = clampi(rating.areas[area] + _rng.index(3) - 1, 1, 4)
+	return rating
+
+
+# ---------- Drafting ----------
+
+func _draft(sim: Simulation, day: int) -> void:
+	var waiting := draft()
+	if waiting:
+		# Nobody approved it in time, so it goes to the council as the staff wrote it.
+		approve(sim)
+	var report := Report.new()
+	var in_year := day % Economy.YEAR
+	report.year = ceili(float(day) / Economy.YEAR)
+	report.quarter = 4 if in_year == 0 else QUARTER_DAYS.find(in_year) + 1
+	report.day = day
+	for ship in sim.ships:
+		if not ship.gone:
+			report.entries.append(_entry(sim, ship))
+	_find_problems(sim, report)
+	_describe_support(sim, report)
+	var since: int = reports.back().day if not reports.is_empty() else 0
+	for event in _events:
+		if event[0] > since and event[0] <= day:
+			report.losses.append(event[1])
+			report.crew_killed += event[2]
+	reports.append(report)
+	sim.send_report(day, "READINESS: the staff have drafted the readiness report for %s. It waits for your approval."
+			% report.title(), "rep", true)
+
+
+func _entry(sim: Simulation, ship: Ship) -> Entry:
+	var entry := Entry.new()
+	entry.ship = ship.id
+	entry.staff = rate(sim, ship, true)
+	entry.age = maxf(0.0, sim.now - sim.last_known(ship).time)
+	entry.reported = entry.staff_overall()
+	var captain := sim.roster.captain_of(ship)
+	if captain and not ship.laid_up:
+		entry.captain = _captain_rating(sim, ship, captain)
+		entry.captain_id = captain.id
+		# The draft takes the worse of the two, so approving it as written never overrules a captain.
+		entry.reported = maxi(entry.reported, entry.captain.overall())
+		var last: Array = _captain_last.get(ship.id, [])
+		if not last.is_empty() and last[0] == captain.id:
+			_explain_change(entry, last[1])
+		_captain_last[ship.id] = [captain.id, entry.captain]
+	return entry
+
+
+# The captain says why their rating went up or down, by the area that moved most.
+func _explain_change(entry: Entry, before: Rating) -> void:
+	entry.change = entry.captain.overall() - before.overall()
+	if entry.change == 0:
+		return
+	if entry.captain.in_yard or before.in_yard:
+		entry.reason = "In the yard." if entry.captain.in_yard else "Out of the yard."
+		return
+	var moved := 0
+	var most := 0
+	for area in AREA_NAMES.size():
+		var shift := (entry.captain.areas[area] - before.areas[area]) * signi(entry.change)
+		if shift > most:
+			moved = area
+			most = shift
+	var because := (LOWERED_BECAUSE if entry.change > 0 else RAISED_BECAUSE)[moved]
+	entry.reason = because.left(1).to_upper() + because.substr(1) + "."
+
+
+func _find_problems(sim: Simulation, report: Report) -> void:
+	for ship in sim.ships:
+		if ship.gone or ship.laid_up:
+			continue
+		var cause: String = _causes.get(ship.id, "")
+		if ship.repair_stalled and ship.known_needs_repair():
+			_add_issue(report, Problem.STALLED, ship.id, "Repairs to %s have stopped." % ship.name,
+					"The fleet budget has run out.")
+		elif ship.known_needs_repair():
+			var damage: Array[String] = ["hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0)]
+			if ship.known_drive_hit:
+				damage.append("drive knocked out")
+			if ship.known_pdc_hit:
+				damage.append("point defense knocked out")
+			var text := "%s needs repairs: %s." % [ship.name, ", ".join(damage)]
+			if ship.request_known:
+				text += " Its captain has asked to come home."
+			_add_issue(report, Problem.REPAIRS, ship.id, text, _repair_cause(sim, ship, cause))
+		if ship.role == "frigate" and ship.known_salvos <= 3:
+			var restock := Ship.FULL_SALVOS - ship.known_salvos
+			_add_issue(report, Problem.TORPEDOES, ship.id, "%s has %d of %d torpedo salvos." % [
+					ship.name, ship.known_salvos, Ship.FULL_SALVOS],
+					"There is no money to restock them." if sim.economy.funds < restock * Economy.SALVO_COST
+					else cause if cause else "They were fired in battle.")
+		if Roster.needs_captain(ship) and ship.captain < 0:
+			var why := "No officer is free."
+			if not sim.roster.idle().is_empty():
+				why = ("An officer is free at Sol but hasn't been given the ship." if Roster.is_at_sol(sim, ship)
+						else "It sailed without one.")
+			_add_issue(report, Problem.NO_CAPTAIN, ship.id,
+					"%s has no captain; its first officer is in command." % ship.name, why)
+	_find_unguarded(sim, report)
+	for mandate in sim.government.mandates:
+		if mandate.kind == Mandate.Kind.FRIGATES and mandate.state == Mandate.State.OPEN:
+			var have := Mandate.frigates(sim)
+			if have < mandate.goal:
+				var building := sim.economy.construction.filter(
+						func(c: Economy.Construction) -> bool: return c.role == "frigate").size()
+				_add_issue(report, Problem.FRIGATES, -1,
+						"The council wants %d frigates in service; the fleet has %d." % [mandate.goal, have],
+						("%d %s being built." % [building, "is" if building == 1 else "are"]) if building
+						else "The budget can't pay for another." if not sim.economy.can_build("frigate")
+						else "None is being built.")
+
+
+func _repair_cause(sim: Simulation, ship: Ship, cause: String) -> String:
+	var text := cause if cause else "Damage was reported."
+	var star := sim.last_known(ship).state.next_star()
+	var yard := sim.nearest_yard(star, true)
+	var jumps := sim.jumps(star, yard)
+	if jumps > 2 and jumps <= 20:
+		text += " The nearest yard, at %s, is %d jumps away." % ["Sol" if yard == 0 else sim.stars[yard].full_name(), jumps]
+	return text
+
+
+# Colonies with no frigate on guard while raiders have been seen nearby in the last half year.
+func _find_unguarded(sim: Simulation, report: Report) -> void:
+	var free := sim.ships.any(func(s: Ship) -> bool:
+		return (s.role == "frigate" and not s.laid_up and not s.gone and s.ordered_duty == null
+				and not s.ordered_hunting and s.ordered_leader < 0 and not s.damage_known
+				and sim.economy.colony_at(sim.last_known(s).state.star) == null))
+	for colony in sim.economy.known_colonies(sim.now):
+		var star := colony.star.id
+		if Mandate.is_guarded(sim, star):
+			continue
+		for raider in sim.raiders:
+			if (raider.is_known() and sim.now - raider.known_day < 180.0
+					and sim.jumps(raider.known_star, star) <= 2):
+				var issue := _add_issue(report, Problem.UNGUARDED, -1,
+						"%s has no frigate on guard, with raiders seen at %s." % [
+						colony.star.full_name(), sim.stars[raider.known_star].full_name()],
+						"None has been sent." if free else "No frigate is free.")
+				issue.star = star
+				break
+
+
+func _add_issue(report: Report, kind: Problem, ship_id: int, text: String, cause: String) -> Issue:
+	var issue := Issue.new()
+	issue.kind = kind
+	issue.ship = ship_id
+	issue.text = text
+	issue.cause = cause
+	report.issues.append(issue)
+	return issue
+
+
+func _describe_support(sim: Simulation, report: Report) -> void:
+	var economy := sim.economy
+	report.support.append("Sol's yard works at %d%% speed; home is %s." % [
+			roundi(Economy.YARD_SPEED[economy.condition] * 100.0), Economy.CONDITION_NAMES[economy.condition]])
+	var yards: Array[String] = []
+	for colony in economy.known_colonies(sim.now):
+		if sim.is_known_yard(colony.star.id):
+			yards.append(colony.star.full_name())
+	if not yards.is_empty():
+		report.support.append("Orbital repair yards at %s, at %d%% of Sol's usual speed." % [
+				", ".join(yards), roundi(Economy.FIELD_YARD_SPEED * 100.0)])
+	var active := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
+	var freighters := active.filter(func(s: Ship) -> bool: return s.role == "freighter")
+	var on_routes := freighters.filter(func(s: Ship) -> bool: return s.ordered_duty != null).size()
+	var escorted := freighters.filter(func(s: Ship) -> bool:
+		return s.ordered_duty != null and s.ordered_duty.escort >= 0).size()
+	report.support.append("Freighters: %d on supply routes, %d without one; %d sail in convoys." % [
+			on_routes, freighters.size() - on_routes, escorted])
+	var colony_ships := active.filter(func(s: Ship) -> bool: return s.role == "colony" and s.ordered_star < 0).size()
+	report.support.append("Colony ships ready for orders: %d." % colony_ships)
+	if not economy.construction.is_empty():
+		var building: Array[String] = []
+		for order in economy.construction:
+			building.append("%s (%s, Day %d)" % [order.ship_name, order.role, order.ready_day])
+		report.support.append("Being built: %s." % ", ".join(building))
+	var idle := sim.roster.idle().size()
+	report.support.append("Officers ashore without a ship: %d." % idle)
+	report.support.append("Money left this year: %.1f." % economy.funds)
+
+
+# ---------- Approval ----------
+
+## The Admiral approves the draft, with any ratings changed and problems left out, and
+## briefs the council. Overruling a captain costs their goodwill, and some captains
+## tell the council.
+func approve(sim: Simulation) -> void:
+	var report := draft()
+	if report == null:
+		return
+	report.approved = true
+	var day := sim.now
+	for entry in report.entries:
+		var ship := sim.ships[entry.ship]
+		var staff := entry.staff_overall()
+		var inflated := entry.reported > 0 and staff > 0 and entry.reported < staff
+		if inflated and entry.reported <= 2:
+			_watch_ship(ship, day, "%s was reported %s but was %s" % [
+					ship.name, rating_name(entry.reported), rating_name(staff)])
+		if entry.captain and entry.reported > 0 and entry.reported < entry.captain.overall():
+			_overrule(sim, entry, ship)
+	for issue in report.issues:
+		if issue.left_out:
+			_watch_issue(issue, day)
+	var text := "Admiral %s briefs the council on the readiness report for %s." % [
+			sim.government.admiral, report.title()]
+	sim.add_log(day, text, "cmd")
+
+
+func _overrule(sim: Simulation, entry: Entry, ship: Ship) -> void:
+	if entry.captain_id < 0:
+		return
+	var captain := sim.roster.officers[entry.captain_id]
+	if captain.status == Officer.Status.GONE:
+		return
+	captain.feel(-OVERRULE_FEELING)
+	if captain.traits.has(Officer.Trait.BY_THE_BOOK) or captain.band() <= 1:
+		_found_out(sim, sim.now, "%s tells the council that %s is %s, not %s as reported." % [
+				captain.titled_name(), ship.name, rating_name(entry.captain.overall()), rating_name(entry.reported)])
+
+
+func _watch_ship(ship: Ship, day: float, what: String) -> void:
+	var watch := Watch.new()
+	watch.ship = ship.id
+	watch.since = day
+	watch.until = day + WATCH_DAYS
+	watch.what = what
+	_watches.append(watch)
+
+
+func _watch_issue(issue: Issue, day: float) -> void:
+	var watch := Watch.new()
+	watch.ship = issue.ship
+	watch.star = issue.star
+	watch.since = day
+	watch.until = day + WATCH_DAYS
+	watch.what = "the report left out that " + issue.text.left(1).to_lower() + issue.text.substr(1).trim_suffix(".")
+	match issue.kind:
+		Problem.FRIGATES:
+			watch.mandate_kinds.assign([Mandate.Kind.FRIGATES])
+		Problem.UNGUARDED:
+			watch.mandate_kinds.assign([Mandate.Kind.GUARD, Mandate.Kind.SAFE_SHIPPING])
+	_watches.append(watch)
+
+
+func _check_watches(sim: Simulation, day: int) -> void:
+	for watch in _watches.duplicate():
+		if day > watch.until:
+			_watches.erase(watch)
+		elif not watch.mandate_kinds.is_empty() and _mandate_failed(sim, watch):
+			_watches.erase(watch)
+			_found_out(sim, day, "A mandate failed, and " + watch.what + ".")
+
+
+func _mandate_failed(sim: Simulation, watch: Watch) -> bool:
+	var settled: Array[Mandate] = sim.government.mandates.duplicate()
+	if not sim.government.reviews.is_empty():
+		settled.append_array(sim.government.reviews.back().settled)
+	return settled.any(func(m: Mandate) -> bool:
+		return (m.kind in watch.mandate_kinds and m.state == Mandate.State.FAILED
+				and m.settled > watch.since and m.settled <= watch.until
+				and (m.star < 0 or watch.star < 0 or m.star == watch.star)))
+
+
+# News about a ship that a report got wrong.
+func _ship_news(sim: Simulation, ship: Ship, day: float, what_happened: String) -> void:
+	var found: Array[Watch] = _watches.filter(func(w: Watch) -> bool:
+		return w.ship == ship.id and day > w.since and day <= w.until)
+	for watch in found:
+		_watches.erase(watch)
+	if not found.is_empty():
+		# One piece of news shows the report was wrong once.
+		_found_out(sim, day, "%s %s, and %s." % [ship.name, what_happened, found[0].what])
+
+
+func _found_out(sim: Simulation, day: float, text: String) -> void:
+	_misreports.append(day)
+	for member in sim.government.councillors:
+		member.feel(-(HARDLINER_FEELING if member.character == Councillor.Trait.HARDLINER else COUNCIL_FEELING))
+	sim.send_report(day, "MISREPORTED: %s The council now doubts your readiness reports." % text, "hos", true)
+
+
+# ---------- News at headquarters ----------
+
+## A ship was destroyed, with its crew.
+func heard_of_loss(sim: Simulation, ship: Ship, day: float, where: String) -> void:
+	var crew: int = Economy.SHIP_TYPES[ship.role].crew
+	_events.append([day, "%s was lost %s, with %d crew." % [ship.name, where, crew], crew])
+	_ship_news(sim, ship, day, "was lost")
+
+
+## A ship was damaged. With forced_home it has to come home for repairs.
+func heard_of_damage(sim: Simulation, ship: Ship, day: float, hull_lost: float, cause: String,
+		forced_home: bool) -> void:
+	var killed := roundi(Economy.SHIP_TYPES[ship.role].crew * CASUALTY_SHARE * hull_lost / Ship.FULL_HULL)
+	_causes[ship.id] = "It was damaged %s." % cause
+	_events.append([day, "%s was damaged %s%s." % [ship.name, cause,
+			", with %d crew killed" % killed if killed else ""], killed])
+	if forced_home:
+		_ship_news(sim, ship, day, "had to come home for repairs")
+
+
+## Headquarters heard how a battle went for each of our ships.
+func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
+	var where := "in the battle at %s on Day %d" % [battle.star.full_name(), battle.day]
+	for unit in battle.ours():
+		var ship := sim.ships[unit.ship]
+		if unit.destroyed:
+			heard_of_loss(sim, ship, day, where)
+		elif unit.hull < unit.before - 1e-6 or unit.salvos < unit.salvos_before:
+			if unit.hull < unit.before - 1e-6:
+				heard_of_damage(sim, ship, day, unit.before - unit.hull, where, unit.sent_home)
+			else:
+				_causes[ship.id] = "It fought %s." % where
+
+
+## A repaired ship has nothing left to explain.
+func repaired(ship: Ship) -> void:
+	_causes.erase(ship.id)

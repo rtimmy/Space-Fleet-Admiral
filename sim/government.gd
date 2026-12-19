@@ -220,6 +220,11 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	if mishaps:
 		review.add_note("%d mishap%s on ships sent out without a captain" % [mishaps, "" if mishaps == 1 else "s"],
 				-minf(15.0, mishaps * 5.0))
+	review.misreports = sim.readiness.misreports(day - Economy.YEAR, day)
+	if review.misreports:
+		review.notes.append("Misreported readiness found out %s (−%d, twice that for Hawks)" % [
+				"once" if review.misreports == 1 else "%d times" % review.misreports,
+				Readiness.misreport_points(review.misreports)])
 	if _bailouts:
 		review.add_note("The council had to cover the fleet's upkeep", -6.0)
 	_bailouts = 0

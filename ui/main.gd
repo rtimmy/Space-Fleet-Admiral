@@ -22,6 +22,7 @@ var _since_refresh := 0.0
 var _cards: Array[ShipCard] = []
 var _colony_cards: Array[ColonyCard] = []
 var _speed_buttons: Array[Button] = []
+var _readiness := ReadinessScreen.new()
 
 @onready var _clock: Label = %Clock
 @onready var _auto_pause: CheckBox = %AutoPause
@@ -76,6 +77,11 @@ func _ready() -> void:
 	_battle.result_seen.connect(_rewrite_log)
 	_battle.closed.connect(_show_new_review)
 	_council.brief_requested.connect(brief)
+	_council.closed.connect(_show_new_readiness)
+	_battle.closed.connect(_show_new_readiness)
+	_readiness.approved.connect(approve_readiness)
+	_mandates.readiness_requested.connect(open_readiness)
+	add_child(_readiness)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
@@ -102,6 +108,7 @@ func _process(delta: float) -> void:
 	_update_clock()
 	_show_new_battle()
 	_show_new_review()
+	_show_new_readiness()
 	_since_refresh += delta
 	if _since_refresh > PANEL_REFRESH_SECONDS or sim.revision != _shown_revision:
 		refresh()
@@ -112,6 +119,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_battle.close()
 	elif event.is_action_pressed("ui_cancel") and _council.visible:
 		_council.close()
+	elif event.is_action_pressed("ui_cancel") and _readiness.visible:
+		_readiness.close()
 	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
 
@@ -136,6 +145,7 @@ func new_sector() -> void:
 	_selected_body = null
 	_shown_reviews = 0
 	_told_the_end = false
+	_readiness.visible = false
 	open_council()
 
 
@@ -165,6 +175,28 @@ func _show_new_battle() -> void:
 		_rewrite_log()
 
 
+## Shows the report waiting for approval, or else the latest one.
+func open_readiness() -> void:
+	var shown := sim.readiness.draft()
+	if shown == null:
+		shown = sim.readiness.latest()
+	if shown:
+		set_speed(0.0)
+		_readiness.open(sim, shown)
+
+
+# A new report stops the clock until the Admiral approves it, once nothing else is on screen.
+func _show_new_readiness() -> void:
+	if sim.readiness.draft() and not (_readiness.visible or _battle.visible or _council.visible or sim.is_over()):
+		open_readiness()
+
+
+func approve_readiness() -> void:
+	sim.readiness.approve(sim)
+	_readiness.close()
+	refresh()
+
+
 func brief(member: Councillor) -> void:
 	sim.government.brief(sim, member)
 	_council.show_council(sim)
@@ -182,6 +214,11 @@ func _show_new_review() -> void:
 
 
 func set_speed(value: float) -> void:
+	if value > 0.0 and sim.readiness.draft() and not sim.is_over():
+		# The report has to be approved first.
+		value = 0.0
+		if not _readiness.visible:
+			_readiness.open(sim, sim.readiness.draft())
 	speed = 0.0 if sim.is_over() else value
 	for i in SPEEDS.size():
 		_speed_buttons[i].set_pressed_no_signal(SPEEDS[i] == speed)

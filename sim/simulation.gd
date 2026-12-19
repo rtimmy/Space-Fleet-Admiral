@@ -15,6 +15,8 @@ const REPEAT_CONTACT_DAYS := 45
 const RAIDER_PLAN_DAYS := 4000.0
 const STARTING_RAIDERS := 2
 const MAX_LOG := 200
+## The share of its hull a survey ship loses in a mishap.
+const MISHAP_DAMAGE := 0.6
 
 const STARTING_SHIPS: Array[Array] = [
 	["Kestrel", "survey"], ["Wren", "survey"], ["Resolute", "frigate"], ["Providence", "colony"],
@@ -106,6 +108,8 @@ var roster: Roster
 var combat: Combat
 ## The council the player answers to. Null when there is no economy.
 var government: Government
+## Quarterly readiness reports. Null when there is no economy.
+var readiness: Readiness
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -139,6 +143,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		roster = Roster.new(self)
 		combat = Combat.new(self)
 		government = Government.new(self)
+		readiness = Readiness.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -174,6 +179,8 @@ func tick() -> bool:
 			economy.run_day(self, day)
 			combat.run_day(self, day)
 			roster.run_day(self, day)
+			# Before the review, so that what was found out counts.
+			readiness.run_day(self, day)
 			government.run_day(self, day)
 		_last_detection_day = day
 	now = target
@@ -280,14 +287,14 @@ func can_send_home(ship: Ship) -> bool:
 ## as far as headquarters knows.
 func nearest_yard(from_star: int, as_known := false) -> int:
 	var best := 0
-	var best_jumps := _jumps(from_star, 0)
+	var best_jumps := jumps(from_star, 0)
 	for colony in economy.colonies:
 		if not (is_known_yard(colony.star.id) if as_known else economy.has_yard(colony.star.id)):
 			continue
-		var jumps := _jumps(from_star, colony.star.id)
-		if jumps < best_jumps:
+		var count := jumps(from_star, colony.star.id)
+		if count < best_jumps:
 			best = colony.star.id
-			best_jumps = jumps
+			best_jumps = count
 	return best
 
 
@@ -303,7 +310,8 @@ func yard_name(star_id: int) -> String:
 	return "home" if star_id == 0 else "to " + stars[star_id].full_name()
 
 
-func _jumps(from: int, to: int) -> int:
+## Jumps on the shortest route between two systems, or a very large number if there is none.
+func jumps(from: int, to: int) -> int:
 	if from == to:
 		return 0
 	var route := find_route(from, to)
@@ -713,13 +721,14 @@ func lose_ship(ship: Ship, star: StarSystem, t: float) -> void:
 		report.text = report.text.replace(" were lost", " was lost with all hands")
 	report.effect = Effect.SHIP_LOST
 	report.ship = ship
+	report.star = star.id
 
 
 # The survey fails and the ship has to go home for repairs.
 func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	var day := roundi(ship.arrival_time)
 	ship.damaged = true
-	ship.hull = Ship.FULL_HULL * 0.4
+	ship.hull = Ship.FULL_HULL * (1.0 - MISHAP_DAMAGE)
 	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at Sol.
 	ship.exploring = ship.exploring and ship.captain >= 0
 	send_to_yard(ship, ship.arrival_time)
@@ -727,6 +736,7 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 			+ "limping %s for repairs.") % [ship.name, star.full_name(), day,
 			"" if ship.captain >= 0 else " under its first officer", yard_name(ship.yard)], "hos", true)
 	report.mishap = true
+	report.star = star.id
 	_turn_back(report, ship)
 
 
@@ -1010,6 +1020,7 @@ func _deliver_reports() -> bool:
 			Effect.SHIP_LOST:
 				report.ship.gone = true
 				roster.heard_of_loss(self, report.ship, report.arrives)
+				readiness.heard_of_loss(self, report.ship, report.arrives, "at " + stars[report.star].full_name())
 			Effect.RAIDER_SIGHTED:
 				report.raider.sighted(report.star, report.day, report.arrives, report.count, report.raider_damaged)
 			Effect.BATTLE:
@@ -1019,12 +1030,16 @@ func _deliver_reports() -> bool:
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:
 			roster.heard_of_success(report.ship)
 		if report.turned_back and report.ship.damaged:
+			if report.mishap and readiness:
+				readiness.heard_of_damage(self, report.ship, report.arrives, Ship.FULL_HULL * Simulation.MISHAP_DAMAGE,
+						"in a mishap at " + stars[report.star].full_name(), not report.ship.damage_known)
 			report.ship.damage_known = true
 		if report.went_home:
 			report.ship.request_known = false
 			report.ship.damage_known = report.ship.damaged
 			report.ship.ordered_star = report.yard
 		if report.repaired:
+			readiness.repaired(report.ship)
 			report.ship.damage_known = false
 			report.ship.request_known = false
 			report.ship.refused = false

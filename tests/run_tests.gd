@@ -62,6 +62,9 @@ func _initialize() -> void:
 	_test_training_and_promotion()
 	_test_retiring_as_admiral()
 	_test_captains_for_new_ships()
+	_test_readiness_ratings()
+	_test_readiness_reports()
+	_test_misreporting()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -1386,7 +1389,7 @@ func _test_field_repairs() -> void:
 	# A ship nearer the colony than Sol goes there.
 	var beyond := -1
 	for star in sim.stars:
-		if star.id != here and sim._jumps(star.id, here) < sim._jumps(star.id, 0):
+		if star.id != here and sim.jumps(star.id, here) < sim.jumps(star.id, 0):
 			beyond = star.id
 	_check(beyond >= 0, "there is a system closer to the colony")
 	var other := _add_ship(sim, "frigate")
@@ -1837,3 +1840,183 @@ func _test_magazines_and_systems() -> void:
 		sim.advance(1.0, false)
 	_check(not frigate.pdc_hit and not frigate.known_pdc_hit and frigate.repair_needed() == 0.0, "repaired")
 	_check(sim.now - start >= days - 2 and sim.now - start <= days + 2, "in the time the yard said: %d vs %d" % [sim.now - start, days])
+
+
+func _test_readiness_ratings() -> void:
+	var sim := _with_clan(1)
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	var rating := Readiness.rate(sim, frigate, false)
+	_check(rating.areas[Readiness.Area.SUPPLY] == 1 and rating.areas[Readiness.Area.EQUIPMENT] == 1,
+			"a fresh frigate is fully supplied and equipped")
+	for pair: Array in [[9.5, 1], [8.0, 2], [6.0, 3], [4.0, 4]]:
+		frigate.hull = pair[0]
+		_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.EQUIPMENT] == pair[1], "hull %s" % pair[0])
+	frigate.hull = 9.5
+	frigate.drive_hit = true
+	_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.EQUIPMENT] == 3, "a system out is C3")
+	_check(Readiness.rate(sim, frigate, true).areas[Readiness.Area.EQUIPMENT] == 1, "headquarters hasn't heard")
+	for pair: Array in [[8, 1], [5, 2], [2, 3], [1, 4]]:
+		frigate.salvos = pair[0]
+		_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.SUPPLY] == pair[1], "%d salvos" % pair[0])
+	_check(Readiness.rate(sim, frigate, false).overall() == 4, "the worst area sets the rating")
+	captain.skills[Officer.Skill.TACTICS] = 5
+	_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.TRAINING] == 1, "a skilled captain is well trained")
+	captain.skills[Officer.Skill.TACTICS] = 1
+	_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.TRAINING] == 4, "a novice is not")
+	var survey := _ship_of(sim, "survey")
+	_check(Readiness.rate(sim, survey, false).areas[Readiness.Area.SUPPLY] == 0, "supply counts only for frigates")
+	sim.roster.relieve(sim, sim.roster.captain_of(survey))
+	var alone := Readiness.rate(sim, survey, false)
+	_check(alone.areas[Readiness.Area.PERSONNEL] == 4 and alone.areas[Readiness.Area.TRAINING] == 4,
+			"a first officer in command is C4 in personnel and training")
+	survey.laid_up = true
+	_check(Readiness.rate(sim, survey, true).overall() == Readiness.IN_YARD, "laid up is C5")
+
+	# Captains rate their own ships by their character.
+	frigate.drive_hit = false
+	frigate.salvos = 3
+	frigate.hull = 6.0
+	captain.skills[Officer.Skill.TACTICS] = 3
+	# With no history, a captain judges the ship as it is now.
+	sim.readiness._history.clear()
+	# Traits change how well a captain fits the ship, so each is compared with the truth under it.
+	captain.traits.assign([Officer.Trait.BY_THE_BOOK])
+	var truth := Readiness.rate(sim, frigate, false)
+	_check(sim.readiness._captain_rating(sim, frigate, captain).areas == truth.areas, "by the book: as it is")
+	captain.traits.assign([Officer.Trait.BOLD])
+	truth = Readiness.rate(sim, frigate, false)
+	var bold := sim.readiness._captain_rating(sim, frigate, captain)
+	_check(bold.areas[Readiness.Area.EQUIPMENT] == truth.areas[Readiness.Area.EQUIPMENT] - 1
+			and bold.areas[Readiness.Area.SUPPLY] == truth.areas[Readiness.Area.SUPPLY] - 1, "bold: better")
+	captain.traits.assign([Officer.Trait.CAUTIOUS])
+	truth = Readiness.rate(sim, frigate, false)
+	_check(sim.readiness._captain_rating(sim, frigate, captain).overall() == truth.overall() + 1, "cautious: worse")
+
+
+func _test_readiness_reports() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var frigate := _ship_of(sim, "frigate")
+	sim.roster.captain_of(frigate).traits.assign([Officer.Trait.BY_THE_BOOK])
+	frigate.known_hull = 4.0
+	frigate.known_salvos = 2
+	sim.advance(90.0, false)
+	_check(sim.readiness.draft() == null, "no report before the end of the quarter")
+	sim.advance(2.0, false)
+	var report := sim.readiness.draft()
+	_check(report != null and report.quarter == 1 and report.year == 1, "drafted at the end of the first quarter")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("READINESS")),
+			"and the Admiral is told")
+	_check(report.entries.size() == sim.ships.filter(func(s: Ship) -> bool: return not s.gone).size(),
+			"every ship is rated")
+	var entry := report.entry_for(frigate.id)
+	_check(entry.staff_overall() == 4 and entry.reported == 4, "the staff rate what headquarters knows")
+	_check(entry.captain != null and entry.captain.areas[Readiness.Area.EQUIPMENT] == 1, "the captain knows the ship is fine")
+	var kinds := report.issues.filter(func(i: Readiness.Issue) -> bool: return i.ship == frigate.id).map(
+			func(i: Readiness.Issue) -> Readiness.Problem: return i.kind)
+	_check(kinds.has(Readiness.Problem.REPAIRS) and kinds.has(Readiness.Problem.TORPEDOES), "its problems are listed")
+	_check(not report.support.is_empty(), "with the supporting capabilities")
+	sim.readiness.approve(sim)
+	_check(report.approved and sim.readiness.draft() == null and sim.readiness.latest() == report, "approved")
+	_check(sim.readiness.misreports(0.0, INF) == 0, "an honest report costs nothing")
+
+	# A report nobody approves goes in as drafted.
+	sim.advance(91.0, false)
+	_check(sim.readiness.draft().quarter == 2, "the second quarter")
+	sim.advance(91.0, false)
+	_check(sim.readiness.reports.size() == 3 and sim.readiness.reports[1].approved, "the second went in as drafted")
+	sim.advance(92.0, false)
+	_check(sim.readiness.draft().quarter == 4 and sim.government.reviews.size() == 1, "the fourth comes with the review")
+
+	# Losses and damage, with the crew killed.
+	sim.readiness.heard_of_damage(sim, frigate, sim.now, 5.0, "in a test", false)
+	sim.advance(91.0, false)
+	var later := sim.readiness.draft()
+	_check(later.crew_killed == 10 and later.losses.size() == 1, "half a hull kills a quarter of the crew")
+	_check(later.issues.any(func(i: Readiness.Issue) -> bool: return i.cause.contains("in a test")),
+			"and the damage explains the repairs")
+
+
+func _test_misreporting() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	captain.traits.assign([Officer.Trait.BOLD])
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	report.entry_for(frigate.id).reported = 1
+	var feelings := sim.government.councillors.map(func(c: Councillor) -> float: return c.relationship)
+	sim.readiness.approve(sim)
+	_check(sim.readiness.misreports(0.0, INF) == 0, "nobody can tell at the briefing")
+	sim.readiness.heard_of_loss(sim, frigate, sim.now + 1.0, "in a test")
+	_check(sim.readiness.misreports(0.0, INF) == 1, "a ship reported ready is lost: found out")
+	_check(sim.government.councillors.all(func(c: Councillor) -> bool:
+		return c.relationship < feelings[sim.government.councillors.find(c)]), "every councillor minds")
+	sim.readiness.heard_of_damage(sim, frigate, sim.now + 2.0, 1.0, "again", true)
+	_check(sim.readiness.misreports(0.0, INF) == 1, "found out once")
+
+	# Overruling a by-the-book captain: they tell the council.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	frigate = _ship_of(sim, "frigate")
+	captain = sim.roster.captain_of(frigate)
+	captain.traits.assign([Officer.Trait.BY_THE_BOOK])
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	var entry := report.entry_for(frigate.id)
+	_check(entry.staff.areas[Readiness.Area.EQUIPMENT] == 1 and entry.captain.overall() == 4, "only the captain knows")
+	_check(entry.reported == 4, "the draft takes the captain's word when it is worse")
+	entry.reported = entry.staff_overall()
+	var before := captain.relationship
+	sim.readiness.approve(sim)
+	_check(captain.relationship < before, "overruling a captain costs their goodwill")
+	_check(sim.readiness.misreports(0.0, INF) == 1, "and a by-the-book captain tells the council")
+
+	# Approving every draft as written is never misreporting, whatever the captains are like.
+	sim = _with_clan(1)
+	for officer in sim.roster.officers:
+		officer.traits.assign([Officer.Trait.BY_THE_BOOK])
+	for ship in sim.ships:
+		if ship.role != "freighter":
+			_place(ship, sim.lanes[0][0])
+			ship.hull = 4.0
+	sim.advance(365.0 * 2.0, false)
+	_check(sim.readiness.reports.size() == 8 and sim.readiness.misreports(0.0, INF) == 0, "honest drafts are never found out")
+
+	# A problem left out, and the mandate it was about fails.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	var wanted := Mandate.new(Mandate.Kind.FRIGATES, -1, 5.0)
+	wanted.start(sim)
+	wanted.deadline_year = 9
+	sim.government.mandates.append(wanted)
+	sim.advance(92.0, false)
+	report = sim.readiness.draft()
+	var issue: Readiness.Issue = report.issues.filter(func(i: Readiness.Issue) -> bool:
+		return i.kind == Readiness.Problem.FRIGATES)[0]
+	issue.left_out = true
+	sim.readiness.approve(sim)
+	wanted.state = Mandate.State.FAILED
+	wanted.settled = sim.now + 1.0
+	sim.advance(3.0, false)
+	_check(sim.readiness.misreports(0.0, INF) == 1, "a problem left out comes to light")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("MISREPORTED")),
+			"and the Admiral hears of it")
+
+	# At the review, misreporting costs points, twice as many with Hawks.
+	var review := Review.new()
+	review.misreports = 1
+	var hawk := Councillor.new()
+	hawk.faction = Councillor.Faction.HAWKS
+	var dove := Councillor.new()
+	dove.faction = Councillor.Faction.DOVES
+	for member: Councillor in [hawk, dove]:
+		member.character = Councillor.Trait.PRAGMATIST
+	_check_near(dove.score(review, 50.0) - hawk.score(review, 50.0), Readiness.MISREPORT_POINTS, "Hawks mind it more")

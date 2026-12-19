@@ -570,6 +570,7 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 		sim.government.clan_destroyed()
 	else:
 		battle.clan.sighted(battle.star.id, battle.day, day, battle.raiders_left(), battle.raiders_damaged())
+	sim.readiness.heard_of_battle(sim, battle, day)
 	for unit in battle.ours():
 		var ship := sim.ships[unit.ship]
 		ship.known_hull = maxf(1.0, unit.hull)
