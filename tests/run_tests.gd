@@ -73,6 +73,9 @@ func _initialize() -> void:
 	_test_personnel_share()
 	_test_squadron_readiness()
 	_test_squadron_drill()
+	_test_groups()
+	_test_group_reorganizing()
+	_test_group_readiness()
 	_test_clans_grow()
 	_test_clans_join()
 	print("%d checks, %d failed" % [_checks, _failures])
@@ -2391,6 +2394,231 @@ func _test_squadron_drill() -> void:
 	battle.add_frigate(head, leader, false, 1)
 	battle.add_frigate(second, null)
 	_check(battle.units[0].drill == 1 and battle.units[1].drill == 0, "each ship carries its own bonus")
+
+
+# A frigate at Sol with a captain of a rank.
+func _frigate_with(sim: Simulation, rank: Officer.Rank, years := 0) -> Ship:
+	var ship := _add_ship(sim, "frigate")
+	var officer := sim.roster._new_officer(Officer.Skill.TACTICS)
+	sim.roster._enlist(officer)
+	sim.roster._take_command(officer, ship, sim.now)
+	officer.rank = rank
+	officer.years_in_command = years
+	return ship
+
+
+# Puts ships under a lead ship in a squadron of its formation.
+func _under(head: Ship, ships: Array, group_no: int, squadron_no: int) -> void:
+	for ship: Ship in ships:
+		if ship != head:
+			Combat._follow(ship, head, group_no, squadron_no)
+	if ships.has(head):
+		head.group_no = group_no
+		head.squadron_no = squadron_no
+
+
+func _test_groups() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var flag := _frigate_with(sim, Officer.Rank.COMMODORE)
+	var second := _frigate_with(sim, Officer.Rank.CAPTAIN, 5)
+	var third := _frigate_with(sim, Officer.Rank.CAPTAIN, 2)
+	var rest: Array[Ship] = []
+	for i in 6:
+		rest.append(_frigate_with(sim, Officer.Rank.COMMANDER))
+	_under(flag, [flag, rest[0], rest[1]], 0, 0)
+	_under(flag, [second, rest[2], rest[3]], 0, 1)
+	_under(flag, [third, rest[4], rest[5]], 0, 2)
+	var all := Combat.squadron(sim, flag)
+	_check(all.size() == 9, "nine frigates sail together")
+	var top := Combat.organize(sim, all, flag)
+	_check(top.level == Combat.Level.GROUP and top.parts.size() == 3 and top.lead() == flag, "three squadrons: a group")
+	_check(top.parts[1].lead() == second and top.parts[2].lead() == third,
+			"each squadron away from the lead ship is led by its senior captain")
+	_check(top.name() == "%s's group" % flag.name, "named for its lead ship")
+	_check(Combat.drill(sim, rest[3], all) == Battle.GROUP_DRILL, "a group under a Commodore drills twice as well")
+	_check(Combat.drill(sim, rest[3], all, true) == Battle.GROUP_DRILL, "and headquarters knows it")
+	sim.roster.captain_of(flag).rank = Officer.Rank.CAPTAIN
+	_check(Combat.drill(sim, rest[3], all) == Battle.SQUADRON_DRILL, "under a Captain, only its squadrons drill")
+	sim.roster.captain_of(flag).rank = Officer.Rank.COMMODORE
+	sim.roster.captain_of(third).rank = Officer.Rank.COMMANDER
+	_check(Combat.drill(sim, rest[5], all) == 0, "a squadron under a Commander drills not at all")
+	_check(Combat.drill(sim, rest[3], all) == Battle.GROUP_DRILL, "while the others still do")
+	sim.roster.captain_of(third).rank = Officer.Rank.CAPTAIN
+	var without: Array[Ship] = []
+	without.assign(all.filter(func(s: Ship) -> bool: return s != rest[5] and s != rest[4]))
+	_check(Combat.drill(sim, rest[3], without) == Battle.SQUADRON_DRILL, "two squadrons there are not a group")
+	_check(Combat.drill(sim, third, without) == 0, "and a section has no drill")
+
+	# A second group makes a fleet.
+	var flag2 := _frigate_with(sim, Officer.Rank.COMMODORE)
+	var more: Array[Ship] = []
+	for i in 8:
+		more.append(_frigate_with(sim, Officer.Rank.CAPTAIN))
+	_under(flag, [flag2, more[0], more[1]], 1, 0)
+	_under(flag, more.slice(2, 5), 1, 1)
+	_under(flag, more.slice(5, 8), 1, 2)
+	all = Combat.squadron(sim, flag)
+	top = Combat.organize(sim, all, flag)
+	_check(top.level == Combat.Level.FLEET and top.parts.size() == 2, "two groups: a fleet")
+	_check(top.parts[1].lead() == flag2, "its second group led by its Commodore")
+	_check(top.name() == "%s's fleet" % flag.name, "a fleet the Admiral hasn't named")
+	flag.formation_name = "Home Fleet"
+	_check(Combat.organize(sim, all, flag).name() == "Home Fleet", "and one they have")
+	_check(Combat.drill(sim, more[7], all) == Battle.GROUP_DRILL, "a fleet adds nothing to its groups' drill")
+	_check(top.formal_units().size() == 1 + 2 + 6, "a fleet, two groups and six squadrons")
+
+	# In battle, each ship fights with its drill.
+	var clan := Raider.new()
+	clan.hulls.assign([Battle.RAIDER_HULL])
+	clan.track.legs.assign([Leg.stay(0, 0.0, 0.0, Leg.FOREVER)])
+	var battle := sim.combat._fight(sim, clan, all, 0, false)
+	_check(battle.units.filter(func(u: Battle.Unit) -> bool: return u.ours and u.drill == Battle.GROUP_DRILL).size()
+			== all.size(), "every ship of the fleet fought with its group's drill")
+
+
+func _test_group_reorganizing() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var flag := _frigate_with(sim, Officer.Rank.COMMODORE)
+	var others: Array[Ship] = []
+	for i in 9:
+		others.append(_frigate_with(sim, Officer.Rank.CAPTAIN))
+	var labels := func(ship: Ship) -> Array:
+		return sim.combat.options(sim, ship).map(func(o: Combat.Option) -> String: return o.label)
+
+	# Squadrons fill to six, then a new squadron starts.
+	for i in 5:
+		sim.combat.join(sim, others[i], flag)
+	_check(Combat.squadron(sim, flag).size() == 6, "six in a squadron")
+	_check(not Combat.can_join(sim, others[5], flag), "and no more")
+	var options := sim.combat.options(sim, others[5])
+	_check(options[0].current and options[0].move == Combat.Move.LEAVE, "a frigate on its own")
+	var fresh: Array = options.filter(func(o: Combat.Option) -> bool: return o.head == flag and o.squadron_no < 0)
+	_check(fresh.size() == 1 and options.filter(func(o: Combat.Option) -> bool:
+			return o.head == flag and o.squadron_no >= 0).is_empty(),
+			"only a new squadron has room: %s" % [labels.call(others[5])])
+	sim.combat.reorganize(sim, others[5], fresh[0])
+	_check(others[5].ordered_leader == flag.id and others[5].squadron_no == 1, "it starts a second squadron")
+	# The next can go into either.
+	options = sim.combat.options(sim, others[6])
+	var into_second: Array = options.filter(func(o: Combat.Option) -> bool:
+		return o.head == flag and o.squadron_no == 1)
+	_check(into_second.size() == 1 and into_second[0].label.ends_with("%s's section" % others[5].name),
+			"each squadron named in the menu: %s" % [into_second[0].label if into_second else ""])
+	sim.combat.reorganize(sim, others[6], into_second[0])
+	_check(others[6].squadron_no == 1, "and joins it")
+
+	# A follower moves between squadrons of its own formation.
+	options = sim.combat.options(sim, others[0])
+	var current: Array = options.filter(func(o: Combat.Option) -> bool: return o.current)
+	_check(current.size() == 1 and current[0].squadron_no == 0, "its own squadron is where it is")
+	var move: Array = options.filter(func(o: Combat.Option) -> bool:
+		return o.move == Combat.Move.JOIN and o.squadron_no == 1)
+	sim.combat.reorganize(sim, others[0], move[0])
+	_check(others[0].squadron_no == 1 and others[0].ordered_leader == flag.id, "it moves to the second")
+
+	# The lead ship of a squadron away from the flag takes it off on its own.
+	var top := Combat.formation(sim, flag, true)
+	var second_lead := top.parts[1].lead()
+	options = sim.combat.options(sim, second_lead)
+	var detach: Array = options.filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.DETACH)
+	_check(detach.size() == 1, "its leader can take the squadron away: %s" % [labels.call(second_lead)])
+	sim.combat.reorganize(sim, second_lead, detach[0])
+	_check(second_lead.ordered_leader < 0 and Combat.known_squadron(sim, second_lead).size() == 3,
+			"and leads it on its own")
+	_check(Combat.known_squadron(sim, flag).size() == 5, "leaving the flag's squadron")
+
+	# A whole squadron is brought under another lead ship, as a squadron of its own.
+	options = sim.combat.options(sim, second_lead)
+	var merge: Array = options.filter(func(o: Combat.Option) -> bool:
+		return o.move == Combat.Move.MERGE and o.head == flag)
+	_check(merge.size() == 1 and merge[0].label.begins_with("Brings its squadron"), "%s" % [labels.call(second_lead)])
+	sim.combat.reorganize(sim, second_lead, merge[0])
+	top = Combat.formation(sim, flag, true)
+	_check(top.ships.size() == 8 and top.parts.size() == 2, "two squadrons under the flag")
+	for i in [7, 8]:
+		sim.combat.join(sim, others[i], others[1])
+	sim.combat.join(sim, others[1], null)
+	var third_head := others[7]
+	sim.combat.join(sim, others[8], third_head)
+	sim.combat.join(sim, others[1], third_head)
+	_check(Combat.known_squadron(sim, third_head).size() == 3, "a third squadron forms apart")
+	options = sim.combat.options(sim, third_head)
+	merge = options.filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.MERGE and o.head == flag)
+	sim.combat.reorganize(sim, third_head, merge[0])
+	top = Combat.formation(sim, flag, true)
+	_check(top.level == Combat.Level.GROUP and top.parts.size() == 3, "and joins as the third: a group")
+	_check(top.parts.all(func(u: Combat.Unit) -> bool: return u.ships.size() <= Combat.SQUADRON_MAX),
+			"no squadron over six")
+
+	# A group brought under another lead ship comes as a group: a fleet.
+	var flag2 := _frigate_with(sim, Officer.Rank.COMMODORE)
+	var group2: Array[Ship] = [flag2]
+	for i in 8:
+		group2.append(_frigate_with(sim, Officer.Rank.CAPTAIN))
+	_under(flag2, group2.slice(0, 3), 0, 0)
+	_under(flag2, group2.slice(3, 6), 0, 1)
+	_under(flag2, group2.slice(6, 9), 0, 2)
+	_check(Combat.formation(sim, flag2, true).level == Combat.Level.GROUP, "another group")
+	options = sim.combat.options(sim, flag2)
+	merge = options.filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.MERGE and o.head == flag)
+	_check(merge[0].label.begins_with("Brings its group"), "%s" % [merge[0].label])
+	sim.combat.reorganize(sim, flag2, merge[0])
+	top = Combat.formation(sim, flag, true)
+	_check(top.level == Combat.Level.FLEET and top.parts.size() == 2 and top.ships.size() == 19, "a fleet of 19")
+	_check(top.parts[1].lead() == flag2, "its second group still under its Commodore")
+	# Taking a group away from the fleet.
+	options = sim.combat.options(sim, flag2)
+	detach = options.filter(func(o: Combat.Option) -> bool:
+		return o.move == Combat.Move.DETACH and "group" in o.label)
+	_check(detach.size() == 1, "the second group's leader can take it away: %s" % [labels.call(flag2)])
+	sim.combat.reorganize(sim, flag2, detach[0])
+	_check(Combat.formation(sim, flag2, true).level == Combat.Level.GROUP
+			and Combat.formation(sim, flag, true).level == Combat.Level.GROUP, "two groups again")
+
+	# Away from Sol, nothing changes.
+	sim.order_ship(flag, sim.lanes[0][0])
+	sim.advance(1.0, false)
+	_check(sim.combat.options(sim, others[2]).is_empty(), "formations change only at Sol")
+
+
+func _test_group_readiness() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var flag := _frigate_with(sim, Officer.Rank.COMMODORE)
+	var leads: Array[Ship] = [flag, _frigate_with(sim, Officer.Rank.CAPTAIN), _frigate_with(sim, Officer.Rank.CAPTAIN)]
+	for i in 3:
+		var ships: Array[Ship] = [leads[i], _frigate_with(sim, Officer.Rank.COMMANDER),
+				_frigate_with(sim, Officer.Rank.COMMANDER)]
+		_under(flag, ships, 0, i)
+	var lone := _frigate_with(sim, Officer.Rank.COMMANDER)
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	var group := report.led_by(flag.id, Combat.Level.GROUP)
+	_check(group != null and group.members.size() == 9 and group.depth == 0, "the group has a line of its own")
+	var first := report.led_by(flag.id, Combat.Level.SQUADRON)
+	var last := report.led_by(leads[2].id, Combat.Level.SQUADRON)
+	_check(first != null and last != null and first.depth == 1, "its squadrons too, set in under it")
+	var at := report.entries.find(group)
+	_check(at < report.entries.find(first) and report.entries.find(first) < report.entries.find(last),
+			"group, then its squadrons")
+	_check(report.entry_for(leads[2].id).depth == 2 and report.entry_for(lone.id).depth == 0,
+			"ships under their squadrons, and a frigate on its own at the top")
+	_check(group.captain_id == flag.captain, "its Commodore rates it")
+	_check(last.captain_id == leads[2].captain, "each squadron's leader rates it")
+	_check(group.staff.areas[Readiness.Area.PERSONNEL] <= first.staff.areas[Readiness.Area.PERSONNEL] + 1,
+			"rated from its squadrons")
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	flag = _frigate_with(sim, Officer.Rank.CAPTAIN)
+	for i in 3:
+		var ships: Array[Ship] = [flag if i == 0 else _frigate_with(sim, Officer.Rank.CAPTAIN),
+				_frigate_with(sim, Officer.Rank.CAPTAIN), _frigate_with(sim, Officer.Rank.CAPTAIN)]
+		_under(flag, ships, 0, i)
+	sim.advance(92.0, false)
+	group = sim.readiness.draft().led_by(flag.id, Combat.Level.GROUP)
+	_check(group.staff.areas[Readiness.Area.PERSONNEL] >= 2, "without a Commodore, no better than C2 in personnel")
 
 
 func _test_clans_grow() -> void:

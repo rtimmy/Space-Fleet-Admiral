@@ -103,13 +103,18 @@ class Rating:
 		return " · ".join(parts)
 
 
-## One force element in a report: a ship, or a squadron listed just above its ships.
+## One force element in a report: a ship, or a squadron, group or fleet listed just above
+## what it is made of.
 class Entry:
-	## The ship, or a squadron's leading ship.
+	## The ship, or the ship that leads the formation.
 	var ship: int
-	## A squadron's ships, the leader first. Empty for a ship.
+	## 0 for a ship, otherwise the formation's Combat.Level.
+	var level := 0
+	## How many formations it is listed under.
+	var depth := 0
+	## A formation's ships, its lead ship first. Empty for a ship.
 	var members := PackedInt32Array()
-	## A squadron's name, such as "Resolute's squadron".
+	## A formation's name, such as "Resolute's squadron".
 	var name := ""
 	## The staff's rating, from what headquarters knows.
 	var staff: Rating
@@ -131,8 +136,8 @@ class Entry:
 	func is_stale() -> bool:
 		return age > STALE_DAYS
 
-	func is_squadron() -> bool:
-		return not members.is_empty()
+	func is_formation() -> bool:
+		return level > 0
 
 
 ## A readiness problem and what led to it.
@@ -228,14 +233,18 @@ class Report:
 	## A ship's own entry.
 	func entry_for(ship_id: int) -> Entry:
 		for entry in entries:
-			if entry.ship == ship_id and not entry.is_squadron():
+			if entry.ship == ship_id and not entry.is_formation():
 				return entry
 		return null
 
 	## The squadron a ship leads, or null.
 	func squadron_led_by(ship_id: int) -> Entry:
+		return led_by(ship_id, Combat.Level.SQUADRON)
+
+	## The formation of a level that a ship leads, or null.
+	func led_by(ship_id: int, level: Combat.Level) -> Entry:
 		for entry in entries:
-			if entry.ship == ship_id and entry.is_squadron():
+			if entry.ship == ship_id and entry.level == level:
 				return entry
 		return null
 
@@ -451,16 +460,14 @@ func _draft(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
 		if ship.gone or listed.has(ship.id) or ship.role != "frigate" or ship.ordered_leader >= 0:
 			continue
-		var members := Combat.known_squadron(sim, ship).filter(func(s: Ship) -> bool:
-			return not s.laid_up and not s.damage_known)
-		if members.size() < SQUADRON_SIZE:
+		var members: Array[Ship] = []
+		members.assign(Combat.known_squadron(sim, ship).filter(func(s: Ship) -> bool:
+			return not s.laid_up and not s.damage_known))
+		if members.is_empty():
 			continue
-		var entries: Array[Entry] = []
-		for member: Ship in members:
-			entries.append(_entry(sim, member))
-			listed[member.id] = true
-		report.entries.append(_squadron_entry(sim, members, entries))
-		report.entries.append_array(entries)
+		var top := Combat.organize(sim, members, ship)
+		if not top.formal_units().is_empty():
+			_list_unit(sim, report, top, 0, listed)
 	for ship in sim.ships:
 		if not ship.gone and not listed.has(ship.id):
 			report.entries.append(_entry(sim, ship))
@@ -502,33 +509,59 @@ func _entry(sim: Simulation, ship: Ship) -> Entry:
 	return entry
 
 
-# A squadron, rated from its ships. The leading ship's captain commands it.
-func _squadron_entry(sim: Simulation, members: Array, ship_entries: Array[Entry]) -> Entry:
-	var head: Ship = members[0]
-	var entry := Entry.new()
-	entry.ship = head.id
-	entry.name = "%s's squadron" % head.name
+# Lists a part of a formation: a squadron, group or fleet above what it is made of, and
+# ships under the formation they are in. Gives back what stands for the part in the
+# formation above it, as [staff rating, true rating, age]: the formation's own, or its
+# ships' if it is no formation of its own.
+func _list_unit(sim: Simulation, report: Report, unit: Combat.Unit, depth: int, listed: Dictionary) -> Array:
+	var entry: Entry
+	if unit.is_formal():
+		entry = Entry.new()
+		report.entries.append(entry)
+	var inner := depth + int(entry != null)
+	var parts: Array = []
+	if unit.parts.is_empty():
+		for ship in unit.ships:
+			var ship_entry := _entry(sim, ship)
+			ship_entry.depth = inner
+			report.entries.append(ship_entry)
+			listed[ship.id] = true
+			parts.append([ship_entry.staff, _truth_on(sim, ship, sim.last_known(ship).time), ship_entry.age])
+	else:
+		for part in unit.parts:
+			parts.append_array(_list_unit(sim, report, part, inner, listed))
+	if entry == null:
+		return parts
+	var lead := unit.lead()
+	entry.ship = lead.id
+	entry.level = unit.level
+	entry.depth = depth
+	entry.name = unit.name()
+	for ship in unit.ships:
+		entry.members.append(ship.id)
 	var staff: Array[Rating] = []
 	var truth: Array[Rating] = []
-	for i in members.size():
-		entry.members.append(members[i].id)
-		staff.append(ship_entries[i].staff)
-		truth.append(_truth_on(sim, members[i], sim.last_known(members[i]).time))
-		entry.age = maxf(entry.age, ship_entries[i].age)
-	var leader := sim.roster.captain_of(head)
-	entry.staff = _led_by(combine(staff), leader)
+	for part: Array in parts:
+		staff.append(part[0])
+		truth.append(part[1])
+		entry.age = maxf(entry.age, part[2])
+	var leader := sim.roster.captain_of(lead)
+	var rank := LEADER_RANK if unit.level == Combat.Level.SQUADRON else Combat.GROUP_RANK
+	entry.staff = _led_by(combine(staff), leader, rank)
+	var true_rating := _led_by(combine(truth), leader, rank)
 	entry.reported = entry.staff_overall()
 	if leader:
-		entry.captain = _bias(sim, _led_by(combine(truth), leader), leader)
+		entry.captain = _bias(sim, true_rating.copy(), leader)
 		entry.captain_id = leader.id
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		_note_change(entry, "squadron %d" % head.id, leader)
-	return entry
+		_note_change(entry, "%s %d" % [Combat.LEVEL_NAMES[unit.level], lead.id], leader)
+	return [[entry.staff, true_rating, entry.age]]
 
 
-# Without a leader of high enough rank, a squadron is no better than C2 in personnel.
-static func _led_by(rating: Rating, leader: Officer) -> Rating:
-	if leader == null or leader.rank < LEADER_RANK:
+# Without a leader of high enough rank, a formation is no better than C2 in personnel: a
+# Captain for a squadron, a Commodore for a group or fleet.
+static func _led_by(rating: Rating, leader: Officer, rank := LEADER_RANK) -> Rating:
+	if leader == null or leader.rank < rank:
 		rating.areas[Area.PERSONNEL] = maxi(2, rating.areas[Area.PERSONNEL])
 	return rating
 
@@ -689,11 +722,11 @@ func approve(sim: Simulation) -> void:
 	report.approved = true
 	var day := sim.now
 	for entry in report.entries:
-		var name := entry.name if entry.is_squadron() else sim.ships[entry.ship].name
+		var name := entry.name if entry.is_formation() else sim.ships[entry.ship].name
 		var staff := entry.staff_overall()
 		var inflated := entry.reported > 0 and staff > 0 and entry.reported < staff
 		if inflated and entry.reported <= 2:
-			_watch_ships(entry.members if entry.is_squadron() else PackedInt32Array([entry.ship]), day,
+			_watch_ships(entry.members if entry.is_formation() else PackedInt32Array([entry.ship]), day,
 					"%s was reported %s but was %s" % [name, rating_name(entry.reported), rating_name(staff)])
 		if entry.captain and entry.reported > 0 and entry.reported < entry.captain.overall():
 			_overrule(sim, entry, name)

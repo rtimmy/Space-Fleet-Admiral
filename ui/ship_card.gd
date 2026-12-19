@@ -14,7 +14,9 @@ signal captain_picked(officer: Officer)
 signal hunt_toggled
 signal stance_picked(posture: Ship.Posture, withdraw: Ship.Withdraw)
 ## A frigate to sail with was chosen, or null for none.
-signal squadron_picked(leader: Ship)
+signal formation_picked(option: Combat.Option)
+## The Admiral names the fleet this ship leads.
+signal fleet_named(name: String)
 ## Send the ship home for repairs, or tell it to carry on despite its damage.
 signal repair_pressed
 signal carry_on_pressed
@@ -40,8 +42,9 @@ var _posture := OptionButton.new()
 var _withdraw := OptionButton.new()
 var _squadron := OptionButton.new()
 # The frigates listed, after "On its own".
-var _leaders: Array[Ship] = []
-var _listed_leaders := ""
+var _options: Array[Combat.Option] = []
+var _listed_options := ""
+var _fleet_name := LineEdit.new()
 # The officers listed, after "No captain".
 var _choices: Array[Officer] = []
 var _listed_captains := ""
@@ -78,14 +81,20 @@ func _init() -> void:
 	_squadron.fit_to_longest_item = false
 	_squadron.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_squadron.item_selected.connect(func(index: int) -> void:
-		squadron_picked.emit(_leaders[index - 1] if index else null))
+		formation_picked.emit(_options[index]))
+	_fleet_name.placeholder_text = "Name this fleet"
+	_fleet_name.tooltip_text = "The fleet's name, in reports and on its ships' cards"
+	_fleet_name.text_submitted.connect(func(text: String) -> void:
+		fleet_named.emit(text.strip_edges())
+		_fleet_name.release_focus())
+	_fleet_name.focus_exited.connect(func() -> void: fleet_named.emit(_fleet_name.text.strip_edges()))
 	_hunt.pressed.connect(hunt_toggled.emit)
 	_repair.text = "Send home for repairs"
 	_repair.pressed.connect(repair_pressed.emit)
 	_carry_on.text = "Carry on"
 	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
-	for control: Control in [_repair, _carry_on, _squadron, _posture, _withdraw, _hunt]:
+	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
@@ -205,18 +214,51 @@ func _show_captain(sim: Simulation, ship: Ship) -> void:
 
 static func _frigate_notes(sim: Simulation, ship: Ship) -> Array[String]:
 	var notes: Array[String] = []
+	var members := Combat.known_squadron(sim, ship)
+	if members.size() == 1:
+		return notes
+	var top := Combat.organize(sim, members, members[0])
+	var squadron := top.holding(ship, 0)
+	var group := top.holding(ship, 1)
 	if ship.ordered_leader >= 0:
-		notes.append("Sails with " + sim.ships[ship.ordered_leader].name)
+		var where := "Sails with " + members[0].name
+		if top.parts.size() > 1 or top.tier == 2:
+			where += ", in %s" % squadron.name()
+		notes.append(where)
+	elif members.size() <= 6:
+		notes.append("Leads " + Combat.names(members.slice(1)))
 	else:
-		var squadron := Combat.known_squadron(sim, ship)
-		if squadron.size() > 1:
-			notes.append("Leads " + Combat.names(squadron.slice(1)))
-		if squadron.size() >= Combat.SQUADRON_SIZE:
-			var drill := Combat.drill(sim, ship, squadron, true)
-			notes.append("Squadron drill: +%d%% to hit, +%d%% torpedoes stopped" % [
-					roundi(drill * Battle.HIT_PER_SKILL * 100), roundi(drill * Battle.STOP_PER_SKILL * 100)]
-					if drill else "No squadron drill: a Captain or above must lead")
+		notes.append("Leads %d frigates" % (members.size() - 1))
+	if ship.ordered_leader < 0 and top.whole().level != Combat.Level.SECTION:
+		notes.append(_formation_text(top))
+	var drill := Combat.drill(sim, ship, members, true)
+	if drill:
+		notes.append("%s drill: +%d%% to hit, +%d%% torpedoes stopped" % [
+				"Group" if drill == Battle.GROUP_DRILL else "Squadron",
+				roundi(drill * Battle.HIT_PER_SKILL * 100), roundi(drill * Battle.STOP_PER_SKILL * 100)])
+	elif squadron.level == Combat.Level.SQUADRON:
+		notes.append("No squadron drill: a Captain or above must lead %s" % squadron.name())
+	if drill and group.level == Combat.Level.GROUP and drill != Battle.GROUP_DRILL:
+		notes.append("No group drill: a Commodore must lead %s" % group.name())
 	return notes
+
+
+# For example "Resolute's group: 3 squadrons, 10 frigates".
+static func _formation_text(top: Combat.Unit) -> String:
+	var squadrons := 0
+	var groups := 0
+	for group in Combat.groups_of(top):
+		groups += int(group.level == Combat.Level.GROUP)
+		for part in group.parts:
+			squadrons += int(part.level == Combat.Level.SQUADRON)
+	var parts: Array[String] = []
+	if top.level == Combat.Level.FLEET:
+		parts.append("%d groups" % groups)
+	if squadrons > 1 or top.whole().level != Combat.Level.SQUADRON:
+		parts.append("%d squadron%s" % [squadrons, "" if squadrons == 1 else "s"])
+	parts.append("%d frigates" % top.ships.size())
+	var name := top.whole().name() if top.whole().is_formal() else "Sailing together"
+	return "%s: %s" % [name, ", ".join(parts)]
 
 
 # For example "Under repair: hull 60%, ready in about 24 days".
@@ -245,6 +287,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_withdraw.visible = leads
 	_hunt.visible = leads and not ship.damage_known
 	_squadron.visible = false
+	_fleet_name.visible = false
 	if not shown:
 		return
 	if not _posture.get_popup().visible:
@@ -259,27 +302,37 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_show_squadrons(sim, ship)
 
 
+# The formation menu at Sol, and the fleet's name for the ship that leads one.
 func _show_squadrons(sim: Simulation, ship: Ship) -> void:
-	var leaders := sim.ships.filter(func(s: Ship) -> bool:
-		return s.id == ship.ordered_leader or Combat.can_join(sim, ship, s))
-	_squadron.visible = not leaders.is_empty() and sim.economy.can_lay_up(sim, ship)
+	var leads_fleet := (ship.ordered_leader < 0
+			and Combat.formation(sim, ship, true).level == Combat.Level.FLEET)
+	_fleet_name.visible = leads_fleet
+	if leads_fleet and not _fleet_name.has_focus():
+		_fleet_name.text = ship.formation_name
+	var options := sim.combat.options(sim, ship)
+	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
 	if not _squadron.visible or _squadron.get_popup().visible:
 		return
-	var labels: Array[String] = ["On its own"]
-	for leader: Ship in leaders:
-		labels.append("Sails with " + leader.name)
+	var leads := ship.ordered_leader < 0 and Combat.known_squadron(sim, ship).size() > 1
+	if leads:
+		# The first line is how things stand: it leads.
+		var stay := Combat.Option.new()
+		stay.current = true
+		stay.label = "Leads " + Combat.formation(sim, ship, true).whole().name()
+		options.push_front(stay)
+	var labels: Array[String] = []
+	for option in options:
+		labels.append(option.label)
 	var listed := "\n".join(labels)
-	if listed != _listed_leaders:
-		_listed_leaders = listed
-		_leaders.assign(leaders)
+	if listed != _listed_options:
+		_listed_options = listed
+		_options.assign(options)
 		_squadron.clear()
 		for label in labels:
 			_squadron.add_item(label)
-	var chosen := 0
-	for i in _leaders.size():
-		if _leaders[i].id == ship.ordered_leader:
-			chosen = i + 1
-	_squadron.select(chosen)
+	for i in _options.size():
+		if _options[i].current:
+			_squadron.select(i)
 
 
 func _show_service(sim: Simulation, ship: Ship) -> void:

@@ -81,6 +81,12 @@ var searched := {}
 ## The frigate this one sails with, or -1 if it leads or is alone.
 var leader := -1
 var ordered_leader := -1
+## Where a frigate sits in the formation it sails in: its group and its squadron within that group.
+## Ships with the same numbers under the same lead ship are one squadron. Set at Sol, by orders.
+var group_no := 0
+var squadron_no := 0
+## The name the Admiral gave the fleet this ship leads, or "".
+var formation_name := ""
 ## Where a frigate has been told to stand guard, or -1. It returns there after repairs.
 var station := -1
 

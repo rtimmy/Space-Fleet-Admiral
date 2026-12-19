@@ -82,19 +82,179 @@ func fit_out(raider: Raider) -> void:
 
 ## Frigates sailing together are a squadron from this many on. Fewer are a section.
 const SQUADRON_SIZE := 3
+## The most frigates one squadron can hold.
+const SQUADRON_MAX := 6
 ## A squadron fights better, and rates better in personnel, with a leader of this rank or above.
 const SQUADRON_RANK := Officer.Rank.CAPTAIN
+## Squadrons sailing together make a group from this many on, and one group holds at most
+## GROUP_MAX. Two groups or more make a fleet.
+const GROUP_SIZE := 3
+const GROUP_MAX := 5
+const FLEET_SIZE := 2
+## A group needs a leader of this rank for its bonus; so does a fleet in personnel.
+const GROUP_RANK := Officer.Rank.COMMODORE
+
+## The rungs of the ladder. LOOSE is ships or squadrons sailing together that make no formation
+## of their own, such as two squadrons, or a group and a squadron.
+enum Level { LOOSE, SECTION, SQUADRON, GROUP, FLEET }
+const LEVEL_NAMES: Array[String] = ["formation", "section", "squadron", "group", "fleet"]
 
 
-## The skill a frigate gains in a fight from its squadron: something when at least three of
-## the squadron are there, led by a Captain or above. With as_known, as headquarters sees it.
+## A part of a formation: a squadron (or section), a group of them, or what is above groups.
+class Unit:
+	var level := Level.LOOSE
+	## 0 for a squadron, 1 for a group, 2 for what holds groups.
+	var tier := 0
+	## Every ship in it, the one that leads it first.
+	var ships: Array[Ship] = []
+	var parts: Array[Unit] = []
+	var group_no := 0
+	var squadron_no := 0
+	## The name the Admiral gave a fleet.
+	var given_name := ""
+
+	func lead() -> Ship:
+		return ships[0]
+
+	## A squadron, group or fleet: a force element of its own.
+	func is_formal() -> bool:
+		return level >= Level.SQUADRON
+
+	func name() -> String:
+		if level == Level.FLEET and given_name != "":
+			return given_name
+		return "%s's %s" % [lead().name, LEVEL_NAMES[level]]
+
+	## What best stands for the whole: a lone squadron is a squadron, not a group of one.
+	func whole() -> Unit:
+		if not is_formal() and parts.size() == 1:
+			return parts[0].whole()
+		return self
+
+	## The unit of a tier that holds a ship, or null.
+	func holding(ship: Ship, at_tier: int) -> Unit:
+		if not ships.has(ship):
+			return null
+		if tier == at_tier:
+			return self
+		for part in parts:
+			var found := part.holding(ship, at_tier)
+			if found:
+				return found
+		return null
+
+	## Its formal squadrons, groups and fleet, from the top down.
+	func formal_units() -> Array[Unit]:
+		var result: Array[Unit] = []
+		if is_formal():
+			result.append(self)
+		for part in parts:
+			result.append_array(part.formal_units())
+		return result
+
+
+## How a formation's ships are organized, from its members (the formation's lead ship first,
+## where it is among them). Ships with the same group and squadron numbers are a squadron, or a
+## section if there are fewer than three. Three squadrons in a group make it a group, and two
+## groups a fleet. The lead ship leads every unit it is in; any other unit is led by its most
+## senior captain.
+static func organize(sim: Simulation, members: Array[Ship], head: Ship) -> Unit:
+	var by_group := {}
+	for ship in members:
+		if not by_group.has(ship.group_no):
+			by_group[ship.group_no] = {}
+		var squadrons: Dictionary = by_group[ship.group_no]
+		if not squadrons.has(ship.squadron_no):
+			squadrons[ship.squadron_no] = [] as Array[Ship]
+		squadrons[ship.squadron_no].append(ship)
+	var groups: Array[Unit] = []
+	for group_no: int in by_group:
+		var group := Unit.new()
+		group.tier = 1
+		group.group_no = group_no
+		var squadrons_in := 0
+		for squadron_no: int in by_group[group_no]:
+			var part := Unit.new()
+			part.group_no = group_no
+			part.squadron_no = squadron_no
+			part.ships = _lead_first(sim, by_group[group_no][squadron_no], head)
+			part.level = Level.SQUADRON if part.ships.size() >= SQUADRON_SIZE else Level.SECTION
+			squadrons_in += int(part.level == Level.SQUADRON)
+			group.parts.append(part)
+			group.ships.append_array(part.ships)
+		group.ships = _lead_first(sim, group.ships, head)
+		group.level = Level.GROUP if squadrons_in >= GROUP_SIZE else Level.LOOSE
+		groups.append(group)
+	if groups.size() == 1:
+		return groups[0]
+	var top := Unit.new()
+	top.tier = 2
+	top.parts = groups
+	for group in groups:
+		top.ships.append_array(group.ships)
+	top.ships = _lead_first(sim, top.ships, head)
+	var formal := groups.filter(func(g: Unit) -> bool: return g.level == Level.GROUP).size()
+	top.level = Level.FLEET if formal >= FLEET_SIZE else Level.LOOSE
+	top.given_name = head.formation_name if head else ""
+	return top
+
+
+# The lead ship first if it is there, otherwise the ship of the most senior captain.
+static func _lead_first(sim: Simulation, ships: Array, head: Ship) -> Array[Ship]:
+	var result: Array[Ship] = []
+	result.assign(ships)
+	var lead: Ship = head if head and result.has(head) else null
+	if lead == null:
+		var best: Officer
+		for ship in result:
+			var captain := sim.roster.captain_of(ship)
+			if captain and (best == null or captain.rank > best.rank
+					or captain.rank == best.rank and captain.years_in_command > best.years_in_command):
+				best = captain
+				lead = ship
+	if lead:
+		result.erase(lead)
+		result.push_front(lead)
+	return result
+
+
+## The groups of an organized formation, formal or not.
+static func groups_of(top: Unit) -> Array[Unit]:
+	if top.tier == 1:
+		var one: Array[Unit] = [top]
+		return one
+	return top.parts.duplicate()
+
+
+## Whether a unit's leader has the rank its level needs.
+static func well_led(sim: Simulation, unit: Unit) -> bool:
+	var captain := sim.roster.captain_of(unit.lead())
+	return captain != null and captain.rank >= (SQUADRON_RANK if unit.level <= Level.SQUADRON else GROUP_RANK)
+
+
+## A formation as it is (or as headquarters knows it), organized.
+static func formation(sim: Simulation, ship: Ship, as_known := false) -> Unit:
+	var members := known_squadron(sim, ship) if as_known else squadron(sim, ship)
+	return organize(sim, members, members[0])
+
+
+## The skill a frigate gains in a fight from its formation: something when at least three of
+## its squadron are there, led by a Captain or above, and twice that when at least three such
+## squadrons of its group are there, led by a Commodore. With as_known, as headquarters sees it.
 static func drill(sim: Simulation, ship: Ship, present: Array[Ship], as_known := false) -> int:
-	var mates := known_squadron(sim, ship) if as_known else squadron(sim, ship)
-	var leader := sim.roster.captain_of(mates[0])
-	if leader == null or leader.rank < SQUADRON_RANK:
+	var all := known_squadron(sim, ship) if as_known else squadron(sim, ship)
+	var there: Array[Ship] = []
+	there.assign(all.filter(func(s: Ship) -> bool: return present.has(s)))
+	if not there.has(ship):
 		return 0
-	var there := mates.filter(func(s: Ship) -> bool: return present.has(s)).size()
-	return Battle.SQUADRON_DRILL if there >= SQUADRON_SIZE else 0
+	var top := organize(sim, there, all[0])
+	var squadron_unit := top.holding(ship, 0)
+	if squadron_unit.level != Level.SQUADRON or not well_led(sim, squadron_unit):
+		return 0
+	var group := top.holding(ship, 1)
+	if group.level == Level.GROUP and well_led(sim, group):
+		return Battle.GROUP_DRILL
+	return Battle.SQUADRON_DRILL
 
 
 ## The frigates that act together with this one, the leader first.
@@ -117,14 +277,24 @@ static func known_squadron(sim: Simulation, ship: Ship) -> Array[Ship]:
 	return result
 
 
-## Squadrons are put together at Sol, where orders take effect at once.
+## Squadrons are put together at Sol, where orders take effect at once. A frigate on its own
+## joins the lead ship's squadron, if it has room.
 static func can_join(sim: Simulation, ship: Ship, head: Ship) -> bool:
+	return (_can_take(sim, ship, head) and known_squadron(sim, ship).size() == 1
+			and _squadron_size(sim, head, head.group_no, head.squadron_no) < SQUADRON_MAX)
+
+
+static func _can_take(sim: Simulation, ship: Ship, head: Ship) -> bool:
 	return (ship != head and ship.role == "frigate" and head.role == "frigate" and head.ordered_leader < 0
-			and sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head)
-			and known_squadron(sim, ship).size() == 1)
+			and sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head))
 
 
-## Puts a frigate under another's lead, or with null on its own again.
+static func _squadron_size(sim: Simulation, head: Ship, group_no: int, squadron_no: int) -> int:
+	return known_squadron(sim, head).filter(func(s: Ship) -> bool:
+		return s.group_no == group_no and s.squadron_no == squadron_no).size()
+
+
+## Puts a frigate under another's lead, in its squadron, or with null on its own again.
 func join(sim: Simulation, ship: Ship, head: Ship) -> void:
 	if head == null:
 		if ship.ordered_leader >= 0 and sim.economy.can_lay_up(sim, ship):
@@ -133,16 +303,239 @@ func join(sim: Simulation, ship: Ship, head: Ship) -> void:
 		return
 	if not can_join(sim, ship, head):
 		return
+	_follow(ship, head, head.group_no, head.squadron_no)
+	sim.add_log(sim.now, "%s joins %s's squadron." % [ship.name, head.name], "cmd")
+
+
+static func _follow(ship: Ship, head: Ship, group_no: int, squadron_no: int) -> void:
 	ship.leader = head.id
 	ship.ordered_leader = head.id
+	ship.group_no = group_no
+	ship.squadron_no = squadron_no
 	ship.station = -1
 	ship.ordered_star = -1
-	sim.add_log(sim.now, "%s joins %s's squadron." % [ship.name, head.name], "cmd")
 
 
 static func _leave(ship: Ship) -> void:
 	ship.leader = -1
 	ship.ordered_leader = -1
+	ship.group_no = 0
+	ship.squadron_no = 0
+
+
+# ---------- Reorganizing at Sol ----------
+
+enum Move { LEAVE, JOIN, MERGE, DETACH }
+
+
+## One way to reorganize a frigate's formation, as the ship card offers it.
+class Option:
+	var move := Move.JOIN
+	var label := ""
+	## The lead ship it would sail under, for JOIN and MERGE.
+	var head: Ship
+	## Where it would go, for JOIN; a squadron_no of -1 is a new squadron.
+	var group_no := 0
+	var squadron_no := 0
+	## The ships that leave together, for DETACH.
+	var ships: Array[Ship] = []
+	## Whether this is how things stand.
+	var current := false
+
+
+## The ways a frigate at Sol can be reorganized: on its own, into a squadron of another
+## formation (or of its own), bringing its whole formation under another lead ship, or
+## taking the squadron or group it leads off on its own.
+func options(sim: Simulation, ship: Ship) -> Array[Option]:
+	var result: Array[Option] = []
+	if ship.role != "frigate" or not sim.economy.can_lay_up(sim, ship):
+		return result
+	var own := known_squadron(sim, ship)
+	var own_head := own[0]
+	if own_head == ship and own.size() > 1:
+		for head in _heads(sim, ship):
+			result.append(_merge_option(sim, ship, head))
+		return result
+	var alone := Option.new()
+	alone.move = Move.LEAVE
+	alone.label = "On its own"
+	alone.current = own.size() == 1
+	result.append(alone)
+	var heads := _heads(sim, ship)
+	if own_head != ship:
+		heads.assign([own_head])
+	for head in heads:
+		result.append_array(_join_options(sim, ship, head))
+	if own_head != ship:
+		var top := organize(sim, own, own_head)
+		for tier in [0, 1]:
+			var unit := top.holding(ship, tier)
+			if unit and unit.lead() == ship and unit.ships.size() > 1 and not unit.ships.has(own_head):
+				var detach := Option.new()
+				detach.move = Move.DETACH
+				detach.ships = unit.ships
+				detach.label = "Takes %s off on its own" % ("its squadron" if tier == 0 else "its group")
+				result.append(detach)
+	return result
+
+
+# Lead ships at Sol that could take this frigate or its formation.
+func _heads(sim: Simulation, ship: Ship) -> Array[Ship]:
+	var result: Array[Ship] = []
+	for other in sim.ships:
+		if _can_take(sim, ship, other) and other.ordered_leader < 0:
+			result.append(other)
+	return result
+
+
+func _join_options(sim: Simulation, ship: Ship, head: Ship) -> Array[Option]:
+	var result: Array[Option] = []
+	var top := organize(sim, known_squadron(sim, head), head)
+	var squadrons: Array[Unit] = []
+	for group in groups_of(top):
+		squadrons.append_array(group.parts)
+	for unit in squadrons:
+		var mine := unit.ships.has(ship)
+		if unit.ships.size() >= SQUADRON_MAX and not mine:
+			continue
+		var option := Option.new()
+		option.head = head
+		option.group_no = unit.group_no
+		option.squadron_no = unit.squadron_no
+		option.current = mine
+		option.label = "Sails with %s" % head.name
+		if squadrons.size() > 1:
+			option.label += " · %s's %s" % [unit.lead().name, LEVEL_NAMES[unit.level]]
+		result.append(option)
+	if top.ships.size() >= SQUADRON_SIZE:
+		var room := _group_with_room(top, head)
+		if room >= 0:
+			var fresh := Option.new()
+			fresh.head = head
+			fresh.group_no = room
+			fresh.squadron_no = -1
+			fresh.label = "Sails with %s, in a new squadron" % head.name
+			result.append(fresh)
+	return result
+
+
+# The group, the lead ship's first, with room for another squadron, or -1.
+static func _group_with_room(top: Unit, head: Ship) -> int:
+	var ordered := groups_of(top)
+	ordered.sort_custom(func(a: Unit, b: Unit) -> bool: return a.ships.has(head) and not b.ships.has(head))
+	for group: Unit in ordered:
+		if group.parts.size() < GROUP_MAX:
+			return group.group_no
+	return -1
+
+
+func _merge_option(sim: Simulation, ship: Ship, head: Ship) -> Option:
+	var option := Option.new()
+	option.move = Move.MERGE
+	option.head = head
+	var top := formation(sim, ship, true).whole()
+	var what := ("its fleet" if top.level == Level.FLEET else "its group" if top.level == Level.GROUP
+			else "its squadron" if top.level == Level.SQUADRON else "its section" if top.level == Level.SECTION
+			else "its ships")
+	option.label = "Brings %s under %s" % [what, head.name]
+	return option
+
+
+## Carries out one of options().
+func reorganize(sim: Simulation, ship: Ship, option: Option) -> void:
+	if option.current or not sim.economy.can_lay_up(sim, ship):
+		return
+	match option.move:
+		Move.LEAVE:
+			join(sim, ship, null)
+		Move.JOIN:
+			if not _can_take(sim, ship, option.head):
+				return
+			var top := organize(sim, known_squadron(sim, option.head), option.head)
+			var squadron_no := option.squadron_no
+			if squadron_no < 0:
+				squadron_no = _next_squadron_no(top, option.group_no)
+			elif _squadron_size(sim, option.head, option.group_no, squadron_no) >= SQUADRON_MAX:
+				return
+			var was_here := ship.ordered_leader == option.head.id
+			_follow(ship, option.head, option.group_no, squadron_no)
+			if was_here:
+				sim.add_log(sim.now, "%s moves to another squadron under %s." % [ship.name, option.head.name], "cmd")
+			else:
+				sim.add_log(sim.now, "%s joins %s's formation." % [ship.name, option.head.name], "cmd")
+		Move.MERGE:
+			_merge(sim, ship, option.head)
+		Move.DETACH:
+			if ship.ordered_leader < 0:
+				return
+			var head := sim.ships[ship.ordered_leader]
+			for other in option.ships:
+				if other != ship:
+					other.leader = ship.id
+					other.ordered_leader = ship.id
+			ship.leader = -1
+			ship.ordered_leader = -1
+			ship.posture = head.posture
+			ship.ordered_posture = head.ordered_posture
+			ship.withdraw = head.withdraw
+			ship.ordered_withdraw = head.ordered_withdraw
+			sim.add_log(sim.now, "%s takes %d frigates off on their own, away from %s." % [
+					ship.name, option.ships.size(), head.name], "cmd")
+
+
+static func _next_squadron_no(top: Unit, group_no: int) -> int:
+	var highest := -1
+	for ship in top.ships:
+		if ship.group_no == group_no:
+			highest = maxi(highest, ship.squadron_no)
+	return highest + 1
+
+
+# Brings a whole formation under another lead ship. Its groups come as groups; squadrons that
+# make no group go into the lead ship's group while it has room, and then into a new one.
+func _merge(sim: Simulation, from: Ship, into: Ship) -> void:
+	if not _can_take(sim, from, into) or from.ordered_leader >= 0:
+		return
+	var incoming := known_squadron(sim, from)
+	var top_in := organize(sim, incoming, from)
+	var target := organize(sim, known_squadron(sim, into), into)
+	var next_group := 0
+	for ship in target.ships:
+		next_group = maxi(next_group, ship.group_no + 1)
+	var places := {}
+	var groups_in := groups_of(top_in)
+	var as_groups := top_in.level >= Level.GROUP
+	var room := {}
+	for group in groups_of(target):
+		room[group.group_no] = GROUP_MAX - group.parts.size()
+	var head_group := into.group_no
+	for group in groups_in:
+		if as_groups:
+			for part in group.parts:
+				places[Vector2i(group.group_no, part.squadron_no)] = Vector2i(next_group, part.squadron_no)
+			next_group += 1
+			continue
+		for part in group.parts:
+			var to_group := head_group if room.get(head_group, 0) > 0 else -1
+			if to_group < 0:
+				for g: int in room:
+					if room[g] > 0:
+						to_group = g
+						break
+			if to_group < 0:
+				to_group = next_group
+				room[to_group] = GROUP_MAX
+				next_group += 1
+			room[to_group] -= 1
+			var number := _next_squadron_no(target, to_group)
+			for placed: Vector2i in places.values():
+				if placed.x == to_group:
+					number = maxi(number, placed.y + 1)
+			places[Vector2i(group.group_no, part.squadron_no)] = Vector2i(to_group, number)
+	for ship in incoming:
+		var place: Vector2i = places[Vector2i(ship.group_no, ship.squadron_no)]
+		_follow(ship, into, place.x, place.y)
+	sim.add_log(sim.now, "%s brings %d frigates under %s's lead." % [from.name, incoming.size(), into.name], "cmd")
 
 
 ## A ship is taken out of service at Sol. Any squadron it led goes on without it.
@@ -178,6 +571,7 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 			other.leader = to.id
 	from.leader = to.id
 	to.leader = -1
+	to.formation_name = from.formation_name
 	to.duty = from.duty
 	to.hunting = from.hunting
 	to.hunting_since = from.hunting_since

@@ -102,12 +102,8 @@ func show_report(sim: Simulation) -> void:
 
 	_body.add_child(_heading("FORCE ELEMENTS"))
 	_body.add_child(_column_headings(draft))
-	var in_squadron := {}
 	for entry in report.entries:
-		if entry.is_squadron():
-			for id in entry.members:
-				in_squadron[id] = true
-		_body.add_child(_entry_row(sim, entry, draft, in_squadron.has(entry.ship) and not entry.is_squadron()))
+		_body.add_child(_entry_row(sim, entry, draft))
 
 	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
 	if not changes.is_empty():
@@ -115,7 +111,7 @@ func show_report(sim: Simulation) -> void:
 		for entry: Readiness.Entry in changes:
 			var captain := sim.roster.officers[entry.captain_id]
 			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(),
-					entry.name if entry.is_squadron() else sim.ships[entry.ship].name,
+					entry.name if entry.is_formation() else sim.ships[entry.ship].name,
 					"lowered" if entry.change > 0 else "raised", Readiness.rating_name(entry.captain.overall()),
 					entry.reason], "Value"))
 
@@ -148,25 +144,30 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_label("Crew killed this quarter: %d." % report.crew_killed, "Value"))
 
 
-# A ship in a squadron is set in under the squadron's own line.
-func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool, indented: bool) -> Control:
+# Ships and squadrons in a formation are set in under the formation's own line.
+func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control:
 	var ship := sim.ships[entry.ship]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var name_label := _label(entry.name if entry.is_squadron() else ("    " if indented else "") + ship.name, "ShipName")
+	var name_label := _label("    ".repeat(entry.depth) + (entry.name if entry.is_formation() else ship.name),
+			"ShipName")
 	name_label.custom_minimum_size.x = 210
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(name_label)
-	var role := _label("%d frigates" % entry.members.size() if entry.is_squadron() else ship.role.capitalize(), "Note")
+	var role := _label("%d frigates" % entry.members.size() if entry.is_formation() else ship.role.capitalize(), "Note")
 	role.custom_minimum_size.x = 80
-	if entry.is_squadron():
+	if entry.is_formation():
 		var leader := sim.roster.captain_of(ship)
-		role.tooltip_text = ("Led by %s. Rated from its ships: in each area, the best rating two-thirds of them "
-				+ "meet, and no more than one step better than the worst.") % (
-				leader.titled_name() if leader else "a first officer")
-		if leader == null or leader.rank < Readiness.LEADER_RANK:
-			role.tooltip_text += " Without a Captain or above in the lead, no better than C2 in personnel."
+		var squadron := entry.level == Combat.Level.SQUADRON
+		role.tooltip_text = ("A %s led by %s. Rated from its %s: in each area, the best rating two-thirds of "
+				+ "them meet, and no more than one step better than the worst.") % [
+				Combat.LEVEL_NAMES[entry.level], leader.titled_name() if leader else "a first officer",
+				"ships" if squadron else "squadrons" if entry.level == Combat.Level.GROUP else "groups"]
+		var rank := Readiness.LEADER_RANK if squadron else Combat.GROUP_RANK
+		if leader == null or leader.rank < rank:
+			role.tooltip_text += " Without a %s or above in the lead, no better than C2 in personnel." % (
+					Officer.RANK_NAMES[rank])
 		role.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(role)
 
@@ -195,7 +196,7 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool, indented: 
 	if entry.captain:
 		own.add_theme_color_override("font_color", RATING_COLORS[entry.captain.overall()])
 		own.tooltip_text = "How %s's commander rates it: %s" % [
-				"the squadron" if entry.is_squadron() else "the ship", entry.captain.text()]
+				"the " + Combat.LEVEL_NAMES[entry.level] if entry.is_formation() else "the ship", entry.captain.text()]
 	else:
 		own.tooltip_text = "No commander has rated it"
 	own.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -228,7 +229,7 @@ func _column_headings(draft: bool) -> Control:
 	var columns := [["Element", 210, ""], ["Type", 80, ""],
 			["Staff's rating", 210, "Your staff's rating, from what headquarters knows"],
 			["By area", 140, "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"],
-			["Commander's rating", 150, "How the ship's captain, or the squadron's leader, rates it"],
+			["Commander's rating", 150, "How the ship's captain, or the formation's leader, rates it"],
 			["Your report" if draft else "Reported", 120, "What you tell the council"]]
 	for column in columns:
 		var heading := _label(column[0], "Note")

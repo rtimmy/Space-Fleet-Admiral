@@ -351,9 +351,15 @@ func set_stance(posture: Ship.Posture, withdraw: Ship.Withdraw, ship: Ship) -> v
 	refresh()
 
 
-func set_squadron(leader: Ship, ship: Ship) -> void:
-	sim.combat.join(sim, ship, leader)
+func set_formation(option: Combat.Option, ship: Ship) -> void:
+	sim.combat.reorganize(sim, ship, option)
 	refresh()
+
+
+func name_fleet(name: String, ship: Ship) -> void:
+	if name != ship.formation_name:
+		ship.formation_name = name
+		refresh()
 
 
 func toggle_service(ship: Ship) -> void:
@@ -430,7 +436,8 @@ func _show_lists() -> void:
 		card.repair_pressed.connect(send_home.bind(ship))
 		card.carry_on_pressed.connect(carry_on.bind(ship))
 		card.stance_picked.connect(set_stance.bind(ship))
-		card.squadron_picked.connect(set_squadron.bind(ship))
+		card.formation_picked.connect(set_formation.bind(ship))
+		card.fleet_named.connect(name_fleet.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
 	while _colony_cards.size() < sim.economy.colonies.size():
