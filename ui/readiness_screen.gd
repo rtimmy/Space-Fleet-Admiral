@@ -85,7 +85,7 @@ func show_report(sim: Simulation) -> void:
 	_close.tooltip_text = "The clock stays stopped until you approve the report" if draft else ""
 	if draft:
 		_body.add_child(_label(("Your staff drafted this from what headquarters knows on Day %d, reporting the worse "
-				+ "of their rating and the captain's. You can report any ship differently or leave a problem out. "
+				+ "of their rating and the commander's. You can report any ship differently or leave a problem out. "
 				+ "Nobody can tell at the briefing, but news that contradicts the report will come out, and the "
 				+ "council counts it at the annual review.")
 				% report.day, "Value"))
@@ -93,6 +93,7 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_label("Briefed to the council. Drafted on Day %d." % report.day, "Value"))
 
 	_body.add_child(_heading("FORCE ELEMENTS"))
+	_body.add_child(_column_headings(draft))
 	var in_squadron := {}
 	for entry in report.entries:
 		if entry.is_squadron():
@@ -102,7 +103,7 @@ func show_report(sim: Simulation) -> void:
 
 	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
 	if not changes.is_empty():
-		_body.add_child(_heading("CAPTAINS' CHANGES"))
+		_body.add_child(_heading("COMMANDERS' CHANGES TO THEIR OWN RATINGS"))
 		for entry: Readiness.Entry in changes:
 			var captain := sim.roster.officers[entry.captain_id]
 			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(),
@@ -171,13 +172,15 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool, indented: 
 	areas.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(areas)
 
-	var own := _label("%s: %s" % ["Commander" if entry.is_squadron() else "Captain",
-			Readiness.rating_name(entry.captain.overall())] if entry.captain else "No captain's rating", "Note")
+	var own := _label(Readiness.rating_name(entry.captain.overall()) if entry.captain else "None", "Note")
 	own.custom_minimum_size.x = 150
 	if entry.captain:
 		own.add_theme_color_override("font_color", RATING_COLORS[entry.captain.overall()])
-		own.tooltip_text = "The captain's own rating: %s" % entry.captain.text()
-		own.mouse_filter = Control.MOUSE_FILTER_PASS
+		own.tooltip_text = "How %s's commander rates it: %s" % [
+				"the squadron" if entry.is_squadron() else "the ship", entry.captain.text()]
+	else:
+		own.tooltip_text = "No commander has rated it"
+	own.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(own)
 
 	if draft:
@@ -197,6 +200,29 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool, indented: 
 		if entry.reported != staff:
 			told.add_theme_color_override("font_color", ConsoleTheme.STALE)
 		row.add_child(told)
+	return row
+
+
+# Headings over the force element columns; the widths match _entry_row.
+func _column_headings(draft: bool) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var columns := [["Element", 210, ""], ["Type", 80, ""],
+			["Staff's rating", 210, "Your staff's rating, from what headquarters knows"],
+			["By area", 140, "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"],
+			["Commander's rating", 150, "How the ship's captain, or the squadron's leader, rates it"],
+			["Your report" if draft else "Reported", 120, "What you tell the council"]]
+	for column in columns:
+		var heading := _label(column[0], "Note")
+		heading.custom_minimum_size.x = column[1]
+		heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+		heading.add_theme_color_override("font_color", ConsoleTheme.CHROME)
+		if column[0] == "By area":
+			heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if column[2] != "":
+			heading.tooltip_text = column[2]
+			heading.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(heading)
 	return row
 
 
