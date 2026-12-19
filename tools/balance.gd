@@ -5,8 +5,10 @@ extends SceneTree
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
 ## and guarded. convoy: the same, but its frigates escort freighters instead of standing
 ## guard. dutiful: like steady, but puts what the council asks for first.
-## hunter: like dutiful, but keeps a squadron of up to three frigates hunting raiders, and
-##   promotes its leader to Captain when it can, for the squadron's bonus.
+## hunter: like dutiful, but once it has five colonies it builds three more frigates, holds
+##   them at Sol until all three are there, and sends them hunting as a squadron. It tops the
+##   squadron up when it is back at Sol and promotes its leader to Captain when it can, for
+##   the squadron's bonus.
 ## alone: like dutiful, but sends every new ship out under its first officer.
 ## greedy: settles anything, anywhere, and builds only colony ships.
 
@@ -16,6 +18,8 @@ const SEEDS := [1977, 42, 7, 99, 1234, 5150]
 
 # Mandates met and failed, by kind.
 var _outcomes := {}
+# The hunter's squadron leader while it is called back to Sol, or -1.
+var _recalled := -1
 
 
 func _init() -> void:
@@ -31,6 +35,7 @@ func _init() -> void:
 
 
 func _play(seed_value: int, era_name: String, style: String) -> void:
+	_recalled = -1
 	var sim := Simulation.new(seed_value, era_name)
 	var eco := sim.economy
 	var line := ""
@@ -89,18 +94,19 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive and ship.ordered_star >= 0:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
-	if style in ["dutiful", "alone", "hunter"]:
-		_obey(sim, targeted)
-
+	var held := {}
 	if style == "hunter":
-		_raise_hunters(sim)
+		held = _raise_hunters(sim)
+	if style in ["dutiful", "alone", "hunter"]:
+		_obey(sim, targeted, held)
+
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
 		if ship.request_known:
 			sim.send_home(ship)
 	for ship in sim.ships:
 		if (ship.gone or ship.laid_up or ship.damage_known or ship.unconfirmed_orders() > 0 or ship.ordered_hunting
-				or ship.ordered_leader >= 0):
+				or ship.ordered_leader >= 0 or held.has(ship.id)):
 			continue
 		var state := sim.last_known(ship).state
 		if state.kind != Leg.Kind.STAY or state.f > 0.0:
@@ -170,26 +176,57 @@ func _staff(sim: Simulation, style: String) -> void:
 			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
 
 
-# Puts frigates at Sol into a hunting squadron once there are guards for the colonies,
-# and tops it up when it is back at Sol.
-func _raise_hunters(sim: Simulation) -> void:
-	var frigates := sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.gone and not s.laid_up)
-	var hunting := frigates.filter(func(s: Ship) -> bool: return s.ordered_hunting or s.ordered_leader >= 0)
-	var docked := frigates.filter(func(s: Ship) -> bool: return Roster.is_open(sim, s) and s.captain >= 0)
-	if hunting.is_empty() and docked.size() >= 2:
-		for ship: Ship in docked.slice(1, HUNTERS):
-			sim.combat.join(sim, ship, docked[0])
-		sim.set_hunting(docked[0], true)
-	# A squadron back at Sol takes on frigates waiting there.
-	for head: Ship in hunting:
-		if head.ordered_leader < 0 and docked.has(head):
-			for ship: Ship in docked:
-				if Combat.known_squadron(sim, head).size() < HUNTERS and Combat.can_join(sim, ship, head):
+# Once there are five colonies, keeps a squadron of three frigates hunting raiders. Frigates
+# at Sol wait there until three can sail together. A squadron that has lost ships comes
+# back to Sol for those waiting there. Returns the ids of the frigates held at Sol for it.
+func _raise_hunters(sim: Simulation) -> Dictionary:
+	var held := {}
+	if sim.economy.colonies.size() < 5:
+		return held
+	# Whoever leads the squadron now, out hunting or called back.
+	var head: Ship = null
+	for ship in sim.ships:
+		if ship.role == "frigate" and not ship.gone and ship.ordered_hunting and ship.ordered_leader < 0:
+			head = ship
+	if head == null and _recalled >= 0:
+		var called := sim.ships[_recalled]
+		if not called.gone and not called.laid_up and called.ordered_leader < 0:
+			head = called
+	_recalled = -1 if head == null or head.ordered_hunting else head.id
+	if head:
+		held[head.id] = true
+	# Frigates at Sol with nothing to do: not ones home for repairs and going back to work.
+	var docked := sim.ships.filter(func(s: Ship) -> bool:
+		return (s.role == "frigate" and not s.gone and s != head and Roster.is_open(sim, s)
+				and not s.ordered_hunting and s.ordered_leader < 0 and not s.damage_known and s.ordered_star < 0))
+	var short := HUNTERS - (Combat.known_squadron(sim, head).size() if head else 0)
+	for ship: Ship in docked.slice(0, maxi(0, short)):
+		held[ship.id] = true
+	var crewed := docked.filter(func(s: Ship) -> bool: return held.has(s.id) and s.captain >= 0)
+	if head == null:
+		if crewed.size() >= HUNTERS:
+			for ship: Ship in crewed.slice(1, HUNTERS):
+				sim.combat.join(sim, ship, crewed[0])
+			sim.set_hunting(crewed[0], true)
+		return held
+	if short > 0 and crewed.size() >= short:
+		if Roster.is_open(sim, head):
+			for ship: Ship in crewed:
+				if Combat.can_join(sim, ship, head):
 					sim.combat.join(sim, ship, head)
-	for ship in hunting:
-		var captain := sim.roster.captain_of(ship)
-		if ship.ordered_leader < 0 and captain and captain.rank < Combat.SQUADRON_RANK:
+			sim.set_hunting(head, true)
+		elif head.ordered_hunting and not head.damage_known:
+			sim.set_hunting(head, false)
+			sim.order_ship(head, 0)
+			_recalled = head.id
+	elif Roster.is_open(sim, head) and not head.ordered_hunting:
+		sim.set_hunting(head, true)
+		_recalled = -1
+	if head:
+		var captain := sim.roster.captain_of(head)
+		if captain and captain.rank < Combat.SQUADRON_RANK:
 			sim.roster.promote(sim, captain)
+	return held
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
@@ -200,14 +237,16 @@ func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 
 
 # Sends ships where the council wants them, if any are free.
-func _obey(sim: Simulation, targeted: Dictionary) -> void:
+# Leaves alone the hunting squadron and the frigates held for it.
+func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.SURVEY_STAR, "survey"]]:
 		var mandate := _asked(sim, pair[0])
 		if mandate == null or targeted.has(pair[1] + str(mandate.star)):
 			continue
 		for ship in sim.ships:
 			var state := sim.last_known(ship).state
-			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0
+			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0 and not held.has(ship.id)
+					and not ship.ordered_hunting and ship.ordered_leader < 0
 					and state.kind == Leg.Kind.STAY and state.f <= 0.0 and state.star != mandate.star
 					and (ship.role == "survey" or sim.economy.colony_at(state.star) == null)):
 				targeted[pair[1] + str(mandate.star)] = true
