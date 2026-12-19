@@ -47,7 +47,7 @@ const HIT_PER_SKILL := 0.05
 const STOP_PER_SKILL := 0.03
 ## A frigate fighting with its squadron, under a leader of high enough rank, aims and
 ## defends as if it had this much more skill.
-const SQUADRON_DRILL := 1
+const SQUADRON_DRILL := 2
 ## Hunters are harder to shake off.
 const PURSUIT := 0.25
 ## Raiders run once they have lost this share of their hulls.
