@@ -44,6 +44,12 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	for year in YEARS:
 		for step in 73:
 			sim.advance(5.0, false)
+			# A player has to approve each readiness report to restart the clock. Bots ask
+			# for no change to the split, so the council's answer is its own pull.
+			if sim.readiness.draft():
+				if style == "hunter" and sim.readiness.draft().quarter == 4:
+					_ask_for_ships(sim)
+				sim.readiness.approve(sim)
 			if style != "idle":
 				_command(sim, style)
 		line += str(int(eco.condition))
@@ -320,3 +326,11 @@ func _unserved(sim: Simulation, targeted: Dictionary, role: String) -> int:
 		if not targeted.has(role + str(colony.star.id)):
 			return colony.star.id
 	return -1
+
+
+# The hunter asks for as much Procurement as the council allows: O&M at its floor and
+# Personnel at 20%.
+func _ask_for_ships(sim: Simulation) -> void:
+	var floor := sim.government.om_floor(sim)
+	var ships: int = 80 - floor
+	sim.economy.request = [floor, 20, ships]

@@ -102,8 +102,9 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	_recruit.visible = false
 	var idle := officer.status == Officer.Status.IDLE
 	_train.visible = selected and idle
-	_train.disabled = not officer.can_train()
-	_train.tooltip_text = ("%s has taken every course allowed" % officer.name if _train.disabled
+	var course_bar := sim.roster.training_bar(sim, officer)
+	_train.disabled = course_bar != ""
+	_train.tooltip_text = (course_bar if _train.disabled
 			else "Takes a year at Sol and raises the skill by 1. There is no calling them back early.")
 	var menu := _train.get_popup()
 	for i in COURSES.size():

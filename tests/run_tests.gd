@@ -69,6 +69,8 @@ func _initialize() -> void:
 	_test_misreporting()
 	_test_commitments()
 	_test_requests_for_funds()
+	_test_readiness_request()
+	_test_personnel_share()
 	_test_squadron_readiness()
 	_test_squadron_drill()
 	_test_clans_grow()
@@ -393,7 +395,8 @@ func _test_raids_and_frigates() -> void:
 func _test_budget() -> void:
 	var sim := Simulation.new(7, "Middle")
 	var eco := sim.economy
-	_check_near(eco.funds, eco.budget - eco.upkeep, "starting funds")
+	_check_near(eco.funds, eco.budget * eco.split[Economy.Priority.PROCUREMENT] / 100.0, "starting money to build with")
+	_check_near(eco.om_funds, eco.budget * eco.split[Economy.Priority.OM] / 100.0 - eco.upkeep, "upkeep comes out of O&M")
 	var before := eco.funds
 	eco.build(sim, "survey")
 	_check_near(eco.funds, before - 3.0, "building costs funds")
@@ -413,7 +416,7 @@ func _test_budget() -> void:
 		sim.ships.append(Ship.new(sim.ships.size(), "Extra %d" % i, "frigate"))
 	while sim.now < 366.0:
 		sim.advance(1.0, false)
-	_check(eco.shortfall > 0.0 and eco.funds == 0.0, "too much upkeep causes a shortfall")
+	_check(eco.shortfall > 0.0 and eco.funds == 0.0 and eco.om_funds == 0.0, "too much upkeep causes a shortfall")
 	_check(not eco.can_build("survey"), "no building during a shortfall")
 	var short := eco.shortfall
 	eco.ask_council(sim)
@@ -429,8 +432,7 @@ func _test_ledger() -> void:
 	var eco := sim.economy
 	var balanced := func() -> bool:
 		var y := eco.this_year()
-		return absf(y.money_in() - (y.total_upkeep() + y.total_ships() + y.repairs + y.other
-				+ eco.funds - eco.shortfall)) < 1e-6
+		return absf(y.money_in() - (y.spent() + eco.funds + eco.om_funds - eco.shortfall)) < 1e-6
 	_check(eco.ledger.size() == 1 and eco.this_year().year == 1 and balanced.call(), "the first year opens balanced")
 	_check_near(eco.this_year().total_upkeep(), eco.upkeep, "upkeep by kind adds up")
 	eco.build(sim, "survey")
@@ -456,11 +458,12 @@ func _test_ledger() -> void:
 			break
 	_check(balanced.call(), "balanced every day")
 	var first := eco.ledger[0]
-	_check(eco.ledger.size() == 2 and absf(first.money_in() - (first.total_upkeep() + first.total_ships()
-			+ first.repairs + first.other + first.left)) < 1e-6, "a closed year adds up")
+	_check(eco.ledger.size() == 2 and absf(first.money_in() - (first.spent() + first.left + first.om_left)) < 1e-6,
+			"a closed year adds up")
 	_check_near(eco.this_year().repaid, 1.5, "the advance is repaid")
 	_check(first.fleet["survey"] == 3 and first.fleet["frigate"] == 1, "the year closes with the fleet in service: %s" % first.fleet)
-	_check_near(eco.this_year().carried + eco.this_year().lapsed, first.left, "savings carry over, less any over the limit")
+	_check_near(eco.this_year().carried + eco.this_year().lapsed, first.left + first.om_left,
+			"savings carry over, less any over the limit")
 
 	# A shortfall: lay up a ship, then the council covers the rest.
 	for i in 20:
@@ -496,6 +499,7 @@ func _test_build_plans() -> void:
 	_check(built.role == "survey" and built.ordered_day == 50.0 and built.ready_day == 110.0, "the ship knows when it was built")
 
 	# Not enough money: it waits, says so once, and goes ahead with next year's budget.
+	eco.funds = 7.0
 	var frigate_plan := eco.plan_build(sim, "frigate", sim.now)
 	var second := eco.plan_build(sim, "frigate", sim.now)
 	var third := eco.plan_build(sim, "frigate", sim.now)
@@ -1405,9 +1409,10 @@ func _test_damage_requests() -> void:
 	sim.economy.condition = Economy.Condition.STABLE
 	var survey := _ship_of(sim, "survey")
 	survey.hull = 5.0
-	sim.economy.funds = 0.0
+	sim.economy.om_funds = 0.0
+	sim.economy.funds = 10.0
 	sim.advance(5.0, false)
-	_check(survey.hull == 5.0 and survey.repair_stalled, "no money, no repairs")
+	_check(survey.hull == 5.0 and survey.repair_stalled, "no O&M money, no repairs, whatever is left to build with")
 
 	# Badly damaged ships come home whatever their orders.
 	sim = _with_clan(1)
@@ -1933,7 +1938,7 @@ func _test_magazines_and_systems() -> void:
 	_check(sim.can_send_home(other), "and can be sent home for it")
 
 	# At Sol it is rearmed at once and repaired over a few days.
-	var funds := sim.economy.funds
+	var funds := sim.economy.om_funds
 	var days := sim.economy.repair_days_left(frigate)
 	frigate.hull = Ship.FULL_HULL
 	_check(sim.economy.repair_days_left(frigate) < days and frigate.repair_needed() > 0.0, "a mount alone still needs the yard")
@@ -1941,7 +1946,7 @@ func _test_magazines_and_systems() -> void:
 	_check(Roster.is_at_sol(sim, frigate), "the frigate is at Sol")
 	sim.advance(1.0, false)
 	_check(frigate.salvos == Ship.FULL_SALVOS and frigate.known_salvos == Ship.FULL_SALVOS, "rearmed at Sol")
-	_check(sim.economy.funds < funds, "for money")
+	_check(sim.economy.om_funds < funds, "for O&M money")
 	_check(frigate.pdc_hit, "the mount waits for the hull")
 	var start := sim.now
 	while frigate.pdc_hit and sim.now < start + 100.0:
@@ -2178,13 +2183,13 @@ func _test_requests_for_funds() -> void:
 	issue.cost *= 3.0
 	_check(sim.readiness.lean(sim, industrialist, issue) < cheap, "Industrialists mind costly ones more")
 	issue.cost /= 3.0
-	var funds := sim.economy.funds
+	var funds := sim.economy.om_funds
 	var owed := sim.economy.owed
 	issue.ask = true
 	sim.readiness.approve(sim)
 	_check(issue.grant != null and issue.grant.granted, "a friendly council grants it: %s" % issue.grant.tally())
-	_check(is_equal_approx(sim.economy.funds, funds + issue.cost) and is_equal_approx(sim.economy.owed, owed + issue.cost),
-			"the money comes now, out of next year's budget")
+	_check(is_equal_approx(sim.economy.om_funds, funds + issue.cost) and is_equal_approx(sim.economy.owed, owed + issue.cost),
+			"the money goes to O&M now, out of next year's budget")
 	sim.advance(91.0, false)
 	var again: Array = sim.readiness.draft().issues.filter(func(i: Readiness.Issue) -> bool:
 		return i.kind == Readiness.Problem.REPAIRS)
@@ -2468,3 +2473,126 @@ func _test_clans_join() -> void:
 	for i in 200:
 		sim.combat.gather_clans(sim, 0)
 	_check(other.joining == null, "no band bigger than %d" % Raider.MAX_BAND)
+
+
+# The annual readiness request: the Admiral asks for a split of the budget, the council
+# answers with the Q4 report, and what it cuts shares the blame at the next review.
+func _test_readiness_request() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var eco := sim.economy
+	var gov := sim.government
+	var sum := func(split: Array) -> int:
+		var total := 0
+		for share: int in split:
+			total += share
+		return total
+	_check(sum.call(eco.split) == 100 and eco.split.all(func(x: int) -> bool: return x % Economy.SPLIT_STEP == 0),
+			"the first split adds up to 100 in steps of 5: %s" % [eco.split])
+	_check(eco.split[Economy.Priority.OM] >= gov.om_floor(sim), "and pays the upkeep, with room for repairs")
+	_check(Government.round_split([33.4, 26.6, 40.0]) == [35, 25, 40], "shares round to steps that add up")
+	_check(Government.apply_floor([20, 30, 50], 45) == [45, 30, 25], "O&M is raised to the floor from Procurement first")
+	_check(Economy.om_floor(20.0, 6.0) == 35, "the floor: upkeep's 30% and one step more")
+	_check(Roster.recruits_for(20) == 2 and Roster.recruits_for(30) == 3 and Roster.recruits_for(45) == 4
+			and Roster.recruits_for(5) == 1, "recruits by Personnel share")
+
+	eco.request = [40, 25, 35]
+	eco.set_request(Economy.Priority.OM, 52)
+	_check(eco.request == [50, 25, 25], "a raise in one share comes out of Procurement first: %s" % [eco.request])
+	eco.set_request(Economy.Priority.PROCUREMENT, 75)
+	_check(eco.request == [25, 0, 75] and sum.call(eco.request) == 100, "then out of the others: %s" % [eco.request])
+
+	# How far the council pulls the request toward its own split.
+	for member in gov.councillors:
+		member.relationship = 50.0
+	eco.request = [60, 20, 20]
+	gov.confidence = 100.0
+	_check(gov.forecast_answer(sim, 365).enacted == [60, 20, 20], "at Confidence 100 the request stands")
+	gov.confidence = 0.0
+	var council := Government.round_split(gov.preference([]))
+	_check(gov.forecast_answer(sim, 365).enacted == Government.apply_floor(council, gov.om_floor(sim)),
+			"at Confidence 0 the council's own split: %s" % [gov.forecast_answer(sim, 365).enacted])
+	gov.confidence = 50.0
+	var half := gov.forecast_answer(sim, 365)
+	_check(half.enacted[0] < 60 and half.enacted[0] > council[0], "at 50, halfway: %s" % [half.enacted])
+	_check(half.cuts[Economy.Priority.OM] and not half.cuts[Economy.Priority.PERSONNEL], "cutting O&M by 10 or more is a cut")
+	for member in gov.councillors:
+		member.relationship = 70.0
+	_check(gov.forecast_answer(sim, 365).enacted == [60, 20, 20] and gov.forecast_answer(sim, 365).backers.all(
+			func(b: bool) -> bool: return b), "Loyal councillors back the request")
+
+	# Evidence from the year's reports.
+	for member in gov.councillors:
+		member.relationship = 50.0
+	gov.confidence = 0.0
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, sim.lanes[0][0])
+	frigate.hull = 4.0
+	frigate.known_hull = 4.0
+	var unbacked := gov.forecast_answer(sim, 365).enacted[0]
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	_check(report.issues.any(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.REPAIRS),
+			"the report lists the damage")
+	sim.readiness.approve(sim)
+	var evidence := sim.readiness.evidence(0.0, 365.0)
+	_check(evidence[Economy.Priority.OM] and not evidence[Economy.Priority.PERSONNEL], "damage backs O&M")
+	var backed := gov.forecast_answer(sim, 365)
+	_check(backed.enacted[0] > unbacked, "a raise the reports back is pulled back less: %d vs %d" % [backed.enacted[0], unbacked])
+	sim.readiness._misreports.append(100.0)
+	_check(not sim.readiness.evidence(0.0, 365.0)[Economy.Priority.OM], "misreporting found out voids the evidence")
+	sim.readiness._misreports.clear()
+
+	# The Q4 report carries the request; approving it splits the new year's money.
+	for member in gov.councillors:
+		member.relationship = 70.0
+	while sim.now < 366.0:
+		sim.advance(1.0, false)
+	report = sim.readiness.draft()
+	_check(report != null and report.quarter == 4, "the fourth-quarter report waits")
+	var y2 := eco.this_year()
+	var money := eco.funds + eco.om_funds + y2.personnel
+	eco.request = [55, 20, 25]
+	sim.readiness.approve(sim)
+	_check(report.answer != null and report.answer.year == 2 and gov.answer_for(2) == report.answer, "the council answers for Year 2")
+	_check(eco.split == [55, 20, 25] and y2.split == eco.split and y2.asked == [55, 20, 25], "a Loyal council enacts it")
+	_check(is_equal_approx(eco.funds + eco.om_funds + y2.personnel, money), "the money is split again, none lost")
+	_check_near(y2.personnel, y2.budget * 0.2, "Personnel's share is paid")
+	_check(absf(y2.money_in() - (y2.spent() + eco.funds + eco.om_funds - eco.shortfall)) < 1e-6, "and the year still adds up")
+	_check(eco.request == eco.split, "next year's request starts from this split")
+
+	# A cut shares the blame at the next review.
+	var review := Review.new()
+	review.year = 2
+	var mandate := Mandate.new(Mandate.Kind.FRIGATES, -1, 3.0)
+	mandate.state = Mandate.State.FAILED
+	review.settled.append(mandate)
+	review.partial[mandate] = 0.0
+	var member: Councillor = gov.councillors[0]
+	var blamed := member.score(review, 50.0)
+	review.cuts = [false, false, true]
+	_check(member.score(review, 50.0) > blamed, "with Procurement cut, a failed frigate mandate counts half")
+
+
+# The Personnel share sets recruits, course places and patience ashore.
+func _test_personnel_share() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var roster := sim.roster
+	sim.economy.split = [40, 10, 50]
+	_check(Roster.course_places(10) == 1, "one course place per 10 points")
+	for candidate in roster.candidates.slice(0, 2):
+		roster.recruit(sim, candidate)
+	var idle := roster.idle()
+	var waiting: Array = roster.officers.filter(func(o: Officer) -> bool:
+		return o.status == Officer.Status.IDLE and o.can_train())
+	if waiting.size() >= 2:
+		roster.train(sim, waiting[0], Officer.Skill.TACTICS)
+		_check(waiting[0].status == Officer.Status.TRAINING, "the first takes the place")
+		_check(roster.training_bar(sim, waiting[1]).begins_with("All 1 course"), "the second waits for a place")
+		sim.economy.split = [40, 20, 40]
+		_check(roster.training_bar(sim, waiting[1]) == "", "a bigger share opens another")
+	else:
+		_check(false, "two officers ashore to train: %d" % idle.size())
+	roster.recruits_left = 2
+	sim.economy.split = [40, 20, 40]
+	roster.personnel_changed(20, 40)
+	_check(roster.recruits_left == 4, "a raise mid-year brings more recruits")

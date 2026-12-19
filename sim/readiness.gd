@@ -218,6 +218,8 @@ class Report:
 	var crew_killed := 0
 	## Commitments open when the report was drafted, or met or missed since the last report.
 	var commitments: Array[Commitment] = []
+	## For a fourth-quarter report once approved: the council's answer to the annual request.
+	var answer: Government.Answer
 	var approved := false
 
 	func title() -> String:
@@ -564,7 +566,7 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 		var cause: String = _causes.get(ship.id, "")
 		if ship.repair_stalled and ship.known_needs_repair():
 			_add_issue(report, Problem.STALLED, ship.id, "Repairs to %s have stopped." % ship.name,
-					"The fleet budget has run out.")
+					"The O&M money has run out.")
 		elif ship.known_needs_repair():
 			var damage: Array[String] = ["hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0)]
 			if ship.known_drive_hit:
@@ -579,7 +581,7 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 			var restock := Ship.FULL_SALVOS - ship.known_salvos
 			_add_issue(report, Problem.TORPEDOES, ship.id, "%s has %d of %d torpedo salvos." % [
 					ship.name, ship.known_salvos, Ship.FULL_SALVOS],
-					"There is no money to restock them." if sim.economy.funds < restock * Economy.SALVO_COST
+					"There is no O&M money to restock them." if sim.economy.om_funds < restock * Economy.SALVO_COST
 					else cause if cause else "They were fired in battle.")
 		if Roster.needs_captain(ship) and ship.captain < 0:
 			var why := "No officer is free."
@@ -671,7 +673,8 @@ func _describe_support(sim: Simulation, report: Report) -> void:
 		report.support.append("Being built: %s." % ", ".join(building))
 	var idle := sim.roster.idle().size()
 	report.support.append("Officers ashore without a ship: %d." % idle)
-	report.support.append("Money left this year: %.1f." % economy.funds)
+	report.support.append("Money left this year: %.1f to build with, %.1f of O&M for repairs and torpedoes." % [
+			economy.funds, economy.om_funds])
 
 
 # ---------- Approval ----------
@@ -702,9 +705,56 @@ func approve(sim: Simulation) -> void:
 	for issue in report.issues:
 		if issue.ask and can_ask(issue):
 			_request_funds(sim, issue, day)
+	# The annual readiness request goes in with the fourth-quarter report.
+	if report.quarter == 4:
+		report.answer = sim.government.answer_request(sim, report.day)
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")
+
+
+# ---------- Evidence for the annual request ----------
+
+## For each Economy.Priority: whether the reports approved after one day and up to another
+## listed a problem that the priority fixes. Nothing counts once misreporting has been
+## found out in that time.
+func evidence(after: float, until: float) -> Array[bool]:
+	var result: Array[bool] = [false, false, false]
+	if misreports(after, until) > 0:
+		return result
+	for report in reports:
+		if not report.approved or report.day <= after or report.day > until:
+			continue
+		for issue in report.issues:
+			if issue.left_out:
+				continue
+			match issue.kind:
+				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
+					result[Economy.Priority.OM] = true
+				Problem.NO_CAPTAIN:
+					result[Economy.Priority.PERSONNEL] = true
+				Problem.FRIGATES:
+					result[Economy.Priority.PROCUREMENT] = true
+	return result
+
+
+## Problems listed on approved reports after one day and up to another, by priority.
+func problems_backing(after: float, until: float) -> Array[int]:
+	var result: Array[int] = [0, 0, 0]
+	for report in reports:
+		if not report.approved or report.day <= after or report.day > until:
+			continue
+		for issue in report.issues:
+			if issue.left_out:
+				continue
+			match issue.kind:
+				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
+					result[Economy.Priority.OM] += 1
+				Problem.NO_CAPTAIN:
+					result[Economy.Priority.PERSONNEL] += 1
+				Problem.FRIGATES:
+					result[Economy.Priority.PROCUREMENT] += 1
+	return result
 
 
 # ---------- Requests for funds ----------
@@ -761,7 +811,7 @@ func _request_funds(sim: Simulation, issue: Issue, day: float) -> void:
 	grants.append(grant)
 	issue.grant = grant
 	if grant.granted:
-		sim.economy.grant(grant.amount)
+		sim.economy.grant(grant.amount, grant.kind == Problem.FRIGATES)
 		sim.add_log(day, "The council grants %.1f, %s: %s It comes out of next year's budget." % [
 				grant.amount, grant.tally(), grant.fix], "rep")
 	else:
@@ -801,7 +851,7 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 			issue.estimate = _days_to(sim, ship, yard, day) + ceili(damage / rate)
 			if issue.kind == Problem.STALLED:
 				issue.fix = "Find the money to finish repairs to %s." % ship.name
-				if sim.economy.funds < issue.cost:
+				if sim.economy.om_funds < issue.cost:
 					issue.estimate += to_year_end
 			else:
 				issue.fix = "Repair %s at %s." % [ship.name, _yard_name(sim, yard)]

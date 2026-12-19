@@ -62,23 +62,23 @@ func show_home(sim: Simulation) -> void:
 
 
 func _show_budget(sim: Simulation, economy: Economy) -> void:
-	var share := economy.upkeep / economy.budget
+	var share := economy.upkeep / (economy.budget * economy.split[Economy.Priority.OM] / 100.0)
 	var planned := 0.0
 	for amount: float in economy.planned_this_year().values():
 		planned += amount
-	_money.show_year(economy.this_year(), economy.funds, economy.shortfall, planned)
+	_money.show_year(economy.this_year(), economy.funds, economy.shortfall, planned, economy.om_funds)
 	_council.visible = economy.shortfall > 0.0
 	if economy.shortfall > 0.0:
 		_budget.text = ("Upkeep is %.1f more than the fleet can pay. Lay up ships at Sol, or ask the council "
 				+ "to cover it from next year's budget, which costs %d Confidence.") % [
 						economy.shortfall, Government.BAILOUT_COST]
 		return
-	_budget.text = "Upkeep takes %d%% of this year's budget. %.1f left to build with." % [
-			roundi(share * 100.0), economy.funds]
+	_budget.text = "Upkeep takes %d%% of the O&M money. %.1f left for repairs, %.1f to build with." % [
+			roundi(share * 100.0), economy.om_funds, economy.funds]
 	var ahead := economy.projection(sim, 1)[0]
-	var next := ahead.total_upkeep() / maxf(ahead.budget, 0.01)
+	var next := ahead.total_upkeep() / maxf(ahead.budget * ahead.split[Economy.Priority.OM] / 100.0, 0.01)
 	if absf(next - share) >= 0.01:
-		_budget.text += " Next year upkeep would take about %d%%." % roundi(next * 100.0)
+		_budget.text += " Next year, under your request, upkeep would take about %d%%." % roundi(next * 100.0)
 	_budget.add_theme_color_override("font_color", CONDITION_COLORS[2] if next > 0.8 else ConsoleTheme.DIM)
 	_budget.tooltip_text = "Click the bar for the full budget"
 

@@ -152,7 +152,7 @@ func show_budget(sim: Simulation) -> void:
 	var planned := 0.0
 	for amount: float in economy.planned_this_year().values():
 		planned += amount
-	_bar.show_year(year, economy.funds, economy.shortfall, planned)
+	_bar.show_year(year, economy.funds, economy.shortfall, planned, economy.om_funds)
 
 	for child in _legend.get_children():
 		_legend.remove_child(child)
@@ -175,19 +175,25 @@ func show_budget(sim: Simulation) -> void:
 		came_in.append(["Granted for readiness fixes", year.grants])
 	if year.covered > 0.005:
 		came_in.append(["Shortfall covered by the council", year.covered])
-	var went_out: Array = [["Upkeep", year.total_upkeep()], ["New ships ordered", year.total_ships()],
-			["Repairs and torpedoes", year.repairs]]
+	var went_out: Array = [["O&M %d%%: upkeep" % year.split[0], year.total_upkeep()],
+			["  repairs and torpedoes", year.repairs]]
 	if year.other > 0.005:
-		went_out.append(["Ships brought back into service", year.other])
+		went_out.append(["  ships brought back into service", year.other])
+	went_out.append(["  O&M left", economy.om_funds])
+	went_out.append(["Personnel %d%%" % year.split[1], year.personnel])
+	went_out.append(["Procurement %d%%: new ships" % year.split[2], year.total_ships()])
 	went_out.append(["Left to build with", economy.funds])
 	if economy.shortfall > 0.0:
 		went_out.insert(1, ["  of which still unpaid", economy.shortfall])
+	if not year.asked.is_empty() and year.asked != year.split:
+		came_in.append(["  you asked: O&M %d%%, Personnel %d%%, Procurement %d%%" % [
+				year.asked[0], year.asked[1], year.asked[2]], 0.0])
 	for i in maxi(came_in.size(), went_out.size()):
 		for column: Array in [came_in, went_out]:
 			if i < column.size():
 				var name := _label(column[i][0], "Note" if column[i][0].begins_with("  ") else "Value")
 				_figures.add_child(name)
-				var amount := _label("%.1f" % column[i][1], "Value")
+				var amount := _label("" if column[i][0].begins_with("  you asked") else "%.1f" % column[i][1], "Value")
 				amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 				amount.custom_minimum_size.x = 60
 				if column[i][0] == "Left to build with":

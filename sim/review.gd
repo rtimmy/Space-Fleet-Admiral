@@ -24,6 +24,9 @@ var adjustment := 0.0
 var misreports := 0
 ## Fixes the Admiral committed to and didn't deliver this year. Industrialists mind it twice as much.
 var broken := 0
+## For each Economy.Priority: the council cut it this year, so it shares the blame for
+## the failures the cut explains.
+var cuts: Array = [false, false, false]
 ## Each councillor's grade, in council order.
 var votes: Array[int] = []
 var grade: int

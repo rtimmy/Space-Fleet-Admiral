@@ -38,6 +38,20 @@ const FIELD_YARD_SPEED := 0.6
 ## What a frigate's torpedo salvo costs to replace.
 const SALVO_COST := 0.05
 const MINIMUM_BUDGET := 6.0
+## The budget is split among priorities by the Admiral's annual readiness request, as
+## the council amends it. MILCON and R&D join when yards are built and the tech tree arrives.
+enum Priority { OM, PERSONNEL, PROCUREMENT }
+const PRIORITY_NAMES: Array[String] = ["O&M", "Personnel", "Procurement"]
+const PRIORITY_AIMS: Array[String] = [
+	"Upkeep first, then repairs and torpedoes",
+	"Recruits and their quality, officers' courses and patience ashore",
+	"New ships",
+]
+## Shares move in steps of this many percent.
+const SPLIT_STEP := 5
+## The budget pays the fleet's people too. At the usual Personnel share of 20% the rest
+## is what the fleet had to spend before there was a Personnel share.
+const PAY_SCALE := 1.25
 
 ## Per era: yearly budget, yearly growth of home's needs, millions more people who
 ## want to settle each year, days of supplies a
@@ -103,6 +117,13 @@ var upkeep := 0.0
 var funds := 0.0
 ## Upkeep the budget couldn't cover. The player has to choose how to deal with it.
 var shortfall := 0.0
+## This year's split of the budget, in percent by Priority, as the council enacted it.
+var split: Array[int] = [40, 20, 40]
+## The Admiral's request for next year. Starts each year as this year's split.
+var request: Array[int] = [40, 20, 40]
+## What is left of the O&M money this year, for repairs, torpedoes and reactivations.
+## What is left to build with is funds: the Procurement money and the savings.
+var om_funds := 0.0
 ## Advance from the council, taken out of next year's budget.
 var owed := 0.0
 
@@ -135,15 +156,22 @@ func _init(sim: Simulation) -> void:
 	_numbers = ERA_NUMBERS[sim.era.name]
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	hub_jumps = sim.hops
-	budget = _numbers.budget
+	budget = _numbers.budget * PAY_SCALE
 	upkeep = total_upkeep(sim)
-	funds = budget - upkeep
-	_open_ledger(sim, 1, 0.0, 0.0)
+
+
+## The first year, with the split the council prefers.
+func open_first_year(sim: Simulation, first_split: Array[int]) -> void:
+	split = first_split.duplicate()
+	request = split.duplicate()
+	_fill_pots(0.0)
+	_open_ledger(sim, 1, 0.0, 0.0, 0.0, split)
 
 
 ## One year of the fleet's money. What came in always equals what went out and what is
 ## left, less any upkeep still unpaid:
-## carried + budget + grants + covered = upkeep + ships + repairs + other + left - unpaid.
+## carried + budget + grants + covered
+##     = upkeep + personnel + ships + repairs + other + om_left + left - unpaid.
 class Year:
 	var year: int
 	## True for a year that hasn't started: only budget and upkeep are filled in.
@@ -166,8 +194,15 @@ class Year:
 	## Granted on readiness reports, and the shortfall the council covered.
 	var grants := 0.0
 	var covered := 0.0
-	## Left at the end of the year. While the year runs, see Economy.funds.
+	## The split of the budget, and what the Admiral asked for, in percent by Priority.
+	var split: Array[int] = []
+	var asked: Array[int] = []
+	## The Personnel share of the budget: paid out at the start of the year.
+	var personnel := 0.0
+	## Left at the end of the year: to build with, and of the O&M money. While the year
+	## runs, see Economy.funds and Economy.om_funds.
 	var left := 0.0
+	var om_left := 0.0
 	## Ships in service by role at the end of the year, as headquarters knows. While the
 	## year runs, see Economy.fleet_by_role.
 	var fleet := {}
@@ -187,6 +222,10 @@ class Year:
 	## Everything the fleet had to spend.
 	func money_in() -> float:
 		return carried + budget + grants + covered
+
+	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
+	func spent() -> float:
+		return total_upkeep() + personnel + total_ships() + repairs + other
 
 
 ## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
@@ -255,11 +294,14 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		year.year = this_year().year + i + 1
 		year.projected = true
 		var start := (year.year - 1) * YEAR
-		var gross: float = _numbers.budget * BUDGET_SHARE[heading] + revenue
+		var gross: float = _numbers.budget * PAY_SCALE * BUDGET_SHARE[heading] + revenue
 		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
 		year.repaid = maxf(0.0, gross - year.budget)
 		year.upkeep = kinds.duplicate()
 		year.fleet = fleet.duplicate()
+		year.split = request.duplicate()
+		year.asked = request.duplicate()
+		year.personnel = year.budget * request[Priority.PERSONNEL] / 100.0
 		for role in SHIP_TYPES:
 			year.ships[role] = 0.0
 		# Planned ships count once they would be ready, and cost money the year they are ordered.
@@ -316,12 +358,18 @@ func plan_gaps(sim: Simulation, years: int) -> Dictionary:
 	var result := {}
 	var ahead := projection(sim, years)
 	var money := 0.0 if shortfall > 0.0 else funds
+	var om_left := om_funds
 	var waiting: Array[Plan] = []
 	for i in years + 1:
 		var finish := (this_year().year + i) * YEAR
 		if i > 0:
+			# Next year's money to build with: its Procurement share and the savings, less
+			# any upkeep the O&M share doesn't cover. Assumes O&M money is not all spent.
 			var year := ahead[i - 1]
-			money = minf(money + year.budget - year.total_upkeep(), year.budget)
+			var savings := minf(maxf(money, 0.0) + om_left, year.budget)
+			var om := year.budget * year.split[Priority.OM] / 100.0 - year.total_upkeep()
+			om_left = maxf(om, 0.0)
+			money = year.budget * year.split[Priority.PROCUREMENT] / 100.0 + savings + minf(om, 0.0)
 		var due: Array[Plan] = waiting.duplicate()
 		due.append_array(plans.filter(func(p: Plan) -> bool:
 			return p.day < finish and p.day >= finish - YEAR or i == 0 and p.day < finish))
@@ -355,7 +403,8 @@ func _order_plans(sim: Simulation, day: int) -> void:
 					funds, SHIP_TYPES[plan.role].cost]], "hos", false)
 
 
-func _open_ledger(sim: Simulation, number: int, carried_before: float, repaid: float) -> void:
+func _open_ledger(sim: Simulation, number: int, carried: float, lapsed: float, repaid: float,
+		asked: Array[int]) -> void:
 	var year := Year.new()
 	year.year = number
 	year.budget = budget
@@ -363,10 +412,69 @@ func _open_ledger(sim: Simulation, number: int, carried_before: float, repaid: f
 	year.upkeep = upkeep_by_kind(sim, false)
 	for role in SHIP_TYPES:
 		year.ships[role] = 0.0
-	# Savings over the limit go back; a shortfall is upkeep still unpaid.
-	year.carried = funds - budget + upkeep - shortfall
-	year.lapsed = carried_before - year.carried
+	year.split = split.duplicate()
+	year.asked = asked.duplicate()
+	year.personnel = budget * split[Priority.PERSONNEL] / 100.0
+	year.carried = carried
+	year.lapsed = lapsed
 	ledger.append(year)
+
+
+# Splits the budget into pots. Upkeep comes out of O&M first, then out of the savings and
+# the Procurement money; what is still unpaid is a shortfall. The savings join the money
+# to build with.
+func _fill_pots(savings: float) -> void:
+	var om := budget * split[Priority.OM] / 100.0 - upkeep
+	funds = budget * split[Priority.PROCUREMENT] / 100.0 + savings + minf(om, 0.0)
+	om_funds = maxf(om, 0.0)
+	shortfall = 0.0
+	if funds < 0.0:
+		shortfall = -funds
+		funds = 0.0
+
+
+## The smallest O&M share, in steps, that pays a year's upkeep out of a budget and keeps
+## one step more for repairs and torpedoes.
+static func om_floor(year_budget: float, year_upkeep: float) -> int:
+	if year_budget <= 0.0:
+		return 100
+	return mini(100, (ceili(year_upkeep / year_budget * 100.0 / SPLIT_STEP - 1e-6) + 1) * SPLIT_STEP)
+
+
+## Splits this year's budget the way the council enacted it. The pots grow or shrink by
+## the change in their shares; money already spent stays spent, and a pot spent past its
+## new share is made up from the other, then counts as unpaid.
+func enact(sim: Simulation, enacted: Array[int], asked: Array[int]) -> void:
+	var year := this_year()
+	om_funds += budget * (enacted[Priority.OM] - split[Priority.OM]) / 100.0
+	funds += budget * (enacted[Priority.PROCUREMENT] - split[Priority.PROCUREMENT]) / 100.0
+	year.personnel += budget * (enacted[Priority.PERSONNEL] - split[Priority.PERSONNEL]) / 100.0
+	var before := split[Priority.PERSONNEL]
+	split = enacted.duplicate()
+	request = enacted.duplicate()
+	year.split = enacted.duplicate()
+	year.asked = asked.duplicate()
+	if om_funds < 0.0:
+		funds += om_funds
+		om_funds = 0.0
+	if funds < 0.0:
+		shortfall -= funds
+		funds = 0.0
+	sim.roster.personnel_changed(before, split[Priority.PERSONNEL])
+
+
+## Sets a share of next year's request, keeping the total at 100: the difference is taken
+## from or given to the other shares, Procurement first, then Personnel, then O&M.
+func set_request(priority: Priority, share: int) -> void:
+	share = clampi(roundi(share / float(SPLIT_STEP)) * SPLIT_STEP, 0, 100)
+	var change := share - request[priority]
+	request[priority] = share
+	for other in [Priority.PROCUREMENT, Priority.PERSONNEL, Priority.OM]:
+		if other == priority or change == 0:
+			continue
+		var take := clampi(change, request[other] - 100, request[other])
+		request[other] -= take
+		change -= take
 
 
 # ---------- What home needs ----------
@@ -503,21 +611,25 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 
 
 func can_reactivate(ship: Ship) -> bool:
-	return ship.laid_up and shortfall <= 0.0 and funds >= REACTIVATION_COST
+	return ship.laid_up and shortfall <= 0.0 and om_funds >= REACTIVATION_COST
 
 
 func reactivate(sim: Simulation, ship: Ship) -> void:
 	if not can_reactivate(ship):
 		return
-	funds -= REACTIVATION_COST
+	om_funds -= REACTIVATION_COST
 	this_year().other += REACTIVATION_COST
 	ship.laid_up = false
 	sim.add_log(sim.now, "%s is back in service." % ship.name, "cmd")
 
 
-## Money the council granted for a readiness fix, taken out of next year's budget.
-func grant(amount: float) -> void:
-	funds += amount
+## Money the council granted for a readiness fix, taken out of next year's budget. It
+## goes to the O&M money, or with to_build, to the money to build with.
+func grant(amount: float, to_build := false) -> void:
+	if to_build:
+		funds += amount
+	else:
+		om_funds += amount
 	owed += amount
 	this_year().grants += amount
 
@@ -643,13 +755,13 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 			continue
 		var points := minf(repair_rate(ship, state.star), ship.repair_needed())
 		var cost: float = points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
-		if funds < cost:
+		if om_funds < cost:
 			if not ship.repair_stalled:
-				sim.add_log(day, "Repairs to %s have stopped: the fleet budget has run out." % ship.name, "hos")
+				sim.add_log(day, "Repairs to %s have stopped: the O&M money has run out." % ship.name, "hos")
 			ship.repair_stalled = true
 			continue
 		ship.repair_stalled = false
-		funds -= cost
+		om_funds -= cost
 		spent_on_repairs += cost
 		this_year().repairs += cost
 		# The hull first, then any knocked-out systems.
@@ -672,9 +784,9 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 ## A frigate at a yard restocks its torpedoes, if there is money for them.
 func rearm(sim: Simulation, ship: Ship, star_id: int, day: int) -> void:
 	var missing := Ship.FULL_SALVOS - ship.salvos
-	if missing <= 0 or funds < missing * SALVO_COST:
+	if missing <= 0 or om_funds < missing * SALVO_COST:
 		return
-	funds -= missing * SALVO_COST
+	om_funds -= missing * SALVO_COST
 	spent_on_repairs += missing * SALVO_COST
 	this_year().repairs += missing * SALVO_COST
 	ship.salvos = Ship.FULL_SALVOS
@@ -713,9 +825,10 @@ func _start_year(sim: Simulation, day: int) -> void:
 	this_year().covered += shortfall
 	shortfall = 0.0
 	this_year().left = funds
+	this_year().om_left = om_funds
 	this_year().fleet = fleet_by_role(sim, false)
-	var carried_before := funds
-	budget = _numbers.budget * BUDGET_SHARE[condition]
+	var saved := funds + om_funds
+	budget = _numbers.budget * PAY_SCALE * BUDGET_SHARE[condition]
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
 		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
@@ -724,12 +837,13 @@ func _start_year(sim: Simulation, day: int) -> void:
 	var repaid := maxf(0.0, gross - budget)
 	owed = 0.0
 	upkeep = total_upkeep(sim)
+	# Last year's split stands until the council answers the readiness request that goes
+	# in with the fourth-quarter report.
 	# The council lets the fleet save up to one year's budget.
-	funds = minf(funds + budget - upkeep, budget)
-	if funds < 0.0:
-		shortfall = -funds
-		funds = 0.0
-	_open_ledger(sim, floori(float(day) / YEAR) + 1, carried_before, repaid)
+	var carried := minf(saved, budget)
+	var lapsed := saved - carried
+	_fill_pots(carried)
+	_open_ledger(sim, floori(float(day) / YEAR) + 1, carried, lapsed, repaid, split)
 
 	var text := "Year %d begins. Home is %s" % [floori(float(day) / YEAR) + 1, _describe_change(before)]
 	text += ". %s Upkeep takes %d%% of this year's budget." % [condition_reason(day), roundi(upkeep / budget * 100.0)]

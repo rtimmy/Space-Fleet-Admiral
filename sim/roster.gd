@@ -15,6 +15,10 @@ const MISHAPS := {
 }
 
 const RECRUITS_PER_YEAR := 2
+## The Personnel share of the budget: from this share on, recruits start a point better
+## in their specialty and officers ashore wait a quarter longer before growing restless.
+const GENEROUS_SHARE := 30
+const EXTRA_PATIENCE := 91.0
 const COURSE_DAYS := 365
 ## Years in command needed for each rank.
 const RANK_YEARS: Array[int] = [0, 1, 3, 6]
@@ -267,8 +271,37 @@ func discharge(sim: Simulation, officer: Officer) -> void:
 	sim.add_log(sim.now, "%s is discharged from the fleet." % officer.titled_name(), "cmd")
 
 
+## The council changed the Personnel share: this year's recruits change with it.
+func personnel_changed(before: int, after: int) -> void:
+	recruits_left = maxi(0, recruits_left + recruits_for(after) - recruits_for(before))
+
+
+## Recruits a year at a Personnel share: 2 at 20%, 1 more for every 10 points over, 1 under 10%.
+static func recruits_for(share: int) -> int:
+	return 1 if share < 10 else RECRUITS_PER_YEAR + maxi(0, floori((share - 20) / 10.0))
+
+
+## Officers who can be on a course at once: one for every 10 points of Personnel share.
+static func course_places(share: int) -> int:
+	return floori(share / 10.0)
+
+
+func _personnel_share(sim: Simulation) -> int:
+	return sim.economy.split[Economy.Priority.PERSONNEL] if sim.economy else 20
+
+
+## Why an officer can't start a course now, or "" if they can.
+func training_bar(sim: Simulation, officer: Officer) -> String:
+	if not officer.can_train():
+		return "%s has taken every course allowed" % officer.name
+	var places := course_places(_personnel_share(sim))
+	if officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.TRAINING).size() >= places:
+		return "All %d course places are taken. The Personnel share pays for one place per 10%%." % places
+	return ""
+
+
 func train(sim: Simulation, officer: Officer, skill: Officer.Skill) -> void:
-	if not officer.can_train() or officer.skills[skill] >= Officer.MAX_SKILL:
+	if training_bar(sim, officer) != "" or officer.skills[skill] >= Officer.MAX_SKILL:
 		return
 	officer.status = Officer.Status.TRAINING
 	officer.studying = skill
@@ -449,7 +482,8 @@ func run_day(sim: Simulation, day: int) -> void:
 
 # Waiting too long sours an officer, and in the end they resign.
 func _wait(sim: Simulation, officer: Officer, day: int) -> void:
-	var overdue := day - officer.idle_since - officer.patience()
+	var overdue := day - officer.idle_since - officer.patience() - (
+			EXTRA_PATIENCE if _personnel_share(sim) >= GENEROUS_SHARE else 0.0)
 	if overdue < 0.0:
 		return
 	if not officer.restless:
@@ -499,8 +533,9 @@ func _end_year(sim: Simulation, day: int) -> void:
 					break
 	for ship in sim.ships:
 		_prove_first_officer(sim, ship, day)
-	_find_candidates()
-	recruits_left = RECRUITS_PER_YEAR
+	var share := _personnel_share(sim)
+	_find_candidates(share >= GENEROUS_SHARE)
+	recruits_left = recruits_for(share)
 	news.push_front("%d candidates are applying" % candidates.size())
 	sim.send_report(day, "Personnel: %s." % "; ".join(news), "rep", false)
 
@@ -534,11 +569,15 @@ func _everyone_notices(except: Officer) -> void:
 			other.feel(-2.0)
 
 
-func _find_candidates() -> void:
+func _find_candidates(better := false) -> void:
 	candidates.clear()
 	for i in 3 + _rng.index(3):
 		# Suited to ships more often than not, but some are diplomats by training.
-		candidates.append(_new_officer(_rng.index(Officer.SKILL_NAMES.size()) as Officer.Skill))
+		var specialty := _rng.index(Officer.SKILL_NAMES.size()) as Officer.Skill
+		var candidate := _new_officer(specialty)
+		if better:
+			candidate.skills[specialty] = mini(Officer.MAX_SKILL, candidate.skills[specialty] + 1)
+		candidates.append(candidate)
 
 
 func _new_officer(specialty: Officer.Skill) -> Officer:

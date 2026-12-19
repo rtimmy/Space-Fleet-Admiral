@@ -19,6 +19,10 @@ var _approve := Button.new()
 var _close := Button.new()
 var _body := VBoxContainer.new()
 var _scroll := ScrollContainer.new()
+## The annual readiness request, on a fourth-quarter report. Rebuilt alone as the dials
+## move, so the report keeps its place.
+var _request := VBoxContainer.new()
+var _sim: Simulation
 
 
 func _init() -> void:
@@ -59,6 +63,7 @@ func _init() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 5)
 	margin.add_child(_body)
+	_request.add_theme_constant_override("separation", 5)
 
 
 func open(sim: Simulation, shown: Readiness.Report) -> void:
@@ -75,6 +80,9 @@ func close() -> void:
 
 
 func show_report(sim: Simulation) -> void:
+	_sim = sim
+	if _request.get_parent():
+		_body.remove_child(_request)
 	for child in _body.get_children():
 		_body.remove_child(child)
 		child.queue_free()
@@ -121,6 +129,11 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_heading("COMMITMENTS"))
 		for commitment in report.commitments:
 			_body.add_child(_commitment_row(commitment))
+
+	if report.quarter == 4 and (draft or report.answer):
+		_body.add_child(_heading("ANNUAL READINESS REQUEST · YEAR %d" % (report.year + 1)))
+		_body.add_child(_request)
+		_show_request()
 
 	_body.add_child(_heading("SUPPORT"))
 	for line in report.support:
@@ -351,4 +364,135 @@ static func _label(text: String, variation: String) -> Label:
 	label.text = text
 	label.theme_type_variation = variation
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+# ---------- The annual readiness request ----------
+
+func _show_request() -> void:
+	for child in _request.get_children():
+		_request.remove_child(child)
+		child.queue_free()
+	var sim := _sim
+	var economy := sim.economy
+	var government := sim.government
+	var draft := not report.approved
+	var answer: Government.Answer = government.forecast_answer(sim, report.day) if draft else report.answer
+	var floor := answer.floor
+	if draft:
+		_request.add_child(_label(("Ask the council how to split Year %d's budget of %.1f. It answers when you "
+				+ "brief this report, and last year's split stands until then. The council pulls your request "
+				+ "toward its own split, halfway at Confidence 50; a raise that this year's reports back is "
+				+ "pulled back half as far. O&M can't go below %d%%: upkeep takes %d%%, and one step more pays for "
+				+ "repairs and torpedoes.") % [report.year + 1, economy.budget, floor,
+				roundi(economy.upkeep / economy.budget * 100.0)], "Value"))
+	else:
+		_request.add_child(_label("The council answered when you briefed this report, with Confidence at %d." % [
+				roundi(report.answer.confidence)], "Value"))
+
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 4)
+	_request.add_child(grid)
+	var headings := ["Priority", "Pays for", "Your request", "Amount", "Council's split",
+			"Forecast" if draft else "Enacted", "This year's reports"]
+	var tips := ["", "", "Steps of 5%. A raise in one share comes out of Procurement first, then Personnel, then O&M.",
+			"Your request's share of the budget", "The seats' average: Loyal and Devoted councillors take your request "
+			+ "as their own", "What the council would enact if you briefed now" if draft else "What the council enacted",
+			"Problems in this year's approved reports that back a raise. Misreporting found out voids them."]
+	for i in headings.size():
+		var heading := _cell(headings[i], "Note")
+		heading.tooltip_text = tips[i]
+		heading.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(heading)
+	var backing := sim.readiness.problems_backing(report.day - Economy.YEAR, report.day)
+	var last := economy.split
+	for p in Economy.PRIORITY_NAMES.size():
+		grid.add_child(_cell(Economy.PRIORITY_NAMES[p], "Value"))
+		var aim := _label(Economy.PRIORITY_AIMS[p], "Note")
+		aim.custom_minimum_size.x = 250
+		grid.add_child(aim)
+		grid.add_child(_dial(p, answer.asked[p], floor, draft))
+		grid.add_child(_cell("%.1f" % (economy.budget * answer.asked[p] / 100.0), "Value"))
+		grid.add_child(_cell("%d%%" % roundi(answer.preference[p]), "Value"))
+		var enacted := _cell("%d%%" % answer.enacted[p], "Value")
+		if answer.is_cut(p):
+			enacted.text += " · cut"
+			enacted.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+			enacted.tooltip_text = ("The council would set it 10 points or more below your request, and so share "
+					+ "the blame for failures the cut explains at the next review.")
+			enacted.mouse_filter = Control.MOUSE_FILTER_PASS
+		elif answer.enacted[p] != answer.asked[p]:
+			enacted.add_theme_color_override("font_color", ConsoleTheme.STALE)
+		grid.add_child(enacted)
+		var evidence := "%d problem%s" % [backing[p], "" if backing[p] == 1 else "s"] if backing[p] else "None"
+		if backing[p] and not answer.evidence[p]:
+			evidence += ", not believed"
+		elif answer.asked[p] > last[p] and answer.evidence[p]:
+			evidence += ": backs the raise"
+		grid.add_child(_cell(evidence, "Note"))
+
+	var personnel := answer.enacted[Economy.Priority.PERSONNEL]
+	var effects := "Personnel at %d%%: %d recruit%s a year, %d course place%s" % [personnel,
+			Roster.recruits_for(personnel), "" if Roster.recruits_for(personnel) == 1 else "s",
+			Roster.course_places(personnel), "" if Roster.course_places(personnel) == 1 else "s"]
+	if personnel >= Roster.GENEROUS_SHARE:
+		effects += "; recruits start a point better in their specialty and officers ashore wait a quarter longer"
+	_request.add_child(_label(effects + ".", "Note"))
+
+	_request.add_child(_label("Seat by seat:", "Note"))
+	for i in government.councillors.size():
+		var member := government.councillors[i]
+		var wants := "backs your request" if answer.backers[i] else "wants %s" % _split_text(
+				Government.faction_split(member.faction))
+		_request.add_child(_label("    %s (%s, %s): %s" % [member.name, Councillor.FACTION_NAMES[member.faction],
+				Councillor.BAND_NAMES[member.band()], wants], "Note"))
+
+
+func _dial(priority: int, share: int, floor: int, draft: bool) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	if draft:
+		var down := Button.new()
+		down.text = "−"
+		down.custom_minimum_size.x = 28
+		down.disabled = share <= (floor if priority == Economy.Priority.OM else 0)
+		down.pressed.connect(func() -> void: _set_share(priority, share - Economy.SPLIT_STEP))
+		row.add_child(down)
+	var value := _label("%d%%" % share, "Value")
+	value.custom_minimum_size.x = 44
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(value)
+	if draft:
+		var up := Button.new()
+		up.text = "+"
+		up.custom_minimum_size.x = 28
+		up.disabled = share >= 100
+		up.pressed.connect(func() -> void: _set_share(priority, share + Economy.SPLIT_STEP))
+		row.add_child(up)
+	return row
+
+
+func _set_share(priority: int, share: int) -> void:
+	var economy := _sim.economy
+	var before := economy.request.duplicate()
+	economy.set_request(priority as Economy.Priority, share)
+	# Never below the O&M floor: undo a change that would take O&M under it.
+	if economy.request[Economy.Priority.OM] < _sim.government.om_floor(_sim):
+		economy.request = before
+	_show_request()
+
+
+static func _split_text(shares: Array) -> String:
+	var parts: Array[String] = []
+	for p in shares.size():
+		parts.append("%s %d%%" % [Economy.PRIORITY_NAMES[p], roundi(shares[p])])
+	return ", ".join(parts)
+
+
+# A label in the request's table: one line, never wrapped.
+static func _cell(text: String, variation: String) -> Label:
+	var label := _label(text, variation)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	return label

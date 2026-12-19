@@ -1,8 +1,9 @@
 class_name MoneyBar
 extends Control
-## One bar the length of everything the fleet has to spend this year: upkeep by kind from
-## the left, then ships ordered, repairs and anything else, then what is left to build
-## with. Upkeep still unpaid is shaded red at the end of the upkeep.
+## One bar the length of everything the fleet has to spend this year, in the order of the
+## pots it comes from: O&M (upkeep by kind, repairs, ships brought back, what is left of
+## it), then Personnel, then Procurement and savings (ships ordered, planned builds, what is
+## left to build with). Upkeep still unpaid is shaded red at the end of the upkeep.
 
 signal pressed
 
@@ -12,12 +13,14 @@ const COLORS := {
 	"colony": Color("d28e05"), "holding": Color("e24d8b"),
 	"ships": Color("5b7fa3"), "repairs": Color("3f5f80"), "other": Color("2f4a66"),
 	"left": Color("0f2236"), "planned": Color("1c3a5a"), "unpaid": ConsoleTheme.HOSTILE,
+	"personnel": Color("8a6fc4"), "om_left": Color("16293b"),
 }
 const NAMES := {
 	"frigate": "Upkeep: frigates", "freighter": "Upkeep: freighters", "survey": "Upkeep: survey ships",
 	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "ships": "New ships ordered",
 	"repairs": "Repairs and torpedoes", "other": "Ships brought back into service",
 	"left": "Left to build with", "planned": "Planned builds later this year", "unpaid": "Upkeep still unpaid",
+	"personnel": "Personnel", "om_left": "O&M left for repairs and torpedoes",
 }
 const GAP := 2.0
 
@@ -35,13 +38,15 @@ func _init() -> void:
 
 ## Shows a year's money. left is what remains now, unpaid the shortfall, and planned
 ## what planned builds later this year would take out of what is left.
-func show_year(year: Economy.Year, left: float, unpaid: float, planned := 0.0) -> void:
+func show_year(year: Economy.Year, left: float, unpaid: float, planned := 0.0, om_left := 0.0) -> void:
 	segments.clear()
 	for kind in Economy.UPKEEP_KINDS:
 		segments.append([kind, year.upkeep.get(kind, 0.0)])
-	segments.append(["ships", year.total_ships()])
 	segments.append(["repairs", year.repairs])
 	segments.append(["other", year.other])
+	segments.append(["om_left", om_left])
+	segments.append(["personnel", year.personnel])
+	segments.append(["ships", year.total_ships()])
 	segments.append(["planned", minf(planned, left)])
 	segments.append(["left", left - minf(planned, left)])
 	segments = segments.filter(func(s: Array) -> bool: return s[1] > 0.005)
@@ -61,7 +66,7 @@ func _draw() -> void:
 		var w: float = maxf(1.0, width * segment[1] / _total)
 		var rect := Rect2(x, 0.0, w, size.y)
 		draw_rect(rect, COLORS[segment[0]])
-		if segment[0] == "left":
+		if segment[0] == "left" or segment[0] == "om_left":
 			draw_rect(rect.grow(-0.5), ConsoleTheme.LINE, false, 1.0)
 		elif segment[0] == "planned":
 			draw_rect(rect.grow(-0.5), ConsoleTheme.CHROME, false, 1.0)

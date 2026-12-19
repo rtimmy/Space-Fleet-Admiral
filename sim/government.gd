@@ -51,6 +51,45 @@ var _bailouts := 0
 var _last_briefing_year := 0
 # Kinds of mandate settled at the latest review. They get a rest, except living space.
 var _just_settled: Array[Mandate.Kind] = []
+## The council's answers to the Admiral's readiness requests, oldest first.
+var answers: Array[Answer] = []
+
+
+## Each faction's preferred split of the budget, in percent: O&M, Personnel, Procurement.
+## The full table also gives MILCON and R&D; until they are in the game, the rest is
+## scaled up to make 100.
+const FACTION_SPLITS := {
+	Councillor.Faction.HAWKS: [20.0, 15.0, 45.0],
+	Councillor.Faction.DOVES: [25.0, 30.0, 20.0],
+	Councillor.Faction.INDUSTRIALISTS: [30.0, 15.0, 25.0],
+}
+## A raise backed by problems in the year's readiness reports is pulled back this much as far.
+const EVIDENCE_PULL := 0.5
+## The council cuts a priority when it sets the share this many points below the request.
+const CUT := 10
+
+
+## The council's answer to one readiness request.
+class Answer:
+	## The year the split is for.
+	var year: int
+	var asked: Array[int] = []
+	## The council's own split: the seats' average.
+	var preference: Array[float] = []
+	var enacted: Array[int] = []
+	## For each seat, in council order: true if it backed the request.
+	var backers: Array[bool] = []
+	## For each priority: the year's readiness reports backed a raise in it.
+	var evidence: Array[bool] = []
+	## For each priority: the council cut it.
+	var cuts: Array[bool] = []
+	## The smallest O&M share that pays the upkeep.
+	var floor := 0
+	## Confidence when the council answered.
+	var confidence := 0.0
+
+	func is_cut(priority: Economy.Priority) -> bool:
+		return not cuts.is_empty() and cuts[priority]
 
 
 func _init(sim: Simulation) -> void:
@@ -66,7 +105,148 @@ func _init(sim: Simulation) -> void:
 		councillors.append(member)
 	for member in councillors:
 		member.project = _new_project(sim, member)
+	# In the first year the council sets the split to its own preference.
+	var first := round_split(preference([]))
+	sim.economy.open_first_year(sim, apply_floor(first, Economy.om_floor(sim.economy.budget, sim.economy.upkeep)))
 	_issue_mandates(sim, 1)
+
+
+# ---------- The annual readiness request ----------
+
+## A faction's preferred split, scaled to the priorities in the game.
+static func faction_split(faction: Councillor.Faction) -> Array[float]:
+	var shares: Array = FACTION_SPLITS[faction]
+	var total := 0.0
+	for share: float in shares:
+		total += share
+	var result: Array[float] = []
+	for share: float in shares:
+		result.append(share / total * 100.0)
+	return result
+
+
+## Whether a councillor backs the Admiral's request rather than their faction's split.
+static func backs_request(member: Councillor) -> bool:
+	return member.band() >= 3
+
+
+## The council's preferred split: the average over all seats, where Loyal and Devoted
+## councillors take the Admiral's request as their own.
+func preference(asked: Array[int]) -> Array[float]:
+	var result: Array[float] = [0.0, 0.0, 0.0]
+	for member in councillors:
+		var wanted: Array = asked if backs_request(member) and not asked.is_empty() else faction_split(member.faction)
+		for p in 3:
+			result[p] += float(wanted[p]) / councillors.size()
+	return result
+
+
+## Shares rounded to steps of 5 that still add up to 100.
+static func round_split(raw: Array[float]) -> Array[int]:
+	var step := float(Economy.SPLIT_STEP)
+	var result: Array[int] = []
+	var left := roundi(100.0 / step)
+	var rest: Array = []
+	for p in raw.size():
+		var units := floori(raw[p] / step + 1e-6)
+		result.append(units)
+		left -= units
+		rest.append([raw[p] / step - units, p])
+	rest.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for i in left:
+		result[rest[i % rest.size()][1]] += 1
+	for p in result.size():
+		result[p] *= Economy.SPLIT_STEP
+	return result
+
+
+## A split with O&M raised to at least the floor, taken from Procurement, then Personnel.
+static func apply_floor(split: Array[int], floor: int) -> Array[int]:
+	var result := split.duplicate()
+	var need: int = floor - result[Economy.Priority.OM]
+	if need <= 0:
+		return result
+	result[Economy.Priority.OM] = floor
+	for p in [Economy.Priority.PROCUREMENT, Economy.Priority.PERSONNEL]:
+		var take := mini(need, result[p])
+		result[p] -= take
+		need -= take
+	return result
+
+
+## The smallest O&M share the request may ask for: enough for this year's upkeep.
+func om_floor(sim: Simulation) -> int:
+	return Economy.om_floor(sim.economy.budget, sim.economy.upkeep)
+
+
+## What the council would answer to the request as it stands, with the year's reports
+## up to a day as evidence.
+func forecast_answer(sim: Simulation, day: int) -> Answer:
+	return _answer(sim, sim.economy.request, om_floor(sim), day - Economy.YEAR, day)
+
+
+## The council answers the request that went in with the fourth-quarter report of the
+## year ending on a day, and the budget for the year starting then is split that way.
+func answer_request(sim: Simulation, day: int) -> Answer:
+	var answer := _answer(sim, sim.economy.request, om_floor(sim), day - Economy.YEAR, day)
+	answer.year = floori(float(day) / Economy.YEAR) + 1
+	answers.append(answer)
+	sim.economy.enact(sim, answer.enacted, answer.asked)
+	var parts: Array[String] = []
+	for p in 3:
+		var part := "%s %d%%" % [Economy.PRIORITY_NAMES[p], answer.enacted[p]]
+		if answer.enacted[p] != answer.asked[p]:
+			part += " (asked %d%%)" % answer.asked[p]
+		parts.append(part)
+	sim.add_log(sim.now, "READINESS REQUEST: the council splits Year %d's budget: %s." % [answer.year, ", ".join(parts)],
+			"hos" if answer.cuts.has(true) else "rep")
+	return answer
+
+
+## The answer for a year, or null.
+func answer_for(year: int) -> Answer:
+	for answer in answers:
+		if answer.year == year:
+			return answer
+	return null
+
+
+# The enacted split moves the request toward the council's preference: all the way at
+# Confidence 0, halfway at 50 and not at all at 100. A raise the year's readiness reports
+# back is pulled back only half as far.
+func _answer(sim: Simulation, asked: Array[int], floor: int, after: float, until: float) -> Answer:
+	var answer := Answer.new()
+	answer.asked = asked.duplicate()
+	answer.preference = preference(asked)
+	answer.floor = floor
+	answer.confidence = confidence
+	answer.evidence = sim.readiness.evidence(after, until)
+	for member in councillors:
+		answer.backers.append(backs_request(member))
+	var pull := 1.0 - confidence / 100.0
+	var last := sim.economy.split
+	var raw: Array[float] = []
+	var backed: Array[bool] = []
+	for p in 3:
+		backed.append(asked[p] > last[p] and answer.evidence[p])
+		var k := pull * (EVIDENCE_PULL if backed[p] else 1.0)
+		raw.append(asked[p] + k * (answer.preference[p] - asked[p]))
+	# Backed raises keep what the pull leaves them; the other shares make up the 100.
+	var kept := 0.0
+	var rest := 0.0
+	for p in 3:
+		if backed[p]:
+			kept += raw[p]
+		else:
+			rest += raw[p]
+	if rest > 0.0 and kept < 100.0:
+		for p in 3:
+			if not backed[p]:
+				raw[p] *= (100.0 - kept) / rest
+	answer.enacted = apply_floor(round_split(raw), floor)
+	for p in 3:
+		answer.cuts.append(answer.enacted[p] <= asked[p] - CUT)
+	return answer
 
 
 func on_probation() -> bool:
@@ -205,10 +385,16 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	if raids:
 		var sent := raids + sim.economy.deliveries_since(day - Economy.YEAR)
 		review.add_note("Raiders took %d of %d shipments" % [raids, sent], -ceilf(15.0 * raids / sent))
+	# A priority the council cut shares the blame for the failures it explains.
+	var answer := answer_for(review.year)
+	review.cuts = answer.cuts.duplicate() if answer else [false, false, false]
+	var om_share := 0.5 if review.cuts[Economy.Priority.OM] else 1.0
+	var personnel_share := 0.5 if review.cuts[Economy.Priority.PERSONNEL] else 1.0
 	var mishaps := sim.roster.captainless_mishaps(day - Economy.YEAR, day)
 	var lost := sim.roster.losses(day - Economy.YEAR, day)
 	if lost:
-		review.add_note("%d ship%s lost without a captain aboard" % [lost, "" if lost == 1 else "s"], -minf(20.0, lost * 10.0))
+		review.add_note("%d ship%s lost without a captain aboard%s" % [lost, "" if lost == 1 else "s",
+				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(20.0, lost * 10.0) * personnel_share)
 	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
 	if beaten:
 		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))
@@ -216,10 +402,13 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	var fallen := (sim.combat.frigates_lost(day - Economy.YEAR, day)
 			- sim.roster.battle_losses(day - Economy.YEAR, day))
 	if fallen:
-		review.add_note("%d frigate%s lost in battle" % [fallen, "" if fallen == 1 else "s"], -minf(12.0, fallen * 4.0))
+		review.add_note("%d frigate%s lost in battle%s" % [fallen, "" if fallen == 1 else "s",
+				"; the council cut O&M" if om_share < 1.0 else ""], -minf(12.0, fallen * 4.0) * om_share)
 	if mishaps:
-		review.add_note("%d mishap%s on ships sent out without a captain" % [mishaps, "" if mishaps == 1 else "s"],
-				-minf(15.0, mishaps * 5.0))
+		review.add_note("%d mishap%s on ships sent out without a captain%s" % [mishaps, "" if mishaps == 1 else "s",
+				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(15.0, mishaps * 5.0) * personnel_share)
+	if review.cuts[Economy.Priority.PROCUREMENT]:
+		review.notes.append("The council cut Procurement: frigate and settlement mandates failed count half")
 	review.misreports = sim.readiness.misreports(day - Economy.YEAR, day)
 	if review.misreports:
 		review.notes.append("Misreported readiness found out %s (−%d, twice that for Hawks)" % [
