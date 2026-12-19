@@ -51,9 +51,14 @@ func _init() -> void:
 	_scroll.custom_minimum_size = Vector2(980, 600)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rows.add_child(_scroll)
+	# Room for the scroll bar beside the rating menus.
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_right", 16)
+	_scroll.add_child(margin)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 5)
-	_scroll.add_child(_body)
+	margin.add_child(_body)
 
 
 func open(sim: Simulation, shown: Readiness.Report) -> void:
@@ -88,15 +93,20 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_label("Briefed to the council. Drafted on Day %d." % report.day, "Value"))
 
 	_body.add_child(_heading("FORCE ELEMENTS"))
+	var in_squadron := {}
 	for entry in report.entries:
-		_body.add_child(_entry_row(sim, entry, draft))
+		if entry.is_squadron():
+			for id in entry.members:
+				in_squadron[id] = true
+		_body.add_child(_entry_row(sim, entry, draft, in_squadron.has(entry.ship) and not entry.is_squadron()))
 
 	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
 	if not changes.is_empty():
 		_body.add_child(_heading("CAPTAINS' CHANGES"))
 		for entry: Readiness.Entry in changes:
 			var captain := sim.roster.officers[entry.captain_id]
-			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(), sim.ships[entry.ship].name,
+			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(),
+					entry.name if entry.is_squadron() else sim.ships[entry.ship].name,
 					"lowered" if entry.change > 0 else "raised", Readiness.rating_name(entry.captain.overall()),
 					entry.reason], "Value"))
 
@@ -119,16 +129,26 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_label("Crew killed this quarter: %d." % report.crew_killed, "Value"))
 
 
-func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control:
+# A ship in a squadron is set in under the squadron's own line.
+func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool, indented: bool) -> Control:
 	var ship := sim.ships[entry.ship]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var name_label := _label(ship.name, "ShipName")
-	name_label.custom_minimum_size.x = 150
+	var name_label := _label(entry.name if entry.is_squadron() else ("    " if indented else "") + ship.name, "ShipName")
+	name_label.custom_minimum_size.x = 210
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(name_label)
-	var role := _label(ship.role.capitalize(), "Note")
+	var role := _label("%d frigates" % entry.members.size() if entry.is_squadron() else ship.role.capitalize(), "Note")
 	role.custom_minimum_size.x = 80
+	if entry.is_squadron():
+		var leader := sim.roster.captain_of(ship)
+		role.tooltip_text = ("Led by %s. Rated from its ships: in each area, the best rating two-thirds of them "
+				+ "meet, and no more than one step better than the worst.") % (
+				leader.titled_name() if leader else "a first officer")
+		if leader == null or leader.rank < Readiness.LEADER_RANK:
+			role.tooltip_text += " Without a Captain or above in the lead, no better than C2 in personnel."
+		role.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(role)
 
 	var staff := entry.staff_overall()
@@ -146,12 +166,13 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control
 		detail += "  · %d days old" % entry.age
 	var areas := _label(detail, "Note")
 	areas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	areas.custom_minimum_size.x = 140
 	areas.tooltip_text = "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"
 	areas.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(areas)
 
-	var own := _label("Captain: %s" % Readiness.rating_name(entry.captain.overall()) if entry.captain
-			else "No captain's rating", "Note")
+	var own := _label("%s: %s" % ["Commander" if entry.is_squadron() else "Captain",
+			Readiness.rating_name(entry.captain.overall())] if entry.captain else "No captain's rating", "Note")
 	own.custom_minimum_size.x = 150
 	if entry.captain:
 		own.add_theme_color_override("font_color", RATING_COLORS[entry.captain.overall()])

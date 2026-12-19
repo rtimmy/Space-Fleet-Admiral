@@ -34,6 +34,11 @@ const MISREPORT_POINTS := 5.0
 const MISREPORT_LIMIT := 15.0
 ## Damage kills this share of the crew for the share of the hull lost.
 const CASUALTY_SHARE := 0.5
+## Frigates sailing together make a squadron from this many on. Fewer are a section,
+## rated ship by ship.
+const SQUADRON_SIZE := 3
+## A squadron led by a captain of lower rank is no better than C2 in personnel.
+const LEADER_RANK := Officer.Rank.CAPTAIN
 ## Days of true ratings kept for each ship, so a captain's rating can be as of their last report.
 const HISTORY_DAYS := 400
 ## How a captain explains a change in the area that moved most, made worse or better.
@@ -72,9 +77,14 @@ class Rating:
 		return " · ".join(parts)
 
 
-## One force element in a report: for now, one ship.
+## One force element in a report: a ship, or a squadron listed just above its ships.
 class Entry:
+	## The ship, or a squadron's leading ship.
 	var ship: int
+	## A squadron's ships, the leader first. Empty for a ship.
+	var members := PackedInt32Array()
+	## A squadron's name, such as "Resolute's squadron".
+	var name := ""
 	## The staff's rating, from what headquarters knows.
 	var staff: Rating
 	## Days since headquarters last heard from the ship.
@@ -94,6 +104,9 @@ class Entry:
 
 	func is_stale() -> bool:
 		return age > STALE_DAYS
+
+	func is_squadron() -> bool:
+		return not members.is_empty()
 
 
 ## A readiness problem and what led to it.
@@ -123,16 +136,25 @@ class Report:
 	func title() -> String:
 		return "Year %d, Quarter %d" % [year, quarter]
 
+	## A ship's own entry.
 	func entry_for(ship_id: int) -> Entry:
 		for entry in entries:
-			if entry.ship == ship_id:
+			if entry.ship == ship_id and not entry.is_squadron():
+				return entry
+		return null
+
+	## The squadron a ship leads, or null.
+	func squadron_led_by(ship_id: int) -> Entry:
+		for entry in entries:
+			if entry.ship == ship_id and entry.is_squadron():
 				return entry
 		return null
 
 
 # Something in an approved report that news may yet contradict.
 class Watch:
-	var ship := -1
+	## Ships whose loss, or forced return, shows the report was wrong.
+	var ships := PackedInt32Array()
 	## A mandate whose failure would show the report was wrong, and the system it is about.
 	var mandate_kinds: Array[Mandate.Kind] = []
 	var star := -1
@@ -147,7 +169,8 @@ var reports: Array[Report] = []
 var _rng: SimRng
 # For each ship id, its true ratings by day: [day, personnel, supply, equipment, training, in yard].
 var _history := {}
-# Each captain's last rating of their ship, by ship id: [captain id, Rating].
+# Each captain's last rating of their ship or squadron, by ship id or "squadron <leader id>":
+# [captain id, Rating].
 var _captain_last := {}
 var _watches: Array[Watch] = []
 # Days on which a misreport was found out.
@@ -220,6 +243,23 @@ static func rate(sim: Simulation, ship: Ship, as_known: bool) -> Rating:
 	return rating
 
 
+## A squadron's rating from its ships'. In each area it is the best rating that at least
+## two-thirds of them meet, but never more than one step better than the worst.
+static func combine(ratings: Array[Rating]) -> Rating:
+	var result := Rating.new()
+	for area in AREA_NAMES.size():
+		var values: Array[int] = []
+		for rating in ratings:
+			if rating.areas[area] > 0:
+				values.append(rating.areas[area])
+		if values.is_empty():
+			continue
+		values.sort()
+		var meeting := ceili(values.size() * 2.0 / 3.0)
+		result.areas[area] = maxi(values[meeting - 1], values.back() - 1)
+	return result
+
+
 static func rating_name(value: int) -> String:
 	return "C%d" % value if value > 0 else "C?"
 
@@ -255,7 +295,10 @@ func _truth_on(sim: Simulation, ship: Ship, day: float) -> Rating:
 # What a captain says about their own ship: the truth as of their last report, colored
 # by their character.
 func _captain_rating(sim: Simulation, ship: Ship, captain: Officer) -> Rating:
-	var rating := _truth_on(sim, ship, sim.last_known(ship).time).copy()
+	return _bias(sim, _truth_on(sim, ship, sim.last_known(ship).time).copy(), captain)
+
+
+func _bias(sim: Simulation, rating: Rating, captain: Officer) -> Rating:
 	if rating.in_yard:
 		return rating
 	var counted: Array[int] = []
@@ -263,7 +306,7 @@ func _captain_rating(sim: Simulation, ship: Ship, captain: Officer) -> Rating:
 		if rating.areas[area] > 0:
 			counted.append(area)
 	var traits := captain.traits
-	if traits.has(Officer.Trait.BY_THE_BOOK):
+	if traits.has(Officer.Trait.BY_THE_BOOK) or counted.is_empty():
 		return rating
 	if traits.has(Officer.Trait.CAUTIOUS):
 		var weakest := counted[0]
@@ -296,8 +339,22 @@ func _draft(sim: Simulation, day: int) -> void:
 	report.year = ceili(float(day) / Economy.YEAR)
 	report.quarter = 4 if in_year == 0 else QUARTER_DAYS.find(in_year) + 1
 	report.day = day
+	var listed := {}
 	for ship in sim.ships:
-		if not ship.gone:
+		if ship.gone or listed.has(ship.id) or ship.role != "frigate" or ship.ordered_leader >= 0:
+			continue
+		var members := Combat.known_squadron(sim, ship).filter(func(s: Ship) -> bool:
+			return not s.laid_up and not s.damage_known)
+		if members.size() < SQUADRON_SIZE:
+			continue
+		var entries: Array[Entry] = []
+		for member: Ship in members:
+			entries.append(_entry(sim, member))
+			listed[member.id] = true
+		report.entries.append(_squadron_entry(sim, members, entries))
+		report.entries.append_array(entries)
+	for ship in sim.ships:
+		if not ship.gone and not listed.has(ship.id):
 			report.entries.append(_entry(sim, ship))
 	_find_problems(sim, report)
 	_describe_support(sim, report)
@@ -323,11 +380,46 @@ func _entry(sim: Simulation, ship: Ship) -> Entry:
 		entry.captain_id = captain.id
 		# The draft takes the worse of the two, so approving it as written never overrules a captain.
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		var last: Array = _captain_last.get(ship.id, [])
-		if not last.is_empty() and last[0] == captain.id:
-			_explain_change(entry, last[1])
-		_captain_last[ship.id] = [captain.id, entry.captain]
+		_note_change(entry, ship.id, captain)
 	return entry
+
+
+# A squadron, rated from its ships. The leading ship's captain commands it.
+func _squadron_entry(sim: Simulation, members: Array, ship_entries: Array[Entry]) -> Entry:
+	var head: Ship = members[0]
+	var entry := Entry.new()
+	entry.ship = head.id
+	entry.name = "%s's squadron" % head.name
+	var staff: Array[Rating] = []
+	var truth: Array[Rating] = []
+	for i in members.size():
+		entry.members.append(members[i].id)
+		staff.append(ship_entries[i].staff)
+		truth.append(_truth_on(sim, members[i], sim.last_known(members[i]).time))
+		entry.age = maxf(entry.age, ship_entries[i].age)
+	var leader := sim.roster.captain_of(head)
+	entry.staff = _led_by(combine(staff), leader)
+	entry.reported = entry.staff_overall()
+	if leader:
+		entry.captain = _bias(sim, _led_by(combine(truth), leader), leader)
+		entry.captain_id = leader.id
+		entry.reported = maxi(entry.reported, entry.captain.overall())
+		_note_change(entry, "squadron %d" % head.id, leader)
+	return entry
+
+
+# Without a leader of high enough rank, a squadron is no better than C2 in personnel.
+static func _led_by(rating: Rating, leader: Officer) -> Rating:
+	if leader == null or leader.rank < LEADER_RANK:
+		rating.areas[Area.PERSONNEL] = maxi(2, rating.areas[Area.PERSONNEL])
+	return rating
+
+
+func _note_change(entry: Entry, key: Variant, captain: Officer) -> void:
+	var last: Array = _captain_last.get(key, [])
+	if not last.is_empty() and last[0] == captain.id:
+		_explain_change(entry, last[1])
+	_captain_last[key] = [captain.id, entry.captain]
 
 
 # The captain says why their rating went up or down, by the area that moved most.
@@ -477,14 +569,14 @@ func approve(sim: Simulation) -> void:
 	report.approved = true
 	var day := sim.now
 	for entry in report.entries:
-		var ship := sim.ships[entry.ship]
+		var name := entry.name if entry.is_squadron() else sim.ships[entry.ship].name
 		var staff := entry.staff_overall()
 		var inflated := entry.reported > 0 and staff > 0 and entry.reported < staff
 		if inflated and entry.reported <= 2:
-			_watch_ship(ship, day, "%s was reported %s but was %s" % [
-					ship.name, rating_name(entry.reported), rating_name(staff)])
+			_watch_ships(entry.members if entry.is_squadron() else PackedInt32Array([entry.ship]), day,
+					"%s was reported %s but was %s" % [name, rating_name(entry.reported), rating_name(staff)])
 		if entry.captain and entry.reported > 0 and entry.reported < entry.captain.overall():
-			_overrule(sim, entry, ship)
+			_overrule(sim, entry, name)
 	for issue in report.issues:
 		if issue.left_out:
 			_watch_issue(issue, day)
@@ -493,7 +585,7 @@ func approve(sim: Simulation) -> void:
 	sim.add_log(day, text, "cmd")
 
 
-func _overrule(sim: Simulation, entry: Entry, ship: Ship) -> void:
+func _overrule(sim: Simulation, entry: Entry, name: String) -> void:
 	if entry.captain_id < 0:
 		return
 	var captain := sim.roster.officers[entry.captain_id]
@@ -502,12 +594,12 @@ func _overrule(sim: Simulation, entry: Entry, ship: Ship) -> void:
 	captain.feel(-OVERRULE_FEELING)
 	if captain.traits.has(Officer.Trait.BY_THE_BOOK) or captain.band() <= 1:
 		_found_out(sim, sim.now, "%s tells the council that %s is %s, not %s as reported." % [
-				captain.titled_name(), ship.name, rating_name(entry.captain.overall()), rating_name(entry.reported)])
+				captain.titled_name(), name, rating_name(entry.captain.overall()), rating_name(entry.reported)])
 
 
-func _watch_ship(ship: Ship, day: float, what: String) -> void:
+func _watch_ships(ships: PackedInt32Array, day: float, what: String) -> void:
 	var watch := Watch.new()
-	watch.ship = ship.id
+	watch.ships = ships
 	watch.since = day
 	watch.until = day + WATCH_DAYS
 	watch.what = what
@@ -516,7 +608,8 @@ func _watch_ship(ship: Ship, day: float, what: String) -> void:
 
 func _watch_issue(issue: Issue, day: float) -> void:
 	var watch := Watch.new()
-	watch.ship = issue.ship
+	if issue.ship >= 0:
+		watch.ships.append(issue.ship)
 	watch.star = issue.star
 	watch.since = day
 	watch.until = day + WATCH_DAYS
@@ -551,7 +644,7 @@ func _mandate_failed(sim: Simulation, watch: Watch) -> bool:
 # News about a ship that a report got wrong.
 func _ship_news(sim: Simulation, ship: Ship, day: float, what_happened: String) -> void:
 	var found: Array[Watch] = _watches.filter(func(w: Watch) -> bool:
-		return w.ship == ship.id and day > w.since and day <= w.until)
+		return w.ships.has(ship.id) and day > w.since and day <= w.until)
 	for watch in found:
 		_watches.erase(watch)
 	if not found.is_empty():

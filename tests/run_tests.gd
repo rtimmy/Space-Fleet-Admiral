@@ -65,6 +65,7 @@ func _initialize() -> void:
 	_test_readiness_ratings()
 	_test_readiness_reports()
 	_test_misreporting()
+	_test_squadron_readiness()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -2020,3 +2021,61 @@ func _test_misreporting() -> void:
 	for member: Councillor in [hawk, dove]:
 		member.character = Councillor.Trait.PRAGMATIST
 	_check_near(dove.score(review, 50.0) - hawk.score(review, 50.0), Readiness.MISREPORT_POINTS, "Hawks mind it more")
+
+
+func _rated(personnel: int, equipment: int) -> Readiness.Rating:
+	var rating := Readiness.Rating.new()
+	rating.areas[Readiness.Area.PERSONNEL] = personnel
+	rating.areas[Readiness.Area.EQUIPMENT] = equipment
+	return rating
+
+
+func _test_squadron_readiness() -> void:
+	var both := Readiness.combine([_rated(1, 1), _rated(1, 1), _rated(1, 2)] as Array[Readiness.Rating])
+	_check(both.areas[Readiness.Area.EQUIPMENT] == 1, "two-thirds ready: ready")
+	var battered := Readiness.combine([_rated(1, 1), _rated(1, 1), _rated(1, 4)] as Array[Readiness.Rating])
+	_check(battered.areas[Readiness.Area.EQUIPMENT] == 3, "but never more than a step better than the worst")
+	var split := Readiness.combine([_rated(1, 1), _rated(2, 2), _rated(2, 2)] as Array[Readiness.Rating])
+	_check(split.areas[Readiness.Area.PERSONNEL] == 2 and split.areas[Readiness.Area.SUPPLY] == 0,
+			"two of three at C2: C2, and areas no ship has stay out")
+	var captain := Officer.new()
+	captain.rank = Officer.Rank.CAPTAIN
+	_check(Readiness._led_by(_rated(1, 1), captain).areas[Readiness.Area.PERSONNEL] == 1, "a Captain leads well")
+	captain.rank = Officer.Rank.COMMANDER
+	_check(Readiness._led_by(_rated(1, 1), captain).areas[Readiness.Area.PERSONNEL] == 2, "a Commander: C2 at best")
+
+	# Two frigates together are a section, rated ship by ship.
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var head := _ship_of(sim, "frigate")
+	var second := _add_ship(sim, "frigate")
+	sim.combat.join(sim, second, head)
+	sim.advance(92.0, false)
+	_check(sim.readiness.draft().squadron_led_by(head.id) == null, "a section is not a squadron")
+
+	# Three make a squadron, listed above its ships.
+	sim = _with_clan(1)
+	sim.raiders.clear()
+	head = _ship_of(sim, "frigate")
+	second = _add_ship(sim, "frigate")
+	var third := _add_ship(sim, "frigate")
+	for ship: Ship in [second, third]:
+		sim.combat.join(sim, ship, head)
+	sim.advance(92.0, false)
+	var report := sim.readiness.draft()
+	var squadron := report.squadron_led_by(head.id)
+	_check(squadron != null and squadron.members.size() == 3 and squadron.name.begins_with(head.name), "a squadron")
+	_check(report.entries.find(squadron) < report.entries.find(report.entry_for(second.id)), "listed above its ships")
+	_check(report.entry_for(head.id) != null and report.entry_for(third.id) != null, "which are rated too")
+	_check(squadron.staff.areas[Readiness.Area.PERSONNEL] >= 2, "a Lt. Commander in the lead holds it back")
+	_check(squadron.captain != null and squadron.captain_id == head.captain, "its commander rates it")
+
+	# Reporting it better than it is: any of its ships can give it away, once.
+	squadron.reported = 1
+	_check(squadron.staff_overall() > 1, "the squadron is not ready")
+	squadron.captain = null
+	sim.readiness.approve(sim)
+	sim.readiness.heard_of_loss(sim, third, sim.now + 1.0, "in a test")
+	_check(sim.readiness.misreports(0.0, INF) == 1, "a lost ship shows the squadron was not ready")
+	sim.readiness.heard_of_loss(sim, second, sim.now + 2.0, "in a test")
+	_check(sim.readiness.misreports(0.0, INF) == 1, "found out once")
