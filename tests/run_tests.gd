@@ -67,6 +67,8 @@ func _initialize() -> void:
 	_test_misreporting()
 	_test_squadron_readiness()
 	_test_squadron_drill()
+	_test_clans_grow()
+	_test_clans_join()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -2107,3 +2109,85 @@ func _test_squadron_drill() -> void:
 	battle.add_frigate(head, leader, false, 1)
 	battle.add_frigate(second, null)
 	_check(battle.units[0].drill == 1 and battle.units[1].drill == 0, "each ship carries its own bonus")
+
+
+func _test_clans_grow() -> void:
+	var sim := _with_clan(1)
+	var clan := sim.raiders[0]
+	for i in Raider.GROW_PLUNDER - 1:
+		sim.combat.plundered(clan)
+	_check(clan.hulls.size() == 1, "a robbery or two is not enough")
+	sim.combat.plundered(clan)
+	_check(clan.hulls.size() == 2 and clan.plunder == 0, "a few buy another ship")
+	for i in 30:
+		sim.combat.plundered(clan)
+	_check(clan.hulls.size() == Raider.MAX_GROWN, "up to %d on its own" % Raider.MAX_GROWN)
+
+	clan.year_plunder = Raider.UPKEEP_PLUNDER
+	sim.combat.new_year(sim, 365)
+	_check(clan.hulls.size() == Raider.MAX_GROWN and clan.year_plunder == 0, "a big clan that robs enough keeps its ships")
+	clan.hulls[1] = 1.0
+	sim.combat.new_year(sim, 730)
+	_check(clan.hulls.size() == Raider.MAX_GROWN - 1 and not clan.hulls.has(1.0), "one that doesn't loses its worst")
+	for i in 20:
+		sim.combat.new_year(sim, 730 + 365 * i)
+	_check(clan.hulls.size() == Raider.RECRUITED, "but not below what it can recruit")
+
+	sim = _with_clan(1)
+	clan = sim.raiders[0]
+	clan.fought = 300
+	clan.beaten = true
+	for i in 20:
+		clan.year_plunder = 1
+		sim.combat.new_year(sim, 365)
+	_check(clan.hulls.size() == 1, "a clan beaten this year finds no recruits")
+	for i in 20:
+		sim.combat.new_year(sim, 1000)
+	_check(clan.hulls.size() == 1, "nor does one that robbed nobody")
+	for i in 20:
+		clan.year_plunder = 1
+		sim.combat.new_year(sim, 1000)
+	_check(clan.hulls.size() == Raider.RECRUITED, "others do, now and then, up to %d" % Raider.RECRUITED)
+
+
+func _test_clans_join() -> void:
+	for watched in [false, true]:
+		var sim := _with_clan(2)
+		var big := sim.raiders[0]
+		var here: int = big.track.legs[0].star
+		var there := -1
+		for next in sim.lanes[here]:
+			if next != 0:
+				there = next
+		var small := Raider.new()
+		small.name = "Small"
+		small.hulls.assign([Battle.RAIDER_HULL])
+		small.track.legs.assign([Leg.stay(there, 1.0, 0.0, Leg.FOREVER)])
+		small.known_star = there
+		sim.raiders.append(small)
+		for ship in sim.ships:
+			_place(ship, 0)
+		if watched:
+			_place(_ship_of(sim, "survey"), here)
+		var tries := 0
+		while small.joining == null and tries < 500:
+			sim.combat.gather_clans(sim, 0)
+			tries += 1
+		_check(small.joining == big, "the smaller clan sets out to join the bigger one")
+		_check(Combat.is_gathering(sim, big) and Combat.is_gathering(sim, small), "both are busy meeting")
+		sim.advance(Simulation.JUMP_DAYS + 3.0, false)
+		_check(small.destroyed and small.joined == big and small.band() == big, "they are one band")
+		_check(big.hulls.size() == 3, "with all their ships")
+		sim.advance(60.0, false)
+		_check(small.known_joined == watched, "headquarters hears of it only if someone saw it")
+		_check(small.is_known() != watched, "and then stops looking for the small clan")
+
+	# Two that would be too many together stay apart.
+	var sim := _with_clan(Raider.MAX_BAND - 1)
+	var other := Raider.new()
+	other.hulls.assign([Battle.RAIDER_HULL, Battle.RAIDER_HULL])
+	other.track.legs.assign([Leg.stay(sim.raiders[0].track.legs[0].star, 1.0, 0.0, Leg.FOREVER)])
+	sim.raiders.append(other)
+	for i in 200:
+		sim.combat.gather_clans(sim, 0)
+	_check(other.joining == null, "no band bigger than %d" % Raider.MAX_BAND)

@@ -69,6 +69,10 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			sim.combat.battles.size(), sim.combat.battles.filter(func(b: Battle) -> bool:
 				return b.units.any(func(u: Battle.Unit) -> bool: return u.drill > 0)).size(),
 			sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
+	var bands := sim.raiders.filter(func(r: Raider) -> bool: return not r.destroyed).map(
+			func(r: Raider) -> int: return r.hulls.size())
+	print("         clans now %s, %d joined others" % [bands, sim.raiders.filter(
+			func(r: Raider) -> bool: return r.joined != null).size()])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
 			seed_value, line, stages, eco.budget, eco.upkeep, eco.funds, eco.materials_ratio(sim.now),
 			eco.room_ratio(sim.now), sim.ships.filter(func(s: Ship) -> bool: return s.alive).size(),

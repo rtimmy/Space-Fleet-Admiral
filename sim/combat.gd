@@ -22,6 +22,16 @@ const COME_HOME_CHANCE := 0.03
 const COME_HOME_CHANCE_MAVERICK := 0.1
 ## How long a raider clan remembers being faced down at a system.
 const STANDOFF_DAYS := 90
+## Chance a month that a clan sets out to join another within reach.
+const JOIN_CHANCE := 0.08
+const JOIN_JUMPS := 2
+## Chance at the new year that a small clan that robbed someone, and was not beaten, in the
+## last year takes on another ship.
+const RECRUIT_CHANCE := 0.2
+## A fresh frigate is worth about this many fresh raider ships.
+const FRIGATE_STRENGTH := 1.6
+## Frigates won't take on more than this many raider ships each.
+const OUTMATCHED := 3
 ## The least time between two battles with the same clan.
 const REGROUP_DAYS := 10
 ## Chance a day that a squadron looking for a fight corners a clan in the same system.
@@ -205,6 +215,97 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	from.ordered_star = -1
 
 
+# ---------- Clans grow and join ----------
+
+## A clan robbed someone: every few robberies buy it another ship.
+func plundered(raider: Raider) -> void:
+	raider.plunder += 1
+	raider.year_plunder += 1
+	if raider.plunder >= Raider.GROW_PLUNDER and raider.hulls.size() < Raider.MAX_GROWN:
+		raider.plunder = 0
+		raider.hulls.append(Battle.RAIDER_HULL)
+
+
+## At the new year, a big clan that took too little in the last one loses its most
+## battered ship, and a small one that did well may take on a ship.
+func new_year(sim: Simulation, day: int) -> void:
+	for raider in sim.raiders:
+		if raider.destroyed:
+			continue
+		if raider.hulls.size() > Raider.RECRUITED and raider.year_plunder < Raider.UPKEEP_PLUNDER:
+			raider.hulls.sort()
+			raider.hulls.pop_front()
+		elif (raider.hulls.size() < Raider.RECRUITED and raider.year_plunder > 0
+				and not (raider.beaten and day - raider.fought < 365) and _rng.next() < RECRUIT_CHANCE):
+			raider.hulls.append(Battle.RAIDER_HULL)
+		raider.year_plunder = 0
+
+
+## A clan on its way to join another, or waiting for one to join it, goes nowhere else.
+static func is_gathering(sim: Simulation, raider: Raider) -> bool:
+	return raider.joining != null or sim.raiders.any(func(r: Raider) -> bool: return r.joining == raider)
+
+
+## Now and then a clan sets out to join a bigger one nearby, which waits for it.
+func gather_clans(sim: Simulation, day: int) -> void:
+	for small in sim.raiders:
+		var here := small.track.state_at(day)
+		if small.destroyed or here.is_jumping() or is_gathering(sim, small):
+			continue
+		for big in sim.raiders:
+			var there := big.track.state_at(day)
+			if (big == small or big.destroyed or there.is_jumping() or is_gathering(sim, big)
+					or big.hulls.size() < small.hulls.size()
+					or big.hulls.size() + small.hulls.size() > Raider.MAX_BAND):
+				continue
+			var jumps := sim.jumps(here.star, there.star)
+			if jumps > JOIN_JUMPS or _rng.next() >= JOIN_CHANCE:
+				continue
+			var arrives := day + jumps * Simulation.JUMP_DAYS
+			if jumps > 0:
+				sim.send_raider(small, day, there.star, _rng)
+			sim.hold_raider(big, day, arrives + 5.0, _rng)
+			small.joining = big
+			small.joining_until = arrives + 10.0
+			break
+
+
+# Clans that meet as planned become one band. Lookouts in the system report it.
+func _join_up(sim: Simulation, day: int) -> void:
+	for small in sim.raiders:
+		var big := small.joining
+		if big == null:
+			continue
+		if small.destroyed or big.destroyed or day > small.joining_until:
+			small.joining = null
+			continue
+		var a := small.track.state_at(day)
+		var b := big.track.state_at(day)
+		if a.is_jumping() or b.is_jumping() or a.star != b.star:
+			continue
+		big.hulls.append_array(small.hulls)
+		big.skill = maxi(big.skill, small.skill)
+		big.plunder += small.plunder
+		small.hulls.clear()
+		small.destroyed = true
+		small.joined = big
+		small.joining = null
+		var seen := sim.lookout(a.star, day)
+		if seen[0] == INF:
+			continue
+		var count := count_raiders(big)
+		var report := sim.send_report(day + seen[0],
+				"CONTACT: two raider clans joined forces at %s on Day %d: one band of %d ships now%s." % [
+				sim.stars[a.star].full_name(), day, count, seen[1]], "hos", true)
+		report.effect = Simulation.Effect.RAIDERS_JOINED
+		report.raider = big
+		report.joined = small
+		report.star = a.star
+		report.day = day
+		report.count = count
+		report.raider_damaged = big.is_damaged()
+
+
 # ---------- Who fights ----------
 
 ## How many ships a lookout makes out. One time in four the count is off by one.
@@ -227,6 +328,11 @@ static func _head(sim: Simulation, ship: Ship) -> Ship:
 	return sim.ships[ship.leader] if ship.leader >= 0 else ship
 
 
+## Too few frigates to take this clan on: they stand aside rather than be destroyed.
+static func is_outmatched(raider: Raider, frigates: int) -> bool:
+	return raider.hulls.size() > frigates * OUTMATCHED
+
+
 ## Enough frigates that this clan would rather go elsewhere.
 static func is_deterred(sim: Simulation, raider: Raider, star_id: int, day: float) -> bool:
 	var count := defenders(sim, star_id, day).size()
@@ -244,7 +350,15 @@ func protects(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
 	var key := "%s/%d" % [raider.name, star_id]
 	if day - _standoffs.get(key, -1000) <= STANDOFF_DAYS:
 		return true
-	var ratio := raider.strength() / (frigates.size() * 1.6)
+	if is_outmatched(raider, frigates.size()):
+		if day - _standoffs.get(key + "/aside", -1000) > STANDOFF_DAYS:
+			_standoffs[key + "/aside"] = day
+			var aside := sim.send_report(day + sim.report_delay(frigates[0].track.state_at(day)),
+					"%s stood aside at %s on Day %d: %d raider ships were too many to fight." % [
+					names(frigates), sim.stars[star_id].full_name(), day, raider.hulls.size()], "rep", false)
+			aside.ship = frigates[0]
+		return false
+	var ratio := raider.strength() / (frigates.size() * FRIGATE_STRENGTH)
 	if _rng.next() < clampf((ratio - 0.4) * 1.1, 0.05, 0.9) * boldness:
 		return _fight(sim, raider, frigates, day, false).is_won()
 	_standoffs[key] = day
@@ -257,6 +371,7 @@ func protects(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
 
 
 func run_day(sim: Simulation, day: int) -> void:
+	_join_up(sim, day)
 	for raider in sim.raiders:
 		if raider.destroyed:
 			continue
@@ -307,7 +422,7 @@ func _seek_battle(sim: Simulation, raider: Raider, day: int) -> void:
 		if head.hunting or head.posture == Ship.Posture.AGGRESSIVE:
 			var captain := sim.roster.captain_of(ship)
 			best = maxi(best, captain.skills[Officer.Skill.TACTICS] if captain else 1)
-	if best and _rng.next() < CATCH_CHANCE * (0.7 + 0.15 * best):
+	if best and not is_outmatched(raider, frigates.size()) and _rng.next() < CATCH_CHANCE * (0.7 + 0.15 * best):
 		_fight(sim, raider, frigates, day, true)
 
 

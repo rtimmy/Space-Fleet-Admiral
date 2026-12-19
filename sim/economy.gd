@@ -301,8 +301,10 @@ func run_day(sim: Simulation, day: int) -> void:
 	_rob_freighters(sim, day)
 	if day % 30 == 0:
 		_direct_raiders(sim, day)
+		sim.combat.gather_clans(sim, day)
 	if day % YEAR == 0:
 		_start_year(sim, day)
+		sim.combat.new_year(sim, day)
 	elif day % YEAR == floori(YEAR / 2.0):
 		_attract_raiders(sim, day)
 
@@ -558,9 +560,11 @@ func raiders_attracted() -> int:
 # Halfway through each year, at most one new clan arrives. None come for a while after a
 # clan has been destroyed, and none without colonies to rob.
 func _attract_raiders(sim: Simulation, day: int) -> void:
-	var active := sim.raiders.filter(func(r: Raider) -> bool: return not r.destroyed)
+	# A clan that joined another still counts while its band is out there.
+	var active := sim.raiders.filter(func(r: Raider) -> bool: return not r.band().destroyed)
 	if (active.size() >= raiders_attracted() or colonies.is_empty()
-			or sim.raiders.any(func(r: Raider) -> bool: return r.destroyed and day - r.fought < QUIET_DAYS)):
+			or sim.raiders.any(func(r: Raider) -> bool:
+				return r.destroyed and r.joined == null and day - r.fought < QUIET_DAYS)):
 		return
 	sim.add_raider(day, _rng)
 	sim.combat.fit_out(sim.raiders.back())
@@ -598,6 +602,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			if sim.combat.protects(sim, raider, place.star, day):
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
+			sim.combat.plundered(raider)
 			var heard := day + sim.report_delay(state)
 			_last_raid_news = heard
 			_raid_news.append(heard)
@@ -643,7 +648,7 @@ func _direct_raiders(sim: Simulation, day: int) -> void:
 			sim.extend_raider(raider, day + Simulation.RAIDER_PLAN_DAYS, _rng)
 		var place := raider.track.state_at(day)
 		var roll := _rng.next()
-		if place.is_jumping():
+		if place.is_jumping() or Combat.is_gathering(sim, raider):
 			continue
 		var targets := all_targets.filter(func(id: int) -> bool:
 			return id != place.star and not Combat.is_deterred(sim, raider, id, day))

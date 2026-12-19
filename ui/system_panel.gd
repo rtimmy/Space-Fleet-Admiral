@@ -364,7 +364,12 @@ static func _odds(sim: Simulation, star: StarSystem, ship: Ship) -> Array[Array]
 			rows.append(["Raiders seen", "%d, %d d ago" % [raider.known_count, roundi(sim.now - raider.known_day)]])
 	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
 	rows.append(["Odds in a fight", "win/lose ship"])
-	for count: int in [1, 2, 3]:
+	# Bigger bands too, once one is known to be about.
+	var largest := 3
+	for raider in sim.raiders:
+		if raider.is_known():
+			largest = maxi(largest, raider.known_count)
+	for count: int in range(1, mini(largest, Raider.MAX_BAND) + 1):
 		var odds := sim.combat.forecast(sim, squadron, count)
 		rows.append(["  %d raider%s" % [count, "" if count == 1 else "s"],
 				"%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])

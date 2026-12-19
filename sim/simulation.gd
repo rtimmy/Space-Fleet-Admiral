@@ -22,7 +22,8 @@ const STARTING_SHIPS: Array[Array] = [
 	["Kestrel", "survey"], ["Wren", "survey"], ["Resolute", "frigate"], ["Providence", "colony"],
 ]
 
-enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE }
+enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE,
+		RAIDERS_JOINED }
 
 
 ## A line in the message log.
@@ -47,6 +48,8 @@ class Report:
 	var ship: Ship
 	var order: CourierOrder
 	var raider: Raider
+	## A clan seen joining the raider's.
+	var joined: Raider
 	var day := 0
 	## How many raider ships were counted.
 	var count := 0
@@ -541,6 +544,17 @@ func _random_neighbor(star: int, rng: SimRng) -> int:
 	return options[rng.index(options.size())] if not options.is_empty() else star
 
 
+## Keeps a waiting raider where it is until a day, then lets it wander again.
+func hold_raider(raider: Raider, t: float, until: float, rng: SimRng) -> void:
+	var i := raider.track.leg_index_at(t)
+	var leg: Leg = raider.track.legs[i]
+	if leg.kind == Leg.Kind.JUMP:
+		return
+	raider.track.legs.resize(i)
+	raider.track.legs.append(Leg.stay(leg.star, 1.0, leg.t0, until).with_gates(leg.gate_from, leg.gate_to))
+	_wander(raider, leg.star, leg.gate_to, until, until + RAIDER_PLAN_DAYS, rng)
+
+
 ## Keeps a raider wandering until a later day.
 func extend_raider(raider: Raider, until: float, rng: SimRng) -> void:
 	var last: Leg = raider.track.legs.pop_back()
@@ -936,31 +950,42 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 		report.ship = ship
 
 
+## Who could see what happens in a system on a day, and how soon headquarters would know:
+## [days, " (sighted by ...)", seen by a hunting or squadron ship]. Days are INF if nobody.
+func lookout(star_id: int, day: float) -> Array:
+	var delay := INF
+	var source := ""
+	var by_hunter := false
+	if star_id == 0:
+		delay = 0.0
+		source = " (home sensors)"
+	for ship in ships:
+		if not ship.alive:
+			continue
+		var ship_state := ship.track.state_at(day)
+		if (not ship_state.is_jumping() and ship_state.star == star_id
+				and report_delay(ship_state) < delay):
+			delay = report_delay(ship_state)
+			source = " (sighted by %s)" % ship.name
+			by_hunter = ship.hunting or ship.leader >= 0
+	var star := stars[star_id]
+	if star.outpost and star.id != 0 and courier_delay(star.id, 0.0) < delay:
+		delay = courier_delay(star.id, 0.0)
+		source = " (sighted by outpost at %s)" % star.name
+	return [delay, source, by_hunter]
+
+
 # Once a day, each raider in a system with one of our ships or outposts is reported.
 func _detect_raiders(day: int) -> void:
 	for raider in raiders:
 		var state := raider.track.state_at(day)
 		if state.is_jumping() or raider.destroyed:
 			continue
-		var delay := INF
-		var source := ""
-		var by_hunter := false
-		if state.star == 0:
-			delay = 0.0
-			source = " (home sensors)"
-		for ship in ships:
-			if not ship.alive:
-				continue
-			var ship_state := ship.track.state_at(day)
-			if (not ship_state.is_jumping() and ship_state.star == state.star
-					and report_delay(ship_state) < delay):
-				delay = report_delay(ship_state)
-				source = " (sighted by %s)" % ship.name
-				by_hunter = ship.hunting or ship.leader >= 0
+		var seen := lookout(state.star, day)
+		var delay: float = seen[0]
+		var source: String = seen[1]
+		var by_hunter: bool = seen[2]
 		var star := stars[state.star]
-		if star.outpost and star.id != 0 and courier_delay(star.id, 0.0) < delay:
-			delay = courier_delay(star.id, 0.0)
-			source = " (sighted by outpost at %s)" % star.name
 		if delay == INF:
 			continue
 		if raider.seen_star == star.id and day - raider.seen_day < REPEAT_CONTACT_DAYS:
@@ -1022,6 +1047,9 @@ func _deliver_reports() -> bool:
 				roster.heard_of_loss(self, report.ship, report.arrives)
 				readiness.heard_of_loss(self, report.ship, report.arrives, "at " + stars[report.star].full_name())
 			Effect.RAIDER_SIGHTED:
+				report.raider.sighted(report.star, report.day, report.arrives, report.count, report.raider_damaged)
+			Effect.RAIDERS_JOINED:
+				report.joined.known_joined = true
 				report.raider.sighted(report.star, report.day, report.arrives, report.count, report.raider_damaged)
 			Effect.BATTLE:
 				combat.heard(self, report.battle, report.arrives)
