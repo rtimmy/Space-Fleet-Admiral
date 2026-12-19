@@ -7,6 +7,8 @@ signal closed
 
 const YEARS_BACK := 3
 const YEARS_AHEAD := 3
+## The fleet tab looks further back: the council cares about the long view.
+const FLEET_YEARS_BACK := 6
 
 var _title := _label("", "Title")
 var _bar := MoneyBar.new()
@@ -16,6 +18,11 @@ var _chart := BudgetChart.new()
 var _chart_legend := HFlowContainer.new()
 var _note := _label("", "Note")
 var _close := Button.new()
+var _tabs := TabBar.new()
+var _money_tab := VBoxContainer.new()
+var _fleet_tab := VBoxContainer.new()
+var _purchases := FleetChart.new(FleetChart.Mode.PURCHASES)
+var _fleet := FleetChart.new(FleetChart.Mode.FLEET)
 
 
 func _init() -> void:
@@ -51,16 +58,40 @@ func _init() -> void:
 	_figures.add_theme_constant_override("v_separation", 3)
 	rows.add_child(_figures)
 
-	rows.add_child(_heading("BUDGET AND UPKEEP"))
-	rows.add_child(_chart)
+	_tabs.add_tab("Budget and upkeep")
+	_tabs.add_tab("Purchases and ships in service")
+	_tabs.tab_changed.connect(_show_tab)
+	rows.add_child(_tabs)
+
+	_money_tab.add_theme_constant_override("separation", 10)
+	rows.add_child(_money_tab)
+	_money_tab.add_child(_chart)
 	_chart_legend.add_theme_constant_override("h_separation", 16)
 	for kind in Economy.UPKEEP_KINDS:
 		_chart_legend.add_child(_swatch(MoneyBar.COLORS[kind], _short_name(kind)))
 	_chart_legend.add_child(_swatch(ConsoleTheme.INK, "Budget", true))
 	_chart_legend.add_child(_swatch(Color(ConsoleTheme.HOSTILE, 0.7), "Upkeep over the budget"))
-	rows.add_child(_chart_legend)
+	_money_tab.add_child(_chart_legend)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rows.add_child(_note)
+	_money_tab.add_child(_note)
+
+	_fleet_tab.add_theme_constant_override("separation", 6)
+	rows.add_child(_fleet_tab)
+	_fleet_tab.add_child(_heading("SPENT ON NEW SHIPS"))
+	_fleet_tab.add_child(_purchases)
+	_fleet_tab.add_child(_heading("SHIPS IN SERVICE"))
+	_fleet_tab.add_child(_fleet)
+	var fleet_legend := HFlowContainer.new()
+	fleet_legend.add_theme_constant_override("h_separation", 16)
+	for role in FleetChart.ROLES:
+		fleet_legend.add_child(_swatch(MoneyBar.COLORS[role], FleetChart.ROLE_NAMES[role]))
+	fleet_legend.add_child(_swatch(ConsoleTheme.INK, "Council's frigate goal", true))
+	_fleet_tab.add_child(fleet_legend)
+	var fleet_note := _label("Laid-up ships are not in service. Years ahead count ships being built as in service; "
+			+ "ships you have yet to order don't show until you order them.", "Note")
+	fleet_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fleet_tab.add_child(fleet_note)
+	_show_tab(0)
 
 
 func open(sim: Simulation) -> void:
@@ -128,11 +159,18 @@ func show_budget(sim: Simulation) -> void:
 				_figures.add_child(Control.new())
 
 	_chart.show_years(economy, sim, YEARS_BACK, YEARS_AHEAD)
+	_purchases.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
+	_fleet.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
 	var next := economy.projection(sim, 1)[0]
 	_note.text = ("Projected years count the ships being built as in service and colonies paying what they "
 			+ "pay now, and assume home keeps heading toward %s. Next year: budget about %.1f, upkeep about "
 			+ "%.1f (%d%%).") % [Economy.CONDITION_NAMES[economy.condition_ahead(sim.now)], next.budget,
 			next.total_upkeep(), roundi(next.total_upkeep() / maxf(next.budget, 0.01) * 100.0)]
+
+
+func _show_tab(tab: int) -> void:
+	_money_tab.visible = tab == 0
+	_fleet_tab.visible = tab == 1
 
 
 static func _short_name(kind: String) -> String:

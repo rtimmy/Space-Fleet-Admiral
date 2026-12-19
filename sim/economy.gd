@@ -166,6 +166,9 @@ class Year:
 	var covered := 0.0
 	## Left at the end of the year. While the year runs, see Economy.funds.
 	var left := 0.0
+	## Ships in service by role at the end of the year, as headquarters knows. While the
+	## year runs, see Economy.fleet_by_role.
+	var fleet := {}
 
 	func total_upkeep() -> float:
 		var total := 0.0
@@ -208,6 +211,20 @@ func upkeep_by_kind(sim: Simulation, with_orders: bool) -> Dictionary:
 	return result
 
 
+## Ships in service by role, as headquarters knows, with ships being built when with_orders.
+func fleet_by_role(sim: Simulation, with_orders: bool) -> Dictionary:
+	var result := {}
+	for role in SHIP_TYPES:
+		result[role] = 0
+	for ship in sim.ships:
+		if not ship.gone and not ship.laid_up:
+			result[ship.role] += 1
+	if with_orders:
+		for order in construction:
+			result[order.role] += 1
+	return result
+
+
 ## Budget and upkeep for the years ahead, if the ships being built join the fleet, the
 ## colonies pay what they pay now, and home keeps moving toward the condition it is
 ## heading for, one step a year. Next year's budget also repays any advance.
@@ -229,6 +246,9 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
 		year.repaid = maxf(0.0, gross - year.budget)
 		year.upkeep = kinds.duplicate()
+		year.fleet = fleet_by_role(sim, true)
+		for role in SHIP_TYPES:
+			year.ships[role] = 0.0
 		result.append(year)
 	return result
 
@@ -585,6 +605,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	this_year().covered += shortfall
 	shortfall = 0.0
 	this_year().left = funds
+	this_year().fleet = fleet_by_role(sim, false)
 	var carried_before := funds
 	budget = _numbers.budget * BUDGET_SHARE[condition]
 	for colony in known_colonies(day):

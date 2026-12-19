@@ -448,6 +448,7 @@ func _test_ledger() -> void:
 			"three projected years")
 	_check_near(ahead[0].total_upkeep(), eco.upkeep_ahead(sim), "projected upkeep counts ships being built")
 	_check_near(ahead[0].repaid, 1.5, "next year repays the grant")
+	_check(ahead[0].fleet["survey"] == eco.fleet_by_role(sim, false)["survey"] + 1, "ships on order count ahead")
 	while sim.now < 366.0:
 		sim.advance(1.0, false)
 		if not balanced.call():
@@ -457,6 +458,7 @@ func _test_ledger() -> void:
 	_check(eco.ledger.size() == 2 and absf(first.money_in() - (first.total_upkeep() + first.total_ships()
 			+ first.repairs + first.other + first.left)) < 1e-6, "a closed year adds up")
 	_check_near(eco.this_year().repaid, 1.5, "the advance is repaid")
+	_check(first.fleet["survey"] == 3 and first.fleet["frigate"] == 1, "the year closes with the fleet in service: %s" % first.fleet)
 	_check_near(eco.this_year().carried + eco.this_year().lapsed, first.left, "savings carry over, less any over the limit")
 
 	# A shortfall: lay up a ship, then the council covers the rest.
