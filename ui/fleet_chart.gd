@@ -51,6 +51,11 @@ var _planned := {}
 var _live := {}
 
 
+## The council's frigate goal the chart draws, or 0 when no frigate mandate is open.
+func goal() -> int:
+	return _goal
+
+
 func _value(index: int, role: String) -> float:
 	var year := _years[index]
 	if mode == Mode.PURCHASES:

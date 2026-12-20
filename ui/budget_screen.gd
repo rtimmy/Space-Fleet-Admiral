@@ -23,6 +23,7 @@ var _money_tab := VBoxContainer.new()
 var _fleet_tab := VBoxContainer.new()
 var _purchases := FleetChart.new(FleetChart.Mode.PURCHASES)
 var _fleet := FleetChart.new(FleetChart.Mode.FLEET)
+var _goal_swatch: Control
 var _plan_tab := VBoxContainer.new()
 var _plan := BuildPlan.new()
 var _plan_menu := MenuButton.new()
@@ -90,7 +91,8 @@ func _init() -> void:
 	fleet_legend.add_theme_constant_override("h_separation", 16)
 	for role in FleetChart.ROLES:
 		fleet_legend.add_child(_swatch(MoneyBar.COLORS[role], FleetChart.ROLE_NAMES[role]))
-	fleet_legend.add_child(_swatch(ConsoleTheme.INK, "Council's frigate goal", true))
+	_goal_swatch = _swatch(ConsoleTheme.INK, "Council's frigate goal", true)
+	fleet_legend.add_child(_goal_swatch)
 	_fleet_tab.add_child(fleet_legend)
 	var fleet_note := _label("Laid-up ships are not in service. Years ahead count ships being built as in service; "
 			+ "ships you have yet to order don't show until you order them.", "Note")
@@ -210,6 +212,8 @@ func show_budget(sim: Simulation) -> void:
 	_chart.show_years(economy, sim, YEARS_BACK, YEARS_AHEAD)
 	_purchases.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
 	_fleet.show_years(sim, FLEET_YEARS_BACK, YEARS_AHEAD)
+	# The goal line is drawn only while a frigate mandate is open.
+	_goal_swatch.visible = _fleet.goal() > 0
 	_plan.show_plan(sim)
 	var next := economy.projection(sim, 1)[0]
 	_note.text = ("Projected years count the ships being built as in service and colonies paying what they "
