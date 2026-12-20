@@ -2997,6 +2997,25 @@ func _test_rival_claims() -> void:
 			"the colony ship reports it")
 	_check(not sim.government._is_site(sim, site), "the council won't ask for a claimed system")
 
+	# A mandate to settle a system that a rival then claims is withdrawn, not failed.
+	sim = Simulation.new(42, "Middle")
+	rival = sim.rivals.list[0]
+	site = _first_site(sim)
+	var gov := sim.government
+	var mandate := Mandate.new(Mandate.Kind.SETTLE_STAR, site.id)
+	mandate.start(sim)
+	mandate.deadline_year = 1
+	gov.mandates.append(mandate)
+	gov.councillors[0].project = Mandate.new(Mandate.Kind.SETTLE_STAR, site.id)
+	site.rival_claim = rival.id
+	site.rival_claim_known = rival.id
+	sim.advance(400.0, false)
+	_check(not gov.mandates.has(mandate) and mandate.state == Mandate.State.OPEN
+			and not gov.reviews[0].settled.has(mandate), "the council withdraws the mandate, and the review ignores it")
+	_check(gov.councillors[0].project == null, "a councillor drops a project to settle it")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("Mandate withdrawn")),
+			"headquarters is told")
+
 
 func _test_rival_contacts() -> void:
 	var pair := _lone_rival(Rival.Intention.HOSTILE)

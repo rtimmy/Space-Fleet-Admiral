@@ -316,6 +316,7 @@ func _year(sim: Simulation) -> int:
 # ---------- Reviews ----------
 
 func _check_mandates(sim: Simulation, day: int, review_due: bool) -> void:
+	_withdraw_claimed(sim, day)
 	for mandate in mandates:
 		if mandate.state != Mandate.State.OPEN:
 			continue
@@ -324,6 +325,24 @@ func _check_mandates(sim: Simulation, day: int, review_due: bool) -> void:
 			var met := mandate.state == Mandate.State.MET
 			sim.send_report(day, "Mandate %s: %s." % ["met" if met else "failed", mandate.describe(sim)],
 					"rep" if met else "hos", not met)
+
+
+# Once headquarters hears that a rival has claimed a system the council wanted settled, the
+# council withdraws the mandate, and a councillor drops the project. Neither counts at the review.
+func _withdraw_claimed(sim: Simulation, day: int) -> void:
+	var claimed := func(m: Mandate) -> bool:
+		return m.kind == Mandate.Kind.SETTLE_STAR and m.state == Mandate.State.OPEN and sim.stars[m.star].rival_claim_known >= 0
+	for mandate: Mandate in mandates.filter(claimed):
+		var star := sim.stars[mandate.star]
+		sim.send_report(day, "Mandate withdrawn: %s. %s has claimed it, and the council won't send settlers into a dispute." % [
+				mandate.describe(sim), Rivals._capitalized(sim.rivals.by_id(star.rival_claim_known).name)], "rep", false)
+	mandates = mandates.filter(func(m: Mandate) -> bool: return not claimed.call(m))
+	for member in councillors:
+		if member.project and claimed.call(member.project):
+			var star := sim.stars[member.project.star]
+			sim.send_report(day, "Councillor %s drops “%s” now that %s has claimed it." % [
+					member.name, member.project.describe(sim), sim.rivals.by_id(star.rival_claim_known).name], "rep", false)
+			member.project = null
 
 
 func _check_projects(sim: Simulation, day: int) -> void:
