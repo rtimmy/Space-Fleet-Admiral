@@ -9,11 +9,15 @@ extends SceneTree
 ##   them at Sol until all three are there, and sends them hunting as a squadron. It tops the
 ##   squadron up when it is back at Sol and promotes its leader to Captain when it can, for
 ##   the squadron's bonus.
+## group: like hunter, but grows the hunting squadron into a group of three squadrons of
+##   three, adding a squadron whenever three more frigates wait at Sol, and promotes the
+##   group's lead captain to Commodore when it can, for the group's bonus.
 ## alone: like dutiful, but sends every new ship out under its first officer.
 ## greedy: settles anything, anywhere, and builds only colony ships.
 
 const YEARS := 20
 const HUNTERS := 3
+const GROUP_HUNTERS := 9
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
 
 # Mandates met and failed, by kind.
@@ -24,7 +28,7 @@ var _recalled := -1
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "hunter", "alone", "convoy", "greedy"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "greedy"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -47,7 +51,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			# A player has to approve each readiness report to restart the clock. Bots ask
 			# for no change to the split, so the council's answer is its own pull.
 			if sim.readiness.draft():
-				if style == "hunter" and sim.readiness.draft().quarter == 4:
+				if style in ["hunter", "group"] and sim.readiness.draft().quarter == 4:
 					_ask_for_ships(sim)
 				sim.readiness.approve(sim)
 			if style != "idle":
@@ -74,11 +78,13 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		mishaps += int(entry.text.begins_with("MISHAP") or entry.text.begins_with("LOST"))
 	var left := sim.roster.officers.size() - sim.roster.serving().size()
 	var lost := sim.roster.losses(0.0, INF)
-	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d  battles %d (%d drilled) clans beaten %d frigates lost %d" % [
+	print("         grades %s  confidence %d  removed %d%s  officers %d (%d idle, %d left)  late mishaps %d lost %d  battles %d (%d drilled, %d grouped) clans beaten %d frigates lost %d" % [
 			grades, gov.confidence, gov.removals, "  OVER" if gov.ending else "", sim.roster.serving().size(),
 			sim.roster.idle().size(), left, mishaps, lost,
 			sim.combat.battles.size(), sim.combat.battles.filter(func(b: Battle) -> bool:
 				return b.units.any(func(u: Battle.Unit) -> bool: return u.drill > 0)).size(),
+			sim.combat.battles.filter(func(b: Battle) -> bool:
+				return b.units.any(func(u: Battle.Unit) -> bool: return u.drill >= Battle.GROUP_DRILL)).size(),
 			sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
 	var bands := sim.raiders.filter(func(r: Raider) -> bool: return not r.destroyed).map(
 			func(r: Raider) -> int: return r.hulls.size())
@@ -101,9 +107,9 @@ func _command(sim: Simulation, style: String) -> void:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
 	var held := {}
-	if style == "hunter":
-		held = _raise_hunters(sim)
-	if style in ["dutiful", "alone", "hunter"]:
+	if style in ["hunter", "group"]:
+		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
+	if style in ["dutiful", "alone", "hunter", "group"]:
 		_obey(sim, targeted, held)
 
 	# Every request to come home for repairs is granted.
@@ -149,10 +155,10 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if style in ["dutiful", "alone", "hunter"]:
+	if style in ["dutiful", "alone", "hunter", "group"]:
 		count.frigate -= int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
-	if style == "hunter" and eco.colonies.size() >= 5:
-		count.frigate -= HUNTERS
+	if style in ["hunter", "group"] and eco.colonies.size() >= 5:
+		count.frigate -= GROUP_HUNTERS if style == "group" else HUNTERS
 	if count.freighter < sim.freight.total_wanted(sim):
 		want = "freighter"
 	elif count.frigate < (eco.colonies.size() + 1) / 2:
@@ -182,10 +188,12 @@ func _staff(sim: Simulation, style: String) -> void:
 			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
 
 
-# Once there are five colonies, keeps a squadron of three frigates hunting raiders. Frigates
-# at Sol wait there until three can sail together. A squadron that has lost ships comes
-# back to Sol for those waiting there. Returns the ids of the frigates held at Sol for it.
-func _raise_hunters(sim: Simulation) -> Dictionary:
+# Once there are five colonies, keeps a formation of `target` frigates hunting raiders: one
+# squadron of three, or a group of three such squadrons. Frigates at Sol wait there until
+# three can sail together. The formation comes back to Sol to take on those waiting there,
+# once there are enough for a squadron or to make up its losses. Returns the ids of the
+# frigates held at Sol for it.
+func _raise_hunters(sim: Simulation, target: int) -> Dictionary:
 	var held := {}
 	if sim.economy.colonies.size() < 5:
 		return held
@@ -205,7 +213,7 @@ func _raise_hunters(sim: Simulation) -> Dictionary:
 	var docked := sim.ships.filter(func(s: Ship) -> bool:
 		return (s.role == "frigate" and not s.gone and s != head and Roster.is_open(sim, s)
 				and not s.ordered_hunting and s.ordered_leader < 0 and not s.damage_known and s.ordered_star < 0))
-	var short := HUNTERS - (Combat.known_squadron(sim, head).size() if head else 0)
+	var short := target - (Combat.known_squadron(sim, head).size() if head else 0)
 	for ship: Ship in docked.slice(0, maxi(0, short)):
 		held[ship.id] = true
 	var crewed := docked.filter(func(s: Ship) -> bool: return held.has(s.id) and s.captain >= 0)
@@ -215,11 +223,10 @@ func _raise_hunters(sim: Simulation) -> Dictionary:
 				sim.combat.join(sim, ship, crewed[0])
 			sim.set_hunting(crewed[0], true)
 		return held
-	if short > 0 and crewed.size() >= short:
+	if short > 0 and crewed.size() >= mini(short, HUNTERS):
 		if Roster.is_open(sim, head):
 			for ship: Ship in crewed:
-				if Combat.can_join(sim, ship, head):
-					sim.combat.join(sim, ship, head)
+				_add_to_formation(sim, ship, head)
 			sim.set_hunting(head, true)
 		elif head.ordered_hunting and not head.damage_known:
 			sim.set_hunting(head, false)
@@ -229,10 +236,40 @@ func _raise_hunters(sim: Simulation) -> Dictionary:
 		sim.set_hunting(head, true)
 		_recalled = -1
 	if head:
-		var captain := sim.roster.captain_of(head)
+		_promote_leaders(sim, head, target > HUNTERS)
+	return held
+
+
+# Fills the formation's squadrons to three, then starts a new one.
+func _add_to_formation(sim: Simulation, ship: Ship, head: Ship) -> void:
+	var fresh: Combat.Option = null
+	for option in sim.combat.options(sim, ship):
+		if option.move != Combat.Move.JOIN or option.head != head:
+			continue
+		if option.squadron_no < 0:
+			fresh = option
+		elif Combat._squadron_size(sim, head, option.group_no, option.squadron_no) < Combat.SQUADRON_SIZE:
+			sim.combat.reorganize(sim, ship, option)
+			return
+	if fresh:
+		sim.combat.reorganize(sim, ship, fresh)
+
+
+# Each squadron's leader to Captain, and with a group the lead ship's captain to Commodore.
+func _promote_leaders(sim: Simulation, head: Ship, group: bool) -> void:
+	var top := Combat.formation(sim, head, true)
+	var leads: Array[Ship] = [head]
+	for unit in Combat.groups_of(top):
+		for part: Combat.Unit in unit.parts:
+			if not leads.has(part.lead()):
+				leads.append(part.lead())
+	for ship in leads:
+		var captain := sim.roster.captain_of(ship)
 		if captain and captain.rank < Combat.SQUADRON_RANK:
 			sim.roster.promote(sim, captain)
-	return held
+	var chief := sim.roster.captain_of(head)
+	if group and chief and chief.rank == Combat.SQUADRON_RANK:
+		sim.roster.promote(sim, chief)
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
@@ -299,7 +336,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 	var best := -1
 	var best_score := 0.0
-	var rich := (style in ["dutiful", "alone", "hunter"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
+	var rich := (style in ["dutiful", "alone", "hunter", "group"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
 			func(s: StarSystem) -> bool:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))
