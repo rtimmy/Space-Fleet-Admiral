@@ -127,6 +127,18 @@ func show_report(sim: Simulation) -> void:
 		for commitment in report.commitments:
 			_body.add_child(_commitment_row(commitment))
 
+	if draft and sim.diplomacy:
+		for treaty in sim.diplomacy.treaties:
+			var pending := treaty.heard_as(Diplomacy.Heard.PENDING)
+			if pending.is_empty():
+				continue
+			_body.add_child(_heading("TREATY VIOLATIONS · %s" % treaty.rival.name.trim_prefix("the ").to_upper()))
+			var lines: Array[String] = []
+			for sighting in pending:
+				lines.append(sighting.line(sim))
+			_body.add_child(_label("You report that %s broke the treaty. The council decides on this report whether to protest, suspend the treaty or let it go.\n%s"
+					% [treaty.rival.name, "\n".join(lines)], "Value"))
+
 	if report.quarter == 4 and draft and sim.intel and sim.intel.draft():
 		_body.add_child(_heading("THREAT ASSESSMENT · YEAR %d" % (report.year + 1)))
 		var line := HBoxContainer.new()

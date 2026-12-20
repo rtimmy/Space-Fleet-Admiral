@@ -82,6 +82,12 @@ func _ready() -> void:
 	_mandates.war_dissent.connect(func(motion: War.Motion, dissent: bool) -> void:
 		sim.war.set_dissent(motion, dissent)
 		refresh())
+	_mandates.breach_reported.connect(func(treaty: Diplomacy.Treaty) -> void:
+		sim.diplomacy.report_sightings(treaty)
+		refresh())
+	_mandates.breach_set_aside.connect(func(treaty: Diplomacy.Treaty) -> void:
+		sim.diplomacy.set_aside(treaty)
+		refresh())
 	_mandates.envoy_dissent.connect(func() -> void:
 		sim.diplomacy.enter_dissent(sim)
 		refresh())

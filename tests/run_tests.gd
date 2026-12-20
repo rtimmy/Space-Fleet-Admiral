@@ -106,6 +106,9 @@ func _initialize() -> void:
 	_test_envoy_voyage()
 	_test_envoy_attacked()
 	_test_treaty()
+	_test_cheat_chance()
+	_test_breach_seen()
+	_test_breach_decided()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3850,6 +3853,132 @@ func _test_treaty() -> void:
 	other.government.confidence = 80.0
 	other.war.vote(other, motion, 810.0)
 	_check(motion.passed and not held.in_force, "a vote for war ends the treaty")
+
+
+# A rival under a treaty signed and heard on Day 0, binding from Day GRACE_DAYS.
+func _treaty_sim(intention: Rival.Intention) -> Array:
+	var pair := _lone_rival(intention)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var treaty := sim.diplomacy._draft_treaty(sim, sim.diplomacy.appoint(sim, rival, Diplomacy.border_system(sim, rival)), 0)
+	treaty.cap = -1
+	sim.diplomacy._heard_treaty(sim, treaty)
+	for ship in sim.ships:
+		_place(ship, 0)
+	return [sim, rival, treaty]
+
+
+func _test_cheat_chance() -> void:
+	var made := _treaty_sim(Rival.Intention.OPPORTUNIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var treaty: Diplomacy.Treaty = made[2]
+	rival.values.assign([Rival.Value.SECURITY, Rival.Value.BENEVOLENCE])
+	rival.warships = 0
+	var plain := sim.diplomacy.cheat_chance(sim, treaty, 100)
+	rival.values.assign([Rival.Value.POWER, Rival.Value.STIMULATION])
+	_check(sim.diplomacy.cheat_chance(sim, treaty, 100) > plain * 2.0, "power and stimulation cheat more")
+	rival.values.assign([Rival.Value.CONFORMITY, Rival.Value.SECURITY])
+	_check(sim.diplomacy.cheat_chance(sim, treaty, 100) < plain * 0.5, "conformity hardly ever cheats")
+	rival.values.assign([Rival.Value.SECURITY, Rival.Value.BENEVOLENCE])
+	rival.warships = Mandate.frigates(sim) + 3
+	_check(sim.diplomacy.cheat_chance(sim, treaty, 100) >= plain * 2.9, "an opportunist cheats when the fleet looks weak")
+	rival.warships = 0
+	treaty.emboldened_until = 200
+	_check(is_equal_approx(sim.diplomacy.cheat_chance(sim, treaty, 100), plain * Diplomacy.EMBOLDENED), "ignored, it grows bolder")
+	var count := 0
+	for day in range(Diplomacy.GRACE_DAYS, 3000):
+		sim.diplomacy._cheat(sim, treaty, day)
+	count = treaty.cheats.size()
+	_check(count > 0, "a bound rival sometimes breaks the treaty")
+	var before := rival.warships
+	var cheat := sim.diplomacy.start_cheat(sim, treaty, 3100, Diplomacy.Breach.BUILDUP)
+	_check(cheat.kind != Diplomacy.Breach.BUILDUP or rival.warships == before + 1, "a buildup adds a warship")
+	_check(cheat.kind != Diplomacy.Breach.BUILDUP or rival.reach[cheat.star] == 0, "just outside the zone")
+
+
+func _test_breach_seen() -> void:
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var treaty: Diplomacy.Treaty = made[2]
+	var cheat := sim.diplomacy.start_cheat(sim, treaty, 100, Diplomacy.Breach.PATROL)
+	var surveyor := _ship_of(sim, "survey")
+	_place(surveyor, cheat.star)
+	for day in range(100, 160, 5):
+		sim.diplomacy._observe(sim, treaty, day)
+	_check(not treaty.sightings.is_empty() and treaty.sightings[0].real and treaty.sightings[0].sure == Intel.Sure.HIGH,
+			"a survey ship in the zone sees the patrol clearly")
+	_check(treaty.heard_as(Diplomacy.Heard.NEW).is_empty(), "the news is not home yet")
+	_deliver_until(sim, 400.0)
+	_check(treaty.heard_as(Diplomacy.Heard.NEW).size() == treaty.sightings.size(), "until a courier brings it")
+	# Unmarked ships stop a loaded freighter next to the zone.
+	var stops := sim.diplomacy.start_cheat(sim, treaty, 500, Diplomacy.Breach.UNMARKED)
+	var freighter := _ship_of(sim, "freighter")
+	var next: int = sim.lanes[stops.star][0]
+	_place(freighter, next if not treaty.rival.systems.has(next) else stops.star)
+	var seen := treaty.sightings.size()
+	for day in range(500, 600, 5):
+		freighter.cargo = 2.0
+		sim.diplomacy._unmarked_stops(sim, treaty, stops, day)
+		if treaty.sightings.size() > seen:
+			break
+	_check(treaty.sightings.size() > seen and freighter.cargo == 0.0 and treaty.sightings.back().sure == Intel.Sure.LOW,
+			"unmarked warships impound cargo, and the crew can only guess whose")
+	# With no breach, ships near the zone now and then see things.
+	var other := _treaty_sim(Rival.Intention.DEFENSIVE)
+	var quiet: Diplomacy.Treaty = other[2]
+	_place(_ship_of(other[0], "survey"), quiet.demilitarized[0])
+	for day in range(100, 6000, 5):
+		other[0].diplomacy._observe(other[0], quiet, day)
+	_check(not quiet.sightings.is_empty() and quiet.sightings.all(func(it: Diplomacy.Sighting) -> bool:
+		return not it.real and it.sure == Intel.Sure.LOW), "false sightings are low confidence")
+
+
+func _test_breach_decided() -> void:
+	var outcomes := {}
+	for case in [["high", true], ["low", false]]:
+		var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+		var sim: Simulation = made[0]
+		var treaty: Diplomacy.Treaty = made[2]
+		for member in sim.government.councillors:
+			member.relationship = 50.0
+		var ship := _ship_of(sim, "survey")
+		var cheat := sim.diplomacy.start_cheat(sim, treaty, 100, Diplomacy.Breach.PATROL) if case[1] else null
+		var sure := Intel.Sure.HIGH if case[0] == "high" else Intel.Sure.LOW
+		for i in (3 if case[0] == "high" else 1):
+			sim.diplomacy._sighting(sim, treaty, case[1], Diplomacy.Breach.PATROL, treaty.demilitarized[0], ship, sure, 100 + i, "test")
+		_deliver_until(sim, 300.0)
+		sim.diplomacy.report_sightings(treaty)
+		_check(treaty.heard_as(Diplomacy.Heard.PENDING).size() == treaty.sightings.size(), "reported sightings wait for the quarterly report")
+		sim.diplomacy.council_decides(sim, 300.0)
+		_check(treaty.heard_as(Diplomacy.Heard.PENDING).is_empty() and treaty.decisions.size() == 1, "the council decides once")
+		outcomes[case[0]] = treaty.decisions[0][1]
+		if case[0] == "high":
+			_check(treaty.decisions[0][1] != Diplomacy.Decision.IGNORE, "three clear sightings make the council act")
+			_check(treaty.decisions[0][1] != Diplomacy.Decision.PROTEST or treaty.active_cheat(300.0) == null and treaty.chastened_until > 300.0,
+					"a protest ends a real breach and chastens the rival")
+			_check(treaty.decisions[0][1] != Diplomacy.Decision.SUSPEND or not treaty.in_force, "a suspension ends the treaty")
+		else:
+			_check(treaty.decisions[0][1] == Diplomacy.Decision.IGNORE and treaty.in_force, "one low-confidence sighting is let go")
+	# The council acts on a wrong report: half the time it comes out, and costs Confidence.
+	var found := 0
+	for i in 12:
+		var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+		var sim: Simulation = made[0]
+		var treaty: Diplomacy.Treaty = made[2]
+		sim.diplomacy._rng = SimRng.new(i)
+		sim.government.confidence = 60.0
+		sim.diplomacy._maybe_found_wrong(sim, treaty, 100.0, Diplomacy.WRONG_CONFIDENCE)
+		_deliver_until(sim, 400.0)
+		if sim.government.confidence < 60.0:
+			found += 1
+	_check(found > 0 and found < 12, "a wrong report is found out some of the time")
+	var sim := _treaty_sim(Rival.Intention.EXPANSIONIST)[0] as Simulation
+	var dove: Councillor
+	for member in sim.government.councillors:
+		if member.faction == Councillor.Faction.DOVES:
+			dove = member
+	_check(sim.diplomacy.council_lean(sim, dove, 2.5) > sim.diplomacy.council_lean(sim, dove, 0.2), "evidence moves even the Doves")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

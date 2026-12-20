@@ -101,6 +101,18 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		outcomes[key] = outcomes.get(key, 0) + 1
 	rivals.append("envoys %s; treaties %d, broken %d" % [str(outcomes), sim.diplomacy.treaties.size(),
 			sim.diplomacy.treaties.filter(func(t: Diplomacy.Treaty) -> bool: return not t.in_force).size()])
+	var breaches := 0
+	var seen := 0
+	var false_seen := 0
+	var decided := [0, 0, 0]
+	for treaty in sim.diplomacy.treaties:
+		breaches += treaty.cheats.size()
+		seen += treaty.sightings.filter(func(it: Diplomacy.Sighting) -> bool: return it.real).size()
+		false_seen += treaty.sightings.filter(func(it: Diplomacy.Sighting) -> bool: return not it.real).size()
+		for decision in treaty.decisions:
+			decided[decision[1]] += 1
+	rivals.append("breaches %d, sighted %d (+%d false), council ignored %d, protested %d, suspended %d" % [
+			breaches, seen, false_seen, decided[0], decided[1], decided[2]])
 	rivals.append("war motions %d, passed %d" % [sim.war.motions.size(),
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed).size()])
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
@@ -147,6 +159,7 @@ func _command(sim: Simulation, style: String) -> void:
 		_obey(sim, targeted, held)
 		_watch_rival(sim, held)
 		_carry_envoy(sim, held)
+		_report_breaches(sim)
 
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
@@ -435,6 +448,18 @@ func _unserved(sim: Simulation, targeted: Dictionary, role: String) -> int:
 		if not targeted.has(role + str(colony.star.id)) and not (role == "frigate" and _demilitarized(sim, colony.star.id)):
 			return colony.star.id
 	return -1
+
+
+# Reports what the fleet saw of a rival's breaches when any of it is better than low confidence.
+func _report_breaches(sim: Simulation) -> void:
+	for treaty in sim.diplomacy.treaties:
+		var fresh := treaty.heard_as(Diplomacy.Heard.NEW)
+		if fresh.is_empty():
+			continue
+		if fresh.any(func(it: Diplomacy.Sighting) -> bool: return it.sure > Intel.Sure.LOW):
+			sim.diplomacy.report_sightings(treaty)
+		else:
+			sim.diplomacy.set_aside(treaty)
 
 
 func _demilitarized(sim: Simulation, star: int) -> bool:

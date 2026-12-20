@@ -738,6 +738,9 @@ func approve(sim: Simulation) -> void:
 	for issue in report.issues:
 		if issue.ask and can_ask(issue):
 			_request_funds(sim, issue, day)
+	# The Admiral's report of a rival's breaches goes in with any quarterly report.
+	if sim.diplomacy:
+		sim.diplomacy.council_decides(sim, day)
 	# The annual readiness request goes in with the fourth-quarter report.
 	if report.quarter == 4:
 		# The threat assessment goes in first: it pulls the council's split and earns a supplement.

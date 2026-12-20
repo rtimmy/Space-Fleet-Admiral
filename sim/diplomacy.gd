@@ -66,6 +66,54 @@ const VIOLATIONS_TO_RENOUNCE := 2
 const CAP_JUMPS := 2
 
 ## Review points.
+# Rival cheating. Each month a rival bound by a treaty may break it, more often when it values
+# power or stimulation, far less when it values conformity or tradition, and more when the
+# fleet looks weak. A breach lasts 30 to 90 days.
+const CHEAT_CHANCE := {
+	Rival.Intention.EXPANSIONIST: 0.05, Rival.Intention.OPPORTUNIST: 0.08,
+	Rival.Intention.DEFENSIVE: 0.015, Rival.Intention.HOSTILE: 0.06,
+}
+const CHEAT_CHECK_DAYS := 30
+const CHEAT_DAYS: Array[int] = [30, 90]
+const BOLD_VALUES := 1.5
+const LOYAL_VALUES := 0.3
+const WEAK_FLEET := 1.5
+## Ignored, a rival cheats twice as often for a year; protested, a third as often.
+const EMBOLDENED := 2.0
+const CHASTENED := 0.3
+const AFTER_DAYS := 365
+## A ship in the system sees a breach with this chance every five days, one next to it less.
+const SEE_HERE := 0.4
+const SEE_NEAR := 0.2
+const SEEN_GAP := 20
+## Ships near the zone sometimes mistake raiders or merchants for the rival's warships.
+const FALSE_SIGHTING := 0.004
+const FALSE_GAP := 90
+## Unmarked warships stop a loaded freighter near the zone with this chance every five days.
+const UNMARKED_STOP := 0.3
+const EVIDENCE: Array[float] = [0.2, 0.5, 1.0]
+const EVIDENCE_CAP := 2.5
+# How a councillor leans toward acting on a report: by faction, by the evidence, and by trust.
+const COUNCIL_LEAN := {
+	Councillor.Faction.HAWKS: 0.5, Councillor.Faction.DOVES: -0.5, Councillor.Faction.INDUSTRIALISTS: -0.1,
+}
+const EVIDENCE_LEAN := 0.4
+const TRUST_LEAN := 0.3
+const PROTEST_AT := 0.15
+const SUSPEND_AT := 0.7
+## The council acted on a report that was wrong: found out half the time, months later.
+const WRONG_FOUND := 0.5
+const WRONG_DAYS: Array[int] = [60, 150]
+const WRONG_CONFIDENCE := 3.0
+const WRONG_SUSPEND_CONFIDENCE := 5.0
+const WRONG_DOVES := 4.0
+const SUSPEND_FEELINGS := {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -3.0}
+
+enum Breach { PATROL, BUILDUP, UNMARKED }
+enum Decision { IGNORE, PROTEST, SUSPEND }
+const DECISION_NAMES: Array[String] = ["take no action", "protest", "suspend the treaty"]
+enum Heard { NEW, PENDING, SET_ASIDE, DECIDED }
+
 const KILLED_POINTS := -15.0
 const ESCAPED_POINTS := -5.0
 const VIOLATION_POINTS := -8.0
@@ -138,6 +186,23 @@ class Treaty:
 	## Days the rival protested a violation by the fleet, and days headquarters heard of them.
 	var protested: Array[float] = []
 	var violations_heard: Array[float] = []
+	## The rival's own breaches, and what the fleet saw of them (and thought it saw).
+	var cheats: Array[Cheat] = []
+	var sightings: Array[Sighting] = []
+	var emboldened_until := -1.0
+	var last_false := -1000.0
+	var chastened_until := -1.0
+	## The council's decisions on the Admiral's reports: [day, Decision, whether it was right].
+	var decisions: Array = []
+
+	func active_cheat(day: float) -> Cheat:
+		for cheat in cheats:
+			if cheat.start <= day and day < cheat.until:
+				return cheat
+		return null
+
+	func heard_as(state: Heard) -> Array[Sighting]:
+		return sightings.filter(func(it: Sighting) -> bool: return it.heard >= 0.0 and it.state == state)
 
 	func binds(day: float) -> bool:
 		return in_force and heard >= 0.0 and day >= heard + GRACE_DAYS
@@ -157,6 +222,33 @@ class Treaty:
 		if withdrawn >= 0:
 			result.append("%s gives up its claim to %s" % [rival.name, sim.stars[withdrawn].full_name()])
 		return result
+
+
+## A breach of a treaty by the rival.
+class Cheat:
+	var kind: Breach
+	## Where its ships are: a demilitarized system, or for a buildup, a system of its own next to one.
+	var star := -1
+	var start := 0.0
+	var until := 0.0
+	var last_seen := -1000.0
+
+
+## What one of the fleet's ships saw, and whether it was real.
+class Sighting:
+	var day := 0.0
+	var star := -1
+	var ship := ""
+	var kind: Breach
+	var sure: Intel.Sure
+	var real := true
+	var heard := -1.0
+	var state := Heard.NEW
+	var text := ""
+
+	func line(sim: Simulation) -> String:
+		return "Day %d, %s at %s: %s (%s confidence)" % [roundi(day), ship, sim.stars[star].full_name(), text,
+				Intel.SURE_NAMES[sure]]
 
 
 var envoys: Array[Envoy] = []
@@ -299,6 +391,10 @@ func run_day(sim: Simulation, day: int) -> void:
 	for treaty in treaties:
 		if treaty.in_force:
 			_watch_treaty(sim, treaty, day)
+		if treaty.in_force:
+			_cheat(sim, treaty, day)
+		if treaty.in_force and day % 5 == 0:
+			_observe(sim, treaty, day)
 
 
 func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
@@ -726,6 +822,237 @@ func end_treaty(sim: Simulation, treaty: Treaty, why: String) -> void:
 		treaty.rival.rules = Rival.Rules.DEFEND
 		treaty.rival.rules_day = roundi(sim.now)
 	sim.send_report(sim.now, "TREATY: %s. %s" % [why, Rival.RULES_TIPS[treaty.rival.rules]], "hos", true)
+
+
+# ---------- The rival's breaches ----------
+
+## The chance this month that the rival breaks the treaty.
+func cheat_chance(sim: Simulation, treaty: Treaty, day: float) -> float:
+	var rival := treaty.rival
+	var chance: float = CHEAT_CHANCE[rival.intention]
+	for value in [Rival.Value.POWER, Rival.Value.STIMULATION]:
+		if rival.values.has(value):
+			chance *= BOLD_VALUES
+	for value in [Rival.Value.CONFORMITY, Rival.Value.TRADITION]:
+		if rival.values.has(value):
+			chance *= LOYAL_VALUES
+	if Mandate.frigates(sim) < rival.warships:
+		chance *= WEAK_FLEET * (2.0 if rival.intention == Rival.Intention.OPPORTUNIST else 1.0)
+	if day < treaty.emboldened_until:
+		chance *= EMBOLDENED
+	if day < treaty.chastened_until:
+		chance *= CHASTENED
+	return chance
+
+
+func _cheat(sim: Simulation, treaty: Treaty, day: int) -> void:
+	if not treaty.binds(day):
+		return
+	var active := treaty.active_cheat(day)
+	if active == null and day % CHEAT_CHECK_DAYS == 0 and _rng.next() < cheat_chance(sim, treaty, day):
+		start_cheat(sim, treaty, day)
+	elif active and active.kind == Breach.UNMARKED and day % 5 == 0:
+		_unmarked_stops(sim, treaty, active, day)
+
+
+## The rival starts a breach: warships in a demilitarized system, a buildup next to the zone,
+## or unmarked ships stopping freighters near it.
+func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Cheat:
+	var rival := treaty.rival
+	var outside: Array[int] = []
+	for star in treaty.demilitarized:
+		for next in sim.lanes[star]:
+			if rival.reach[next] == 0 and not outside.has(next):
+				outside.append(next)
+	var kinds: Array[Breach] = [Breach.PATROL, Breach.UNMARKED]
+	if not outside.is_empty():
+		kinds.append(Breach.BUILDUP)
+	var cheat := Cheat.new()
+	cheat.kind = kinds[_rng.index(kinds.size())] if kind < 0 else kind as Breach
+	if cheat.kind == Breach.BUILDUP and outside.is_empty():
+		cheat.kind = Breach.PATROL
+	var zone: Array[int] = treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home]
+	cheat.star = outside[_rng.index(outside.size())] if cheat.kind == Breach.BUILDUP else zone[_rng.index(zone.size())]
+	cheat.start = day
+	cheat.until = day + _between(CHEAT_DAYS)
+	if cheat.kind == Breach.BUILDUP:
+		rival.warships += 1
+	treaty.cheats.append(cheat)
+	return cheat
+
+
+# Unmarked warships stop loaded freighters in or next to the zone.
+func _unmarked_stops(sim: Simulation, treaty: Treaty, cheat: Cheat, day: int) -> void:
+	var near := Array(sim.lanes[cheat.star]) + [cheat.star]
+	for ship in sim.ships:
+		if ship.role != "freighter" or not ship.alive or (ship.cargo <= 0.0 and not ship.has_supplies):
+			continue
+		var star := sim.economy.system_of(ship, day)
+		if star <= 0 or not near.has(star) or treaty.rival.systems.has(star) or _rng.next() >= UNMARKED_STOP:
+			continue
+		var what := "the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo
+		ship.cargo = 0.0
+		ship.has_supplies = false
+		cheat.last_seen = day
+		_sighting(sim, treaty, true, Breach.UNMARKED, star, ship, Intel.Sure.LOW, day,
+				"warships flying no colors stopped it and impounded %s; the crew thinks they came from %s" % [what,
+				treaty.rival.name])
+
+
+# Every five days, ships in or next to a breach may see it. With no breach, ships near the
+# zone now and then take raiders or merchants for the rival's warships.
+func _observe(sim: Simulation, treaty: Treaty, day: int) -> void:
+	if not treaty.binds(day):
+		return
+	var cheat := treaty.active_cheat(day)
+	for ship in sim.ships:
+		if not ship.alive or ship.laid_up:
+			continue
+		var star := sim.economy.system_of(ship, day)
+		if star < 0:
+			continue
+		if cheat == null:
+			var watching := treaty.demilitarized.has(star) or treaty.demilitarized.any(func(z: int) -> bool:
+				return sim.lanes[z].has(star))
+			if watching and day - treaty.last_false >= FALSE_GAP and _rng.next() < FALSE_SIGHTING:
+				treaty.last_false = day
+				var zone: int = star if treaty.demilitarized.has(star) else treaty.demilitarized.filter(func(z: int) -> bool:
+					return sim.lanes[z].has(star))[0]
+				_sighting(sim, treaty, false, Breach.PATROL, zone, ship, Intel.Sure.LOW, day,
+						"unidentified warships, perhaps from %s" % treaty.rival.name)
+			continue
+		if cheat.kind == Breach.UNMARKED or day - cheat.last_seen < SEEN_GAP:
+			continue
+		var here := star == cheat.star
+		if not here and not sim.lanes[cheat.star].has(star):
+			continue
+		if _rng.next() >= (SEE_HERE if here else SEE_NEAR):
+			continue
+		var eyes := ship.role in ["survey", "frigate"]
+		var sure := (Intel.Sure.HIGH if eyes else Intel.Sure.MODERATE) if here else \
+				(Intel.Sure.MODERATE if ship.role == "survey" else Intel.Sure.LOW)
+		cheat.last_seen = day
+		var text := ("warships of %s in a system the treaty demilitarized" % treaty.rival.name if cheat.kind == Breach.PATROL
+				else "%s massing warships just outside the zone" % treaty.rival.name)
+		if not here:
+			text += ", seen from %s" % sim.stars[star].full_name()
+		_sighting(sim, treaty, true, cheat.kind, cheat.star, ship, sure, day, text)
+
+
+func _sighting(sim: Simulation, treaty: Treaty, real: bool, kind: Breach, star: int, ship: Ship, sure: Intel.Sure,
+		day: float, text: String) -> Sighting:
+	var sighting := Sighting.new()
+	sighting.day = day
+	sighting.star = star
+	sighting.ship = ship.name
+	sighting.kind = kind
+	sighting.sure = sure
+	sighting.real = real
+	sighting.text = text
+	treaty.sightings.append(sighting)
+	var report := sim.send_report(day + sim.report_delay(ship.track.state_at(day)), "TREATY WATCH: %s. You can report it to the council." %
+			_capitalized(sighting.line(sim)), "hos", true)
+	_then(report, func() -> void: sighting.heard = sim.now)
+	return sighting
+
+
+# ---------- The Admiral's report and the council's decision ----------
+
+## The Admiral puts what the fleet saw in the next quarterly report.
+func report_sightings(treaty: Treaty) -> void:
+	for sighting in treaty.heard_as(Heard.NEW):
+		sighting.state = Heard.PENDING
+
+
+func set_aside(treaty: Treaty) -> void:
+	for sighting in treaty.heard_as(Heard.NEW):
+		sighting.state = Heard.SET_ASIDE
+
+
+## How much the sightings in a report weigh with the council.
+static func evidence(sightings: Array[Sighting]) -> float:
+	var total := 0.0
+	for sighting in sightings:
+		total += EVIDENCE[sighting.sure]
+	return minf(EVIDENCE_CAP, total)
+
+
+## How far a councillor leans toward acting on a report: below PROTEST_AT they would let it go,
+## above SUSPEND_AT they would suspend the treaty.
+func council_lean(sim: Simulation, member: Councillor, weight: float) -> float:
+	var result: float = COUNCIL_LEAN[member.faction] + weight * EVIDENCE_LEAN
+	result += (member.relationship - 50.0) / 50.0 * TRUST_LEAN
+	if sim.government.confidence < 40.0:
+		result -= 0.2
+	return result
+
+
+## With the quarterly report, the council hears the Admiral's report of the rival's breaches,
+## and decides: protest, suspend the treaty, or let it go.
+func council_decides(sim: Simulation, day: float) -> void:
+	for treaty in treaties:
+		var pending := treaty.heard_as(Heard.PENDING)
+		if pending.is_empty():
+			continue
+		for sighting in pending:
+			sighting.state = Heard.DECIDED
+		if treaty.in_force:
+			_decide(sim, treaty, pending, day)
+
+
+func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: float) -> void:
+	var rival := treaty.rival
+	var weight := evidence(pending)
+	var real := pending.any(func(it: Sighting) -> bool: return it.real)
+	var votes := [0, 0, 0]
+	for member in sim.government.councillors:
+		var lean := council_lean(sim, member, weight)
+		votes[Decision.SUSPEND if lean >= SUSPEND_AT else (Decision.PROTEST if lean >= PROTEST_AT else Decision.IGNORE)] += 1
+	var decision := Decision.IGNORE
+	if votes[Decision.PROTEST] + votes[Decision.SUSPEND] > votes[Decision.IGNORE]:
+		decision = Decision.SUSPEND if votes[Decision.SUSPEND] > votes[Decision.PROTEST] else Decision.PROTEST
+	treaty.decisions.append([day, decision, real])
+	var count := "%d sighting%s" % [pending.size(), "" if pending.size() == 1 else "s"]
+	match decision:
+		Decision.IGNORE:
+			var why := ("The Doves will not risk their treaty on %s." % ("a low-confidence sighting" if weight < 0.5 else "this")
+					if sim.government.seats(Councillor.Faction.DOVES) > 0 else "It finds the evidence too thin.")
+			sim.send_report(day, "TREATY: the council hears your report that %s broke the treaty (%s) and takes no action. %s The treaty still binds the fleet." % [
+					rival.name, count, why], "rep", false)
+			if real:
+				treaty.emboldened_until = day + AFTER_DAYS
+		Decision.PROTEST:
+			sim.send_report(day, "TREATY: on your report (%s), the council protests to %s that it broke the treaty." % [
+					count, rival.name], "rep", false)
+			var reply := "%s denies everything, but its ships are not seen near the zone for a while." % _capitalized(rival.name)
+			if real:
+				var cheat := treaty.active_cheat(day)
+				if cheat:
+					cheat.until = day
+				treaty.chastened_until = day + AFTER_DAYS
+			else:
+				reply = "%s denies it indignantly." % _capitalized(rival.name)
+				rival.stirred += Rivals.FIRED_ON / 2.0
+				_maybe_found_wrong(sim, treaty, day, WRONG_CONFIDENCE)
+			sim.send_report(day + 2.0 * sim.courier_delay(rival.home, 0.0), "TREATY: " + reply, "rep", false)
+		Decision.SUSPEND:
+			sim.government.factions_feel(SUSPEND_FEELINGS)
+			end_treaty(sim, treaty, "On your report (%s), the council suspends the treaty with %s" % [count, rival.name])
+			if not real:
+				rival.stirred += Rivals.FIRED_ON
+				_maybe_found_wrong(sim, treaty, day, WRONG_SUSPEND_CONFIDENCE)
+
+
+# The council acted on sightings that were wrong; half the time it comes out months later.
+func _maybe_found_wrong(sim: Simulation, treaty: Treaty, day: float, cost: float) -> void:
+	if _rng.next() >= WRONG_FOUND:
+		return
+	var report := sim.send_report(day + _between(WRONG_DAYS),
+			"TREATY: it now seems the ships reported near the zone were not from %s. The council acted on the fleet's word, and the Doves remember it." % [
+			treaty.rival.name], "rep", true)
+	_then(report, func() -> void:
+		sim.government.factions_feel({Councillor.Faction.DOVES: -WRONG_DOVES})
+		sim.government.lose_confidence(sim, cost))
 
 
 # ---------- At the review ----------

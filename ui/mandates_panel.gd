@@ -19,6 +19,9 @@ signal war_dissent(motion: War.Motion, dissent: bool)
 signal war_sent(motion: War.Motion)
 ## The Admiral entered a dissent against the envoy's mission.
 signal envoy_dissent
+## The Admiral reports what the fleet saw of a rival's breaches, or sets it aside.
+signal breach_reported(treaty: Diplomacy.Treaty)
+signal breach_set_aside(treaty: Diplomacy.Treaty)
 
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
@@ -111,10 +114,16 @@ func _show_incidents(sim: Simulation) -> void:
 	var open: Array[Rivals.Incident] = sim.rivals.open_incidents() if sim.rivals else []
 	var envoy: Diplomacy.Envoy = sim.diplomacy.active_envoy() if sim.diplomacy else null
 	var envoys: Array = [envoy] if envoy else []
-	var waiting: Array = envoys + motions + ultimatums + open
+	var watched: Array = sim.diplomacy.treaties.filter(func(t: Diplomacy.Treaty) -> bool:
+		return t.in_force and not (t.heard_as(Diplomacy.Heard.NEW) + t.heard_as(Diplomacy.Heard.PENDING)).is_empty()) \
+			if sim.diplomacy else []
+	var waiting: Array = watched + envoys + motions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
+		if it is Diplomacy.Treaty:
+			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
+					it.heard_as(Diplomacy.Heard.PENDING).size()]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
@@ -124,6 +133,22 @@ func _show_incidents(sim: Simulation) -> void:
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)
 		child.queue_free()
+	for treaty: Diplomacy.Treaty in watched:
+		var fresh := treaty.heard_as(Diplomacy.Heard.NEW)
+		var pending := treaty.heard_as(Diplomacy.Heard.PENDING)
+		var lines: Array[String] = []
+		for sighting in fresh + pending:
+			lines.append(("• " if sighting.state == Diplomacy.Heard.NEW else "• Reported: ") + sighting.line(sim))
+		var body := "What the fleet has seen of %s breaking the treaty:\n%s" % [treaty.rival.name, "\n".join(lines)]
+		if not pending.is_empty():
+			body += "\nThe council hears your report with the next quarterly report."
+		var choices: Array = []
+		if not fresh.is_empty():
+			choices.append(["Report it to the council", BREACH_REPORT_TIP % Diplomacy.evidence(fresh + pending),
+					breach_reported.emit.bind(treaty)])
+			choices.append(["Set it aside", BREACH_ASIDE_TIP, breach_set_aside.emit.bind(treaty)])
+		_add_card("TREATY WATCH: %s" % treaty.rival.name.trim_prefix("the ").to_upper(),
+				"Next report Day %d" % Readiness.next_report_day(ceili(sim.now)), body, choices)
 	if envoy:
 		var choices: Array = []
 		if envoy.stage == Diplomacy.Stage.WAITING and not envoy.dissent:
@@ -214,6 +239,10 @@ const ANSWER_TIPS := {
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 }
+const BREACH_REPORT_TIP := ("Put these sightings in the next quarterly report. The council will protest, suspend the "
+		+ "treaty or let it go. The evidence weighs %.1f: a high-confidence sighting counts 1, a moderate one half, a low one "
+		+ "a fifth. Doves defend their treaty, and if the sightings were wrong it may come out.")
+const BREACH_ASIDE_TIP := "Keep these sightings to yourself. The treaty goes on binding the fleet."
 const ENVOY_DISSENT_TIP := ("Put on record that you advise against this mission or its rules. The Doves think less "
 		+ "of you at once. If the envoy is attacked or killed, the review counts it half.")
 const ROSIER_TIP := ("Send the council an outlook one step better than your staff's. Councillors lean toward war "
