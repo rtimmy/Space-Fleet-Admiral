@@ -50,8 +50,8 @@ const INFERRED := 2
 class Dossier:
 	var rival: Rival
 	## [heard, day, step, ships, detail, star]: news that the rival acted at a step of its ladder,
-	## and where, or -1. For a border clash, detail is true when it was next to its own space;
-	## for an ultimatum, the Rivals.Demand.
+	## and where, or -1. For a clash, detail is "raid" for an outpost raided, "border" for firing
+	## on frigates next to its own space and "fired" elsewhere; for an ultimatum, the Rivals.Demand.
 	var evidence: Array = []
 	## [heard, day, warships counted].
 	var counts: Array = []
@@ -287,18 +287,30 @@ func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: floa
 
 # The Director weighs what each intention would be likely to do against what was seen in
 # the last two years: how high it climbed (a defensive state stops at shadowing, an opportunist
-# at clashes) and how much it claimed. Expansionist and hostile states act much alike, so
-# between those two the Director is seldom sure.
+# at clashes), how much it has claimed (an expansionist wants empty space, a hostile state or
+# an opportunist hardly any), where its warships went (a hostile state keeps coming back to
+# the one colony it wants, while an expansionist roams its frontier) and whom it fought: an
+# opportunist raids outposts nobody guards rather than fight frigates.
 func _estimate_intention(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:
 	var seen := file.evidence.filter(func(e: Array) -> bool: return e[0] <= day and day - e[1] <= 2 * Economy.YEAR)
 	var telling := seen.filter(func(e: Array) -> bool: return e[2] > Rival.Step.PROBES)
 	if telling.size() < 2:
 		return
 	var highest := 0
-	var claims := 0
 	for item: Array in telling:
 		highest = maxi(highest, item[2])
-		claims += int(item[2] == Rival.Step.CLAIMS)
+	var claims := file.evidence.filter(func(e: Array) -> bool: return e[0] <= day and e[2] == Rival.Step.CLAIMS).size()
+	var raids := telling.filter(func(e: Array) -> bool: return e[2] == Rival.Step.CLASHES and str(e[4]) == "raid").size()
+	var fights := telling.filter(func(e: Array) -> bool: return e[2] == Rival.Step.CLASHES and str(e[4]) != "raid").size()
+	var places := {}
+	var visits := 0
+	for item: Array in telling:
+		if item[2] in [Rival.Step.SHADOWING, Rival.Step.CLASHES, Rival.Step.ULTIMATUM] and item[5] >= 0:
+			places[item[5]] = places.get(item[5], 0) + 1
+			visits += 1
+	var favorite := 0
+	for star: int in places:
+		favorite = maxi(favorite, places[star])
 	# A little noise, so a tie goes either way.
 	var scores: Array[float] = []
 	for i in Rival.Intention.size():
@@ -306,7 +318,17 @@ func _estimate_intention(file: Dossier, estimate: Estimate, day: int, readable: 
 	for intention in Rival.Intention.values():
 		if highest > Rival.USUAL_TOP[intention]:
 			scores[intention] -= 3.0
-	scores[Rival.Intention.EXPANSIONIST] += 0.3 * claims
+	scores[Rival.Intention.EXPANSIONIST] += 0.6 * claims
+	scores[Rival.Intention.HOSTILE] -= 0.5 * maxi(0, claims - 1)
+	scores[Rival.Intention.OPPORTUNIST] -= 0.4 * maxi(0, claims - 1)
+	if raids > fights:
+		scores[Rival.Intention.OPPORTUNIST] += 1.5
+	# A defensive state shadows the colony nearest its border too, so only a state that went
+	# further counts as fixed on one colony.
+	if favorite >= 3 and favorite >= 0.7 * visits and highest > Rival.Step.SHADOWING:
+		scores[Rival.Intention.HOSTILE] += 2.0
+	elif visits >= 3 and favorite < 0.5 * visits:
+		scores[Rival.Intention.EXPANSIONIST] += 1.0
 	if highest <= Rival.Step.SHADOWING:
 		scores[Rival.Intention.DEFENSIVE] += 1.0 + 0.2 * telling.size()
 	if highest == Rival.Step.HARASSMENT or highest == Rival.Step.CLASHES:

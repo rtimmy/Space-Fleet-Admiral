@@ -31,9 +31,15 @@ const PROBE_STAY: Array[float] = [15.0, 30.0]
 ## How long its warships hold station in the Admiral's system, and how many go.
 const SHADOW_STAY: Array[float] = [60.0, 120.0]
 const SHADOW_SHIPS := 2
+## The most claims it holds: an expansionist wants more empty space than the others.
 const MAX_CLAIMS := 3
-## The chance of a claim each quarter, for rivals that live to expand and for the others.
+const KEEN_MAX_CLAIMS := 5
+## The chance of a claim each quarter: for an expansionist; for a hostile state, which wants
+## one of the Admiral's systems rather than empty space; for an opportunist, which wants easy
+## gains; and for a defensive state.
 const KEEN_CLAIM_CHANCE := 0.35
+const HOSTILE_CLAIM_CHANCE := 0.03
+const OPPORTUNIST_CLAIM_CHANCE := 0.05
 const CLAIM_CHANCE := 0.15
 const MOST_CHANCE := 0.8
 ## A rival provoked by less than this more than it is deterred may step down anyway.
@@ -382,9 +388,16 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 					lerpf(PROBE_STAY[0], PROBE_STAY[1], _rng.next()))
 	elif rival.step < Rival.Step.PROBES:
 		_recall(sim, rival.scout, day)
-	if rival.step >= Rival.Step.CLAIMS and rival.claims.size() < MAX_CLAIMS:
-		var keen := rival.intention in [Rival.Intention.EXPANSIONIST, Rival.Intention.HOSTILE]
-		if _rng.next() < (KEEN_CLAIM_CHANCE if keen else CLAIM_CHANCE):
+	if rival.step >= Rival.Step.CLAIMS and rival.claims.size() < max_claims(rival):
+		var chance := CLAIM_CHANCE
+		match rival.intention:
+			Rival.Intention.EXPANSIONIST:
+				chance = KEEN_CLAIM_CHANCE
+			Rival.Intention.HOSTILE:
+				chance = HOSTILE_CLAIM_CHANCE
+			Rival.Intention.OPPORTUNIST:
+				chance = OPPORTUNIST_CLAIM_CHANCE
+		if _rng.next() < chance:
 			_claim(sim, rival, day)
 	if rival.step >= Rival.Step.SHADOWING and rival.shadow.is_home(day):
 		_send_warships(sim, rival, day)
@@ -465,6 +478,10 @@ func _new_year(sim: Simulation, rival: Rival, day: int) -> void:
 
 # ---------- Where it goes ----------
 
+static func max_claims(rival: Rival) -> int:
+	return KEEN_MAX_CLAIMS if rival.intention == Rival.Intention.EXPANSIONIST else MAX_CLAIMS
+
+
 ## Systems the Admiral holds that its scouts can reach: Sol and the colonies.
 func probe_targets(sim: Simulation, rival: Rival) -> Array[int]:
 	var result: Array[int] = []
@@ -492,19 +509,29 @@ func claim_targets(sim: Simulation, rival: Rival) -> Array[int]:
 	return result
 
 
-## The Admiral's system its warships would shadow: the colony it wants if it is hostile,
-## otherwise the nearest colony within reach, otherwise a system near its border where the
-## Admiral's frigates are. -1 if there is none.
+## The Admiral's system its warships would shadow: the colony it wants if it is hostile; any
+## colony within reach for an expansionist, which patrols its whole frontier; otherwise the
+## nearest colony within reach; failing those, a system near its border where the Admiral's
+## frigates are. -1 if there is none.
 func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
 		if rival.target_star >= 0 and _route_ok(sim, rival, rival.target_star):
 			return rival.target_star
 	var best := -1
+	var frontier: Array[int] = []
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if rival.reach[star] <= REACH and _route_ok(sim, rival, star) and (best < 0 or rival.reach[star] < rival.reach[best]):
-			best = star
+		if rival.reach[star] <= REACH and _route_ok(sim, rival, star):
+			frontier.append(star)
+			if best < 0 or rival.reach[star] < rival.reach[best]:
+				best = star
+	if rival.intention == Rival.Intention.EXPANSIONIST and not frontier.is_empty():
+		return frontier[_rng.index(frontier.size())]
+	if rival.intention == Rival.Intention.OPPORTUNIST:
+		var open := unguarded(sim, rival, day, REACH)
+		if not open.is_empty():
+			return open[_rng.index(open.size())]
 	if best >= 0:
 		return best
 	for ship in sim.ships:
@@ -516,8 +543,36 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 
 
 ## A system on the Admiral's shipping lanes within its reach, nearest its space, where its
-## warships can stop freighters. -1 if there is none.
+## warships can stop freighters: for a hostile state, on a lane serving the colony it wants,
+## nearest that colony; for an expansionist, next to its claims if it can. -1 if there is none.
 func harass_target(sim: Simulation, rival: Rival) -> int:
+	if rival.intention == Rival.Intention.HOSTILE:
+		_choose_target(sim, rival)
+		var wanted := rival.target_star
+		var closest := -1
+		var gap := sim.count_hops([wanted]) if wanted >= 0 else PackedInt64Array()
+		for ship in sim.ships:
+			if (wanted < 0 or ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up
+					or wanted not in [ship.duty.from, ship.duty.to]):
+				continue
+			for star in sim.find_route(ship.duty.from, ship.duty.to):
+				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH
+						and (closest < 0 or gap[star] < gap[closest]) and _route_ok(sim, rival, star)):
+					closest = star
+		if closest >= 0:
+			return closest
+	if rival.intention == Rival.Intention.EXPANSIONIST and not rival.claims.is_empty():
+		var near_claims := sim.count_hops(Array(rival.claims, TYPE_INT, "", null))
+		var nearest := -1
+		for ship in sim.ships:
+			if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
+				continue
+			for star in sim.find_route(ship.duty.from, ship.duty.to):
+				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH and near_claims[star] <= 1
+						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _route_ok(sim, rival, star)):
+					nearest = star
+		if nearest >= 0:
+			return nearest
 	var best := -1
 	for ship in sim.ships:
 		if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
@@ -530,8 +585,20 @@ func harass_target(sim: Simulation, rival: Rival) -> int:
 
 
 ## Where its warships would go looking for a fight: a system near its border where the
-## Admiral's frigates are, otherwise a colony near its border to raid. -1 if there is none.
+## Admiral's frigates are, otherwise a colony near its border to raid. A hostile state goes
+## for the colony it wants, or frigates next to it, from farther away. -1 if there is none.
 func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
+	if rival.intention == Rival.Intention.HOSTILE:
+		_choose_target(sim, rival)
+		var wanted := rival.target_star
+		if wanted >= 0 and rival.reach[wanted] <= REACH and _route_ok(sim, rival, wanted):
+			return wanted
+	# An opportunist goes for a colony with no frigate on guard, nearest first.
+	if rival.intention == Rival.Intention.OPPORTUNIST:
+		var open := unguarded(sim, rival, day, REACH)
+		if not open.is_empty():
+			open.sort_custom(func(a: int, b: int) -> bool: return rival.reach[a] < rival.reach[b])
+			return open[0]
 	var best := -1
 	for ship in sim.ships:
 		if ship.role == "frigate" and ship.alive and not ship.laid_up:
@@ -546,6 +613,17 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 		if rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star):
 			best = star
 	return best
+
+
+## The Admiral's colonies within some jumps of its space, on a route it can take, with no
+## frigate there.
+func unguarded(sim: Simulation, rival: Rival, day: int, jumps: int) -> Array[int]:
+	var result: Array[int] = []
+	for colony in sim.economy.colonies:
+		var star := colony.star.id
+		if rival.reach[star] <= jumps and _frigates_at(sim, star, day) == 0 and _route_ok(sim, rival, star):
+			result.append(star)
+	return result
 
 
 # A hostile rival wants the Admiral's colony nearest its space.
@@ -954,11 +1032,18 @@ func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
 	var ultimatum := Ultimatum.new()
 	ultimatum.rival = rival
 	ultimatum.issued = day
+	# A hostile state demands the colony it wants, however big. The others demand a small
+	# colony near their border.
 	var wanted := -1
+	if rival.intention == Rival.Intention.HOSTILE:
+		_choose_target(sim, rival)
+		if rival.target_star >= 0 and sim.economy.colony_at(rival.target_star):
+			wanted = rival.target_star
+	var fixed := wanted >= 0
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
-				and (wanted < 0 or rival.reach[star] < rival.reach[wanted] or star == rival.target_star)):
+		if (not fixed and rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
+				and (wanted < 0 or rival.reach[star] < rival.reach[wanted])):
 			wanted = star
 	if wanted >= 0:
 		ultimatum.demand = Demand.HAND_OVER
@@ -1138,7 +1223,7 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 	# Who fired first matters to the Director: a clash, or only warships where ours found them.
 	var opened := battle.cause == Battle.Cause.THEY_FIRED
 	sim.intel.note(rival, day, battle.day, Rival.Step.CLASHES if opened else Rival.Step.SHADOWING,
-			battle.raiders_met(), opened and rival.reach[battle.star.id] <= 1, battle.star.id)
+			battle.raiders_met(), "border" if opened and rival.reach[battle.star.id] <= 1 else "fired", battle.star.id)
 	match battle.cause:
 		Battle.Cause.THEY_FIRED:
 			rival.clashed_heard = day

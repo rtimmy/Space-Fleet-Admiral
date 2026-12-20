@@ -92,6 +92,7 @@ func _initialize() -> void:
 	_test_breaking_the_rules()
 	_test_rules_votes()
 	_test_ultimatums()
+	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
 	_test_threat_assessment()
@@ -3391,8 +3392,34 @@ func _test_threat_estimates() -> void:
 		estimate.rival = rival
 		sim.intel._estimate_intention(sim.intel.dossier(rival), estimate, 365, rival.trait_of("readability"))
 		right += int(estimate.intention == Rival.Intention.EXPANSIONIST)
-	_check(estimate.intention_sure != Intel.Sure.HIGH and right >= 20,
-			"claims and an ultimatum read as expansion, though it could be hostile")
+	_check(estimate.intention_sure == Intel.Sure.HIGH and right >= 32,
+			"claims and an ultimatum read as expansion: a hostile state hardly claims")
+	var hostile := _lone_rival(Rival.Intention.HOSTILE)
+	var other: Rival = hostile[1]
+	other.values.assign([Rival.Value.CONFORMITY, Rival.Value.TRADITION])
+	for i in 4:
+		hostile[0].intel.note(other, 100.0 + i * 50, 90.0 + i * 50, Rival.Step.CLASHES, 2, "fired", 7)
+	hostile[0].intel.note(other, 320.0, 310.0, Rival.Step.ULTIMATUM, 0, Rivals.Demand.HAND_OVER, 7)
+	right = 0
+	for trial in 40:
+		estimate = Intel.Estimate.new()
+		estimate.rival = other
+		hostile[0].intel._estimate_intention(hostile[0].intel.dossier(other), estimate, 365, 1.0)
+		right += int(estimate.intention == Rival.Intention.HOSTILE)
+	_check(right >= 32, "coming back again and again to one colony, without claiming, reads as hostile")
+	var opportunist := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var raider: Rival = opportunist[1]
+	raider.values.assign([Rival.Value.CONFORMITY, Rival.Value.TRADITION])
+	for i in 3:
+		opportunist[0].intel.note(raider, 100.0 + i * 50, 90.0 + i * 50, Rival.Step.CLASHES, 2, "raid", 7 + i)
+	opportunist[0].intel.note(raider, 300.0, 290.0, Rival.Step.HARASSMENT, 2, null, 4)
+	right = 0
+	for trial in 40:
+		estimate = Intel.Estimate.new()
+		estimate.rival = raider
+		opportunist[0].intel._estimate_intention(opportunist[0].intel.dossier(raider), estimate, 365, 1.0)
+		right += int(estimate.intention == Rival.Intention.OPPORTUNIST)
+	_check(right >= 28, "raiding outposts nobody guards reads as opportunism")
 	for i in 3:
 		sim.intel.note(rival, 230.0 + i, 220.0 + i, Rival.Step.SHADOWING, 2, null, 5)
 	var defensive := _lone_rival(Rival.Intention.DEFENSIVE)
@@ -3494,6 +3521,37 @@ func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Lev
 	assessment.estimates.append(estimate)
 	sim.intel.assessments.append(assessment)
 	return assessment
+
+
+func _test_distinct_intentions() -> void:
+	# A hostile state fixes on the Admiral's colony nearest it; an expansionist roams.
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var near := _near_rival(sim, rival, 2)
+	var far := _near_rival(sim, rival, 3)
+	for star: int in [near, far]:
+		sim.stars[star].outpost = true
+		sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var targets := {}
+	for i in 20:
+		targets[sim.rivals.shadow_target(sim, rival, 10)] = true
+	_check(targets.keys() == [near] and sim.rivals.clash_target(sim, rival, 10) == near,
+			"a hostile state shadows and fights over the one colony it wants")
+	sim.economy.colony_at(near).stage = Colony.Stage.COLONY
+	rival.step = Rival.Step.ULTIMATUM
+	sim.rivals._issue_ultimatum(sim, rival, 20)
+	_check(sim.rivals.open_ultimatum(rival).star == near, "and demands it, however big it has grown")
+	rival.set_intention(Rival.Intention.EXPANSIONIST, 30)
+	targets.clear()
+	for i in 40:
+		targets[sim.rivals.shadow_target(sim, rival, 40)] = true
+	_check(targets.size() == 2, "an expansionist patrols its whole frontier")
+	_check(Rivals.max_claims(rival) > Rivals.MAX_CLAIMS, "and holds more claims")
+	# An opportunist goes where no frigate guards.
+	rival.set_intention(Rival.Intention.OPPORTUNIST, 50)
+	_armed(sim, near)
+	_check(sim.rivals.clash_target(sim, rival, 60) == far, "an opportunist raids the colony nobody guards")
 
 
 func _test_rules_votes() -> void:

@@ -1108,7 +1108,7 @@ func _deliver_reports() -> bool:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
 				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
-						report.rival.reach[report.star] <= 1, report.star)
+						"raid", report.star)
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLAIMS, 0, null, report.star)
