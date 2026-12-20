@@ -23,6 +23,8 @@ var _listed: Array[SystemBody] = []
 var _starts: Array[int] = []
 # What sending this ship risks, when it has no captain.
 var _warning := Label.new()
+## What the order would break: a treaty, a promise, or the envoy's talks.
+var _breaks := Label.new()
 # The ship and star the start was chosen for.
 var _start_for := Vector2i(-1, -1)
 
@@ -54,6 +56,11 @@ func _ready() -> void:
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warning.add_theme_color_override("font_color", ConsoleTheme.STALE)
 	_estimate_box.add_sibling(_warning)
+	_breaks.name = "Breaks"
+	_breaks.theme_type_variation = "Value"
+	_breaks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_breaks.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+	_warning.add_sibling(_breaks)
 	_open.pressed.connect(view_requested.emit)
 	_start.item_selected.connect(func(index: int) -> void:
 		route_start = _starts[index]
@@ -214,7 +221,7 @@ static func _short_number(value: float) -> String:
 # them while the same ship and star stay selected.
 func _update_start(sim: Simulation, star_id: int, ship: Ship) -> void:
 	var starts: Array[int] = []
-	if star_id >= 0 and ship.role == "freighter" and not ship.laid_up:
+	if star_id >= 0 and ship.role == "freighter" and not ship.laid_up and not (sim.diplomacy and sim.diplomacy.carrier(sim) == ship):
 		starts = sim.freight.starts(sim, ship, star_id)
 	var subject := Vector2i(ship.id, star_id)
 	if subject != _start_for or not starts.has(route_start):
@@ -309,8 +316,10 @@ static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
 
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
 	_warning.visible = false
+	_breaks.visible = false
 	_send.theme_type_variation = "Primary"
-	if ship.role == "freighter" and not ship.laid_up:
+	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
+	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
 		return
 	var plan: Simulation.Estimate = null if ship.gone or ship.laid_up else sim.estimate(ship, star.id)
@@ -340,7 +349,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
 	if ship.ordered_exploring:
 		_order_note.text = "%s is exploring on its own. Sending it here ends that." % ship.name
-	if ship.ordered_duty:
+	if ship.ordered_duty and ship.role == "freighter":
+		_order_note.text = "This takes %s off its supply route to carry the envoy." % ship.name
+	elif ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
 	if ship.ordered_hunting:
@@ -356,6 +367,12 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_show_warning(sim, ship)
 		_send.theme_type_variation = "Danger"
 		_send.text = "Send without a captain"
+	var breaks := sim.diplomacy.order_warnings(sim, ship, star.id) if sim.diplomacy else ([] as Array[String])
+	if not breaks.is_empty():
+		_breaks.visible = true
+		_breaks.text = "\n".join(breaks)
+		_send.theme_type_variation = "Danger"
+		_send.text = "Send anyway"
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],

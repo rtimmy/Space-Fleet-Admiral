@@ -861,6 +861,67 @@ func end_treaty(sim: Simulation, treaty: Treaty, why: String) -> void:
 	sim.send_report(sim.now, "TREATY: %s. %s" % [why, Rival.RULES_TIPS[treaty.rival.rules]], "hos", true)
 
 
+# ---------- Warnings on the order form ----------
+
+## What sending a ship to a star would break, as headquarters can tell: a treaty's
+## demilitarized systems or frigate cap, a promise to keep frigates away, or the envoy's talks.
+## The order form shows these, but sends the order all the same.
+func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
+	var result: Array[String] = []
+	var route := sim.find_route(sim.last_known(ship).state.next_star(), dest)
+	if route.is_empty():
+		return result
+	var passes: Array[int] = []
+	for i in range(1, route.size()):
+		passes.append(route[i])
+	if ship.role == "frigate":
+		for treaty in treaties:
+			if not treaty.in_force or treaty.heard < 0.0:
+				continue
+			var rival := treaty.rival
+			var crossed: Array[String] = []
+			for star in passes:
+				if treaty.demilitarized.has(star):
+					crossed.append(sim.stars[star].full_name() + ("" if star == dest else " (on the way)"))
+			if not crossed.is_empty():
+				result.append(("This breaks the treaty with %s: no warships at %s. If %s sees it, it protests; the Doves "
+						+ "lose patience, its trust falls, and a second protest ends the treaty.") % [rival.name,
+						", ".join(crossed), rival.name])
+			if treaty.cap >= 0 and rival.reach[dest] <= CAP_JUMPS:
+				var near := _frigates_near(sim, rival, ship)
+				if near + 1 > treaty.cap:
+					result.append("This breaks the treaty with %s: it would put %d frigates within %d jumps of its space, and the treaty allows %d." % [
+							rival.name, near + 1, CAP_JUMPS, treaty.cap])
+		for rival in sim.rivals.list:
+			if rival.pullback_until <= sim.now:
+				continue
+			var inside := passes.filter(func(star: int) -> bool: return star > 0 and rival.reach[star] <= Rivals.NEAR)
+			if not inside.is_empty():
+				result.append(("This breaks your promise to %s to keep frigates at least %d jumps from its space until "
+						+ "Day %d (%s). If it finds a frigate there, it takes the promise as void and its ultimatum as refused.") % [
+						rival.name, Rivals.NEAR + 1, roundi(rival.pullback_until),
+						", ".join(inside.map(func(star: int) -> String: return sim.stars[star].full_name()))])
+	var envoy := active_envoy()
+	if envoy and envoy.ship == ship.id and envoy.stage != Stage.WAITING and envoy.ended_heard < 0.0 and dest != envoy.border:
+		result.append(("%s carries the envoy %s, whose mission is at %s. Sending it elsewhere takes the envoy away: before "
+				+ "%s answers, the broadcast stops; once its delegation is on the way or talking, the talks end in a "
+				+ "walkout and the fleet is blamed.") % [ship.name, envoy.name, sim.stars[envoy.border].full_name(),
+				envoy.rival.name])
+	return result
+
+
+# Frigates headquarters believes are, or are headed, within CAP_JUMPS of a rival's space.
+func _frigates_near(sim: Simulation, rival: Rival, except: Ship) -> int:
+	var count := 0
+	for other in sim.ships:
+		if other == except or other.role != "frigate" or not other.alive or other.laid_up:
+			continue
+		var star := other.ordered_star if other.ordered_star >= 0 else sim.last_known(other).state.next_star()
+		if star > 0 and rival.reach[star] <= CAP_JUMPS:
+			count += 1
+	return count
+
+
 # ---------- The rival's breaches ----------
 
 ## The chance this month that the rival breaks the treaty.

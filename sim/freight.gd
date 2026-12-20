@@ -69,6 +69,14 @@ func assign(sim: Simulation, ship: Ship, start: int, dest: int) -> void:
 	sim.send_duty(ship, duty, "%s to run supplies on the route %s" % [ship.name, route_name(sim, duty)])
 
 
+## Takes a freighter off its route and sends it somewhere: the envoy's freighter, bound for
+## a border system with no colony to supply.
+func send_direct(sim: Simulation, ship: Ship, dest: int) -> void:
+	_leave_convoy(sim, ship)
+	ship.ordered_duty = null
+	sim.send_move(ship, dest)
+
+
 ## Takes a freighter off its route and brings it home.
 func end_route(sim: Simulation, ship: Ship) -> void:
 	if ship.ordered_duty == null:

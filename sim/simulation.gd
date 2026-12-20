@@ -220,7 +220,12 @@ func tick() -> bool:
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
 ## told which body to settle. Freighters are given routes instead: see Freight.
 func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
-	if ship.laid_up or ship.damage_known or (economy and ship.role == "freighter"):
+	if ship.laid_up or ship.damage_known:
+		return
+	# Freighters run supply routes; only the one carrying the envoy takes a plain move order.
+	if economy and ship.role == "freighter":
+		if diplomacy and diplomacy.carrier(self) == ship:
+			freight.send_direct(self, ship, dest)
 		return
 	if freight:
 		freight.release_convoy(self, ship)

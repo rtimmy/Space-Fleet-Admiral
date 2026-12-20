@@ -111,6 +111,7 @@ func _initialize() -> void:
 	_test_breach_decided()
 	_test_trust()
 	_test_trust_moves()
+	_test_order_warnings()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -4076,6 +4077,65 @@ func _test_trust_moves() -> void:
 			Diplomacy.Decision.SUSPEND: Rival.TRUST_SUSPENDED_FALSE}
 	_check(decision != Diplomacy.Decision.IGNORE and is_equal_approx(rival.trust, maxf(0.0, before + expected[decision])),
 			"acting on false sightings costs the rival's trust")
+
+
+func _test_order_warnings() -> void:
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var treaty: Diplomacy.Treaty = made[2]
+	var frigate := _ship_of(sim, "frigate")
+	var zone := treaty.demilitarized[0]
+	var warned := sim.diplomacy.order_warnings(sim, frigate, zone)
+	_check(warned.size() >= 1 and warned[0].contains("no warships"), "the order form warns of a demilitarized system")
+	_check(sim.diplomacy.order_warnings(sim, _ship_of(sim, "survey"), zone).is_empty(), "but not for a survey ship")
+	var far := -1
+	for star in sim.stars:
+		if star.id > 0 and rival.reach[star.id] > Diplomacy.CAP_JUMPS + 1 and not sim.find_route(0, star.id).has(zone):
+			far = star.id
+			break
+	_check(far < 0 or sim.diplomacy.order_warnings(sim, frigate, far).is_empty(), "nor for a system well away from it")
+	# Passing through counts.
+	var beyond := -1
+	for star in sim.stars:
+		var route := sim.find_route(0, star.id)
+		if route.size() > 2 and Array(route).slice(1, route.size() - 1).has(zone):
+			beyond = star.id
+			break
+	_check(beyond < 0 or sim.diplomacy.order_warnings(sim, frigate, beyond).any(func(w: String) -> bool:
+		return w.contains("on the way")), "a route through the zone warns too")
+	# The frigate cap.
+	var near := -1
+	for star in sim.stars:
+		if star.id > 0 and rival.reach[star.id] <= Diplomacy.CAP_JUMPS and not treaty.demilitarized.has(star.id):
+			near = star.id
+			break
+	if near >= 0:
+		treaty.cap = 0
+		_check(sim.diplomacy.order_warnings(sim, frigate, near).any(func(w: String) -> bool:
+			return w.contains("the treaty allows 0")), "the order form warns of the frigate cap")
+		treaty.cap = -1
+	# A promise to keep away.
+	treaty.in_force = false
+	rival.pullback_until = 1000.0
+	_check(sim.diplomacy.order_warnings(sim, frigate, zone).any(func(w: String) -> bool:
+		return w.contains("promise")), "the order form warns of a promise to keep away")
+	rival.pullback_until = -1.0
+	# The envoy's ship, sent away from the border.
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var other: Simulation = pair[0]
+	var envoy := other.diplomacy.appoint(other, pair[1], Diplomacy.border_system(other, pair[1]))
+	var freighter := _ship_of(other, "freighter")
+	_place(freighter, 0)
+	var dutiful := _ship_of(other, "freighter")
+	other.order_ship(dutiful, envoy.border)
+	_check(dutiful.ordered_star != envoy.border, "a freighter without the envoy takes no plain move order")
+	other.diplomacy.embark(other, freighter)
+	other.order_ship(freighter, envoy.border)
+	_check(freighter.ordered_star == envoy.border and freighter.ordered_duty == null, "the envoy's freighter sails for the border")
+	_check(other.diplomacy.order_warnings(other, freighter, envoy.border).is_empty(), "which breaks nothing")
+	_check(other.diplomacy.order_warnings(other, freighter, 0).any(func(w: String) -> bool: return w.contains("walkout")),
+			"sending it elsewhere warns that the talks would end")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

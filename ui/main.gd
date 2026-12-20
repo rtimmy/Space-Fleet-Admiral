@@ -302,7 +302,7 @@ func select_body(body: SystemBody) -> void:
 
 func send_order() -> void:
 	var ship := sim.ships[_selected_ship]
-	if ship.role == "freighter":
+	if ship.role == "freighter" and sim.diplomacy.carrier(sim) != ship:
 		sim.freight.assign(sim, ship, _system.route_start, _selected_star)
 	else:
 		sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
