@@ -123,6 +123,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("recognized theirs %d, ours %d, claimed ours anyway %d" % [theirs, ours, claimed])
 	rivals.append("war motions %d, passed %d" % [sim.war.motions.filter(func(m: War.Motion) -> bool: return not m.armistice).size(),
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed and not m.armistice).size()])
+	rivals.append("flag shown %d frigate-days, objections %d, incursions %d" % [roundi(sim.rivals.flag_total),
+			sim.rivals._objected.size(), sim.rivals.incursions])
 	var truces := sim.war.armistices
 	rivals.append("armistices asked %d, approved %d, signed %d, refused %d, lapsed %d, broken %d" % [
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.armistice).size(), truces.size(),
@@ -217,7 +219,7 @@ func _command(sim: Simulation, style: String) -> void:
 					dest = _unserved(sim, targeted, "frigate")
 		if dest > 0 and dest != state.star:
 			targeted[ship.role + str(dest)] = true
-			sim.order_ship(ship, dest, body)
+			_order(sim, ship, dest, body)
 
 	if eco.construction.size() > 0:
 		return
@@ -311,7 +313,7 @@ func _raise_hunters(sim: Simulation, target: int) -> Dictionary:
 			sim.set_hunting(head, true)
 		elif head.ordered_hunting and not head.damage_known:
 			sim.set_hunting(head, false)
-			sim.order_ship(head, 0)
+			_order(sim, head, 0)
 			_recalled = head.id
 	elif Roster.is_open(sim, head) and not head.ordered_hunting:
 		sim.set_hunting(head, true)
@@ -363,7 +365,7 @@ func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 # Sends ships where the council wants them, if any are free.
 # Leaves alone the hunting squadron and the frigates held for it.
 func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
-	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"],
+	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"], [Mandate.Kind.SHOW_FLAG, "frigate"],
 			[Mandate.Kind.SURVEY_STAR, "survey"]]:
 		var mandate := _asked(sim, pair[0])
 		if mandate == null or targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):
@@ -373,10 +375,10 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0 and not held.has(ship.id)
 					and not ship.ordered_hunting and ship.ordered_leader < 0
 					and state.kind == Leg.Kind.STAY and state.f <= 0.0 and state.star != mandate.star
-					and (ship.role == "survey" or pair[0] == Mandate.Kind.FRONTIER
+					and (ship.role == "survey" or pair[0] in [Mandate.Kind.FRONTIER, Mandate.Kind.SHOW_FLAG]
 						or sim.economy.colony_at(state.star) == null)):
 				targeted[pair[1] + str(mandate.star)] = true
-				sim.order_ship(ship, mandate.star)
+				_order(sim, ship, mandate.star)
 				break
 
 
@@ -409,7 +411,7 @@ func _watch_rival(sim: Simulation, held: Dictionary) -> void:
 			best = ship
 	if best:
 		held[best.id] = true
-		sim.order_ship(best, post)
+		_order(sim, best, post)
 
 
 # Sends an unused freighter to the colony that is shortest of them.
@@ -511,7 +513,7 @@ func _seek_armistice(sim: Simulation, style: String, held: Dictionary) -> void:
 						and not ship.damage_known and ship.ordered_leader < 0:
 					held[ship.id] = true
 					if ship.ordered_star != border and ship.unconfirmed_orders() == 0:
-						sim.order_ship(ship, border)
+						_order(sim, ship, border)
 					break
 			continue
 		if not sim.war.can_request_armistice(sim, rival, sim.now):
@@ -520,6 +522,13 @@ func _seek_armistice(sim: Simulation, style: String, held: Dictionary) -> void:
 				- sim.combat.frigates_lost_to(rival.id, rival.war_day, sim.now)
 		if edge <= (-2 if style in ["hunter", "group"] else -1):
 			sim.war.request_armistice(sim, rival, sim.now)
+
+
+# Orders a ship, unless its route would cross a rival's space short of war, as the order form
+# warns a player.
+func _order(sim: Simulation, ship: Ship, dest: int, body: SystemBody = null) -> void:
+	if not sim.crosses_rival(ship, sim.last_known(ship).state.next_star(), dest):
+		sim.order_ship(ship, dest, body)
 
 
 # Puts the envoy aboard a free frigate at Sol, keeps it at the border, and brings it home after.
@@ -534,9 +543,9 @@ func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
 				held[ship.id] = true
 				if sim.diplomacy.can_embark(sim, ship):
 					sim.diplomacy.embark(sim, ship)
-					sim.order_ship(ship, envoy.border)
+					_order(sim, ship, envoy.border)
 				elif ship.ordered_star != 0 and ship.unconfirmed_orders() == 0:
-					sim.order_ship(ship, 0)
+					_order(sim, ship, 0)
 				return
 		var free := sim.ships.filter(func(s: Ship) -> bool:
 			return (s.role == "frigate" and s.alive and not s.laid_up and not held.has(s.id) and not s.ordered_hunting
@@ -544,7 +553,7 @@ func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
 		for ship: Ship in free:
 			if sim.diplomacy.can_embark(sim, ship):
 				sim.diplomacy.embark(sim, ship)
-				sim.order_ship(ship, envoy.border)
+				_order(sim, ship, envoy.border)
 				held[ship.id] = true
 				return
 		# None at Sol: call one home for the envoy.
@@ -553,7 +562,7 @@ func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
 				held[ship.id] = true
 				return
 		if not free.is_empty() and free[0].unconfirmed_orders() == 0:
-			sim.order_ship(free[0], 0)
+			_order(sim, free[0], 0)
 			held[free[0].id] = true
 		return
 	var carrier := sim.ships[envoy.ship]
@@ -562,10 +571,10 @@ func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
 	held[carrier.id] = true
 	if envoy.news.begins_with("Aboard") or envoy.stage == Diplomacy.Stage.SAILING and carrier.ordered_star != envoy.border:
 		if carrier.ordered_star != envoy.border and carrier.unconfirmed_orders() == 0 and envoy.stage == Diplomacy.Stage.SAILING:
-			sim.order_ship(carrier, envoy.border)
+			_order(sim, carrier, envoy.border)
 	# Once headquarters hears the mission is over, the envoy comes home.
 	if envoy.ended_heard >= 0.0 and carrier.ordered_star != 0 and carrier.unconfirmed_orders() == 0:
-		sim.order_ship(carrier, 0)
+		_order(sim, carrier, 0)
 
 
 # The hunter asks for as much Procurement as the council allows: O&M at its floor and

@@ -122,6 +122,29 @@ const PULLBACK_GRACE := 60.0
 const CONTENT_DAYS := 730.0
 ## After a refusal, for a year, it goes looking for a fight every quarter, with one more ship.
 const REFUSED_DAYS := 365.0
+# Showing the flag: frigates in a system a rival claims and the council doesn't recognize. It
+# breaks no rule. Frigates there on average since the rival last weighed its course provoke an
+# expansionist, defensive or hostile rival and deter an opportunist, by this much each, up to
+# FLAG_MOST frigates.
+const FLAG_PROVOKE := 0.3
+const FLAG_DETER := 0.3
+const FLAG_MOST := 2.0
+## Frigates seen in a claim within this many days draw its warships there; a hostile rival
+## at border clashes tests them with this chance.
+const FLAG_RECENT := 30
+const FLAG_TEST := 0.5
+## When headquarters hears of a claim, the chance for each Hawk seat that the Hawks ask for
+## the flag to be shown there, and for how long.
+const FLAG_ASK := 0.25
+const FLAG_MANDATE_DAYS := 60.0
+## The Doves object, once a mission or treaty, to the flag shown while talks are under way or
+## a treaty is in force.
+const FLAG_OBJECTION := 3.0
+# An incursion: a frigate in a system the rival holds, short of war, breaks the rules of
+# engagement. The rival protests and is stirred; the Doves and the council think less of it.
+const INCURSION_STIR := 0.3
+const INCURSION_DOVES := 3.0
+const INCURSION_CONFIDENCE := 2.0
 
 enum Demand { HAND_OVER, PULL_BACK }
 enum Answer { NONE, GIVE_IN, REFUSE }
@@ -186,10 +209,19 @@ var incidents: Array[Incident] = []
 ## Every ultimatum issued, newest last.
 var ultimatums: Array[Ultimatum] = []
 var _rng: SimRng
+var _flag_rng: SimRng
+# The system each frigate is in a rival's own space, so an incursion counts once a visit.
+var _incursions := {}
+# Missions and treaties the Doves have already objected to the flag under.
+var _objected := {}
+## Frigate-days showing the flag, incursions and Dove objections, for the record.
+var flag_total := 0.0
+var incursions := 0
 
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
+	_flag_rng = SimRng.new(sim.seed_value * 53 + 31)
 	_place(sim)
 
 
@@ -284,6 +316,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for rival in list:
 		for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
 			_on_station(sim, detachment, day)
+	_watch_frigates(sim, day)
 	_detect(sim, day)
 	_follow_up_incidents(sim, day)
 	_follow_up_ultimatums(sim, day)
@@ -327,6 +360,11 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 		_:
 			_choose_target(sim, rival)
 			push = Vector2(0.4 + (0.2 if rival.target_star >= 0 else 0.0), near_frigates / strength)
+	var flag := flag_shown(rival, day)
+	if rival.intention == Rival.Intention.OPPORTUNIST:
+		push.y += FLAG_DETER * flag
+	else:
+		push.x += FLAG_PROVOKE * flag
 	push.x += rival.stirred
 	if rival.rules == Rival.Rules.ENGAGE:
 		if weighs_odds:
@@ -334,6 +372,20 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 		else:
 			push.x += ENGAGE_PRESSURE
 	return push
+
+
+## Frigates in its claims on average since it last weighed its course, up to FLAG_MOST.
+static func flag_shown(rival: Rival, day: int) -> float:
+	return minf(FLAG_MOST, rival.flag_days / maxf(1.0, day - rival.flag_since))
+
+
+# A claim where its frigates are showing the flag now, if it saw them lately; -1 if none.
+func _flagged(sim: Simulation, rival: Rival, day: int) -> int:
+	if rival.flag_star < 0 or day - rival.flag_day > FLAG_RECENT or not rival.claims.has(rival.flag_star):
+		return -1
+	if _frigates_at(sim, rival.flag_star, day) == 0 or not _route_ok(sim, rival, rival.flag_star):
+		return -1
+	return rival.flag_star
 
 
 func _frigates_at(sim: Simulation, star: int, day: int) -> int:
@@ -344,6 +396,8 @@ func _frigates_at(sim: Simulation, star: int, day: int) -> int:
 ## Once a quarter a rival may climb a step or step back down, and then acts on where it stands.
 func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	var push := pressure(sim, rival, day)
+	rival.flag_days = 0.0
+	rival.flag_since = day
 	rival.deterred = rival.deterred + 1 if push.y > push.x else 0
 	var climb := clampf((push.x - push.y) * rival.trait_of("aggression") * rival.climb_factor(), 0.0, MOST_CHANCE)
 	# With little to provoke it, a rival slowly calms down.
@@ -519,6 +573,10 @@ func claim_targets(sim: Simulation, rival: Rival) -> Array[int]:
 ## nearest colony within reach; failing those, a system near its border where the Admiral's
 ## frigates are. -1 if there is none.
 func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
+	# Frigates showing the flag in its claim draw all but an opportunist there.
+	var flagged := _flagged(sim, rival, day)
+	if flagged >= 0 and rival.intention != Rival.Intention.OPPORTUNIST:
+		return flagged
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
 		if rival.target_star >= 0 and _route_ok(sim, rival, rival.target_star):
@@ -594,6 +652,10 @@ func harass_target(sim: Simulation, rival: Rival) -> int:
 ## for the colony it wants, or frigates next to it, from farther away. -1 if there is none.
 func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 	if rival.intention == Rival.Intention.HOSTILE:
+		# A hostile state may test the frigates sent to show the flag.
+		var flagged := _flagged(sim, rival, day)
+		if flagged >= 0 and _flag_rng.next() < FLAG_TEST:
+			return flagged
 		_choose_target(sim, rival)
 		var wanted := rival.target_star
 		if wanted >= 0 and rival.reach[wanted] <= REACH and _route_ok(sim, rival, wanted):
@@ -671,6 +733,94 @@ func claim_star(sim: Simulation, rival: Rival, star: StarSystem, day: int) -> vo
 	report.day = day
 	report.star = star.id
 	report.rival = rival
+	Diplomacy._then(report, _claim_heard.bind(sim, rival, star.id))
+
+
+# The Hawks may answer a claim by asking for the flag to be shown there.
+func _claim_heard(sim: Simulation, rival: Rival, star: int) -> void:
+	var gov := sim.government
+	var hawks := gov.seats(Councillor.Faction.HAWKS)
+	if hawks == 0 or gov.ending or not rival.claims.has(star) or rival.at_war:
+		return
+	if gov.mandates.any(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG and m.state == Mandate.State.OPEN):
+		return
+	if sim.diplomacy and (sim.diplomacy.treaty_with(rival) or sim.diplomacy.recognized_theirs(star)):
+		return
+	if _flag_rng.next() >= FLAG_ASK * hawks:
+		return
+	gov.add_mandate(sim, Mandate.Kind.SHOW_FLAG, star, rival.id, "The Hawks answer the claim of %s to %s" % [
+			rival.name, sim.stars[star].full_name()], FLAG_MANDATE_DAYS)
+
+
+# Each day: frigates in a rival's claims show the flag; in its own systems, short of war,
+# they are an incursion.
+func _watch_frigates(sim: Simulation, day: int) -> void:
+	for ship in sim.ships:
+		var star := -1
+		if ship.role == "frigate" and ship.alive and not ship.laid_up:
+			star = sim.economy.system_of(ship, day)
+		if star <= 0:
+			_incursions.erase(ship.id)
+			continue
+		var system := sim.stars[star]
+		if system.rival >= 0:
+			if _incursions.get(ship.id, -1) != star:
+				_incursions[ship.id] = star
+				var owner := by_id(system.rival)
+				if not owner.at_war:
+					_incursion(sim, owner, ship, star, day)
+			continue
+		_incursions.erase(ship.id)
+		if system.rival_claim < 0 or sim.diplomacy and sim.diplomacy.recognized_theirs(star):
+			continue
+		var rival := by_id(system.rival_claim)
+		rival.flag_days += 1.0
+		flag_total += 1.0
+		rival.flag_star = star
+		rival.flag_day = day
+		_doves_object(sim, rival, ship, star, day)
+
+
+# The Doves object once a mission, or once a treaty, to the flag shown in the rival's claim.
+func _doves_object(sim: Simulation, rival: Rival, ship: Ship, star: int, day: int) -> void:
+	if sim.diplomacy == null:
+		return
+	var about: Object = null
+	var what := ""
+	var envoy := sim.diplomacy.active_envoy()
+	var treaty := sim.diplomacy.treaty_with(rival)
+	if envoy and envoy.rival == rival and envoy.stage in [Diplomacy.Stage.CONTACT, Diplomacy.Stage.AWAITING, Diplomacy.Stage.TALKS]:
+		about = envoy
+		what = "while the envoy %s seeks talks with it" % envoy.name
+	elif treaty and treaty.heard >= 0.0:
+		about = treaty
+		what = "while the treaty with it is in force"
+	if about == null or _objected.has(about):
+		return
+	_objected[about] = true
+	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
+			"DOVES OBJECT: %s showed the flag at %s, which %s claims, on Day %d, %s." % [
+			ship.name, sim.stars[star].full_name(), rival.name, day, what], "hos", false)
+	Diplomacy._then(report, func() -> void:
+		sim.government.factions_feel({Councillor.Faction.DOVES: -FLAG_OBJECTION}))
+
+
+# A frigate entered the rival's own space short of war. Under a treaty it is a violation.
+func _incursion(sim: Simulation, rival: Rival, ship: Ship, star: int, day: int) -> void:
+	incursions += 1
+	rival.stirred += INCURSION_STIR
+	var treaty := sim.diplomacy.treaty_with(rival) if sim.diplomacy else null
+	var what := "%s entered %s, its own space" % [ship.name, sim.stars[star].full_name()]
+	if treaty and treaty.heard >= 0.0:
+		sim.diplomacy.fleet_violated(sim, treaty, day, what, Rival.TRUST_INCURSION)
+		return
+	rival.change_trust(Rival.TRUST_INCURSION, day)
+	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0),
+			"INCURSION: %s protests that on Day %d %s. Short of war, the rules of engagement keep our warships out of a rival's space." % [
+			_capitalized(rival.name), day, what], "hos", true)
+	Diplomacy._then(report, func() -> void:
+		sim.government.factions_feel({Councillor.Faction.DOVES: -INCURSION_DOVES})
+		sim.government.lose_confidence(sim, INCURSION_CONFIDENCE))
 
 
 static func _capitalized(text: String) -> String:

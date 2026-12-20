@@ -117,6 +117,8 @@ func _initialize() -> void:
 	_test_envoy_ship()
 	_test_armistice()
 	_test_armistice_judged()
+	_test_show_flag()
+	_test_incursion()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -1612,7 +1614,8 @@ func _test_hunting() -> void:
 			else:
 				left_alone += sim.combat.clans_beaten(0.0, INF)
 	_check(left_alone == 0, "nobody destroys raiders by accident")
-	_check(beaten >= 5, "hunters find and destroy clans: %d of 16" % beaten)
+	# Hunters won't chase a clan into a rival's space, so a clan that keeps behind one is safe.
+	_check(beaten >= 4, "hunters find and destroy clans: %d of 16" % beaten)
 
 	# Hunters stop when told, and wait at Sol when there is nothing to find.
 	var sim := _with_clan(1)
@@ -4384,6 +4387,138 @@ func _test_armistice() -> void:
 	# A treaty takes its place.
 	war.end_armistice(rival, 800.0, "a treaty")
 	_check(war.armistice_with(rival) == null, "a treaty replaces it")
+
+
+# A rival with a claim, and every ship at Sol.
+func _claim_sim(intention: Rival.Intention) -> Array:
+	var pair := _lone_rival(intention)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var claim := _near_rival(sim, rival, 1)
+	sim.rivals.claim_star(sim, rival, sim.stars[claim], 0)
+	for ship in sim.ships:
+		_place(ship, 0)
+	return [sim, rival, claim]
+
+
+func _test_show_flag() -> void:
+	var made := _claim_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var claim: int = made[2]
+	var rivals := sim.rivals
+	var frigate := _ship_of(sim, "frigate")
+	rival.flag_since = 100.0
+	var calm := rivals.pressure(sim, rival, 110)
+	_place(frigate, claim)
+	for day in range(100, 110):
+		rivals._watch_frigates(sim, day)
+	_check(rival.flag_days == 10.0 and rival.flag_star == claim, "a frigate in its claim shows the flag each day")
+	_check(sim.diplomacy.order_warnings(sim, _ship_of(sim, "frigate"), claim).is_empty(), "showing the flag breaks no rule")
+	_check(rivals.pressure(sim, rival, 110).x > calm.x, "an expansionist is provoked")
+	_check(rivals.shadow_target(sim, rival, 110) == claim, "and sends its warships to shadow the frigate")
+	rivals.weigh(sim, rival, 110)
+	_check(rival.flag_days == 0.0 and rival.flag_since == 110.0, "the count starts over each time it weighs its course")
+	# An opportunist is deterred.
+	var other := _claim_sim(Rival.Intention.OPPORTUNIST)
+	var opp_sim: Simulation = other[0]
+	var opp: Rival = other[1]
+	opp.flag_since = 100.0
+	var before := opp_sim.rivals.pressure(opp_sim, opp, 110)
+	opp.flag_days = 10.0
+	var after := opp_sim.rivals.pressure(opp_sim, opp, 110)
+	_check(after.y > before.y and after.x == before.x, "an opportunist is deterred")
+	# A hostile state may test the frigates.
+	var hostile := _claim_sim(Rival.Intention.HOSTILE)
+	var h_sim: Simulation = hostile[0]
+	var h_rival: Rival = hostile[1]
+	var h_claim: int = hostile[2]
+	var wanted := _near_rival(h_sim, h_rival, 2)
+	h_sim.economy.found_colony(h_sim, h_sim.stars[wanted], h_sim.stars[wanted].main_body, 0.0)
+	_place(_ship_of(h_sim, "frigate"), h_claim)
+	h_sim.rivals._watch_frigates(h_sim, 100)
+	_check(h_sim.rivals.clash_target(h_sim, h_rival, 200) == wanted, "without the flag shown, it goes for the colony it wants")
+	var tested := 0
+	for i in 40:
+		tested += int(h_sim.rivals.clash_target(h_sim, h_rival, 100) == h_claim)
+	_check(tested > 5 and tested < 35, "a hostile rival tests them about half the time (%d of 40)" % tested)
+	# The Hawks ask for it.
+	var gov := sim.government
+	for member in gov.councillors:
+		member.faction = Councillor.Faction.HAWKS
+	gov.mandates.clear()
+	var second := _near_rival(sim, rival, 2)
+	rivals.claim_star(sim, rival, sim.stars[second], 0)
+	rivals._claim_heard(sim, rival, second)
+	var asked: Array = gov.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG)
+	_check(asked.size() == 1 and asked[0].star == second and asked[0].goal == Rivals.FLAG_MANDATE_DAYS,
+			"with Hawks on the council, a claim brings a mandate to show the flag there")
+	rivals._claim_heard(sim, rival, claim)
+	_check(gov.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG).size() == 1, "one at a time")
+	var mandate: Mandate = asked[0]
+	mandate.tick(sim, 5.0)
+	_check(mandate.days_done == 0.0, "no frigate there, no days")
+	_place(_add_ship(sim, "frigate"), second)
+	for i in 12:
+		mandate.tick(sim, 5.0)
+	mandate.check(sim, false)
+	_check(mandate.state == Mandate.State.MET, "sixty days with a frigate there meets it")
+	# Under a treaty the Doves object, once.
+	var with_treaty := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var t_sim: Simulation = with_treaty[0]
+	var t_rival: Rival = with_treaty[1]
+	var free := -1
+	for star in t_sim.stars:
+		if star.id != 0 and star.rival < 0 and t_rival.reach[star.id] == 2 and t_sim.diplomacy.demilitarized(star.id) == null:
+			free = star.id
+			break
+	t_sim.rivals.claim_star(t_sim, t_rival, t_sim.stars[free], 0)
+	_deliver_until(t_sim, 200.0)
+	var dove := _member(Councillor.Faction.DOVES)
+	t_sim.government.councillors.assign([dove])
+	var t_frigate := _ship_of(t_sim, "frigate")
+	_check(t_sim.diplomacy.order_warnings(t_sim, t_frigate, free).any(func(w: String) -> bool: return w.contains("Doves object")),
+			"the order form says the Doves will object under a treaty")
+	_place(t_frigate, free)
+	for day in range(200, 210):
+		t_sim.rivals._watch_frigates(t_sim, day)
+	_deliver_until(t_sim, 400.0)
+	_check(is_equal_approx(dove.relationship, 50.0 - Rivals.FLAG_OBJECTION), "the Doves object once while the treaty is in force")
+
+
+func _test_incursion() -> void:
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	for ship in sim.ships:
+		_place(ship, 0)
+	var frigate := _ship_of(sim, "frigate")
+	_check(sim.diplomacy.order_warnings(sim, frigate, rival.home).any(func(w: String) -> bool: return w.contains("rules of engagement")),
+			"the order form warns before a frigate enters a rival's own space")
+	# Ordered past it, a frigate goes around if it can.
+	for star in sim.stars:
+		var plain := sim.find_route(0, star.id)
+		if star.rival < 0 and plain.size() > 2 and Array(plain).slice(1, -1).any(func(s: int) -> bool: return sim.stars[s].rival >= 0):
+			var around := sim.ship_route(frigate, 0, star.id)
+			_check(around.is_empty() or not Array(around).slice(1, -1).any(func(s: int) -> bool: return sim.stars[s].rival >= 0)
+					or around == plain, "a frigate routes around a rival's space when it can")
+	rival.trust = 50.0
+	var stirred := rival.stirred
+	var dove := _member(Councillor.Faction.DOVES)
+	sim.government.councillors.assign([dove])
+	_place(frigate, rival.home)
+	for day in range(100, 110):
+		sim.rivals._watch_frigates(sim, day)
+	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_INCURSION) and rival.stirred > stirred,
+			"an incursion stirs the rival and costs its trust, once a visit")
+	_deliver_until(sim, 300.0)
+	_check(is_equal_approx(dove.relationship, 50.0 - Rivals.INCURSION_DOVES), "the Doves hear of it")
+	_place(frigate, 0)
+	sim.rivals._watch_frigates(sim, 310)
+	_place(frigate, rival.home)
+	rival.at_war = true
+	sim.rivals._watch_frigates(sim, 320)
+	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_INCURSION), "at war, it's no incursion")
 
 
 func _member(faction: Councillor.Faction) -> Councillor:

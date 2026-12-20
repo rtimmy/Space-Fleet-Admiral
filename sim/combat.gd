@@ -1023,6 +1023,9 @@ func _hunt(sim: Simulation, ship: Ship, day: int) -> void:
 	if state.f >= 1.0 and ship.searched.get(state.star, -1.0) < arrived:
 		next = _read_trail(sim, ship, state.star, day)
 		ship.searched[state.star] = float(day)
+		# A captain won't follow a trail into a rival's space short of war.
+		if next >= 0 and sim.crosses_rival(ship, state.star, next):
+			next = -1
 	if next < 0:
 		next = _latest_sighting(sim, ship, state, day)
 	if next >= 0:
@@ -1065,7 +1068,8 @@ func _latest_sighting(sim: Simulation, ship: Ship, state: TrackState, day: int) 
 		if (raider.is_known() and raider.known_day > best_day and raider.known_star != 0
 				and raider.known_heard + sim.report_delay(state) <= day
 				and raider.known_day > ship.searched.get(raider.known_star, -1.0)
-				and not sim.find_route(state.star, raider.known_star).is_empty()):
+				and not sim.find_route(state.star, raider.known_star).is_empty()
+				and not sim.crosses_rival(ship, state.star, raider.known_star)):
 			best = raider.known_star
 			best_day = raider.known_day
 	return best if best != state.star or state.f < 1.0 else -1

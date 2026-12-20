@@ -246,7 +246,7 @@ func _draw_planned_route(ship: Ship) -> void:
 		return
 	var color := Color(ConsoleTheme.FRIENDLY, 0.75 if ship.id == selected_ship else 0.35)
 	var last := _ship_at(state, ship.id)
-	for id in sim.find_route(state.next_star(), ship.ordered_star):
+	for id in sim.ship_route(ship, state.next_star(), ship.ordered_star):
 		var next := _flat(_star_place(id))
 		draw_dashed_line(last, next, color, 1.2, 5.0, true, true)
 		last = next
@@ -261,7 +261,7 @@ func _draw_order_preview() -> void:
 		if route_start < 0:
 			return
 		start = route_start
-	var route := sim.find_route(start, selected_star)
+	var route := sim.ship_route(ship, start, selected_star)
 	for i in range(1, route.size()):
 		draw_line(_flat(_star_place(route[i - 1])), _flat(_star_place(route[i])), Color(1, 1, 1, 0.35), 3.0, true)
 

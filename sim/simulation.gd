@@ -470,7 +470,7 @@ func _leg_delay(leg: Leg, t: float) -> float:
 ## Expected timing if a ship were ordered to dest now, or null if there is no route.
 func estimate(ship: Ship, dest: int) -> Estimate:
 	var state := last_known(ship).state
-	var route := find_route(state.next_star(), dest)
+	var route := ship_route(ship, state.next_star(), dest)
 	if route.is_empty():
 		return null
 	var result := Estimate.new()
@@ -485,13 +485,13 @@ func estimate(ship: Ship, dest: int) -> Estimate:
 
 
 ## Shortest route by number of jumps, including both ends. Empty if there is none.
-func find_route(from: int, to: int) -> PackedInt32Array:
+func find_route(from: int, to: int, avoid := {}) -> PackedInt32Array:
 	var previous := {from: -1}
 	var queue: Array[int] = [from]
 	while not queue.is_empty() and not previous.has(to):
 		var here: int = queue.pop_front()
 		for next in lanes[here]:
-			if not previous.has(next):
+			if not previous.has(next) and not avoid.has(next):
 				previous[next] = here
 				queue.append(next)
 	var route := PackedInt32Array()
@@ -502,6 +502,33 @@ func find_route(from: int, to: int) -> PackedInt32Array:
 			step = previous[step]
 		route.reverse()
 	return route
+
+
+## The route a ship takes. A frigate goes around a rival's own systems short of war, unless it
+## starts or ends there or there is no other way.
+func ship_route(ship: Ship, from: int, to: int) -> PackedInt32Array:
+	if ship.role != "frigate" or rivals == null:
+		return find_route(from, to)
+	var avoid := {}
+	for rival in rivals.list:
+		if not rival.at_war:
+			for star in rival.systems:
+				if star != from and star != to:
+					avoid[star] = true
+	var route := find_route(from, to, avoid) if not avoid.is_empty() else PackedInt32Array()
+	return route if not route.is_empty() else find_route(from, to)
+
+
+## Whether a frigate's route passes through a rival's own space short of war.
+func crosses_rival(ship: Ship, from: int, to: int) -> bool:
+	if ship.role != "frigate" or rivals == null:
+		return false
+	var route := ship_route(ship, from, to)
+	for i in range(1, route.size()):
+		var owner := stars[route[i]].rival
+		if owner >= 0 and not rivals.by_id(owner).at_war:
+			return true
+	return false
 
 
 ## Days for a ship to cross between a star's jump limit and orbit.
@@ -819,7 +846,7 @@ func _plan_legs(ship: Ship, t: float, dest: int, stop_at: float) -> void:
 	var star := state.next_star()
 	var f := state.next_f()
 	var gate := state.gate_to
-	var route := find_route(star, dest)
+	var route := ship_route(ship, star, dest)
 	ship.arrival_pending = not route.is_empty()
 	if route.is_empty():
 		legs.append(Leg.stay(star, f, t, Leg.FOREVER).with_gates(gate, gate))

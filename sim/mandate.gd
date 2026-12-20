@@ -5,7 +5,7 @@ extends RefCounted
 
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
-	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP,
+	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -29,6 +29,7 @@ const INFO := {
 	Kind.CONTACT: ["Diplomacy", Councillor.Faction.DOVES, 1.5],
 	Kind.TREATY: ["Diplomacy", Councillor.Faction.DOVES, 2.0],
 	Kind.ENVOY_SHIP: ["Diplomacy", Councillor.Faction.DOVES, 1.0],
+	Kind.SHOW_FLAG: ["Deterrence", Councillor.Faction.HAWKS, 1.0],
 }
 
 var kind: Kind
@@ -115,6 +116,8 @@ func describe(sim: Simulation) -> String:
 			return "Destroy a raider clan"
 		Kind.FRONTIER:
 			return "Keep a frigate at or next to %s for %d days" % [place, goal]
+		Kind.SHOW_FLAG:
+			return "Show the flag at %s, which %s claims, for %d days" % [place, sim.rivals.by_id(rival_id).name, goal]
 		Kind.WATCH:
 			return "Watch the space of %s for %d days" % [sim.rivals.by_id(rival_id).name, goal]
 		Kind.CONTACT:
@@ -135,7 +138,7 @@ func progress_text(sim: Simulation) -> String:
 	match kind:
 		Kind.SURVEY_COUNT, Kind.FRIGATES:
 			return "%d of %d" % [done, goal]
-		Kind.FRONTIER, Kind.WATCH:
+		Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG:
 			return "%d of %d days" % [done, goal]
 		Kind.DELIVER:
 			return "%.1f of %d" % [done, goal]
@@ -154,7 +157,7 @@ func progress(sim: Simulation) -> float:
 	if state == State.MET:
 		return 1.0
 	match kind:
-		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH:
+		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG:
 			return clampf((_tally(sim) - baseline) / goal, 0.0, 1.0)
 		Kind.GROW:
 			return clampf(_tally(sim) / Colony.STAGE_POPULATION[int(goal)], 0.0, 1.0)
@@ -220,7 +223,7 @@ func _tally(sim: Simulation) -> float:
 			return envoy_ships(sim)
 		Kind.DESTROY_CLAN:
 			return sim.combat.clans_beaten(0.0, INF)
-		Kind.FRONTIER, Kind.WATCH:
+		Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG:
 			return days_done
 		Kind.CALM:
 			var restless := _colony(sim)
@@ -244,6 +247,14 @@ func tick(sim: Simulation, days: float) -> void:
 			var rival := sim.rivals.by_id(rival_id)
 			if rival and Intel.watching(sim, rival):
 				days_done += days
+		Kind.SHOW_FLAG:
+			# A frigate in orbit at the claimed system itself.
+			for ship in sim.ships:
+				if ship.role == "frigate" and not ship.laid_up and not ship.gone:
+					var state := sim.last_known(ship).state
+					if not state.is_jumping() and state.star == star:
+						days_done += days
+						return
 
 
 func _colony(sim: Simulation) -> Colony:

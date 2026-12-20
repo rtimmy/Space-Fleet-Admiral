@@ -1082,7 +1082,7 @@ func end_treaty(sim: Simulation, treaty: Treaty, why: String) -> void:
 ## The order form shows these, but sends the order all the same.
 func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 	var result: Array[String] = []
-	var route := sim.find_route(sim.last_known(ship).state.next_star(), dest)
+	var route := sim.ship_route(ship, sim.last_known(ship).state.next_star(), dest)
 	if route.is_empty():
 		return result
 	var passes: Array[int] = []
@@ -1122,6 +1122,21 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 						+ "Day %d (%s). If it finds a frigate there, it takes the promise as void and its ultimatum as refused.") % [
 						rival.name, Rivals.NEAR + 1, roundi(rival.pullback_until),
 						", ".join(inside.map(func(star: int) -> String: return sim.stars[star].full_name()))])
+		var held: Array[String] = []
+		for star in passes:
+			var owner := sim.stars[star].rival
+			if owner >= 0 and not sim.rivals.by_id(owner).at_war:
+				held.append("%s (%s)" % [sim.stars[star].full_name(), sim.rivals.by_id(owner).name])
+		if not held.is_empty():
+			result.append(("This breaks the rules of engagement: short of war, our warships keep out of a rival's own "
+					+ "space (%s). It protests, its trust falls, and the Doves and the council think less of you.") % ", ".join(held))
+		var claimant := sim.stars[dest].rival_claim_known
+		if claimant >= 0 and recognized_theirs(dest) == null:
+			var rival := sim.rivals.by_id(claimant)
+			var talking := active_envoy() != null and active_envoy().rival == rival and active_envoy().stage in [Stage.CONTACT, Stage.AWAITING, Stage.TALKS]
+			if talking or treaty_with(rival):
+				result.append("Showing the flag at %s, which %s claims, breaks no rule, but the Doves object %s." % [
+						sim.stars[dest].full_name(), rival.name, "while talks are under way" if talking else "while the treaty is in force"])
 	var envoy := active_envoy()
 	if envoy and envoy.ship == ship.id and envoy.stage != Stage.WAITING and envoy.ended_heard < 0.0 and dest != envoy.border:
 		result.append(("%s carries the envoy %s, whose mission is at %s. Sending it elsewhere takes the envoy away: before "

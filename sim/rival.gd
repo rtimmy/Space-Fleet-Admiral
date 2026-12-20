@@ -65,6 +65,7 @@ const TRUST_FIRED := -20.0
 const TRUST_FALSE_PROTEST := -10.0
 const TRUST_SUSPENDED := -15.0
 const TRUST_SUSPENDED_FALSE := -30.0
+const TRUST_INCURSION := -10.0
 
 ## Ships it sends into the Admiral's space.
 enum Kind { SCOUT, WARSHIPS }
@@ -167,6 +168,11 @@ var rules_day := 0
 ## Provocation left over from being fired on. It fades each quarter, slowly for a rival
 ## that holds grudges.
 var stirred := 0.0
+## Frigate-days in its claims since it last weighed its course, and where they were last seen.
+var flag_days := 0.0
+var flag_since := 0.0
+var flag_star := -1
+var flag_day := -1000.0
 var trust := TRUST_START
 var _trust_year := -1
 var _trust_gained := 0.0

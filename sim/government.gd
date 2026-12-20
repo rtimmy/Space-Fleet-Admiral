@@ -372,7 +372,7 @@ func add_threat_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id
 ## A mandate the council issues during the year, about a rival: an envoy's mission, which
 ## takes a trip to a border system and the news back, and some days there.
 func add_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id: int, why: String, days_there := 0.0) -> Mandate:
-	var mandate := Mandate.new(kind, star)
+	var mandate := Mandate.new(kind, star, days_there if kind == Mandate.Kind.SHOW_FLAG else 1.0)
 	mandate.rival_id = rival_id
 	mandate.deadline_year = _deadline(sim, _year(sim), _trip_days(sim, sim.stars[star]) + days_there)
 	mandate.start(sim)
