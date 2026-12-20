@@ -160,10 +160,37 @@ func _draw_areas(font: Font, font_size: int) -> void:
 			_band(i, below[i], below[i + 1], above[i], above[i + 1], color)
 		below = above
 	if _goal > 0:
-		var y := _y(_goal)
-		draw_dashed_line(Vector2(LEFT, y), Vector2(size.x - RIGHT, y), ConsoleTheme.INK, 1.0, 3.0)
-		draw_string(font, Vector2(LEFT + 6, y - 6), "Council goal: %d frigates" % _goal, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				font_size, ConsoleTheme.INK)
+		_draw_goal(font, font_size)
+
+
+# The goal counts frigates only, and frigates are the bottom layer: a bracket at this
+# year runs from the top of that layer up to the line, so the stack above can't be read
+# as meeting it.
+func _draw_goal(font: Font, font_size: int) -> void:
+	var y := _y(_goal)
+	draw_dashed_line(Vector2(LEFT, y), Vector2(size.x - RIGHT, y), ConsoleTheme.INK, 1.0, 3.0)
+	var frigates := int(_value(_now, "frigate"))
+	var x := _x(_now) - 20.0
+	var top := _y(frigates)
+	if frigates != _goal:
+		# Ink, not amber: it crosses the freighter and colony ship layers.
+		draw_line(Vector2(x, top), Vector2(x, y), ConsoleTheme.INK, 2.0)
+		for end in [top, y]:
+			draw_line(Vector2(x - 4, end), Vector2(x + 4, end), ConsoleTheme.INK, 2.0)
+	var text := "Council goal: %d frigate%s · %d in service, %s" % [_goal, "" if _goal == 1 else "s", frigates,
+			goal_status(_goal, frigates)]
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	# Above the line, on a backing so the layers under it don't hide it.
+	var at := Vector2(LEFT + 6, y - 6)
+	draw_rect(Rect2(at.x - 4, at.y - font_size, width + 8, font_size + 5), Color(ConsoleTheme.PANEL, 0.85))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ConsoleTheme.INK)
+
+
+## How far the fleet is from the council's frigate goal, in words.
+static func goal_status(wanted: int, in_service: int) -> String:
+	if in_service >= wanted:
+		return "goal met"
+	return "%d short" % (wanted - in_service)
 
 
 func _band(i: int, low_a: float, low_b: float, high_a: float, high_b: float, color: Color) -> void:
@@ -203,5 +230,6 @@ func _get_tooltip(at: Vector2) -> String:
 		for role in ROLES:
 			lines.append("  %s %d" % [ROLE_NAMES[role], _value(index, role)])
 		if _goal > 0:
-			lines.append("The council wants %d frigates" % _goal)
+			lines.append("The council wants %d frigate%s: %s" % [_goal, "" if _goal == 1 else "s",
+					goal_status(_goal, int(_value(index, "frigate")))])
 	return "\n".join(lines)
