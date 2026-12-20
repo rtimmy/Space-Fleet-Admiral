@@ -653,7 +653,7 @@ func _trip_days(sim: Simulation, star: StarSystem) -> float:
 # A surveyed system within reach that nobody has settled.
 func _is_site(sim: Simulation, star: StarSystem) -> bool:
 	return (star.id != 0 and star.survey_known and not star.outpost_known and star.main_body != null
-			and sim.economy.hub_jumps[star.id] <= Economy.REACH)
+			and star.rival < 0 and star.rival_claim_known < 0 and sim.economy.hub_jumps[star.id] <= Economy.REACH)
 
 
 # Days to found a colony on a livable world, or on one with exotic resources.

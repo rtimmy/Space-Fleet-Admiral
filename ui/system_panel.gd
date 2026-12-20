@@ -87,6 +87,13 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		colony = null
 	if colony == null:
 		facts.append(["Status", _status(star)])
+	if sim.rivals:
+		var holder := sim.rivals.by_id(star.rival)
+		var claimant := sim.rivals.by_id(star.rival_claim_known)
+		if holder:
+			facts.append(["Held by", "%s%s" % [holder.name, " (its home)" if star.id == holder.home else ""]])
+		elif claimant:
+			facts.append(["Claimed by", "%s · settlers won't land" % claimant.name])
 	if star.id != 0:
 		facts.append(["Reach", _reach(sim, star)])
 	_fill(_facts, facts, "Dim", "Value", false)

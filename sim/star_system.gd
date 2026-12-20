@@ -39,6 +39,11 @@ var survey_known := false
 var survey_known_day := 0.0
 var outpost := false
 var outpost_known := false
+## The rival state that holds it, or that has claimed it, or -1. Headquarters knows who holds
+## each system from the start, and hears of a claim when the broadcast reaches Sol.
+var rival := -1
+var rival_claim := -1
+var rival_claim_known := -1
 
 
 ## The planets and belts headquarters knows about. A survey reveals them all; an

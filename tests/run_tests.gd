@@ -79,6 +79,12 @@ func _initialize() -> void:
 	_test_group_readiness()
 	_test_clans_grow()
 	_test_clans_join()
+	_test_rivals_placed()
+	_test_rival_values()
+	_test_rival_ladder()
+	_test_rival_deterrence()
+	_test_rival_claims()
+	_test_rival_contacts()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -2856,3 +2862,165 @@ func _test_personnel_share() -> void:
 	sim.economy.split = [40, 20, 40]
 	roster.personnel_changed(20, 40)
 	_check(roster.recruits_left == 4, "a raise mid-year brings more recruits")
+
+
+func _test_rivals_placed() -> void:
+	var counts := {}
+	var strong := true
+	var apart := true
+	var held := true
+	for era_name in Era.NAMES:
+		for seed_value: int in [1977, 42, 7, 99, 1234, 5150]:
+			var sim := Simulation.new(seed_value, era_name)
+			var list := sim.rivals.list
+			counts[list.size()] = true
+			strong = strong and list.any(func(r: Rival) -> bool: return r.warships >= Rivals.STRONG)
+			for rival in list:
+				held = held and rival.home != 0 and rival.values[0] != rival.values[1]
+				for id in rival.systems:
+					held = held and sim.stars[id].rival == rival.id and id != 0
+				for other in list:
+					if other != rival:
+						apart = apart and rival.reach[other.home] >= Rivals.APART
+	_check(counts.keys().all(func(n: int) -> bool: return n >= 1 and n <= Rivals.MOST) and counts.size() > 1,
+			"one to three rivals, and not always the same number")
+	_check(strong, "at least one rival is strong enough to be dangerous")
+	_check(held, "a rival holds its home and its colonies, never Sol, with two different values")
+	_check(apart, "rivals' homes are well apart")
+
+
+func _test_rival_values() -> void:
+	_check(Rival.divided(Rival.Value.SELF_DIRECTION, Rival.Value.CONFORMITY), "opposites on the circle divide a state")
+	_check(not Rival.divided(Rival.Value.POWER, Rival.Value.SECURITY), "neighbors don't")
+	_check(not Rival.divided(Rival.Value.UNIVERSALISM, Rival.Value.SELF_DIRECTION)
+			and Rival.divided(Rival.Value.UNIVERSALISM, Rival.Value.POWER), "the circle wraps around")
+	var rival := Rival.new()
+	rival.values.assign([Rival.Value.POWER, Rival.Value.STIMULATION])
+	_check_near(rival.trait_of("aggression"), 1.5625, "two values that agree add up")
+	rival.values.assign([Rival.Value.STIMULATION, Rival.Value.TRADITION])
+	rival.leading = 1
+	_check(rival.is_divided() and rival.trait_of("aggression") == 1.0 and rival.trait_of("grudge") == Rival.HIGH,
+			"in a divided state only the leading value counts")
+
+
+# A rival on its own, for the ladder tests: no other rivals, no raiders, nothing of the
+# Admiral's near it unless a test puts it there.
+func _lone_rival(intention: Rival.Intention) -> Array:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	var rival := sim.rivals.list[0]
+	sim.rivals.list.assign([rival])
+	rival.intention = intention
+	rival.values.assign([Rival.Value.POWER, Rival.Value.STIMULATION])
+	rival.step = Rival.Step.QUIET
+	return [sim, rival]
+
+
+# A star near the rival that it doesn't hold, at a given number of jumps from its space.
+func _near_rival(sim: Simulation, rival: Rival, jumps: int) -> int:
+	for star in sim.stars:
+		if star.id != 0 and star.rival < 0 and rival.reach[star.id] == jumps and sim.rivals._route_ok(sim, rival, star.id):
+			return star.id
+	return -1
+
+
+func _test_rival_ladder() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var highest := 0
+	for quarter in range(1, 13):
+		sim.rivals.weigh(sim, rival, quarter * 91)
+		highest = maxi(highest, rival.step)
+	_check(rival.step == Rival.Step.CLAIMS and highest == Rival.Step.CLAIMS,
+			"an expansionist climbs to claims, but has nothing of the Admiral's to shadow")
+	_check(not rival.claims.is_empty() and not rival.scout.is_home(12 * 91 + 1), "it claims systems and sends scouts")
+	var claimed := sim.stars[rival.claims[0]]
+	_check(claimed.rival_claim == rival.id and claimed.rival_claim_known < 0, "headquarters hears of a claim later")
+	# A colony near its border gives it something to shadow.
+	var site := _near_rival(sim, rival, 2)
+	sim.stars[site].outpost = true
+	sim.economy.found_colony(sim, sim.stars[site], sim.stars[site].main_body, 0.0)
+	for quarter in range(13, 25):
+		sim.rivals.weigh(sim, rival, quarter * 91)
+	_check(rival.step == Rival.Step.SHADOWING and rival.shadow.target == site, "then it shadows the colony")
+	_check(rival.history.size() >= 3 and rival.highest_step() == Rival.Step.SHADOWING, "its history records each step")
+	_check(rival.step <= Rival.TOP_STEP, "no rival goes past shadowing yet")
+
+
+func _test_rival_deterrence() -> void:
+	# An opportunist backs down when the Admiral's frigates are within its reach.
+	var pair := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.step = Rival.Step.SHADOWING
+	rival.warships = 2
+	var post := _near_rival(sim, rival, 2)
+	for i in 4:
+		_place(_add_ship(sim, "frigate"), post)
+	for quarter in range(1, 9):
+		sim.rivals.weigh(sim, rival, quarter * 91)
+	_check(rival.step == Rival.Step.QUIET and rival.deterred >= 4, "frigates in reach deter an opportunist")
+
+	# Frigates near its border are what provoke a defensive rival, and it calms down once they go.
+	pair = _lone_rival(Rival.Intention.DEFENSIVE)
+	sim = pair[0]
+	rival = pair[1]
+	post = _near_rival(sim, rival, 1)
+	var frigates: Array[Ship] = []
+	for i in 2:
+		frigates.append(_add_ship(sim, "frigate"))
+		_place(frigates[-1], post)
+	for quarter in range(1, 13):
+		sim.rivals.weigh(sim, rival, quarter * 91)
+	_check(rival.step == Rival.Step.SHADOWING and rival.shadow.target == post,
+			"frigates on its border provoke a defensive rival into shadowing them")
+	for ship in frigates:
+		_place(ship, 0)
+	for quarter in range(13, 41):
+		sim.rivals.weigh(sim, rival, quarter * 91)
+	_check(rival.step == Rival.Step.QUIET, "and it calms down once they leave")
+
+
+func _test_rival_claims() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.roster.danger = 0.0
+	var rival := sim.rivals.list[0]
+	var ship := _ship_of(sim, "colony")
+	var site := _first_site(sim)
+	site.rival_claim = rival.id
+	sim.order_ship(ship, site.id)
+	sim.advance(400.0, false)
+	_check(ship.alive and not site.outpost, "settlers won't land in a system a rival has claimed")
+	_check(site.rival_claim_known == rival.id, "and headquarters learns of the claim from them")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("won't land")),
+			"the colony ship reports it")
+	_check(not sim.government._is_site(sim, site), "the council won't ask for a claimed system")
+
+
+func _test_rival_contacts() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var post := _near_rival(sim, rival, 2)
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, post)
+	rival.shadow.count = 2
+	sim.rivals._dispatch(sim, rival.shadow, 0, post, 120.0)
+	sim.rivals._dispatch(sim, rival.scout, 0, 0, 20.0)
+	sim.advance(300.0, false)
+	var shadowing := sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("CONTACT: 2 warships of %s at %s" % [rival.name, sim.stars[post].full_name()]))
+	_check(shadowing.size() == 1 and shadowing[0].text.contains("holding station"),
+			"warships holding station are reported once, not every few weeks")
+	_check(rival.shadow.known_star == post, "headquarters marks where they were seen")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("CONTACT: a scout ship of %s at Sol" % rival.name)), "home sensors see a scout at Sol")
+	_check(rival.scout.is_home(300.0) and rival.shadow.is_home(300.0), "both go home afterward")
+	# Without the Admiral's ships or outposts there, nobody sees them.
+	pair = _lone_rival(Rival.Intention.HOSTILE)
+	sim = pair[0]
+	rival = pair[1]
+	sim.rivals._dispatch(sim, rival.shadow, 0, _near_rival(sim, rival, 2), 60.0)
+	sim.advance(200.0, false)
+	_check(not rival.shadow.is_known(), "unwatched systems tell headquarters nothing")

@@ -22,6 +22,8 @@ const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
 const SUPPLY_ROUTE := Color(0.55, 0.85, 0.6)
 ## How bright a star is before it has been surveyed.
 const UNSURVEYED_STRENGTH := 0.4
+## Rival ships headquarters has heard of fade from the map over this many days.
+const CONTACT_FADE_DAYS := 180
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
 const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
@@ -189,6 +191,11 @@ func _draw() -> void:
 	for raider in sim.raiders:
 		if raider.is_known():
 			_draw_raider(raider)
+	if sim.rivals:
+		for rival in sim.rivals.list:
+			for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+				if detachment.is_known() and sim.now - detachment.known_day < CONTACT_FADE_DAYS:
+					_draw_rival_contact(detachment)
 	var ships := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
 	var crowded := ships.filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
 	for ship: Ship in ships:
@@ -284,6 +291,7 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale(),
 			1.0 if star.survey_known else UNSURVEYED_STRENGTH)
 
+	_draw_rival_mark(star, at)
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""
@@ -337,6 +345,37 @@ func _draw_raider(raider: Raider) -> void:
 	_label("%s · %dd old" % [count, age], at + Vector2(11, 18), Color("ff8080"), 11)
 
 
+# A system a rival holds has a diamond in its color, with its tag; one it has claimed, as far
+# as headquarters has heard, has a dashed diamond.
+func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
+	if sim.rivals == null:
+		return
+	var holder := sim.rivals.by_id(star.rival)
+	var claimant := sim.rivals.by_id(star.rival_claim_known)
+	if holder:
+		var color := Rivals.color(holder)
+		var corners := PackedVector2Array([at + Vector2(0, -14), at + Vector2(14, 0), at + Vector2(0, 14),
+				at + Vector2(-14, 0), at + Vector2(0, -14)])
+		draw_polyline(corners, Color(color, 0.85), 1.4, true)
+		if star.id == holder.home:
+			_label(holder.tag, at + Vector2(-12 - _text_width(holder.tag, 10), 16), color, 10)
+	elif claimant:
+		var color := Color(Rivals.color(claimant), 0.8)
+		var corners: Array[Vector2] = [at + Vector2(0, -14), at + Vector2(14, 0), at + Vector2(0, 14), at + Vector2(-14, 0)]
+		for i in corners.size():
+			draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], color, 1.2, 3.0, true, true)
+
+
+func _draw_rival_contact(detachment: Rival.Detachment) -> void:
+	var star := sim.stars[detachment.known_star]
+	var age := roundi(sim.now - detachment.known_day)
+	var fade := maxf(0.35, 1.0 - age / float(CONTACT_FADE_DAYS))
+	var color := Rivals.color(detachment.rival)
+	var at := star_position(star) + Vector2(23, -15 if detachment.kind == Rival.Kind.SCOUT else -27)
+	_diamond(at, 6.0 if detachment.kind == Rival.Kind.SCOUT else 8.0, Color(color, fade))
+	_label("%s · %dd old" % [detachment.label().to_upper(), age], at + Vector2(11, 4), Color(color, fade), 11)
+
+
 func _is_docked_at_sol(ship: Ship) -> bool:
 	var state := sim.last_known(ship).state
 	return state.star == 0 and state.f <= 0.0 and not state.is_jumping()
@@ -367,3 +406,10 @@ func _draw_truth() -> void:
 		if raider.destroyed:
 			continue
 		_diamond(_ship_at(raider.track.state_at(sim.now), 5), 5.0, color)
+	if sim.rivals:
+		for rival in sim.rivals.list:
+			for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+				if not detachment.is_home(sim.now):
+					var at := _ship_at(detachment.track.state_at(sim.now), 6)
+					_diamond(at, 4.0, Color(Rivals.color(rival), 0.8))
+					_text(detachment.label() + " (true)", at + Vector2(8, -6), color, 10)

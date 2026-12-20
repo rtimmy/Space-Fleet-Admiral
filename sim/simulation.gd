@@ -23,7 +23,7 @@ const STARTING_SHIPS: Array[Array] = [
 ]
 
 enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE,
-		RAIDERS_JOINED }
+		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM }
 
 
 ## A line in the message log.
@@ -48,6 +48,9 @@ class Report:
 	var ship: Ship
 	var order: CourierOrder
 	var raider: Raider
+	## The rival state it is about, and its ships that were seen.
+	var rival: Rival
+	var detachment: Rival.Detachment
 	## A clan seen joining the raider's.
 	var joined: Raider
 	var day := 0
@@ -113,6 +116,8 @@ var combat: Combat
 var government: Government
 ## Quarterly readiness reports. Null when there is no economy.
 var readiness: Readiness
+## The rival states at the sector's edge. Null when there is no economy.
+var rivals: Rivals
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -147,9 +152,15 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		combat = Combat.new(self)
 		government = Government.new(self)
 		readiness = Readiness.new(self)
+		rivals = Rivals.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
+	if rivals:
+		var held: Array[String] = []
+		for rival in rivals.list:
+			held.append("%s, from %s" % [rival.name, stars[rival.home].full_name()])
+		add_log(0.0, "Rival states at the sector's edge: %s. Their ships and intentions are unknown." % "; ".join(held), "cmd")
 
 
 # ---------- Commands and questions from the interface ----------
@@ -185,6 +196,7 @@ func tick() -> bool:
 			# Before the review, so that what was found out counts.
 			readiness.run_day(self, day)
 			government.run_day(self, day)
+			rivals.run_day(self, day)
 		_last_detection_day = day
 	now = target
 	_known_cache.clear()
@@ -926,6 +938,12 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 	if star.outpost:
 		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
 				% [ship.name, star.full_name(), day], "rep", true)
+	elif star.rival >= 0 or star.rival_claim >= 0:
+		var rival := rivals.by_id(star.rival if star.rival >= 0 else star.rival_claim)
+		send_report(heard, "%s finds %s %s by %s, and the settlers won't land (dated Day %d). Awaiting orders."
+				% [ship.name, star.full_name(), "held" if star.rival >= 0 else "claimed", rival.name, day], "hos", true)
+		if star.rival_claim >= 0:
+			star.rival_claim_known = star.rival_claim
 	elif body == null:
 		send_report(heard, ("%s reports no livable world at %s (dated Day %d). To found a mining outpost, "
 				+ "pick a planet or belt in the system view.") % [ship.name, star.full_name(), day], "rep", true)
@@ -1055,6 +1073,10 @@ func _deliver_reports() -> bool:
 				report.raider.sighted(report.star, report.day, report.arrives, report.count, report.raider_damaged)
 			Effect.BATTLE:
 				combat.heard(self, report.battle, report.arrives)
+			Effect.RIVAL_SIGHTED:
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives)
+			Effect.RIVAL_CLAIM:
+				stars[report.star].rival_claim_known = report.rival.id
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
 			roster.heard_of_mishap(report.ship, report.arrives)
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:

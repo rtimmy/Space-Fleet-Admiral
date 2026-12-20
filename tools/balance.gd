@@ -88,6 +88,12 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			sim.combat.clans_beaten(0.0, INF), sim.combat.frigates_lost(0.0, INF)])
 	var bands := sim.raiders.filter(func(r: Raider) -> bool: return not r.destroyed).map(
 			func(r: Raider) -> int: return r.hulls.size())
+	var rivals: Array[String] = []
+	for rival in sim.rivals.list:
+		rivals.append("%s %s step %d (max %d) war %d claims %d changes %d" % [rival.tag,
+				Rival.INTENTION_NAMES[rival.intention].left(3), rival.step, rival.highest_step(), rival.warships,
+				rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size()])
+	print("         rivals: %s" % "; ".join(rivals))
 	print("         clans now %s, %d joined others" % [bands, sim.raiders.filter(
 			func(r: Raider) -> bool: return r.joined != null).size()])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [
@@ -342,6 +348,7 @@ func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))
 	for star in sim.stars:
 		if (star.id == 0 or star.outpost or star.main_body == null or targeted.has("colony%d" % star.id)
+				or star.rival >= 0 or star.rival_claim_known >= 0
 				or sim.hops[star.id] >= Simulation.UNREACHABLE):
 			continue
 		if style == "greedy":
