@@ -153,11 +153,13 @@ func _show_incidents(sim: Simulation) -> void:
 		var choices: Array = []
 		if envoy.stage == Diplomacy.Stage.WAITING and not envoy.dissent:
 			choices.append(["Enter a dissent", ENVOY_DISSENT_TIP, envoy_dissent.emit])
-		var body := "%s, to %s at %s. Rules: %s.\n%s%s" % [envoy.title(), envoy.rival.name,
+		var body := "%s, to %s at %s%s. Rules: %s.\n%s%s" % [envoy.title(), envoy.rival.name,
+				" to sue for peace" if envoy.peace else "",
 				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
 				"" if envoy.stage == Diplomacy.Stage.WAITING else envoy.news,
 				"\nYou have entered a dissent." if envoy.dissent else ""]
-		_add_card("ENVOY TO %s" % envoy.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, envoy), body, choices,
+		_add_card("%s %s" % ["PEACE ENVOY TO" if envoy.peace else "ENVOY TO", envoy.rival.name.trim_prefix("the ").to_upper()],
+				_days_left(sim, envoy), body, choices,
 				ConsoleTheme.FRIENDLY)
 	for motion in motions:
 		var choices: Array = []

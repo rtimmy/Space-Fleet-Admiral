@@ -106,7 +106,7 @@ func show_council(sim: Simulation) -> void:
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
 				var line := _label("Toward %s: %s%s. %s" % [rival.name, Rival.RULES_NAMES[rival.rules],
-						", at war since Day %d" % rival.war_day if rival.at_war else _treaty_text(sim, rival),
+						_war_text(sim, rival) if rival.at_war else _treaty_text(sim, rival),
 						Rival.RULES_TIPS[rival.rules]], "Value")
 				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				_report.add_child(line)
@@ -233,6 +233,17 @@ static func _label(text: String, variation: String) -> Label:
 	label.theme_type_variation = variation
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
+
+
+static func _war_text(sim: Simulation, rival: Rival) -> String:
+	var text := ", at war since Day %d" % rival.war_day
+	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
+		text += ", in a ceasefire while peace talks go on"
+	else:
+		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
+		if envoy and envoy.peace and envoy.rival == rival:
+			text += "; the council is suing for peace"
+	return text
 
 
 static func _treaty_text(sim: Simulation, rival: Rival) -> String:

@@ -121,6 +121,24 @@ const RECOGNIZE_THEIRS := 0.4
 const RECOGNIZE_OURS := 0.4
 const MOST_OURS := 2
 
+# Peace. The edge is how the war has gone for the fleet: the rival's warships sunk less the
+# frigates lost to it, from -3 to 3. A rival losing the war is readier to talk and gives more;
+# one winning it asks more, and with an edge of -2 or worse it demands a colony.
+const EDGE_MOST := 3
+const EDGE_AGREE := 0.2
+const EDGE_TERMS := 0.1
+const PEACE_CHANCE := 0.1
+## A rival grows readier to talk peace with each year of war, and seldom attacks an envoy sent
+## to make it.
+const PEACE_WEARINESS := 0.3
+const PEACE_ATTACK := 0.5
+## Peace talks succeed more often for each year of war, up to three.
+const PEACE_TALKS_YEARLY := 0.1
+const CEDE_EDGE := -2
+const PEACE_FEELINGS := {Councillor.Faction.DOVES: 6.0, Councillor.Faction.HAWKS: -4.0}
+const CEDED_FEELINGS := {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.INDUSTRIALISTS: -2.0}
+const CEDED_CONFIDENCE := 6.0
+
 ## A protest the fleet complies with for this long earns a little Trust.
 const COMPLY_DAYS := 90
 
@@ -164,6 +182,8 @@ class Envoy:
 	var ended_heard := -1.0
 	## The fleet took the envoy away from the border before the talks were done.
 	var fleet_fault := false
+	## Sent to sue for peace in a war, rather than to open contact.
+	var peace := false
 
 	func is_active() -> bool:
 		return stage != Stage.DONE
@@ -194,6 +214,9 @@ class Treaty:
 	## empty systems the rival recognizes as ours, which it may not claim.
 	var recognized: Array[int] = []
 	var ours: Array[int] = []
+	## A peace ending a war, and the colony it hands over, or -1.
+	var peace := false
+	var ceded := -1
 	var in_force := true
 	var ended := -1.0
 	var why_ended := ""
@@ -230,6 +253,12 @@ class Treaty:
 
 	func terms(sim: Simulation) -> Array[String]:
 		var result: Array[String] = ["a non-aggression pact: %s climbs no higher than claims, and the fleet starts no fights with it" % rival.name]
+		if peace:
+			result[0] = "peace: the war with %s ends, %s climbs no higher than claims, and the fleet starts no fights with it" % [
+					rival.name, rival.name]
+		if ceded >= 0:
+			result.append("the colony at %s is handed over to %s, and its settlers taken home" % [
+					sim.stars[ceded].full_name(), rival.name])
 		if not demilitarized.is_empty():
 			var names: Array[String] = []
 			for star in demilitarized:
@@ -301,6 +330,21 @@ func treaty_with(rival: Rival) -> Treaty:
 	return null
 
 
+## Whether a rival at war has agreed to peace talks still going on: its warships keep their
+## distance, and the fleet holds fire.
+func ceasefire_with(rival: Rival) -> bool:
+	var envoy := active_envoy()
+	return envoy != null and envoy.peace and envoy.rival == rival and envoy.stage in [Stage.AWAITING, Stage.TALKS]
+
+
+## How the war with a rival has gone for the fleet: its warships sunk less frigates lost.
+static func war_edge(sim: Simulation, rival: Rival, day: float) -> int:
+	if not rival.at_war:
+		return 0
+	var lost := sim.combat.frigates_lost_to(rival.id, rival.war_day, day)
+	return clampi(rival.losses - rival.war_losses_from - lost, -EDGE_MOST, EDGE_MOST)
+
+
 ## A treaty covering a system: no warships may stay there.
 func demilitarized(star: int) -> Treaty:
 	for treaty in treaties:
@@ -365,7 +409,7 @@ static func border_system(sim: Simulation, rival: Rival) -> int:
 
 
 ## The council appoints an envoy, and the Doves' mandate goes out.
-func appoint(sim: Simulation, rival: Rival, border: int) -> Envoy:
+func appoint(sim: Simulation, rival: Rival, border: int, peace := false) -> Envoy:
 	# An envoy still waiting to be brought home makes their own way back.
 	var current := active_envoy()
 	if current:
@@ -378,14 +422,29 @@ func appoint(sim: Simulation, rival: Rival, border: int) -> Envoy:
 	envoy.rival = rival
 	envoy.border = border
 	envoy.appointed = sim.now
+	envoy.peace = peace
 	envoys.append(envoy)
 	_set_news(envoy, sim.now, "Waiting at Sol for a ship to %s." % sim.stars[border].full_name())
-	sim.government.add_mandate(sim, Mandate.Kind.CONTACT, border, rival.id,
+	var mandate := sim.government.add_mandate(sim, Mandate.Kind.CONTACT, border, rival.id,
+			"The council sues for peace with %s" % rival.name if peace else
 			"The Doves ask the council to open contact with %s" % rival.name, PATIENCE_DAYS[0])
-	sim.send_report(sim.now, ("ENVOY: the council appoints %s as envoy to %s. Embark them on a freighter or frigate at "
-			+ "Sol and send it to %s. Their rules: %s.") % [envoy.title(), rival.name, sim.stars[border].full_name(),
-			envoy.rules_text(sim)], "rep", true)
+	mandate.peace = peace
+	sim.send_report(sim.now, ("ENVOY: the council appoints %s as envoy to %s%s. Embark them on a freighter or frigate at "
+			+ "Sol and send it to %s. Their rules: %s.") % [envoy.title(), rival.name, " to sue for peace" if peace else "",
+			sim.stars[border].full_name(), envoy.rules_text(sim)], "rep", true)
 	return envoy
+
+
+## The council sues for peace: an envoy goes to the border, and the war goes on until a peace
+## is signed and heard.
+func sue_for_peace(sim: Simulation, rival: Rival, day: int) -> Envoy:
+	var border := border_system(sim, rival)
+	if border < 0:
+		return null
+	for mandate: Mandate in sim.government.mandates.duplicate():
+		if mandate.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and mandate.state == Mandate.State.OPEN:
+			sim.government.withdraw(sim, mandate, "The council sends its envoy to make peace with %s instead." % rival.name)
+	return appoint(sim, rival, border, true)
 
 
 ## Whether a ship can take the envoy aboard now.
@@ -564,6 +623,13 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var refuse: float = REFUSE[rival.intention]
 	var attack: float = ATTACK[rival.intention]
 	agree *= rival.trust_factor()
+	# At war, how high it climbed says nothing: it tires of the war, and a winner is less keen.
+	var over := maxi(0, rival.step - Rival.Step.CLAIMS)
+	if envoy.peace:
+		over = 0
+		agree *= clampf(1.0 + EDGE_AGREE * war_edge(sim, rival, day), 0.4, 1.6)
+		agree *= 1.0 + PEACE_WEARINESS * (day - rival.war_day) / Economy.YEAR
+		attack *= PEACE_ATTACK
 	if on_frigate:
 		agree *= 0.7
 	if not envoy.complained.is_empty():
@@ -572,8 +638,8 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	if rival.intention == Rival.Intention.DEFENSIVE and strength >= 1.0:
 		refuse += 0.2
 	attack *= 2.0 if strength < 0.5 else 0.3 if strength >= 1.0 else 1.0
-	attack *= 1.0 + rival.stirred + 0.3 * maxi(0, rival.step - Rival.Step.CLAIMS)
-	agree *= 1.0 - 0.1 * maxi(0, rival.step - Rival.Step.CLAIMS)
+	attack *= 1.0 + rival.stirred + 0.3 * over
+	agree *= 1.0 - 0.1 * over
 	for value in rival.active_values():
 		if value in [Rival.Value.BENEVOLENCE, Rival.Value.UNIVERSALISM, Rival.Value.CONFORMITY]:
 			agree *= 1.3
@@ -588,6 +654,10 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 		envoy.stage = Stage.AWAITING
 		envoy.outcome = Outcome.AGREED
 		envoy.delegation_day = day + _between(DELEGATION_DAYS)
+		# Agreeing to peace talks, it calls its warships home; its scouts and shadows go on.
+		if envoy.peace:
+			rival.set_step(mini(rival.step, Rival.Step.SHADOWING), day)
+			sim.rivals.cease_fire(sim, rival, day)
 		var report := _report(sim, envoy, day, "%s answers %s at %s: it will send a delegation, due in about %d days." % [
 				_capitalized(rival.name), envoy.name, sim.stars[envoy.border].full_name(),
 				roundi(envoy.delegation_day - day)], "rep", true)
@@ -653,14 +723,17 @@ func _conclude(sim: Simulation, envoy: Envoy, day: int) -> void:
 			chance -= 0.1
 	if not envoy.complained.is_empty():
 		chance -= 0.1
+	if envoy.peace:
+		chance += PEACE_CHANCE + PEACE_TALKS_YEARLY * minf(3.0, (day - rival.war_day) / Economy.YEAR)
 	chance *= rival.trust_factor()
 	var walkout := 0.25 if envoy.envoy_trait == Trait.HARD_BARGAINER else 0.1
 	var roll := _rng.next()
 	if roll < chance:
 		var treaty := _draft_treaty(sim, envoy, day)
 		rival.change_trust(Rival.TRUST_TREATY, day)
-		var report := _end(sim, envoy, day, Outcome.TREATY, "%s signs a treaty with %s at %s: %s." % [envoy.name,
-				rival.name, sim.stars[envoy.border].full_name(), "; ".join(treaty.terms(sim))])
+		var report := _end(sim, envoy, day, Outcome.TREATY, "%s signs a %s with %s at %s: %s." % [envoy.name,
+				"peace" if envoy.peace else "treaty", rival.name, sim.stars[envoy.border].full_name(),
+				"; ".join(treaty.terms(sim))])
 		_then(report, _heard_treaty.bind(sim, treaty))
 	elif roll < chance + walkout:
 		_end(sim, envoy, day, Outcome.WALKOUT, "The talks with %s at %s end in a walkout." % [rival.name,
@@ -675,15 +748,22 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 	var treaty := Treaty.new()
 	treaty.rival = rival
 	treaty.signed = day
+	treaty.peace = envoy.peace
+	# In a peace, how the war went shifts every term.
+	var edge := 0.0
+	if envoy.peace:
+		edge = war_edge(sim, rival, day) + (1 if envoy.envoy_trait == Trait.HARD_BARGAINER else
+				-1 if envoy.envoy_trait in [Trait.IDEALIST, Trait.TIMID] else 0)
+	var shift := EDGE_TERMS * edge
 	treaty.demilitarized.append(envoy.border)
 	for star in rival.claims:
 		if not treaty.demilitarized.has(star):
 			treaty.demilitarized.append(star)
 	var giving := envoy.envoy_trait in [Trait.IDEALIST, Trait.TIMID]
-	if _rng.next() < (0.7 if giving else 0.4):
+	if _rng.next() < (0.7 if giving else 0.4) - shift:
 		treaty.cap = 2 if envoy.envoy_trait == Trait.HARD_BARGAINER else 1
 	var hard := envoy.envoy_trait == Trait.HARD_BARGAINER
-	if not rival.claims.is_empty() and _rng.next() < 0.2 + 0.1 * (envoy.skill - 3) + (0.2 if hard else 0.0):
+	if not rival.claims.is_empty() and _rng.next() < 0.2 + 0.1 * (envoy.skill - 3) + (0.2 if hard else 0.0) + shift:
 		treaty.withdrawn = rival.claims[_rng.index(rival.claims.size())]
 		var star := sim.stars[treaty.withdrawn]
 		star.rival_claim = -1
@@ -692,13 +772,17 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 	# Recognized claims, each way.
 	var mild := envoy.envoy_trait in [Trait.IDEALIST, Trait.TIMID]
 	for star in rival.claims:
-		if star != envoy.border and _rng.next() < RECOGNIZE_THEIRS + (0.25 if mild else -0.2 if hard else 0.0):
+		if star != envoy.border and _rng.next() < RECOGNIZE_THEIRS + (0.25 if mild else -0.2 if hard else 0.0) - shift:
 			treaty.recognized.append(star)
 			treaty.demilitarized.erase(star)
 	for star in sim.rivals.claim_targets(sim, rival):
 		if treaty.ours.size() < MOST_OURS and sim.government._is_site(sim, sim.stars[star]) \
-				and _rng.next() < RECOGNIZE_OURS + (0.3 if hard else -0.2 if envoy.envoy_trait == Trait.TIMID else 0.0):
+				and _rng.next() < RECOGNIZE_OURS + (0.3 if hard else -0.2 if envoy.envoy_trait == Trait.TIMID else 0.0) + shift:
 			treaty.ours.append(star)
+	# A rival that won the war takes a colony.
+	if envoy.peace and edge <= CEDE_EDGE:
+		treaty.ceded = sim.rivals.wanted_colony(sim, rival)
+		treaty.ours.erase(treaty.ceded)
 	# A rival that trusts the fleet gives one term more.
 	if rival.trust >= Rival.TRUST_DEEP:
 		if treaty.withdrawn < 0 and not rival.claims.is_empty():
@@ -765,19 +849,25 @@ func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
 	_settle_contact(sim, envoy)
 	envoy.rival.rules = Rival.Rules.HOLD_FIRE
 	envoy.rival.rules_day = roundi(sim.now)
-	sim.government.add_mandate(sim, Mandate.Kind.TREATY, envoy.border, envoy.rival.id,
+	var mandate := sim.government.add_mandate(sim, Mandate.Kind.TREATY, envoy.border, envoy.rival.id,
+			"The council asks for peace with %s" % envoy.rival.name if envoy.peace else
 			"The Doves ask the council to conclude a treaty with %s" % envoy.rival.name,
 			DELEGATION_DAYS[1] + TALKS_DAYS[1] - sim.courier_delay(envoy.border, 0.0))
-	sim.add_log(sim.now, "COUNCIL: while talks with %s go on, the fleet is to hold fire toward it. %s" % [
-			envoy.rival.name, Rival.RULES_TIPS[Rival.Rules.HOLD_FIRE]], "cmd")
+	mandate.peace = envoy.peace
+	sim.add_log(sim.now, "COUNCIL: while talks with %s go on, %s %s" % [envoy.rival.name,
+			"a ceasefire holds and the fleet is to hold fire toward it." if envoy.peace else "the fleet is to hold fire toward it.",
+			Rival.RULES_TIPS[Rival.Rules.HOLD_FIRE]], "cmd")
 
 
 # Talks that came to nothing: the council withdraws its mandates, unless the fleet took the
 # envoy away, which is the fleet's failure.
 func _talks_failed(sim: Simulation, envoy: Envoy) -> void:
 	if envoy.rival.rules == Rival.Rules.HOLD_FIRE and envoy.delegation_day >= 0.0 and treaty_with(envoy.rival) == null:
-		envoy.rival.rules = Rival.Rules.DEFEND
+		envoy.rival.rules = Rival.Rules.ENGAGE if envoy.rival.at_war else Rival.Rules.DEFEND
 		envoy.rival.rules_day = roundi(sim.now)
+		if envoy.rival.at_war:
+			sim.add_log(sim.now, "COUNCIL: the ceasefire with %s is over, and the war goes on. %s" % [
+					envoy.rival.name, Rival.RULES_TIPS[Rival.Rules.ENGAGE]], "cmd")
 	for mandate: Mandate in sim.government.mandates.duplicate():
 		if mandate.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and mandate.rival_id == envoy.rival.id \
 				and mandate.state == Mandate.State.OPEN:
@@ -791,6 +881,9 @@ func _talks_failed(sim: Simulation, envoy: Envoy) -> void:
 func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 	treaty.heard = sim.now
 	var rival := treaty.rival
+	if treaty.peace:
+		_heard_peace(sim, treaty)
+		return
 	rival.rules = Rival.Rules.HOLD_FIRE
 	rival.rules_day = roundi(sim.now)
 	if rival.step > Rival.Step.CLAIMS:
@@ -805,6 +898,36 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 	sim.send_report(sim.now, ("TREATY: the council ratifies the treaty with %s. From Day %d the fleet is bound by it: %s. "
 			+ "The fleet is to hold fire toward it.") % [rival.name, roundi(sim.now) + GRACE_DAYS,
 			"; ".join(treaty.terms(sim))], "rep", true)
+
+
+# The council ratifies a peace: the war ends, and a colony the rival won is handed over.
+func _heard_peace(sim: Simulation, treaty: Treaty) -> void:
+	var rival := treaty.rival
+	rival.at_war = false
+	rival.war_ended = sim.now
+	rival.rules = Rival.Rules.HOLD_FIRE
+	rival.rules_day = roundi(sim.now)
+	if rival.step > Rival.Step.CLAIMS:
+		rival.set_step(Rival.Step.CLAIMS, roundi(sim.now))
+	sim.rivals.recall_warships(sim, rival, roundi(sim.now))
+	for mandate in sim.government.mandates:
+		if mandate.kind == Mandate.Kind.TREATY and mandate.rival_id == rival.id and mandate.state == Mandate.State.OPEN:
+			mandate.state = Mandate.State.MET
+			mandate.settled = sim.now
+	sim.government.factions_feel(PEACE_FEELINGS)
+	var handed := ""
+	if treaty.ceded >= 0 and sim.economy.colony_at(treaty.ceded):
+		var colony := sim.rivals.cede(sim, rival, treaty.ceded)
+		handed = " %s now belongs to %s; its settlers are coming home." % [colony.name, rival.name]
+		sim.government.factions_feel(CEDED_FEELINGS)
+		sim.government.lose_confidence(sim, CEDED_CONFIDENCE)
+		sim.government.add_rival_note("Lost %s to %s in the peace" % [colony.name, rival.name], -10.0)
+	else:
+		treaty.ceded = -1
+		sim.government.confidence = minf(100.0, sim.government.confidence + 3.0)
+	sim.send_report(sim.now, ("PEACE: the council ratifies the peace with %s, and the war is over.%s From Day %d the fleet "
+			+ "is bound by it: %s. The fleet is to hold fire toward it.") % [rival.name, handed,
+			roundi(sim.now) + GRACE_DAYS, "; ".join(treaty.terms(sim))], "rep", true)
 
 
 func _settle_contact(sim: Simulation, envoy: Envoy) -> void:

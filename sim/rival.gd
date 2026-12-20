@@ -182,6 +182,8 @@ var raided_heard := -1000.0
 ## The council has declared war on it, and when; and when the last war ended.
 var at_war := false
 var war_day := -1000.0
+## Its losses when the war began, to measure what the war has cost it.
+var war_losses_from := 0
 var war_ended := -1000.0
 ## The last day headquarters heard its warships killed an envoy.
 var envoy_killed_heard := -1000.0

@@ -370,6 +370,9 @@ func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 	var top := rival.top_step()
 	if day < rival.content_until or sim.diplomacy and sim.diplomacy.treaty_with(rival):
 		top = mini(top, Rival.Step.CLAIMS)
+	# Under a ceasefire it keeps its ships about, but fires on nobody.
+	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
+		top = mini(top, Rival.Step.SHADOWING)
 	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.CLASHES
 	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0:
@@ -702,6 +705,12 @@ func _dispatch(sim: Simulation, detachment: Rival.Detachment, day: int, target: 
 
 # Turns a detachment for home from wherever it is.
 ## Calls a rival's scout and warships home, as when it signs a treaty.
+## Agreeing to peace talks, a rival calls home warships sent to fight; it keeps its scouts out.
+func cease_fire(sim: Simulation, rival: Rival, day: int) -> void:
+	if rival.shadow.kind == Rival.Kind.WARSHIPS and rival.shadow.mission != Rival.Mission.SHADOW:
+		_recall(sim, rival.shadow, day)
+
+
 func recall_warships(sim: Simulation, rival: Rival, day: int) -> void:
 	for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
 		_recall(sim, detachment, day)
@@ -1041,23 +1050,27 @@ func open_ultimatums() -> Array[Ultimatum]:
 
 
 # It demands a small colony near its border if there is one, otherwise that the fleet keep away.
-func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
-	var ultimatum := Ultimatum.new()
-	ultimatum.rival = rival
-	ultimatum.issued = day
-	# A hostile state demands the colony it wants, however big. The others demand a small
-	# colony near their border.
+## The colony a rival would demand, or -1. A hostile state wants its target, however big; the
+## others, a small colony near their border.
+func wanted_colony(sim: Simulation, rival: Rival) -> int:
 	var wanted := -1
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
 		if rival.target_star >= 0 and sim.economy.colony_at(rival.target_star):
-			wanted = rival.target_star
-	var fixed := wanted >= 0
+			return rival.target_star
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if (not fixed and rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
+		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
 				and (wanted < 0 or rival.reach[star] < rival.reach[wanted])):
 			wanted = star
+	return wanted
+
+
+func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
+	var ultimatum := Ultimatum.new()
+	ultimatum.rival = rival
+	ultimatum.issued = day
+	var wanted := wanted_colony(sim, rival)
 	if wanted >= 0:
 		ultimatum.demand = Demand.HAND_OVER
 		ultimatum.star = wanted
@@ -1099,16 +1112,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
 		ultimatum.demand = Demand.PULL_BACK
 	if ultimatum.demand == Demand.HAND_OVER:
-		var colony := sim.economy.colony_at(ultimatum.star)
-		var star := sim.stars[ultimatum.star]
-		sim.economy.cede_colony(sim, colony)
-		star.rival = rival.id
-		star.rival_claim = -1
-		star.rival_claim_known = -1
-		rival.claims.erase(star.id)
-		rival.systems.append(star.id)
-		rival.reach = sim.count_hops(rival.systems)
-		gov.withdraw_for(sim, star.id, "%s now belongs to %s." % [colony.name, rival.name])
+		var colony := cede(sim, rival, ultimatum.star)
 		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
 				Councillor.Faction.INDUSTRIALISTS: -2.0})
 		gov.lose_confidence(sim, 8.0)
@@ -1128,6 +1132,21 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	rival.stirred = 0.0
 	rival.set_step(mini(rival.step, Rival.Step.CLAIMS), roundi(day))
 	_recall(sim, rival.shadow, roundi(day))
+
+
+## Hands one of the Admiral's colonies over to a rival: its settlers are taken home.
+func cede(sim: Simulation, rival: Rival, star_id: int) -> Colony:
+	var colony := sim.economy.colony_at(star_id)
+	var star := sim.stars[star_id]
+	sim.economy.cede_colony(sim, colony)
+	star.rival = rival.id
+	star.rival_claim = -1
+	star.rival_claim_known = -1
+	rival.claims.erase(star.id)
+	rival.systems.append(star.id)
+	rival.reach = sim.count_hops(rival.systems)
+	sim.government.withdraw_for(sim, star.id, "%s now belongs to %s." % [colony.name, rival.name])
+	return colony
 
 
 func _follow_up_ultimatums(sim: Simulation, day: int) -> void:
@@ -1327,9 +1346,9 @@ func motion(sim: Simulation, rival: Rival, rules: Rival.Rules, mover: Councillor
 
 # Each quarter the council may relax rules it tightened or raised, once things are quiet.
 func _council_reconsiders(sim: Simulation, rival: Rival, day: int) -> void:
-	# A war lasts at least a year.
+	# A war ends only in peace.
 	if (rival.rules == Rival.Rules.ENGAGE and day - rival.clashed_heard > QUIET_FOR_DEFEND
-			and (not rival.at_war or day - rival.war_day >= Economy.YEAR)):
+			and not rival.at_war):
 		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.DOVES,
 				"since its warships have not fired on the fleet for half a year", day)
 	elif rival.rules == Rival.Rules.HOLD_FIRE and day - maxf(rival.breach_heard, rival.rules_day) > QUIET_FOR_LIFT:

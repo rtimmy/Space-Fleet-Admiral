@@ -44,6 +44,25 @@ const BADLY_LOSSES := 2
 const FOUND_OUT_CHANCE := 0.5
 const SHADING_POINTS := 6.0
 
+# Suing for peace. Each quarter, once a war is half a year old, the council weighs its
+# war-weariness against its resolve. Doves lean toward peace, and count frigates lost 1.5 times;
+# Hawks lean against it; Industrialists feel shipping lost.
+const PEACE_AFTER := 180.0
+const PEACE_GAP := 365.0
+const PEACE_LEAN := {
+	Councillor.Faction.HAWKS: -0.8, Councillor.Faction.DOVES: 0.5, Councillor.Faction.INDUSTRIALISTS: 0.0,
+}
+const LOSS_WEARINESS := 0.25
+const DOVE_LOSSES := 1.5
+const SHIPPING_WEARINESS := 0.5
+const RAID_WEARINESS := 0.3
+## A war with no fighting for half a year has little left to fight for.
+const QUIET_WEARINESS := 0.6
+const YEAR_WEARINESS := 0.2
+const VICTORY_RESOLVE := 0.25
+## A hostile rival, or one whose ultimatum was refused this year, wants something it can't be given.
+const DEMAND_RESOLVE := 0.3
+
 ## A council motion for war against a rival.
 class Motion:
 	var rival: Rival
@@ -106,6 +125,9 @@ var _sunk: Array = []
 ## Rivals whose losses count half at the review on a day, after a dissent proved right.
 var _excused := {}
 var _rng: SimRng
+## The council's votes on suing for peace: [day, rival, yes, no, passed].
+var peace_votes: Array = []
+var _last_peace := {}
 
 
 func _init(sim: Simulation) -> void:
@@ -142,9 +164,55 @@ func run_day(sim: Simulation, day: int) -> void:
 	if day > 0 and (in_year == 0 or Readiness.QUARTER_DAYS.has(in_year)):
 		for rival in sim.rivals.list:
 			_consider(sim, rival, day)
+			_consider_peace(sim, rival, day)
 	for motion in open_motions():
 		if day >= motion.deadline:
 			vote(sim, motion, day)
+
+
+## How far a councillor leans toward suing for peace: war-weariness less resolve.
+func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -> float:
+	var result: float = PEACE_LEAN[member.faction]
+	var lost := sim.combat.frigates_lost_to(rival.id, rival.war_day, day)
+	result += lost * LOSS_WEARINESS * (DOVE_LOSSES if member.faction == Councillor.Faction.DOVES else 1.0)
+	if member.faction == Councillor.Faction.INDUSTRIALISTS and day - rival.harassed_heard <= Economy.YEAR:
+		result += SHIPPING_WEARINESS
+	if day - rival.raided_heard <= Economy.YEAR:
+		result += RAID_WEARINESS
+	if day - rival.clashed_heard > Rivals.QUIET_FOR_DEFEND:
+		result += QUIET_WEARINESS
+	result += (day - rival.war_day) / Economy.YEAR * YEAR_WEARINESS
+	result -= sunk_heard(rival, day - Economy.YEAR, day) * VICTORY_RESOLVE
+	if rival.intention == Rival.Intention.HOSTILE or day - rival.refused_day <= Economy.YEAR:
+		result -= DEMAND_RESOLVE
+	return result
+
+
+# Each quarter of a war half a year old, the council may vote to sue for peace.
+func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
+	if not rival.at_war or sim.government.ending or day - rival.war_day < PEACE_AFTER:
+		return
+	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP:
+		return
+	# Not while an envoy is already suing for peace, or out on talks the council won't cut short.
+	var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
+	if envoy and envoy.stage != Diplomacy.Stage.RETURNING and (envoy.peace or envoy.stage != Diplomacy.Stage.WAITING):
+		return
+	_last_peace[rival.id] = day
+	var yes := 0
+	for member in sim.government.councillors:
+		if peace_lean(sim, rival, member, day) > 0.0:
+			yes += 1
+	var no := sim.government.councillors.size() - yes
+	var passed := yes > no
+	peace_votes.append([day, rival, yes, no, passed])
+	var lost := sim.combat.frigates_lost_to(rival.id, rival.war_day, day)
+	var days := day - roundi(rival.war_day)
+	sim.send_report(day, "COUNCIL: the Doves move to sue for peace with %s, after %d days of war and %d frigate%s lost to it. The motion %s, %d votes to %d." % [
+			rival.name, days, lost, "" if lost == 1 else "s", "passed" if passed else "failed", maxi(yes, no), mini(yes, no)],
+			"cmd", passed)
+	if passed and sim.diplomacy:
+		sim.diplomacy.sue_for_peace(sim, rival, day)
 
 
 # Each quarter the Hawks look for a reason to move for war.
@@ -253,6 +321,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		text += ", over your dissent" if motion.passed else ", as you advised"
 	if motion.passed:
 		rival.at_war = true
+		rival.war_losses_from = rival.losses
 		rival.war_day = day
 		rival.rules = Rival.Rules.ENGAGE
 		rival.rules_day = roundi(day)

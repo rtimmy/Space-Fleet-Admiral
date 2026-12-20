@@ -113,6 +113,7 @@ func _initialize() -> void:
 	_test_trust_moves()
 	_test_order_warnings()
 	_test_recognized_claims()
+	_test_peace()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3691,7 +3692,7 @@ func _test_war_vote() -> void:
 	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + roundi(Rivals.QUIET_FOR_DEFEND) + 10)
 	_check(enemy.at_war, "a war lasts at least a year")
 	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + Economy.YEAR + 10)
-	_check(not enemy.at_war and enemy.rules == Rival.Rules.DEFEND, "then a quiet half year ends it")
+	_check(enemy.at_war and enemy.rules == Rival.Rules.ENGAGE, "and only peace ends it")
 
 
 func _test_war_judged() -> void:
@@ -4201,6 +4202,103 @@ func _test_recognized_claims() -> void:
 		_check(sim.stars[targets[0]].rival_claim < 0 and not rival.claims.has(targets[0]), "protested, the rival withdraws the claim")
 		_deliver_until(sim, 1200.0)
 		_check(sim.stars[targets[0]].rival_claim_known < 0, "and headquarters hears it has")
+
+
+# A war with an expansionist rival begun on Day 400, and a small colony next to its space.
+func _war_sim() -> Array:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var near := _near_rival(sim, rival, 1)
+	if near >= 0 and sim.stars[near].main_body:
+		sim.economy.found_colony(sim, sim.stars[near], sim.stars[near].main_body, 0.0)
+	rival.at_war = true
+	rival.war_day = 400.0
+	rival.war_losses_from = rival.losses
+	rival.rules = Rival.Rules.ENGAGE
+	rival.step = Rival.Step.CLASHES
+	return [sim, rival, near]
+
+
+func _test_peace() -> void:
+	var made := _war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var near: int = made[2]
+	_check(near >= 0 and sim.economy.colony_at(near) != null, "the test war has a colony at the border")
+	if near < 0 or sim.economy.colony_at(near) == null:
+		return
+	# The council weighs war-weariness against resolve.
+	var dove: Councillor = null
+	var hawk: Councillor = null
+	for member in sim.government.councillors:
+		if member.faction == Councillor.Faction.DOVES and dove == null:
+			dove = member
+		elif member.faction == Councillor.Faction.HAWKS and hawk == null:
+			hawk = member
+	rival.clashed_heard = 500.0
+	if dove and hawk:
+		_check(sim.war.peace_lean(sim, rival, hawk, 600.0) < 0.0, "a Hawk won't sue for peace in a war going well")
+		var calm := sim.war.peace_lean(sim, rival, dove, 600.0)
+		var hawk_calm := sim.war.peace_lean(sim, rival, hawk, 600.0)
+		for i in 3:
+			sim.combat._lost_to.append([450.0 + i, rival.id])
+		var dove_shift := sim.war.peace_lean(sim, rival, dove, 600.0) - calm
+		_check(dove_shift > 0.9, "frigates lost wear the Doves down")
+		_check(is_equal_approx(dove_shift, War.DOVE_LOSSES * (sim.war.peace_lean(sim, rival, hawk, 600.0) - hawk_calm)),
+				"and the Doves feel them 1.5 times")
+	sim.war._consider_peace(sim, rival, 500)
+	_check(sim.war.peace_votes.is_empty(), "no vote on peace in the first half year")
+	for member in sim.government.councillors:
+		member.faction = Councillor.Faction.DOVES
+	sim.war._consider_peace(sim, rival, 700)
+	_check(sim.war.peace_votes.size() == 1 and sim.war.peace_votes[0][4], "a war-weary council sues for peace")
+	var envoy := sim.diplomacy.active_envoy()
+	_check(envoy != null and envoy.peace and envoy.rival == rival, "and sends an envoy")
+	var mandate: Mandate = sim.government.mandates.back()
+	_check(mandate.kind == Mandate.Kind.CONTACT and mandate.peace and mandate.describe(sim).contains("peace"),
+			"with a mandate to sue for peace")
+	_check(rival.at_war and not sim.diplomacy.ceasefire_with(rival), "the war goes on until the rival agrees to talk")
+	sim.war._consider_peace(sim, rival, 900)
+	_check(sim.war.peace_votes.size() == 1, "no second vote while the envoy is out")
+	# A ceasefire while the talks go on.
+	envoy.stage = Diplomacy.Stage.TALKS
+	envoy.delegation_day = 750.0
+	_check(sim.diplomacy.ceasefire_with(rival), "agreeing to talk brings a ceasefire")
+	_check(sim.rivals.available_top(sim, rival, 760) <= Rival.Step.SHADOWING, "and its warships stop fighting")
+	# Talks that fail: the war goes on.
+	rival.rules = Rival.Rules.HOLD_FIRE
+	sim.diplomacy._talks_failed(sim, envoy)
+	_check(rival.rules == Rival.Rules.ENGAGE, "failed peace talks end the ceasefire")
+	# Terms follow the war: losing it costs the colony.
+	var losing := 0
+	var winning := 0
+	for i in 20:
+		sim.diplomacy._rng = SimRng.new(i)
+		envoy.envoy_trait = Diplomacy.Trait.PROFESSIONAL
+		var treaty := sim.diplomacy._draft_treaty(sim, envoy, 760)
+		losing += int(treaty.ceded == near)
+		_check(treaty.peace and treaty.terms(sim)[0].begins_with("peace"), "the treaty is a peace")
+		sim.diplomacy.treaties.erase(treaty)
+	_check(losing == 20, "a war lost three frigates to none hands over the colony it wants")
+	rival.losses += 6
+	for i in 20:
+		sim.diplomacy._rng = SimRng.new(i)
+		var treaty := sim.diplomacy._draft_treaty(sim, envoy, 760)
+		winning += int(treaty.ceded >= 0)
+		sim.diplomacy.treaties.erase(treaty)
+	_check(winning == 0, "a war the fleet is winning gives up nothing")
+	# Ratified, the peace ends the war and hands over the colony.
+	rival.losses -= 6
+	sim.diplomacy._rng = SimRng.new(1)
+	var peace := sim.diplomacy._draft_treaty(sim, envoy, 760)
+	sim.now = 800.0
+	var confidence := sim.government.confidence
+	sim.diplomacy._heard_treaty(sim, peace)
+	_check(not rival.at_war and rival.war_ended == 800.0 and rival.rules == Rival.Rules.HOLD_FIRE, "a peace ends the war")
+	_check(sim.economy.colony_at(near) == null and sim.stars[near].rival == rival.id, "and hands over the colony")
+	_check(sim.government.confidence < confidence, "which costs the council's confidence")
+	_check(sim.diplomacy.treaty_with(rival) == peace, "the peace binds like a treaty")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

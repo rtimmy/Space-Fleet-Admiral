@@ -48,6 +48,8 @@ const FRONTIER_JUMPS := 1
 
 ## For a mandate about a rival: its id.
 var rival_id := -1
+## A diplomatic mandate to make peace rather than open contact.
+var peace := false
 ## Days that count toward a mandate measured in days.
 var days_done := 0.0
 
@@ -113,9 +115,10 @@ func describe(sim: Simulation) -> String:
 		Kind.WATCH:
 			return "Watch the space of %s for %d days" % [sim.rivals.by_id(rival_id).name, goal]
 		Kind.CONTACT:
-			return "Get the envoy to %s to open contact with %s" % [place, sim.rivals.by_id(rival_id).name]
+			return "Get the envoy to %s to %s %s" % [place, "sue for peace with" if peace else "open contact with",
+					sim.rivals.by_id(rival_id).name]
 		Kind.TREATY:
-			return "Conclude a treaty with %s" % sim.rivals.by_id(rival_id).name
+			return "%s %s" % ["Make peace with" if peace else "Conclude a treaty with", sim.rivals.by_id(rival_id).name]
 	return "Restore calm at %s" % place
 
 
