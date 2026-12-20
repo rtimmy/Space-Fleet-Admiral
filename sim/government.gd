@@ -89,6 +89,8 @@ class Answer:
 	var floor := 0
 	## Confidence when the council answered.
 	var confidence := 0.0
+	## Points the threat assessment moved from Personnel toward O&M and Procurement.
+	var threat_pull := 0.0
 
 	func is_cut(priority: Economy.Priority) -> bool:
 		return not cuts.is_empty() and cuts[priority]
@@ -220,6 +222,12 @@ func _answer(sim: Simulation, asked: Array[int], floor: int, after: float, until
 	var answer := Answer.new()
 	answer.asked = asked.duplicate()
 	answer.preference = preference(asked)
+	if sim.intel:
+		answer.threat_pull = Intel.SPLIT_PULL * sim.intel.threat_level()
+		var moved := minf(answer.threat_pull, answer.preference[Economy.Priority.PERSONNEL])
+		answer.preference[Economy.Priority.PERSONNEL] -= moved
+		answer.preference[Economy.Priority.OM] += moved / 2.0
+		answer.preference[Economy.Priority.PROCUREMENT] += moved / 2.0
 	answer.floor = floor
 	answer.confidence = confidence
 	answer.evidence = sim.readiness.evidence(after, until)
@@ -338,11 +346,27 @@ func _check_mandates(sim: Simulation, day: int, review_due: bool) -> void:
 	for mandate in mandates:
 		if mandate.state != Mandate.State.OPEN:
 			continue
+		if day % 5 == 0:
+			mandate.tick(sim, 5.0)
 		mandate.check(sim, review_due and mandate.deadline_year * Economy.YEAR <= day)
 		if mandate.state != Mandate.State.OPEN and not review_due:
 			var met := mandate.state == Mandate.State.MET
 			sim.send_report(day, "Mandate %s: %s." % ["met" if met else "failed", mandate.describe(sim)],
 					"rep" if met else "hos", not met)
+
+
+## The Hawks answer the threat assessment with a mandate for the year: keep frigates near the
+## colony nearest a rival, or watch its space.
+func add_threat_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id: int, days: float) -> void:
+	if mandates.any(func(m: Mandate) -> bool: return m.kind == kind and m.state == Mandate.State.OPEN):
+		return
+	var mandate := Mandate.new(kind, star, days)
+	mandate.rival_id = rival_id
+	mandate.deadline_year = _year(sim)
+	mandate.start(sim)
+	mandates.append(mandate)
+	sim.send_report(sim.now, "The Hawks answer the threat assessment with a new mandate: %s." % mandate.describe(sim),
+			"rep", false)
 
 
 ## The colony at a system was handed over to a rival: mandates and projects about it lapse.
@@ -449,6 +473,8 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	if lost:
 		review.add_loss_note("%d ship%s lost without a captain aboard%s" % [lost, "" if lost == 1 else "s",
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(20.0, lost * 10.0) * personnel_share)
+	if sim.intel:
+		sim.intel.judge(sim, review, day)
 	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
 	if beaten:
 		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))
@@ -456,15 +482,28 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	var fallen := (sim.combat.frigates_lost(day - Economy.YEAR, day)
 			- sim.roster.battle_losses(day - Economy.YEAR, day))
 	if fallen:
-		review.add_loss_note("%d frigate%s lost in battle%s" % [fallen, "" if fallen == 1 else "s",
-				"; the council cut O&M" if om_share < 1.0 else ""], -minf(12.0, fallen * 4.0) * om_share)
+		# Losses to a rival the assessment rated Severe or worse count half.
+		var excused := 0
+		var excused_to: Array[String] = []
+		if sim.intel:
+			for rival in sim.intel.allowed(day):
+				var to_rival := sim.combat.frigates_lost_to(rival.id, day - Economy.YEAR, day)
+				if to_rival > 0:
+					excused += to_rival
+					excused_to.append(rival.name)
+		excused = mini(excused, fallen)
+		var why := ""
+		if om_share < 1.0:
+			why += "; the council cut O&M"
+		if excused > 0:
+			why += "; %d to %s, rated a severe threat, count half" % [excused, " and ".join(excused_to)]
+		review.add_loss_note("%d frigate%s lost in battle%s" % [fallen, "" if fallen == 1 else "s", why],
+				-minf(12.0, (fallen - excused / 2.0) * 4.0) * om_share)
 	if mishaps:
 		review.add_note("%d mishap%s on ships sent out without a captain%s" % [mishaps, "" if mishaps == 1 else "s",
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(15.0, mishaps * 5.0) * personnel_share)
 	if review.cuts[Economy.Priority.PROCUREMENT]:
 		review.notes.append("The council cut Procurement: frigate and settlement mandates failed count half")
-	if sim.intel:
-		sim.intel.judge(sim, review, day)
 	review.misreports = sim.readiness.misreports(day - Economy.YEAR, day)
 	if review.misreports:
 		review.notes.append("Misreported readiness found out %s (−%d, twice that for Hawks)" % [

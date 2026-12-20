@@ -137,6 +137,7 @@ func _command(sim: Simulation, style: String) -> void:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
 	if style in ["dutiful", "alone", "hunter", "group"]:
 		_obey(sim, targeted, held)
+		_watch_rival(sim, held)
 
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
@@ -182,7 +183,8 @@ func _command(sim: Simulation, style: String) -> void:
 			count[ship.role] += 1
 	var want := "colony"
 	if style in ["dutiful", "alone", "hunter", "group"]:
-		count.frigate -= int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
+		count.frigate -= (int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
+				+ int(_asked(sim, Mandate.Kind.FRONTIER) != null))
 	if style in ["hunter", "group"] and eco.colonies.size() >= 5:
 		count.frigate -= GROUP_HUNTERS if style == "group" else HUNTERS
 	if count.freighter < sim.freight.total_wanted(sim):
@@ -308,7 +310,8 @@ func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 # Sends ships where the council wants them, if any are free.
 # Leaves alone the hunting squadron and the frigates held for it.
 func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
-	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.SURVEY_STAR, "survey"]]:
+	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"],
+			[Mandate.Kind.SURVEY_STAR, "survey"]]:
 		var mandate := _asked(sim, pair[0])
 		if mandate == null or targeted.has(pair[1] + str(mandate.star)):
 			continue
@@ -317,10 +320,43 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0 and not held.has(ship.id)
 					and not ship.ordered_hunting and ship.ordered_leader < 0
 					and state.kind == Leg.Kind.STAY and state.f <= 0.0 and state.star != mandate.star
-					and (ship.role == "survey" or sim.economy.colony_at(state.star) == null)):
+					and (ship.role == "survey" or pair[0] == Mandate.Kind.FRONTIER
+						or sim.economy.colony_at(state.star) == null)):
 				targeted[pair[1] + str(mandate.star)] = true
 				sim.order_ship(ship, mandate.star)
 				break
+
+
+# Keeps a survey ship next to a rival's space while the council wants it watched.
+func _watch_rival(sim: Simulation, held: Dictionary) -> void:
+	var mandate := _asked(sim, Mandate.Kind.WATCH)
+	if mandate == null:
+		return
+	var rival := sim.rivals.by_id(mandate.rival_id)
+	var hops := sim.count_hops([0])
+	var post := -1
+	for star in sim.stars:
+		if (star.id != 0 and rival.reach[star.id] == Intel.WATCH_JUMPS and star.rival < 0
+				and (post < 0 or hops[star.id] < hops[post])):
+			post = star.id
+	if post < 0:
+		return
+	for ship in sim.ships:
+		if ship.role == "survey" and ship.alive and not ship.laid_up and ship.ordered_star == post:
+			held[ship.id] = true
+			return
+	# The free survey ship nearest the post goes.
+	var from_post := sim.count_hops([post])
+	var best: Ship
+	for ship in sim.ships:
+		var state := sim.last_known(ship).state
+		if (ship.role == "survey" and ship.alive and not ship.laid_up and not ship.damage_known
+				and ship.unconfirmed_orders() == 0 and state.kind == Leg.Kind.STAY and state.f <= 0.0
+				and (best == null or from_post[state.star] < from_post[sim.last_known(best).state.star])):
+			best = ship
+	if best:
+		held[best.id] = true
+		sim.order_ship(best, post)
 
 
 # Sends an unused freighter to the colony that is shortest of them.

@@ -5,7 +5,7 @@ extends RefCounted
 
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
-	FRIGATES, CALM, DESTROY_CLAN,
+	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -24,6 +24,8 @@ const INFO := {
 	Kind.SAFE_SHIPPING: ["Security", Councillor.Faction.HAWKS, 1.5],
 	Kind.FRIGATES: ["Prestige", Councillor.Faction.HAWKS, 1.0],
 	Kind.DESTROY_CLAN: ["Security", Councillor.Faction.HAWKS, 2.0],
+	Kind.FRONTIER: ["Deterrence", Councillor.Faction.HAWKS, 1.0],
+	Kind.WATCH: ["Intelligence", Councillor.Faction.HAWKS, 1.0],
 }
 
 var kind: Kind
@@ -39,6 +41,13 @@ var deadline_year := 0
 var state := State.OPEN
 ## When it was met or failed.
 var settled := -1.0
+## How near the colony a frigate must be for a frontier mandate.
+const FRONTIER_JUMPS := 1
+
+## For a mandate about a rival: its id.
+var rival_id := -1
+## Days that count toward a mandate measured in days.
+var days_done := 0.0
 
 
 func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
@@ -97,6 +106,10 @@ func describe(sim: Simulation) -> String:
 			return "Have %d frigates in service" % goal
 		Kind.DESTROY_CLAN:
 			return "Destroy a raider clan"
+		Kind.FRONTIER:
+			return "Keep a frigate at or next to %s for %d days" % [place, goal]
+		Kind.WATCH:
+			return "Watch the space of %s for %d days" % [sim.rivals.by_id(rival_id).name, goal]
 	return "Restore calm at %s" % place
 
 
@@ -110,6 +123,8 @@ func progress_text(sim: Simulation) -> String:
 	match kind:
 		Kind.SURVEY_COUNT, Kind.FRIGATES:
 			return "%d of %d" % [done, goal]
+		Kind.FRONTIER, Kind.WATCH:
+			return "%d of %d days" % [done, goal]
 		Kind.DELIVER:
 			return "%.1f of %d" % [done, goal]
 		Kind.SAFE_SHIPPING:
@@ -127,7 +142,7 @@ func progress(sim: Simulation) -> float:
 	if state == State.MET:
 		return 1.0
 	match kind:
-		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER:
+		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH:
 			return clampf((_tally(sim) - baseline) / goal, 0.0, 1.0)
 		Kind.GROW:
 			return clampf(_tally(sim) / Colony.STAGE_POPULATION[int(goal)], 0.0, 1.0)
@@ -191,10 +206,30 @@ func _tally(sim: Simulation) -> float:
 			return frigates(sim)
 		Kind.DESTROY_CLAN:
 			return sim.combat.clans_beaten(0.0, INF)
+		Kind.FRONTIER, Kind.WATCH:
+			return days_done
 		Kind.CALM:
 			var restless := _colony(sim)
 			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0
 	return 0.0
+
+
+## Counts days toward a mandate measured in days, by what headquarters knows.
+func tick(sim: Simulation, days: float) -> void:
+	match kind:
+		Kind.FRONTIER:
+			# A frigate in orbit at the colony or one jump from it. One at home doesn't count.
+			var near := sim.count_hops([star])
+			for ship in sim.ships:
+				if ship.role == "frigate" and not ship.laid_up and not ship.gone:
+					var state := sim.last_known(ship).state
+					if not state.is_jumping() and state.star != 0 and near[state.star] <= FRONTIER_JUMPS:
+						days_done += days
+						return
+		Kind.WATCH:
+			var rival := sim.rivals.by_id(rival_id)
+			if rival and Intel.watching(sim, rival):
+				days_done += days
 
 
 func _colony(sim: Simulation) -> Colony:

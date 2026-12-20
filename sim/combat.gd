@@ -61,6 +61,8 @@ var _standoffs := {}
 # When headquarters heard of clans destroyed and frigates lost in battle.
 var _clans_beaten: Array[float] = []
 var _frigates_lost: Array[float] = []
+## [day heard, rival id or -1] for each frigate lost.
+var _lost_to: Array = []
 var _forecast_cache := {}
 
 
@@ -1109,6 +1111,7 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 			ship.gone = true
 			ship.gone_day = day
 			_frigates_lost.append(day)
+			_lost_to.append([day, battle.rival.id if battle.rival else -1])
 			sim.roster.heard_of_battle_loss(sim, ship, unit, day)
 		else:
 			if unit.sent_home:
@@ -1140,6 +1143,11 @@ func _learn_new_leaders(sim: Simulation, battle: Battle) -> void:
 
 func clans_beaten(after: float, until: float) -> int:
 	return _clans_beaten.filter(func(t: float) -> bool: return t > after and t <= until).size()
+
+
+## Frigates headquarters heard were lost to a rival between two days.
+func frigates_lost_to(rival_id: int, after: float, until: float) -> int:
+	return _lost_to.filter(func(e: Array) -> bool: return e[1] == rival_id and e[0] > after and e[0] <= until).size()
 
 
 func frigates_lost(after: float, until: float) -> int:

@@ -740,9 +740,12 @@ func approve(sim: Simulation) -> void:
 			_request_funds(sim, issue, day)
 	# The annual readiness request goes in with the fourth-quarter report.
 	if report.quarter == 4:
-		report.answer = sim.government.answer_request(sim, report.day)
+		# The threat assessment goes in first: it pulls the council's split and earns a supplement.
 		if sim.intel:
 			sim.intel.approve(sim)
+		report.answer = sim.government.answer_request(sim, report.day)
+		if sim.intel:
+			sim.intel.respond(sim)
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")

@@ -191,6 +191,8 @@ class Year:
 	var repairs := 0.0
 	## Bringing laid-up ships back into service.
 	var other := 0.0
+	## The council's threat supplement, split like the budget.
+	var supplement := 0.0
 	## Granted on readiness reports, and the shortfall the council covered.
 	var grants := 0.0
 	var covered := 0.0
@@ -221,7 +223,7 @@ class Year:
 
 	## Everything the fleet had to spend.
 	func money_in() -> float:
-		return carried + budget + grants + covered
+		return carried + budget + supplement + grants + covered
 
 	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
 	func spent() -> float:
@@ -621,6 +623,20 @@ func reactivate(sim: Simulation, ship: Ship) -> void:
 	this_year().other += REACTIVATION_COST
 	ship.laid_up = false
 	sim.add_log(sim.now, "%s is back in service." % ship.name, "cmd")
+
+
+## The council adds a threat supplement to this year's budget, split the way the budget is.
+func add_supplement(amount: float) -> void:
+	var year := this_year()
+	year.supplement += amount
+	om_funds += amount * split[Priority.OM] / 100.0
+	funds += amount * split[Priority.PROCUREMENT] / 100.0
+	year.personnel += amount * split[Priority.PERSONNEL] / 100.0
+	# Money that comes in while upkeep is unpaid pays it first.
+	if shortfall > 0.0:
+		var paid := minf(shortfall, funds)
+		funds -= paid
+		shortfall -= paid
 
 
 ## Money the council granted for a readiness fix, taken out of next year's budget. It

@@ -170,9 +170,14 @@ func show_budget(sim: Simulation) -> void:
 	var came_in: Array = [["Budget from the council", year.budget]]
 	if year.repaid > 0.005:
 		came_in.append(["  after repaying last year's advance", -year.repaid])
+	if not year.asked.is_empty() and year.asked != year.split:
+		came_in.append(["  you asked: O&M %d%%, Personnel %d%%, Procurement %d%%" % [
+				year.asked[0], year.asked[1], year.asked[2]], 0.0])
 	came_in.append(["Savings carried over", year.carried])
 	if year.lapsed > 0.005:
 		came_in.append(["  savings over the limit, given back", -year.lapsed])
+	if year.supplement > 0.005:
+		came_in.append(["Threat supplement", year.supplement])
 	if year.grants > 0.005:
 		came_in.append(["Granted for readiness fixes", year.grants])
 	if year.covered > 0.005:
@@ -187,9 +192,6 @@ func show_budget(sim: Simulation) -> void:
 	went_out.append(["Left to build with", economy.funds])
 	if economy.shortfall > 0.0:
 		went_out.insert(1, ["  of which still unpaid", economy.shortfall])
-	if not year.asked.is_empty() and year.asked != year.split:
-		came_in.append(["  you asked: O&M %d%%, Personnel %d%%, Procurement %d%%" % [
-				year.asked[0], year.asked[1], year.asked[2]], 0.0])
 	for i in maxi(came_in.size(), went_out.size()):
 		for column: Array in [came_in, went_out]:
 			if i < column.size():

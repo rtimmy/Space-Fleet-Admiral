@@ -39,6 +39,21 @@ const WATCH_JUMPS := 1
 const SHADING_POINTS := 6.0
 const FOUND_OUT_CHANCE := 0.5
 
+## The council's response. Each rival adds a share of the year's budget by the level sent,
+## up to a limit, all of it at Confidence 40 or above and half below.
+const SUPPLEMENT: Array[float] = [0.0, 0.03, 0.06, 0.10, 0.15]
+const SUPPLEMENT_LIMIT := 0.30
+const FULL_SUPPLEMENT_CONFIDENCE := 40.0
+## Each level of the highest threat above Low moves the council's split this many points
+## from Personnel, half to O&M and half to Procurement.
+const SPLIT_PULL := 2.0
+## Losses to a rival rated this high count half at the review.
+const ALLOWANCE_LEVEL := Level.SEVERE
+## The Hawks' mandates that answer a threat: days with a frigate near the colony nearest the
+## rival, or days watching its space.
+const FRONTIER_DAYS := 180.0
+const WATCH_DAYS := 60.0
+
 ## Each year a value the rival holds may come to light, a step at a time: suspected, then inferred.
 const VALUE_CHANCE := 0.25
 const FALSE_VALUE_CHANCE := 0.15
@@ -133,6 +148,22 @@ class Assessment:
 	var approved := false
 	## The review a year later has judged its shading.
 	var judged := false
+	## What the council added to the budget for it.
+	var supplement := 0.0
+
+	## The highest level sent, or the Director's while it is a draft.
+	func highest() -> int:
+		var best := 0
+		for estimate in estimates:
+			best = maxi(best, estimate.level)
+		return best
+
+	## The share of the budget the council adds for these levels, before Confidence.
+	func supplement_share() -> float:
+		var share := 0.0
+		for estimate in estimates:
+			share += SUPPLEMENT[estimate.level]
+		return minf(SUPPLEMENT_LIMIT, share)
 
 	func estimate_for(rival: Rival) -> Estimate:
 		for estimate in estimates:
@@ -175,6 +206,83 @@ func draft() -> Assessment:
 ## The assessment waiting for the Admiral, or else the latest one sent.
 func latest() -> Assessment:
 	return assessments.back() if not assessments.is_empty() else null
+
+
+## The highest threat level the council has, or will have once the draft goes in.
+func threat_level() -> int:
+	var shown := latest()
+	return shown.highest() if shown else Level.LOW
+
+
+## What the council would add to a budget for an assessment, at a Confidence.
+static func supplement_for(assessment: Assessment, budget: float, confidence: float) -> float:
+	var share := assessment.supplement_share()
+	if confidence < FULL_SUPPLEMENT_CONFIDENCE:
+		share /= 2.0
+	return budget * share
+
+
+## The council answers the assessment just sent: a threat supplement to this year's budget,
+## split like the rest, and a Hawk mandate against the worst threat.
+func respond(sim: Simulation) -> void:
+	var assessment := latest()
+	if assessment == null or not assessment.approved or assessment.supplement > 0.0:
+		return
+	var economy := sim.economy
+	var amount := supplement_for(assessment, economy.budget, sim.government.confidence)
+	if amount > 0.005:
+		assessment.supplement = amount
+		economy.add_supplement(amount)
+		sim.add_log(sim.now, "THREAT SUPPLEMENT: the council adds %.1f to Year %d's budget for the threats in the assessment%s." % [
+				amount, assessment.year + 1, ", half of it, doubting the Admiral"
+				if sim.government.confidence < FULL_SUPPLEMENT_CONFIDENCE else ""], "rep")
+	var worst: Estimate
+	for estimate in assessment.estimates:
+		if worst == null or estimate.level > worst.level:
+			worst = estimate
+	if worst == null or worst.level < Level.MODERATE:
+		return
+	if worst.level >= Level.SUBSTANTIAL:
+		var nearest := -1
+		for colony in economy.known_colonies(sim.now):
+			var star := colony.star.id
+			if worst.rival.reach[star] <= Rivals.REACH and (nearest < 0 or worst.rival.reach[star] < worst.rival.reach[nearest]):
+				nearest = star
+		if nearest >= 0:
+			sim.government.add_threat_mandate(sim, Mandate.Kind.FRONTIER, nearest, worst.rival.id, FRONTIER_DAYS)
+			return
+	if worst.fleet_sure == Sure.LOW:
+		sim.government.add_threat_mandate(sim, Mandate.Kind.WATCH, worst.rival.home, worst.rival.id, WATCH_DAYS)
+
+
+## Rivals whose losses count half at the review that ends on a day: rated Severe or worse in
+## the assessment sent at the start of that year, unless the level was lowered and found out.
+func allowed(day: int) -> Array[Rival]:
+	var result: Array[Rival] = []
+	for assessment in assessments:
+		if not assessment.approved or assessment.day < day - Economy.YEAR or assessment.day >= day:
+			continue
+		for estimate in assessment.estimates:
+			if estimate.level >= ALLOWANCE_LEVEL and not (estimate.found_out and estimate.shaded() < 0):
+				result.append(estimate.rival)
+	return result
+
+
+## Whether one of the Admiral's ships or outposts is in or next to a rival's space, as far
+## as headquarters knows.
+static func watching(sim: Simulation, rival: Rival) -> bool:
+	for star in sim.stars:
+		if star.id == 0 or rival.reach[star.id] > WATCH_JUMPS:
+			continue
+		if star.outpost_known:
+			return true
+	for ship in sim.ships:
+		if ship.gone or ship.laid_up:
+			continue
+		var state := sim.last_known(ship).state
+		if not state.is_jumping() and state.star != 0 and rival.reach[state.star] <= WATCH_JUMPS:
+			return true
+	return false
 
 
 ## Headquarters heard that a rival acted at a step of its ladder.

@@ -402,6 +402,16 @@ func _show_request() -> void:
 				+ "pulled back half as far. O&M can't go below %d%%: upkeep takes %d%%, and one step more pays for "
 				+ "repairs and torpedoes.") % [report.year + 1, economy.budget, floor,
 				roundi(economy.upkeep / economy.budget * 100.0)], "Value"))
+		var threats := _sim.intel.draft() if _sim.intel else null
+		if threats:
+			var extra := Intel.supplement_for(threats, economy.budget, _sim.government.confidence)
+			var pull := Intel.SPLIT_PULL * threats.highest()
+			var doubted := _sim.government.confidence < Intel.FULL_SUPPLEMENT_CONFIDENCE and extra > 0.0
+			_request.add_child(_label(("The threat assessment as it stands adds %.1f to the budget, split the same way%s. "
+					+ "The council's own split moves %d points from Personnel toward O&M and Procurement for the "
+					+ "highest threat, %s.") % [extra, ", only half as much as it would, because Confidence is below %d"
+					% Intel.FULL_SUPPLEMENT_CONFIDENCE if doubted else "", roundi(pull),
+					Intel.LEVEL_NAMES[threats.highest()]], "Note"))
 	else:
 		_request.add_child(_label("The council answered when you briefed this report, with Confidence at %d." % [
 				roundi(report.answer.confidence)], "Value"))

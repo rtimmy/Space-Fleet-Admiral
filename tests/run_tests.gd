@@ -97,6 +97,9 @@ func _initialize() -> void:
 	_test_threat_estimates()
 	_test_threat_assessment()
 	_test_shading_found_out()
+	_test_threat_supplement()
+	_test_threat_mandates()
+	_test_loss_allowance()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3507,6 +3510,96 @@ func _test_shading_found_out() -> void:
 	sim.intel.judge(sim, review, Economy.YEAR * 31)
 	_check(not right.estimates[0].found_out and review.notes.is_empty(),
 			"lowering an alarmist's rating to the truth is never found out")
+
+
+func _test_threat_supplement() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var eco := sim.economy
+	var assessment := _shaded_assessment(sim, rival, Intel.Level.SEVERE, Intel.Level.SEVERE, 0)
+	var before := eco.funds + eco.om_funds
+	sim.government.confidence = 50.0
+	sim.intel.respond(sim)
+	_check_near(assessment.supplement, eco.budget * 0.10, "a severe threat adds a tenth of the budget")
+	_check_near(eco.funds + eco.om_funds - before,
+			assessment.supplement * (eco.split[Economy.Priority.OM] + eco.split[Economy.Priority.PROCUREMENT]) / 100.0,
+			"split like the budget")
+	var y := eco.this_year()
+	_check(absf(y.money_in() - (y.spent() + eco.funds + eco.om_funds - eco.shortfall)) < 1e-6, "and the ledger balances")
+	sim.intel.respond(sim)
+	_check_near(eco.this_year().supplement, assessment.supplement, "only once")
+	_check_near(Intel.supplement_for(assessment, 10.0, 30.0), 0.5, "half from a council that doubts the Admiral")
+	assessment.estimates[0].level = Intel.Level.CRITICAL
+	var other := Intel.Estimate.new()
+	other.rival = rival
+	other.level = Intel.Level.CRITICAL
+	assessment.estimates.append(other)
+	_check_near(assessment.supplement_share(), Intel.SUPPLEMENT_LIMIT, "up to a limit")
+	var calm := sim.government.forecast_answer(sim, roundi(sim.now))
+	_check(is_equal_approx(calm.threat_pull, Intel.SPLIT_PULL * Intel.Level.CRITICAL),
+			"the worst threat pulls the council's split away from Personnel")
+
+
+func _test_threat_mandates() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, -100.0)
+	_shaded_assessment(sim, rival, Intel.Level.SUBSTANTIAL, Intel.Level.SUBSTANTIAL, 0)
+	sim.intel.respond(sim)
+	var frontier: Array = sim.government.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.FRONTIER)
+	_check(frontier.size() == 1 and frontier[0].star == star, "the Hawks want a frigate near the colony nearest the rival")
+	for ship in sim.ships:
+		ship.laid_up = ship.role == "frigate"
+	frontier[0].tick(sim, 5.0)
+	_check(frontier[0].days_done == 0.0, "no frigate near, no days")
+	_place(_add_ship(sim, "frigate"), star)
+	for i in 36:
+		frontier[0].tick(sim, 5.0)
+	frontier[0].check(sim, false)
+	_check(frontier[0].state == Mandate.State.MET, "half a year with a frigate near meets it")
+	var quiet := _lone_rival(Rival.Intention.DEFENSIVE)
+	var other_sim: Simulation = quiet[0]
+	var watched: Rival = quiet[1]
+	var unsure := _shaded_assessment(other_sim, watched, Intel.Level.MODERATE, Intel.Level.MODERATE, 0)
+	unsure.estimates[0].fleet_sure = Intel.Sure.LOW
+	other_sim.intel.respond(other_sim)
+	var watch: Array = other_sim.government.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.WATCH)
+	_check(watch.size() == 1 and watch[0].describe(other_sim).contains(watched.name),
+			"a rival nobody can count gets a mandate to watch its space")
+	_place(_add_ship(other_sim, "survey"), _near_rival(other_sim, watched, 1))
+	watch[0].tick(other_sim, 5.0)
+	_check(watch[0].days_done == 5.0, "a ship next to its space watches it")
+
+
+func _test_loss_allowance() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var day := Economy.YEAR * 2
+	_shaded_assessment(sim, rival, Intel.Level.SEVERE, Intel.Level.SEVERE, Economy.YEAR)
+	for i in 2:
+		sim.combat._frigates_lost.append(day - 100.0)
+		sim.combat._lost_to.append([day - 100.0, rival.id])
+	var review := Review.new()
+	sim.government._weigh_the_rest(sim, review, day)
+	_check(is_equal_approx(review.crew_losses, -4.0), "frigates lost to a rival rated severe count half")
+	var lowered := _lone_rival(Rival.Intention.HOSTILE)
+	var other_sim: Simulation = lowered[0]
+	var other: Rival = lowered[1]
+	var hidden := _shaded_assessment(other_sim, other, Intel.Level.CRITICAL, Intel.Level.SEVERE, Economy.YEAR)
+	other_sim.intel.note(other, day - 50.0, day - 60.0, Rival.Step.ULTIMATUM)
+	for i in 2:
+		other_sim.combat._frigates_lost.append(day - 100.0)
+		other_sim.combat._lost_to.append([day - 100.0, other.id])
+	review = Review.new()
+	other_sim.government._weigh_the_rest(other_sim, review, day)
+	_check(hidden.estimates[0].found_out and is_equal_approx(review.crew_losses, -8.0),
+			"none for a threat played down and found out")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,
