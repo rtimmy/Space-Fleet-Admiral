@@ -20,6 +20,8 @@ var partial := {}
 ## Points for things other than mandates, with the reason for each.
 var notes: Array[String] = []
 var adjustment := 0.0
+## Points lost for ships lost with their crews, already negative. Doves count them half again.
+var crew_losses := 0.0
 ## Misreported readiness the council found out about this year. Hawks mind it twice as much.
 var misreports := 0
 ## Fixes the Admiral committed to and didn't deliver this year. Industrialists mind it twice as much.
@@ -41,6 +43,12 @@ var verdict := ""
 func add_note(text: String, points: float) -> void:
 	notes.append("%s (%s%d)" % [text, "+" if points > 0.0 else "−", absf(points)])
 	adjustment += points
+
+
+## A loss of ships and crews: shown with the other notes, scored apart for the Doves.
+func add_loss_note(text: String, points: float) -> void:
+	notes.append("%s (−%d, half again for Doves)" % [text, absf(points)])
+	crew_losses += points
 
 
 func failed_count() -> int:

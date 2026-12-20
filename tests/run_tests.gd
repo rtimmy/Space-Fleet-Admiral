@@ -67,6 +67,7 @@ func _initialize() -> void:
 	_test_readiness_ratings()
 	_test_readiness_reports()
 	_test_misreporting()
+	_test_doves_and_crews()
 	_test_commitments()
 	_test_requests_for_funds()
 	_test_readiness_request()
@@ -2309,6 +2310,37 @@ func _test_misreporting() -> void:
 	for member: Councillor in [hawk, dove]:
 		member.character = Councillor.Trait.PRAGMATIST
 	_check_near(dove.score(review, 50.0) - hawk.score(review, 50.0), Readiness.MISREPORT_POINTS, "Hawks mind it more")
+
+
+func _test_doves_and_crews() -> void:
+	# A ship lost without a captain and two frigates lost in battle, one of them captainless.
+	var sim := _with_clan(1)
+	var day := float(Economy.YEAR)
+	sim.roster._losses.append_array([day - 10.0, day - 5.0])
+	sim.roster._battle_losses.append(day - 5.0)
+	sim.combat._frigates_lost.append_array([day - 5.0, day - 4.0])
+	var review := Review.new()
+	review.year = 1
+	sim.government._weigh_the_rest(sim, review, int(day))
+	_check_near(review.crew_losses, -24.0, "two lost without a captain (−20) and one other frigate (−4)")
+	_check(review.notes.any(func(n: String) -> bool: return n.contains("lost in battle (−4, half again for Doves)")),
+			"the note says Doves count it half again")
+	var hawk := Councillor.new()
+	hawk.faction = Councillor.Faction.HAWKS
+	var dove := Councillor.new()
+	dove.faction = Councillor.Faction.DOVES
+	var industrialist := Councillor.new()
+	industrialist.faction = Councillor.Faction.INDUSTRIALISTS
+	for member: Councillor in [hawk, dove, industrialist]:
+		member.character = Councillor.Trait.PRAGMATIST
+	# Keep the scores off the floor so the difference shows.
+	review.adjustment += 40.0
+	_check_near(hawk.score(review, 50.0) - dove.score(review, 50.0), 12.0, "Doves count crews lost half again")
+	_check_near(hawk.score(review, 50.0), industrialist.score(review, 50.0), "the others count them once")
+	# Other points are scored the same by everyone.
+	var calm := Review.new()
+	calm.add_note("Home is strained", -4.0)
+	_check_near(hawk.score(calm, 50.0), dove.score(calm, 50.0), "a strained home counts the same for Doves")
 
 
 func _rated(personnel: int, equipment: int) -> Readiness.Rating:

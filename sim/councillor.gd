@@ -18,6 +18,8 @@ const TRAIT_EFFECTS: Array[String] = [
 ]
 const BAND_NAMES: Array[String] = ["Hostile", "Wary", "Professional", "Loyal", "Devoted"]
 const NEUTRAL := 50.0
+## Doves count ships lost with their crews half again as much.
+const DOVE_CREW_WEIGHT := 1.5
 
 var name: String
 var faction: Faction
@@ -54,6 +56,7 @@ func score(review: Review, confidence: float) -> float:
 			credit = 1.0 - (1.0 - credit) / 2.0
 		total += weight * credit
 	var result := total / most * 100.0 + review.adjustment
+	result += review.crew_losses * (DOVE_CREW_WEIGHT if faction == Faction.DOVES else 1.0)
 	result -= Readiness.misreport_points(review.misreports) * (2.0 if faction == Faction.HAWKS else 1.0)
 	result -= Readiness.broken_points(review.broken) * (2.0 if faction == Faction.INDUSTRIALISTS else 1.0)
 	var liking := (relationship - NEUTRAL) * 0.3
