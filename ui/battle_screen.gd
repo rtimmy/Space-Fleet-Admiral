@@ -153,8 +153,8 @@ func _update() -> void:
 		_text.text = _battle.text.trim_prefix("BATTLE: ")
 	else:
 		var names := Combat.names(_battle.ours())
-		_text.text = "%s met %d raider ship%s. The news took %d days to get here." % [names, _battle.raiders_met(),
-				"" if _battle.raiders_met() == 1 else "s", roundi(_battle.heard - _battle.day)]
+		_text.text = "%s met %s. The news took %d days to get here." % [names, _battle.enemy_text(),
+				roundi(_battle.heard - _battle.day)]
 	_list_battles()
 	_update_controls()
 

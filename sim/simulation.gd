@@ -23,7 +23,7 @@ const STARTING_SHIPS: Array[Array] = [
 ]
 
 enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE,
-		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM }
+		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM, RIVAL_HARASSED, RIVAL_ATTACK }
 
 
 ## A line in the message log.
@@ -51,6 +51,8 @@ class Report:
 	## The rival state it is about, and its ships that were seen.
 	var rival: Rival
 	var detachment: Rival.Detachment
+	## The rival ships sighted had been identified.
+	var identified := false
 	## A clan seen joining the raider's.
 	var joined: Raider
 	var day := 0
@@ -261,18 +263,25 @@ func set_hunting(ship: Ship, on: bool) -> void:
 
 
 ## Tells a frigate and its squadron how to behave around raiders.
-func set_stance(ship: Ship, posture: Ship.Posture, withdraw: Ship.Withdraw) -> void:
-	if (ship.role != "frigate" or ship.ordered_leader >= 0
-			or ship.ordered_posture == posture and ship.ordered_withdraw == withdraw):
+func set_stance(ship: Ship, posture: Ship.Posture, withdraw: Ship.Withdraw, engage := -1) -> void:
+	var engage_rivals := ship.ordered_engage_rivals if engage < 0 else engage == 1
+	if (ship.role != "frigate" or ship.ordered_leader >= 0 or ship.ordered_posture == posture
+			and ship.ordered_withdraw == withdraw and ship.ordered_engage_rivals == engage_rivals):
 		return
 	var order := CourierOrder.new(now, _delivery_time(ship), -1)
 	order.is_stance = true
 	order.posture = posture
 	order.withdraw = withdraw
+	order.engage_rivals = engage_rivals
+	var what := "%s to be %s and %s" % [ship.name, Ship.POSTURE_NAMES[posture].to_lower(),
+			Ship.WITHDRAW_NAMES[withdraw].to_lower()]
+	if engage_rivals != ship.ordered_engage_rivals:
+		what = ("%s to fire on rival warships it identifies" if engage_rivals
+				else "%s to fire on rival warships only as the council's rules allow") % ship.name
 	ship.ordered_posture = posture
 	ship.ordered_withdraw = withdraw
-	_send_order(ship, order, "%s to be %s and %s" % [ship.name, Ship.POSTURE_NAMES[posture].to_lower(),
-			Ship.WITHDRAW_NAMES[withdraw].to_lower()])
+	ship.ordered_engage_rivals = engage_rivals
+	_send_order(ship, order, what)
 
 
 ## Sends a damaged frigate home for repairs, granting its captain's request if there is one.
@@ -651,6 +660,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	if order.is_stance:
 		ship.posture = order.posture
 		ship.withdraw = order.withdraw
+		ship.engage_rivals = order.engage_rivals
 	elif order.is_repair:
 		combat.go_home(self, ship, order.delivered)
 		what = "orders to come home for repairs"
@@ -1074,7 +1084,13 @@ func _deliver_reports() -> bool:
 			Effect.BATTLE:
 				combat.heard(self, report.battle, report.arrives)
 			Effect.RIVAL_SIGHTED:
-				Rivals.sighted(report.detachment, report.star, report.day, report.arrives)
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, report.identified)
+			Effect.RIVAL_HARASSED:
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				rivals.heard_of_harassment(self, report.rival, report.arrives)
+			Effect.RIVAL_ATTACK:
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:

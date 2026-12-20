@@ -13,6 +13,8 @@ signal captain_picked(officer: Officer)
 ## Start or stop hunting raiders.
 signal hunt_toggled
 signal stance_picked(posture: Ship.Posture, withdraw: Ship.Withdraw)
+## Fire on rival warships whatever the council's rules allow, or stop.
+signal engage_toggled
 ## A frigate to sail with was chosen, or null for none.
 signal formation_picked(option: Combat.Option)
 ## The Admiral names the fleet this ship leads.
@@ -36,6 +38,7 @@ var _listed := ""
 var _captain_line := Label.new()
 var _captain := OptionButton.new()
 var _hunt := Button.new()
+var _engage := Button.new()
 var _repair := Button.new()
 var _carry_on := Button.new()
 var _posture := OptionButton.new()
@@ -89,12 +92,13 @@ func _init() -> void:
 		_fleet_name.release_focus())
 	_fleet_name.focus_exited.connect(func() -> void: fleet_named.emit(_fleet_name.text.strip_edges()))
 	_hunt.pressed.connect(hunt_toggled.emit)
+	_engage.pressed.connect(engage_toggled.emit)
 	_repair.text = "Send home for repairs"
 	_repair.pressed.connect(repair_pressed.emit)
 	_carry_on.text = "Carry on"
 	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
-	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt]:
+	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt, _engage]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
@@ -286,6 +290,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_posture.visible = leads
 	_withdraw.visible = leads
 	_hunt.visible = leads and not ship.damage_known
+	_show_engage(sim, ship, leads)
 	_squadron.visible = false
 	_fleet_name.visible = false
 	if not shown:
@@ -300,6 +305,29 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_hunt.tooltip_text = ("It goes into orbit where it is and waits for orders." if ship.ordered_hunting
 			else "Goes to the latest sighting, follows the trail and attacks, until you call it off.")
 	_show_squadrons(sim, ship)
+
+
+# The order to fire on rival warships, which breaks the council's rules toward any rival
+# whose rules are short of Engage.
+func _show_engage(sim: Simulation, ship: Ship, leads: bool) -> void:
+	var rivals := sim.rivals.list if sim.rivals else []
+	_engage.visible = leads and not rivals.is_empty()
+	if not _engage.visible:
+		return
+	var limited: Array[String] = []
+	for rival: Rival in rivals:
+		if rival.rules < Rival.Rules.ENGAGE:
+			limited.append("%s (%s)" % [rival.name, Rival.RULES_NAMES[rival.rules].to_lower()])
+	_engage.text = "Fire on rival warships: on" if ship.ordered_engage_rivals else "Fire on rival warships"
+	_engage.theme_type_variation = "Danger" if ship.ordered_engage_rivals or not limited.is_empty() else ""
+	if ship.ordered_engage_rivals:
+		_engage.tooltip_text = "Click to keep to the council's rules again."
+	elif limited.is_empty():
+		_engage.tooltip_text = "On the hunt or aggressive, it attacks rival warships it identifies. The council's rules allow it."
+	else:
+		_engage.tooltip_text = ("On the hunt or aggressive, it attacks rival warships it identifies.\n"
+				+ "This breaks the council's rules toward %s. The council judges a breach by how it turns out."
+				% ", ".join(limited))
 
 
 # The formation menu at Sol, and the fleet's name for the ship that leads one.

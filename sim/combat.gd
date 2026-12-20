@@ -852,7 +852,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	_apply_damage(sim, battle, day)
 	for id: int in battle.leaders_before:
 		battle.leaders_after[id] = sim.ships[id].leader
-	battle.text = _describe(sim, battle)
+	battle.text = describe(sim, battle)
 	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
@@ -952,15 +952,15 @@ static func refusal_hurts(captain: Officer) -> void:
 		captain.feel(-REFUSAL_FEELING * (2.0 if captain.traits.has(Officer.Trait.BY_THE_BOOK) else 1.0))
 
 
-func _describe(sim: Simulation, battle: Battle) -> String:
+func describe(sim: Simulation, battle: Battle) -> String:
 	var mine := battle.ours()
 	var met := battle.raiders_met()
-	var text := "BATTLE: %s met %d raider ship%s at %s on Day %d" % [
-			names(mine), met, "" if met == 1 else "s", battle.star.full_name(), battle.day]
+	var text := "BATTLE: %s met %s at %s on Day %d" % [
+			names(mine), battle.enemy_text(), battle.star.full_name(), battle.day]
 	var sunk := met - battle.raiders_left()
 	match battle.outcome:
 		Battle.Outcome.DESTROYED:
-			text += " and destroyed the clan."
+			text += " and destroyed them all." if battle.rival else " and destroyed the clan."
 		Battle.Outcome.DROVE_OFF:
 			text += " and drove them off%s." % (", destroying %d" % sunk if sunk else "")
 		Battle.Outcome.WITHDREW:
@@ -990,7 +990,7 @@ func _describe(sim: Simulation, battle: Battle) -> String:
 					unit.captain.titled_name() if unit.captain else "The first officer", unit.name,
 					unit.ask_reason if unit.ask_reason.begins_with("to ") else "for repairs, " + unit.ask_reason]
 	if battle.raiders_left() and battle.raiders_damaged():
-		text += " The raiders who got away are badly damaged."
+		text += " %s that got away are badly damaged." % Rivals._capitalized(battle.enemy_name())
 	return text + " What decided it: %s." % battle.reason
 
 
@@ -1090,7 +1090,9 @@ func heard(sim: Simulation, battle: Battle, day: float) -> void:
 	battles.push_front(battle)
 	if battles.size() > KEPT_BATTLES:
 		battles.pop_back()
-	if battle.raiders_left() == 0:
+	if battle.rival:
+		sim.rivals.heard_of_battle(sim, battle, day)
+	elif battle.raiders_left() == 0:
 		battle.clan.known_destroyed = true
 		_clans_beaten.append(day)
 		sim.government.clan_destroyed()

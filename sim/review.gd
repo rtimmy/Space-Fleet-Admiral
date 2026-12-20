@@ -22,6 +22,8 @@ var notes: Array[String] = []
 var adjustment := 0.0
 ## Points lost for ships lost with their crews, already negative. Doves count them half again.
 var crew_losses := 0.0
+## Points lost over rivals that Doves mind twice as much, already negative.
+var dove_double := 0.0
 ## Misreported readiness the council found out about this year. Hawks mind it twice as much.
 var misreports := 0
 ## Fixes the Admiral committed to and didn't deliver this year. Industrialists mind it twice as much.
@@ -49,6 +51,12 @@ func add_note(text: String, points: float) -> void:
 func add_loss_note(text: String, points: float) -> void:
 	notes.append("%s (−%d, half again for Doves)" % [text, absf(points)])
 	crew_losses += points
+
+
+## Something about a rival that Doves mind twice as much.
+func add_dove_note(text: String, points: float) -> void:
+	notes.append("%s (−%d, twice that for Doves)" % [text, absf(points)])
+	dove_double += points
 
 
 func failed_count() -> int:

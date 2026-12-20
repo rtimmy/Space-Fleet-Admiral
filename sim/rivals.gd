@@ -45,7 +45,99 @@ const CHANGE_CHANCE := 0.5
 const DRIFT_CHANCE := 0.04
 const REPEAT_CONTACT_DAYS := 45
 
+## Harassment: warships sent, how long they stay on a shipping lane, and how soon they try the
+## same freighter again.
+const HARASS_SHIPS := 2
+const HARASS_STAY: Array[float] = [60.0, 120.0]
+const RESTOP_DAYS := 30
+## Border clashes: at most this many warships go, keeping this share of the rest at home, and
+## they take this much from an outpost they raid.
+const CLASH_SHIPS := 3
+const CLASH_HOME_SHARE := 0.3
+## In a border clash it means to make a point, not to fight to the end: it breaks off at
+## this share of its usual nerve.
+const CLASH_NERVE := 0.5
+## A border clash is a brief exchange of fire: both sides break off after this many rounds.
+const CLASH_ROUNDS := 3
+## At the top of its ladder, the chance each quarter it goes looking for a fight rather than
+## harassing shipping.
+const CLASH_CHANCE := 0.4
+## Frigates take on rival warships only at these odds or better: as many frigates as
+## warships to attack them, one for every two to fight off harassers.
+const ATTACK_ODDS := 1.0
+const DEFEND_ODDS := 1.0
+const CLASH_STAY: Array[float] = [45.0, 90.0]
+const OUTPOST_TAKE := 2.0
+const OUTPOST_UNREST := 15.0
+## Days between fights for the same warships.
+const REGROUP_DAYS := 10
+## The share of its hulls it loses before it tries to get away, before its nerve.
+const NERVE := 0.5
+## Warships it loses in a year, before its loss tolerance, after which it steps down.
+const LOSSES_TOLERATED := 2.0
+
+## The chance each day that the fleet identifies ships it is watching, by era. A frigate's
+## captain adds to it with Tactics; an outpost alone does half as well. Scouts are easier.
+const IDENTIFY := {"Early": 0.12, "Middle": 0.2, "Late": 0.3}
+const IDENTIFY_PER_TACTICS := 0.05
+## The chance each day that a frigate on the hunt or aggressive goes after warships it has
+## identified, when the rules or its orders allow.
+const ENGAGE_CHANCE := 0.12
+## The chance each day that a captain fires on unidentified ships, for each of Bold,
+## Glory-seeker and Maverick, half again with an aggressive posture.
+const INCIDENT_CHANCE := 0.02
+## Provocation it takes from being fired on, before its grudge, and how fast it fades.
+const FIRED_ON := 0.4
+const STIR_FADE := 0.5
+## Fired on, it may climb a step at once: this chance, times its aggression.
+const SNAP_CHANCE := 0.5
+## The council's rules toward a rival push its thinking: deterrence for those that weigh
+## the odds, provocation for those that don't.
+const ENGAGE_PRESSURE := 0.2
+
+## Incidents: days the Admiral has to decide, and the chance a false report is found out,
+## between these many days later.
+const DECIDE_DAYS := 60
+const EXPOSE_CHANCE := 0.5
+const EXPOSE_DAYS: Array[float] = [30.0, 180.0]
+## Council motions on the rules: how long after the last vote, how long without clashes before
+## Doves want Defend back, and how long without trouble before Hawks want Hold fire lifted.
+const MOTION_GAP := 30
+const QUIET_FOR_DEFEND := 180.0
+const QUIET_FOR_LIFT := 365.0
+
+enum Choice { NONE, STAND_BY, REPRIMAND, RELIEVE, COVER_UP }
+const CHOICE_NAMES: Array[String] = ["", "Stand by the captain", "Reprimand", "Relieve of command",
+		"Report it as a raider fight"]
+
+
+## A captain fired on a rival's ships, taking them for raiders. The Admiral decides what to
+## do about it once the news arrives.
+class Incident:
+	var rival: Rival
+	var ship: Ship
+	var captain: Officer
+	var battle: Battle
+	var heard := 0.0
+	var deadline := 0.0
+	var choice := Choice.NONE
+	## For a false report, the day it is found out, or -1 if it never is.
+	var exposed_day := -1.0
+	var exposed := false
+	## Waiting for the ship to reach Sol to put the captain ashore.
+	var relieve_pending := false
+
+	func is_open() -> bool:
+		return choice == Choice.NONE
+
+	func text() -> String:
+		var who := captain.titled_name() if captain else "The first officer"
+		return "%s of %s fired on %s at %s on Day %d, taking them for raiders." % [
+				who, ship.name, battle.enemy_text(), battle.star.full_name(), battle.day]
+
 var list: Array[Rival] = []
+## Incidents headquarters has heard of, newest last.
+var incidents: Array[Incident] = []
 var _rng: SimRng
 
 
@@ -140,7 +232,12 @@ func run_day(sim: Simulation, day: int) -> void:
 	if day > 0 and (in_year == 0 or Readiness.QUARTER_DAYS.has(in_year)):
 		for rival in list:
 			weigh(sim, rival, day)
+			_council_reconsiders(sim, rival, day)
+	for rival in list:
+		for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+			_on_station(sim, detachment, day)
 	_detect(sim, day)
+	_follow_up_incidents(sim, day)
 
 
 ## What provokes a rival and what deters it now, as x and y. It sees the truth within its reach.
@@ -168,16 +265,26 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 		if star >= 0 and rival.reach[star] <= REACH:
 			reach_frigates += 1
 	var strength := float(maxi(1, rival.warships))
+	var push: Vector2
+	var weighs_odds := rival.intention in [Rival.Intention.EXPANSIONIST, Rival.Intention.OPPORTUNIST]
 	match rival.intention:
 		Rival.Intention.EXPANSIONIST:
-			return Vector2(0.2 + 0.25 * near_colonies + (0.15 if not claim_targets(sim, rival).is_empty() else 0.0),
+			push = Vector2(0.2 + 0.25 * near_colonies + (0.15 if not claim_targets(sim, rival).is_empty() else 0.0),
 					near_frigates / strength)
 		Rival.Intention.OPPORTUNIST:
-			return Vector2(0.2 + 0.3 * open_colonies + 0.1 * laid_up, reach_frigates / strength)
+			push = Vector2(0.2 + 0.3 * open_colonies + 0.1 * laid_up, reach_frigates / strength)
 		Rival.Intention.DEFENSIVE:
-			return Vector2(0.1 + 0.3 * near_frigates + 0.1 * near_colonies, 0.35)
-	_choose_target(sim, rival)
-	return Vector2(0.4 + (0.2 if rival.target_star >= 0 else 0.0), near_frigates / strength)
+			push = Vector2(0.1 + 0.3 * near_frigates + 0.1 * near_colonies, 0.35)
+		_:
+			_choose_target(sim, rival)
+			push = Vector2(0.4 + (0.2 if rival.target_star >= 0 else 0.0), near_frigates / strength)
+	push.x += rival.stirred
+	if rival.rules == Rival.Rules.ENGAGE:
+		if weighs_odds:
+			push.y += ENGAGE_PRESSURE
+		else:
+			push.x += ENGAGE_PRESSURE
+	return push
 
 
 func _frigates_at(sim: Simulation, star: int, day: int) -> int:
@@ -193,16 +300,30 @@ func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	# With little to provoke it, a rival slowly calms down.
 	var calm := CALM_CHANCE if push.x - push.y < CALM_BELOW else 0.0
 	var fall := clampf((push.y - push.x + calm) / rival.trait_of("grudge"), 0.0, MOST_CHANCE)
-	var top := rival.top_step()
-	# Shadowing needs something of the Admiral's to shadow.
-	if shadow_target(sim, rival, day) < 0:
-		top = mini(top, Rival.Step.CLAIMS)
+	var top := available_top(sim, rival, day)
+	# More losses than it tolerates in a year make it step back.
+	var hurt := rival.year_losses >= ceili(LOSSES_TOLERATED * rival.trait_of("loss_tolerance"))
+	if hurt:
+		rival.deterred += 1
 	var roll := _rng.next()
-	if rival.step < top and roll < climb:
+	if rival.step < top and roll < climb and not hurt:
 		rival.set_step(rival.step + 1, day)
-	elif rival.step > 0 and (roll < fall or rival.step > top):
+	elif rival.step > 0 and (roll < fall or rival.step > top or hurt):
 		rival.set_step(rival.step - 1, day)
+	rival.stirred *= maxf(0.0, 1.0 - STIR_FADE / rival.trait_of("grudge"))
 	_act(sim, rival, day)
+
+
+## The highest step it can act out now: each needs something of the Admiral's within reach.
+func available_top(sim: Simulation, rival: Rival, day: int) -> int:
+	var top := rival.top_step()
+	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0:
+		top = Rival.Step.HARASSMENT
+	if top >= Rival.Step.HARASSMENT and harass_target(sim, rival) < 0:
+		top = Rival.Step.SHADOWING
+	if top >= Rival.Step.SHADOWING and shadow_target(sim, rival, day) < 0:
+		top = Rival.Step.CLAIMS
+	return top
 
 
 func _act(sim: Simulation, rival: Rival, day: int) -> void:
@@ -218,17 +339,48 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 		if _rng.next() < (KEEN_CLAIM_CHANCE if keen else CLAIM_CHANCE):
 			_claim(sim, rival, day)
 	if rival.step >= Rival.Step.SHADOWING and rival.shadow.is_home(day):
-		var kept := ceili(rival.warships * 0.5 * rival.trait_of("home_guard"))
-		var going := mini(SHADOW_SHIPS, rival.warships - kept)
-		var target := shadow_target(sim, rival, day)
-		if going > 0 and target >= 0:
-			rival.shadow.count = going
-			_dispatch(sim, rival.shadow, day, target, lerpf(SHADOW_STAY[0], SHADOW_STAY[1], _rng.next()))
+		_send_warships(sim, rival, day)
 	elif rival.step < Rival.Step.SHADOWING:
 		_recall(sim, rival.shadow, day)
 
 
+# Sends warships out on the mission its step calls for.
+func _send_warships(sim: Simulation, rival: Rival, day: int) -> void:
+	var guard := rival.trait_of("home_guard")
+	var mission := Rival.Mission.SHADOW
+	var target := -1
+	var most := SHADOW_SHIPS
+	var share := 0.5
+	var stay := SHADOW_STAY
+	if rival.step >= Rival.Step.CLASHES and _rng.next() < CLASH_CHANCE:
+		target = clash_target(sim, rival, day)
+		if target >= 0:
+			mission = Rival.Mission.CLASH
+			most = CLASH_SHIPS
+			share = CLASH_HOME_SHARE
+			stay = CLASH_STAY
+	if target < 0 and rival.step >= Rival.Step.HARASSMENT:
+		target = harass_target(sim, rival)
+		if target >= 0:
+			mission = Rival.Mission.HARASS
+			most = HARASS_SHIPS
+			stay = HARASS_STAY
+	if target < 0:
+		target = shadow_target(sim, rival, day)
+	var going := mini(most, rival.warships - ceili(rival.warships * share * guard))
+	if going <= 0 or target < 0:
+		return
+	var detachment := rival.shadow
+	detachment.mission = mission
+	detachment.count = going
+	detachment.hulls.assign(range(going).map(func(_i: int) -> float: return Battle.FRIGATE_HULL))
+	detachment.stopped.clear()
+	detachment.raided = false
+	_dispatch(sim, detachment, day, target, lerpf(stay[0], stay[1], _rng.next()))
+
+
 func _new_year(sim: Simulation, rival: Rival, day: int) -> void:
+	rival.year_losses = 0
 	rival.building += BUILD_PER_YEAR * rival.trait_of("arms")
 	while rival.building >= 1.0:
 		rival.building -= 1.0
@@ -314,6 +466,39 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 	return -1
 
 
+## A system on the Admiral's shipping lanes within its reach, nearest its space, where its
+## warships can stop freighters. -1 if there is none.
+func harass_target(sim: Simulation, rival: Rival) -> int:
+	var best := -1
+	for ship in sim.ships:
+		if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
+			continue
+		for star in sim.find_route(ship.duty.from, ship.duty.to):
+			if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH
+					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)):
+				best = star
+	return best
+
+
+## Where its warships would go looking for a fight: a system near its border where the
+## Admiral's frigates are, otherwise a colony near its border to raid. -1 if there is none.
+func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
+	var best := -1
+	for ship in sim.ships:
+		if ship.role == "frigate" and ship.alive and not ship.laid_up:
+			var star := sim.economy.system_of(ship, day)
+			if (star > 0 and sim.stars[star].rival < 0 and rival.reach[star] <= NEAR
+					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)):
+				best = star
+	if best >= 0:
+		return best
+	for colony in sim.economy.colonies:
+		var star := colony.star.id
+		if rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star):
+			best = star
+	return best
+
+
 # A hostile rival wants the Admiral's colony nearest its space.
 func _choose_target(sim: Simulation, rival: Rival) -> void:
 	if rival.target_star >= 0 and sim.stars[rival.target_star].outpost:
@@ -378,6 +563,7 @@ func _dispatch(sim: Simulation, detachment: Rival.Detachment, day: int, target: 
 	legs.append(Leg.stay(home, 1.0, t, Leg.FOREVER))
 	detachment.target = target
 	detachment.home_by = t
+	detachment.identified = false
 
 
 # Turns a detachment for home from wherever it is.
@@ -406,6 +592,463 @@ func _recall(sim: Simulation, detachment: Rival.Detachment, day: int) -> void:
 	detachment.home_by = t
 
 
+# ---------- On station ----------
+
+# Each day its ships away from home may be identified, do what they were sent to do, and be
+# fired on.
+func _on_station(sim: Simulation, detachment: Rival.Detachment, day: int) -> void:
+	if detachment.is_home(day):
+		return
+	var state := detachment.track.state_at(day)
+	if state.is_jumping():
+		return
+	var star := state.star
+	_identify(sim, detachment, star, day)
+	if detachment.kind == Rival.Kind.SCOUT or detachment.hulls.is_empty():
+		return
+	if star == detachment.target:
+		match detachment.mission:
+			Rival.Mission.HARASS:
+				_harass(sim, detachment, star, day)
+			Rival.Mission.CLASH:
+				_clash(sim, detachment, star, day)
+			_:
+				_warn_off(sim, detachment, star, day)
+	if not detachment.hulls.is_empty() and not detachment.is_home(day):
+		_fleet_fires(sim, detachment, star, day)
+
+
+# The fleet may work out whose ships these are. Frigates do better with a good tactician
+# aboard, outposts alone half as well.
+func _identify(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
+	if detachment.identified:
+		return
+	var seen := sim.lookout(star, day)
+	if seen[0] == INF:
+		return
+	var chance: float = IDENTIFY.get(sim.era.name, 0.2)
+	var frigates := _frigates_in(sim, star, day)
+	if frigates.is_empty():
+		chance *= 0.5
+	else:
+		var best := 1
+		for ship in frigates:
+			var captain := sim.roster.captain_of(ship)
+			best = maxi(best, captain.skills[Officer.Skill.TACTICS] if captain else 1)
+		chance += IDENTIFY_PER_TACTICS * (best - 2)
+	if detachment.kind == Rival.Kind.SCOUT:
+		chance *= 2.0
+	if _rng.next() >= chance:
+		return
+	detachment.identified = true
+	# Ships already reported as unknown are reported again once identified.
+	if detachment.seen_star == star and detachment.seen_trip == detachment.home_by:
+		var report := sim.send_report(day + seen[0], "IDENTIFIED: the %s at %s %s %s, on Day %d%s." % [
+				"ship" if detachment.count == 1 else "ships", sim.stars[star].full_name(),
+				"is" if detachment.count == 1 else "are", detachment.what(), day, seen[1]], "hos", false)
+		_mark_sighting(report, detachment, star, day)
+
+
+func _frigates_in(sim: Simulation, star: int, day: int) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return (s.role == "frigate" and s.alive and not s.laid_up and not s.damaged
+				and sim.economy.system_of(s, day) == star))
+
+
+# Harassment: its warships stop the Admiral's freighters and impound their cargo. Frigates
+# on hand may face them down, or fight if the council's rules allow.
+func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
+	var rival := detachment.rival
+	for ship in sim.ships:
+		if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
+			continue
+		if sim.economy.system_of(ship, day) != star or day - detachment.stopped.get(ship.id, -1000) < RESTOP_DAYS:
+			continue
+		var state := ship.track.state_at(day)
+		if not state.is_jumping() and state.f <= 0.0:
+			continue
+		if detachment.hulls.is_empty():
+			return
+		detachment.stopped[ship.id] = day
+		detachment.identified = true
+		var frigates := Combat.defenders(sim, star, day)
+		var delay := sim.report_delay(state)
+		if not frigates.is_empty():
+			delay = minf(delay, sim.report_delay(frigates[0].track.state_at(day)))
+			if _rng.next() < _backs_off(rival, detachment, frigates.size()):
+				var faced := sim.send_report(day + delay, "%s faced down %s at %s on Day %d, and they let %s pass." % [
+						Combat.names(frigates), detachment.what(), sim.stars[star].full_name(), day, ship.name],
+						"rep", false)
+				_mark_sighting(faced, detachment, star, day)
+				faced.ship = frigates[0]
+				faced.success = true
+				continue
+			if rival.rules >= Rival.Rules.DEFEND and frigates.size() >= DEFEND_ODDS * detachment.hulls.size():
+				if fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED).is_won():
+					continue
+		var what := "the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo
+		ship.cargo = 0.0
+		ship.has_supplies = false
+		var why := ""
+		if not frigates.is_empty() and rival.rules == Rival.Rules.HOLD_FIRE:
+			why = " %s could not fire: the council's rules toward %s are to hold fire." % [
+					Combat.names(frigates), rival.name]
+		elif not frigates.is_empty() and frigates.size() < DEFEND_ODDS * detachment.hulls.size():
+			why = " %s stood aside: %d warship%s were too many to fight." % [Combat.names(frigates),
+					detachment.hulls.size(), "" if detachment.hulls.size() == 1 else "s"]
+		elif frigates.is_empty():
+			why = " It had no frigate to protect it."
+		var report := sim.send_report(day + delay, "HARASSED: %s stopped %s at %s on Day %d and impounded %s.%s" % [
+				_capitalized(detachment.what()), ship.name, sim.stars[star].full_name(), day, what, why], "hos", true)
+		_mark_sighting(report, detachment, star, day)
+		report.effect = Simulation.Effect.RIVAL_HARASSED
+
+
+# The chance its warships back off from this many frigates rather than press on.
+static func _backs_off(rival: Rival, detachment: Rival.Detachment, frigates: int) -> float:
+	return clampf(0.5 * frigates / maxf(1.0, detachment.hulls.size()) / rival.trait_of("nerve"), 0.1, 0.9)
+
+
+# Border clashes: once a trip its warships fire on the Admiral's frigates, or raid an outpost
+# with none, and then go home.
+func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
+	if detachment.raided:
+		return
+	var frigates := _frigates_in(sim, star, day)
+	if not frigates.is_empty():
+		detachment.raided = true
+		fight(sim, detachment, frigates, day, Battle.Cause.THEY_FIRED)
+		if not detachment.hulls.is_empty():
+			_recall(sim, detachment, day)
+		return
+	var colony := sim.economy.colony_at(star)
+	if colony == null:
+		return
+	detachment.raided = true
+	detachment.identified = true
+	var taken := minf(colony.stock, OUTPOST_TAKE)
+	colony.stock -= taken
+	colony.unrest = minf(100.0, colony.unrest + OUTPOST_UNREST)
+	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
+			"ATTACK: %s fired on %s on Day %d%s. The settlers are frightened." % [
+			detachment.what(), colony.name, day, ", and took %.1f materials" % taken if taken > 0.05 else ""], "hos", true)
+	_mark_sighting(report, detachment, star, day)
+	report.effect = Simulation.Effect.RIVAL_ATTACK
+
+
+# Shadowing warships in one of the Admiral's systems may be warned off by frigates when the
+# rules allow defending it. They leave, or stay, and an aggressive frigate may then open fire.
+func _warn_off(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
+	var rival := detachment.rival
+	if rival.rules < Rival.Rules.DEFEND or not detachment.identified or detachment.stopped.has(-1):
+		return
+	if star != 0 and sim.economy.colony_at(star) == null:
+		return
+	var frigates := Combat.defenders(sim, star, day)
+	if frigates.is_empty():
+		return
+	detachment.stopped[-1] = day
+	var delay := sim.report_delay(frigates[0].track.state_at(day))
+	if _rng.next() < _backs_off(rival, detachment, frigates.size()):
+		_recall(sim, detachment, day)
+		var left := sim.send_report(day + delay, "%s warned off %s at %s on Day %d, and they left." % [
+				Combat.names(frigates), detachment.what(), sim.stars[star].full_name(), day], "rep", false)
+		_mark_sighting(left, detachment, star, day)
+		left.ship = frigates[0]
+		left.success = true
+		return
+	var aggressive := frigates.filter(func(s: Ship) -> bool:
+		return Combat._head(sim, s).posture == Ship.Posture.AGGRESSIVE)
+	var stayed := sim.send_report(day + delay, "%s warned off %s at %s on Day %d. They refused to leave%s." % [
+			Combat.names(frigates), detachment.what(), sim.stars[star].full_name(), day,
+			", so the frigates opened fire" if not aggressive.is_empty() else ""], "hos", true)
+	_mark_sighting(stayed, detachment, star, day)
+	if not aggressive.is_empty():
+		fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED)
+
+
+# The fleet may open fire: frigates on the hunt or aggressive go after identified warships
+# when the rules are Engage or the Admiral has told them to; a hot-headed captain may fire on
+# ships nobody has identified, taking them for raiders.
+func _fleet_fires(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
+	var rival := detachment.rival
+	if day - detachment.fought < REGROUP_DAYS or sim.stars[star].rival == rival.id:
+		return
+	var frigates := Combat.defenders(sim, star, day)
+	if frigates.is_empty():
+		return
+	var keen := frigates.filter(func(s: Ship) -> bool:
+		var head := Combat._head(sim, s)
+		return head.hunting or head.posture == Ship.Posture.AGGRESSIVE)
+	if keen.is_empty():
+		return
+	var best := 1
+	for ship in keen:
+		var captain := sim.roster.captain_of(ship)
+		best = maxi(best, captain.skills[Officer.Skill.TACTICS] if captain else 1)
+	var catch := ENGAGE_CHANCE * (0.7 + 0.15 * best)
+	if frigates.size() < ATTACK_ODDS * detachment.hulls.size():
+		# Too few to take them on, though a hot-headed captain may not stop to count raiders.
+		if detachment.identified or frigates.size() * Combat.OUTMATCHED < detachment.hulls.size():
+			return
+	if detachment.identified:
+		var ordered := keen.filter(func(s: Ship) -> bool: return Combat._head(sim, s).engage_rivals)
+		if rival.rules == Rival.Rules.ENGAGE and _rng.next() < catch:
+			fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED)
+		elif not ordered.is_empty() and _rng.next() < catch:
+			fight(sim, detachment, frigates, day, Battle.Cause.BREACH)
+		return
+	for ship in keen:
+		var captain := sim.roster.captain_of(ship)
+		if captain == null:
+			continue
+		var hot := 0
+		for item in [Officer.Trait.BOLD, Officer.Trait.GLORY_SEEKER, Officer.Trait.MAVERICK]:
+			hot += int(captain.traits.has(item))
+		var chance := INCIDENT_CHANCE * hot * (1.5 if Combat._head(sim, ship).posture == Ship.Posture.AGGRESSIVE else 1.0)
+		if hot > 0 and _rng.next() < chance:
+			var cause := Battle.Cause.ALLOWED if rival.rules == Rival.Rules.ENGAGE else Battle.Cause.INCIDENT
+			var battle := fight(sim, detachment, frigates, day, cause)
+			battle.instigator = ship
+			return
+
+
+## A fight between the Admiral's frigates and a rival's warships.
+func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship], day: int,
+		cause: Battle.Cause) -> Battle:
+	var rival := detachment.rival
+	var battle := Battle.new()
+	battle.rival = rival
+	battle.cause = cause
+	battle.star = sim.stars[detachment.track.state_at(day).star]
+	battle.day = day
+	battle.pursuing = cause != Battle.Cause.THEY_FIRED
+	battle.enemy_nerve = NERVE * rival.trait_of("nerve") * (CLASH_NERVE if cause == Battle.Cause.THEY_FIRED else 1.0)
+	if cause == Battle.Cause.THEY_FIRED:
+		battle.max_rounds = CLASH_ROUNDS
+	for ship in frigates:
+		battle.add_frigate(ship, sim.roster.captain_of(ship), false, Combat.drill(sim, ship, frigates))
+		for mate in Combat.squadron(sim, ship):
+			battle.leaders_before[mate.id] = mate.leader
+	for hull in detachment.hulls:
+		battle.add_warship(hull, rival.skill)
+	var head := Combat._head(sim, frigates[0])
+	battle.posture = head.posture
+	battle.fight(_rng, Ship.WITHDRAW_LIMITS[head.withdraw])
+
+	detachment.hulls.clear()
+	for unit in battle.units:
+		if not unit.ours and not unit.destroyed:
+			detachment.hulls.append(unit.hull)
+	var sunk := battle.raiders_met() - detachment.hulls.size()
+	rival.warships = maxi(0, rival.warships - sunk)
+	rival.losses += sunk
+	rival.year_losses += sunk
+	detachment.count = detachment.hulls.size()
+	detachment.fought = day
+	detachment.identified = true
+	if detachment.hulls.is_empty():
+		detachment.track.legs.assign([Leg.stay(rival.home, 1.0, day, Leg.FOREVER)])
+		detachment.home_by = day
+	elif battle.is_won():
+		_recall(sim, detachment, day)
+	var delay := INF
+	for ship in frigates:
+		delay = minf(delay, sim.report_delay(ship.track.state_at(day)))
+	sim.combat._apply_damage(sim, battle, day)
+	for id: int in battle.leaders_before:
+		battle.leaders_after[id] = sim.ships[id].leader
+	battle.text = sim.combat.describe(sim, battle) + _cause_text(sim, battle)
+	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
+	report.effect = Simulation.Effect.BATTLE
+	report.battle = battle
+	# Being fired on provokes it, and it may climb a step at once.
+	if cause != Battle.Cause.THEY_FIRED:
+		rival.stirred += FIRED_ON * rival.trait_of("grudge")
+		if rival.step < available_top(sim, rival, day) and _rng.next() < SNAP_CHANCE * rival.trait_of("aggression"):
+			rival.set_step(rival.step + 1, day)
+	if cause in [Battle.Cause.BREACH, Battle.Cause.INCIDENT]:
+		sim.send_report(day + sim.courier_delay(rival.home, 0.0), "PROTEST: %s protests that the fleet fired on its "
+				% _capitalized(rival.name) + "warships at %s on Day %d without cause, and warns that it will answer." % [
+				battle.star.full_name(), day], "hos", false)
+	return battle
+
+
+static func _cause_text(sim: Simulation, battle: Battle) -> String:
+	match battle.cause:
+		Battle.Cause.THEY_FIRED:
+			return " They fired first."
+		Battle.Cause.BREACH:
+			return " The frigates fired first, on your orders, against the council's rules (%s)." % \
+					Rival.RULES_NAMES[battle.rival.rules].to_lower()
+	return ""
+
+
+# ---------- Incidents ----------
+
+func _follow_up_incidents(sim: Simulation, day: int) -> void:
+	for incident in incidents:
+		if incident.is_open() and day >= incident.deadline:
+			sim.send_report(day, "No word came from headquarters about the incident at %s, so the fleet takes "
+					% incident.battle.star.full_name() + "your silence as standing by the captain.", "hos", false)
+			decide(sim, incident, Choice.STAND_BY)
+		if incident.choice == Choice.COVER_UP and not incident.exposed and incident.exposed_day >= 0 \
+				and day >= incident.exposed_day:
+			_expose(sim, incident, day)
+		if incident.relieve_pending and Roster.is_at_sol(sim, incident.ship):
+			incident.relieve_pending = false
+			if incident.captain and incident.captain.ship == incident.ship.id:
+				sim.roster.relieve(sim, incident.captain)
+
+
+## The incidents waiting for the Admiral's decision.
+func open_incidents() -> Array[Incident]:
+	return incidents.filter(func(i: Incident) -> bool: return i.is_open())
+
+
+## What the Admiral does about a captain who fired on a rival's ships.
+func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
+	if not incident.is_open() or choice == Choice.NONE:
+		return
+	incident.choice = choice
+	var rival := incident.rival
+	var captain := incident.captain
+	var gov := sim.government
+	match choice:
+		Choice.STAND_BY:
+			gov.factions_feel({Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0})
+			rival.stirred += 0.5 * FIRED_ON * rival.trait_of("grudge")
+			if captain:
+				captain.feel(5.0)
+		Choice.REPRIMAND, Choice.RELIEVE:
+			var relieve := choice == Choice.RELIEVE
+			gov.factions_feel({Councillor.Faction.HAWKS: -4.0 if relieve else -2.0,
+					Councillor.Faction.DOVES: 5.0 if relieve else 3.0})
+			if rival.step > 0 and _rng.next() < (0.5 if relieve else 0.3):
+				rival.set_step(rival.step - 1, sim.now)
+			if captain:
+				captain.feel(-12.0 if relieve else -8.0)
+				var proud := captain.traits.has(Officer.Trait.BOLD) or captain.traits.has(Officer.Trait.GLORY_SEEKER)
+				if proud and _rng.next() < 0.3:
+					sim.roster.leave_service(sim, captain)
+					sim.add_log(sim.now, "%s resigns from the fleet rather than accept the %s." % [
+							captain.titled_name(), "dismissal" if relieve else "reprimand"], "hos")
+				elif relieve:
+					incident.relieve_pending = true
+		Choice.COVER_UP:
+			if _rng.next() < EXPOSE_CHANCE:
+				incident.exposed_day = sim.now + lerpf(EXPOSE_DAYS[0], EXPOSE_DAYS[1], _rng.next())
+	sim.add_log(sim.now, "Incident at %s: %s." % [incident.battle.star.full_name(),
+			CHOICE_NAMES[choice].to_lower()], "cmd")
+
+
+func _expose(sim: Simulation, incident: Incident, day: int) -> void:
+	incident.exposed = true
+	var gov := sim.government
+	gov.factions_feel({Councillor.Faction.HAWKS: -3.0, Councillor.Faction.INDUSTRIALISTS: -3.0,
+			Councillor.Faction.DOVES: -6.0})
+	gov.lose_confidence(sim, 5.0)
+	gov.add_rival_note("Reported the attack on %s's ships at %s as a raider fight" % [
+			incident.rival.name, incident.battle.star.short_name()], -6.0, true)
+	sim.send_report(day, "EXPOSED: %s has published its own account of the attack at %s. The council now knows "
+			% [_capitalized(incident.rival.name), incident.battle.star.full_name()]
+			+ "you reported it as a fight with raiders.", "hos", true)
+
+
+# ---------- The council and its rules ----------
+
+## News of a fight with a rival reached headquarters.
+func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
+	var rival := battle.rival
+	var gov := sim.government
+	var lost := not battle.ours(true).is_empty()
+	match battle.cause:
+		Battle.Cause.THEY_FIRED:
+			rival.clashed_heard = day
+			motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
+					"after its warships fired on the fleet at %s" % battle.star.short_name(), roundi(day))
+		Battle.Cause.BREACH:
+			rival.breach_heard = day
+			var won := battle.is_won() and not lost
+			gov.factions_feel({Councillor.Faction.HAWKS: 4.0 if won else -4.0 if lost else -2.0,
+					Councillor.Faction.DOVES: -8.0, Councillor.Faction.INDUSTRIALISTS: -2.0 if not lost else -4.0})
+			gov.lose_confidence(sim, 2.0 if won else 6.0 if lost else 3.0)
+			gov.add_rival_note("Fired on %s's warships against the council's rules%s" % [
+					rival.name, ", and lost ships" if lost else ""], -8.0 if lost else -3.0 if won else -4.0)
+			if lost:
+				motion(sim, rival, Rival.Rules.HOLD_FIRE, Councillor.Faction.DOVES,
+						"after the fleet fired on its warships against the rules and lost ships", roundi(day))
+		Battle.Cause.INCIDENT:
+			var incident := Incident.new()
+			incident.rival = rival
+			incident.ship = sim.ships[battle.instigator.id] if battle.instigator else sim.ships[battle.ours()[0].ship]
+			incident.captain = sim.roster.captain_of(incident.ship)
+			for unit in battle.ours():
+				if unit.ship == incident.ship.id and unit.captain:
+					incident.captain = unit.captain
+			incident.battle = battle
+			incident.heard = day
+			incident.deadline = day + DECIDE_DAYS
+			incidents.append(incident)
+			sim.send_report(day, "INCIDENT: %s Decide what to do about it." % incident.text(), "hos", true)
+
+
+## Headquarters heard that a rival's warships stopped a freighter.
+func heard_of_harassment(sim: Simulation, rival: Rival, day: float) -> void:
+	rival.harassed_heard = day
+	if rival.rules == Rival.Rules.HOLD_FIRE:
+		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.HAWKS,
+				"after its warships stopped a freighter the fleet was not allowed to defend", roundi(day))
+
+
+## Headquarters heard that a rival's warships attacked an outpost.
+func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> void:
+	rival.clashed_heard = day
+	motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
+			"after its warships attacked the outpost at %s" % sim.stars[star].short_name(), roundi(day))
+
+
+## A faction moves to change the rules of engagement toward a rival, and the council votes.
+func motion(sim: Simulation, rival: Rival, rules: Rival.Rules, mover: Councillor.Faction, why: String,
+		day: int) -> bool:
+	var gov := sim.government
+	if rival.rules == rules or gov.ending or day - rival.rules_day < MOTION_GAP:
+		return false
+	var raising := rules > rival.rules
+	var harassed: bool = day - rival.harassed_heard <= (Economy.YEAR if raising else QUIET_FOR_DEFEND)
+	var yes := 0
+	for member in gov.councillors:
+		match member.faction:
+			Councillor.Faction.HAWKS:
+				yes += int(raising)
+			Councillor.Faction.DOVES:
+				yes += int(not raising)
+			_:
+				yes += int(harassed == raising)
+	var no := gov.councillors.size() - yes
+	var passed := yes > no
+	if passed:
+		rival.rules = rules
+		rival.rules_day = day
+	else:
+		rival.rules_day = day
+	sim.send_report(day, "COUNCIL: the %ss moved to set the rules of engagement toward %s to %s, %s. The motion %s, %d votes to %d.%s" % [
+			Councillor.FACTION_NAMES[mover], rival.name, Rival.RULES_NAMES[rules].to_lower(), why,
+			"passed" if passed else "failed", maxi(yes, no), mini(yes, no),
+			" " + Rival.RULES_TIPS[rules] if passed else ""], "cmd", passed)
+	return passed
+
+
+# Each quarter the council may relax rules it tightened or raised, once things are quiet.
+func _council_reconsiders(sim: Simulation, rival: Rival, day: int) -> void:
+	if rival.rules == Rival.Rules.ENGAGE and day - rival.clashed_heard > QUIET_FOR_DEFEND:
+		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.DOVES,
+				"since its warships have not fired on the fleet for half a year", day)
+	elif rival.rules == Rival.Rules.HOLD_FIRE and day - maxf(rival.breach_heard, rival.rules_day) > QUIET_FOR_LIFT:
+		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.HAWKS,
+				"since a year has passed without trouble", day)
+
+
 # ---------- What headquarters sees ----------
 
 # Once a day, each rival scout or warship in a system with one of the Admiral's ships or
@@ -431,25 +1074,34 @@ func _detect(sim: Simulation, day: int) -> void:
 			detachment.seen_day = day
 			var star := sim.stars[state.star]
 			var holding := state.star == detachment.target
-			var text: String
-			if detachment.kind == Rival.Kind.SCOUT:
-				text = "CONTACT: a scout ship of %s at %s on Day %d%s." % [rival.name, star.full_name(), day, seen[1]]
-			else:
-				text = "CONTACT: %d warship%s of %s at %s on Day %d%s, %s." % [
-						detachment.count, "" if detachment.count == 1 else "s", rival.name, star.full_name(), day,
-						seen[1], "holding station" if holding else "passing through"]
-			var report := sim.send_report(day + seen[0], text, "hos", detachment.kind == Rival.Kind.WARSHIPS or first)
-			report.effect = Simulation.Effect.RIVAL_SIGHTED
-			report.detachment = detachment
-			report.rival = rival
-			report.star = state.star
-			report.day = day
+			var who := detachment.what()
+			if not detachment.identified:
+				who = "%s unidentified ship%s" % ["an" if detachment.count == 1 else str(detachment.count),
+						"" if detachment.count == 1 else "s"]
+			var text := "CONTACT: %s at %s on Day %d%s" % [who, star.full_name(), day, seen[1]]
+			if detachment.kind == Rival.Kind.WARSHIPS or not detachment.identified:
+				text += ", holding station" if holding else ", passing through"
+			var report := sim.send_report(day + seen[0], text + ".", "hos",
+					detachment.kind == Rival.Kind.WARSHIPS or first or not detachment.identified)
+			_mark_sighting(report, detachment, state.star, day)
+
+
+# The report carries a sighting of these ships, as they were known when it was sent.
+static func _mark_sighting(report: Simulation.Report, detachment: Rival.Detachment, star: int, day: int) -> void:
+	report.effect = Simulation.Effect.RIVAL_SIGHTED
+	report.detachment = detachment
+	report.rival = detachment.rival
+	report.star = star
+	report.day = day
+	report.identified = detachment.identified
 
 
 ## News of a rival's ships reached headquarters.
-static func sighted(detachment: Rival.Detachment, star: int, day: int, heard: float) -> void:
-	if detachment.known_star >= 0 and detachment.known_day >= day:
+static func sighted(detachment: Rival.Detachment, star: int, day: int, heard: float, identified := true) -> void:
+	if detachment.known_star >= 0 and (detachment.known_day > day or detachment.known_day == day
+			and (detachment.known_identified or not identified)):
 		return
 	detachment.known_star = star
 	detachment.known_day = day
 	detachment.known_heard = heard
+	detachment.known_identified = identified

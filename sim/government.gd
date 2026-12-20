@@ -53,6 +53,8 @@ var _last_briefing_year := 0
 var _just_settled: Array[Mandate.Kind] = []
 ## The council's answers to the Admiral's readiness requests, oldest first.
 var answers: Array[Answer] = []
+## Things to do with rivals this year, for the review: [text, points, Doves count it twice].
+var _rival_notes: Array = []
 
 
 ## Each faction's preferred split of the budget, in percent: O&M, Personnel, Procurement.
@@ -291,6 +293,22 @@ func clan_destroyed() -> void:
 			member.feel(5.0)
 
 
+## Each faction's councillors think better or worse of the Admiral.
+func factions_feel(changes: Dictionary) -> void:
+	for member in councillors:
+		member.feel(changes.get(member.faction, 0.0))
+
+
+func lose_confidence(sim: Simulation, amount: float) -> void:
+	_lose_confidence(sim, amount)
+
+
+## Something to do with a rival that the review will count, with Doves counting it twice if
+## dove_double.
+func add_rival_note(text: String, points: float, dove_double := false) -> void:
+	_rival_notes.append([text, points, dove_double])
+
+
 func _lose_confidence(sim: Simulation, amount: float) -> void:
 	confidence = maxf(0.0, confidence - amount)
 	if confidence <= 0.0 and ending == "":
@@ -400,6 +418,12 @@ func _review(sim: Simulation, day: int) -> void:
 
 # Losses, cost and the state of the home world.
 func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
+	for note: Array in _rival_notes:
+		if note[2]:
+			review.add_dove_note(note[0], note[1])
+		else:
+			review.add_note(note[0], note[1])
+	_rival_notes.clear()
 	var raids := sim.economy.raids_heard(day - Economy.YEAR, day)
 	if raids:
 		var sent := raids + sim.economy.deliveries_since(day - Economy.YEAR)

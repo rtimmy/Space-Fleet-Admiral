@@ -85,6 +85,12 @@ func _initialize() -> void:
 	_test_rival_deterrence()
 	_test_rival_claims()
 	_test_rival_contacts()
+	_test_warship_battle()
+	_test_harassment()
+	_test_border_clashes()
+	_test_incidents()
+	_test_breaking_the_rules()
+	_test_rules_votes()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -348,6 +354,7 @@ func _test_colony_life() -> void:
 	for with_freighter: bool in [true, false]:
 		var sim := Simulation.new(42, "Middle")
 		sim.raiders.clear()
+		sim.rivals.list.clear()
 		var star := _first_site(sim)
 		sim.order_ship(_ship_of(sim, "colony"), star.id)
 		while sim.economy.colonies.is_empty():
@@ -576,6 +583,7 @@ func _test_economy_repeats() -> void:
 func _with_colonies(count: int) -> Simulation:
 	var sim := Simulation.new(42, "Middle")
 	sim.raiders.clear()
+	sim.rivals.list.clear()
 	for star in sim.stars:
 		if (star.world != "none" and star.id != 0 and sim.hops[star.id] <= Economy.REACH
 				and sim.economy.colonies.size() < count):
@@ -754,6 +762,7 @@ func _test_wealth_attracts_raiders() -> void:
 	_check(poor.raiders.size() == Simulation.STARTING_RAIDERS, "no colonies, no more raiders")
 
 	var sim := Simulation.new(42, "Middle")
+	sim.rivals.list.clear()
 	for star in sim.stars:
 		if star.id != 0 and star.world != "none" and sim.economy.colonies.size() < 10:
 			star.outpost = true
@@ -1365,7 +1374,7 @@ func _test_damage_requests() -> void:
 	_check(not frigate.asked and not frigate.damaged, "light damage: carry on")
 	battle = _battered(sim, frigate, 4.0)
 	_check(frigate.asked and not frigate.damaged and battle.units[0].asks_home, "heavier: ask to come home")
-	_check("asks to bring" in sim.combat._describe(sim, battle), "and says so")
+	_check("asks to bring" in sim.combat.describe(sim, battle), "and says so")
 	_check(not frigate.request_known, "headquarters doesn't know yet")
 	sim.combat.heard(sim, battle, sim.now)
 	_check(frigate.request_known and frigate.known_hull == 4.0, "now it does")
@@ -1920,7 +1929,7 @@ func _test_magazines_and_systems() -> void:
 	sim.combat._apply_damage(sim, battle, floori(sim.now))
 	_check(frigate.salvos == 1 and frigate.pdc_hit and not frigate.drive_hit, "the ship keeps what the fight left it")
 	_check(is_equal_approx(frigate.repair_needed(), 2.0 + Ship.SYSTEM_WORK), "the mount adds to the yard work")
-	var text := sim.combat._describe(sim, battle)
+	var text := sim.combat.describe(sim, battle)
 	_check(text.contains("lost a point-defense mount"), "the report names the damage: " + text)
 	_check(battle.units[0].asks_home and text.contains("home for repairs, with its point defense out"),
 			"and the captain wants a yard for it: " + text)
@@ -1942,7 +1951,7 @@ func _test_magazines_and_systems() -> void:
 	empty.add_frigate(other, null)
 	empty.units[0].salvos = 0
 	sim.combat._apply_damage(sim, empty, floori(sim.now))
-	_check(empty.units[0].asks_home and sim.combat._describe(sim, empty).contains("home to rearm, with no torpedoes left"),
+	_check(empty.units[0].asks_home and sim.combat.describe(sim, empty).contains("home to rearm, with no torpedoes left"),
 			"out of torpedoes: asks to rearm")
 	sim.combat.heard(sim, empty, sim.now)
 	_check(sim.can_send_home(other), "and can be sent home for it")
@@ -3028,13 +3037,20 @@ func _test_rival_contacts() -> void:
 	sim.rivals._dispatch(sim, rival.shadow, 0, post, 120.0)
 	sim.rivals._dispatch(sim, rival.scout, 0, 0, 20.0)
 	sim.advance(300.0, false)
+	var at_post := sim.stars[post].full_name()
 	var shadowing := sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
-		return e.text.begins_with("CONTACT: 2 warships of %s at %s" % [rival.name, sim.stars[post].full_name()]))
+		return e.text.begins_with("CONTACT: 2 unidentified ships at %s" % at_post))
 	_check(shadowing.size() == 1 and shadowing[0].text.contains("holding station"),
-			"warships holding station are reported once, not every few weeks")
-	_check(rival.shadow.known_star == post, "headquarters marks where they were seen")
+			"warships holding station are reported once, not every few weeks, and not known at first")
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
-		return e.text.begins_with("CONTACT: a scout ship of %s at Sol" % rival.name)), "home sensors see a scout at Sol")
+		return e.text.begins_with("IDENTIFIED: the ships at %s are 2 warships of %s" % [at_post, rival.name])),
+			"then the frigate works out whose they are")
+	_check(rival.shadow.known_star == post and rival.shadow.known_identified, "headquarters marks where they were seen")
+	var at_sol := sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("CONTACT: ") and e.text.contains("at Sol on Day"))
+	_check(at_sol.any(func(e: Simulation.LogEntry) -> bool:
+		return e.text.contains("scout ship of " + rival.name) or e.text.contains("an unidentified ship")),
+			"home sensors see a scout at Sol")
 	_check(rival.scout.is_home(300.0) and rival.shadow.is_home(300.0), "both go home afterward")
 	# Without the Admiral's ships or outposts there, nobody sees them.
 	pair = _lone_rival(Rival.Intention.HOSTILE)
@@ -3043,3 +3059,242 @@ func _test_rival_contacts() -> void:
 	sim.rivals._dispatch(sim, rival.shadow, 0, _near_rival(sim, rival, 2), 60.0)
 	sim.advance(200.0, false)
 	_check(not rival.shadow.is_known(), "unwatched systems tell headquarters nothing")
+
+
+# Rival warships sent somewhere to stay, on a mission.
+func _station(rival: Rival, star: int, mission: Rival.Mission, count := 2) -> Rival.Detachment:
+	var detachment := rival.shadow
+	detachment.mission = mission
+	detachment.count = count
+	detachment.hulls.assign(range(count).map(func(_i: int) -> float: return Battle.FRIGATE_HULL))
+	detachment.track.legs.assign([Leg.stay(star, 1.0, 0.0, Leg.FOREVER)])
+	detachment.target = star
+	detachment.home_by = Leg.FOREVER
+	return detachment
+
+
+func _armed(sim: Simulation, star: int, traits: Array = []) -> Ship:
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, star)
+	var captain := sim.roster.captain_of(frigate)
+	if captain and not traits.is_empty():
+		captain.traits.assign(traits)
+	return frigate
+
+
+func _test_warship_battle() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	var frigate := _armed(sim, star)
+	var detachment := _station(rival, star, Rival.Mission.CLASH, 2)
+	var warships := rival.warships
+	var battle := sim.rivals.fight(sim, detachment, [frigate], 5, Battle.Cause.THEY_FIRED)
+	var theirs := battle.units.filter(func(u: Battle.Unit) -> bool: return not u.ours)
+	_check(theirs.size() == 2 and theirs.all(func(u: Battle.Unit) -> bool: return u.frigate and u.full == Battle.FRIGATE_HULL),
+			"rival warships fight as frigates of their own make")
+	_check(battle.text.begins_with("BATTLE: %s met 2 warships of %s" % [frigate.name, rival.name])
+			and battle.text.contains("They fired first."), "the report says whose they were and who fired: " + battle.text)
+	_check(rival.warships == warships - (2 - detachment.hulls.size()) and detachment.identified,
+			"the rival loses the warships it lost, and everyone knows whose they were")
+
+
+func _test_harassment() -> void:
+	var pair := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	var freighter := _ship_of(sim, "freighter")
+	freighter.has_supplies = false
+	freighter.cargo = 3.0
+	freighter.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
+	var detachment := _station(rival, star, Rival.Mission.HARASS)
+	sim.rivals._on_station(sim, detachment, 1)
+	_check(freighter.cargo == 0.0, "warships impound a lone freighter's cargo")
+	sim.advance(200.0, false)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("HARASSED: 2 warships of")),
+			"headquarters hears who did it")
+	_check(rival.harassed_heard > 0.0, "and remembers it")
+
+	# Under hold fire a frigate can only try to face them down; it never fights.
+	var frigate := _armed(sim, star)
+	rival.rules = Rival.Rules.HOLD_FIRE
+	var faced := 0
+	for attempt in 40:
+		freighter.cargo = 3.0
+		detachment.stopped.clear()
+		sim.rivals._harass(sim, detachment, star, 400 + attempt)
+		faced += int(freighter.cargo > 0.0)
+	_check(detachment.fought < 0 and faced > 0 and faced < 40,
+			"under hold fire the frigate faces them down sometimes, and never fires: %d of 40" % faced)
+	# Under defend it fights for the freighter when they won't back off, if it isn't outnumbered.
+	rival.rules = Rival.Rules.DEFEND
+	freighter.cargo = 3.0
+	detachment.stopped.clear()
+	sim.rivals._harass(sim, detachment, star, 450)
+	_check(detachment.fought < 0, "one frigate stands aside from two warships")
+	detachment.hulls.resize(1)
+	detachment.count = 1
+	for attempt in 40:
+		if detachment.fought >= 0 or detachment.hulls.is_empty():
+			break
+		freighter.cargo = 3.0
+		detachment.stopped.clear()
+		sim.rivals._harass(sim, detachment, star, 500 + attempt * 20)
+	_check(detachment.fought >= 500, "under defend the frigate fights for the freighter")
+
+
+func _test_border_clashes() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var colony := sim.economy.colony_at(star)
+	colony.stock = 5.0
+	var detachment := _station(rival, star, Rival.Mission.CLASH, 3)
+	sim.rivals._on_station(sim, detachment, 1)
+	_check(is_equal_approx(colony.stock, 5.0 - Rivals.OUTPOST_TAKE) and colony.unrest >= Rivals.OUTPOST_UNREST,
+			"with no frigate there, they raid the outpost")
+	sim.rivals._on_station(sim, detachment, 2)
+	_check(is_equal_approx(colony.stock, 5.0 - Rivals.OUTPOST_TAKE), "once a trip")
+	detachment.raided = false
+	_place(_add_ship(sim, "frigate"), star)
+	sim.rivals._on_station(sim, detachment, 3)
+	_check(detachment.fought == 3, "on its next trip, a frigate there is fired on")
+	_check(detachment.hulls.is_empty() or detachment.home_by < Leg.FOREVER, "and then they go home")
+	sim.advance(300.0, false)
+	_check(rival.clashed_heard > 0.0 and sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("COUNCIL: the Hawks moved to set the rules of engagement toward %s to engage" % rival.name)),
+			"the Hawks move to engage")
+
+
+func _test_incidents() -> void:
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	var frigate := _armed(sim, star, [Officer.Trait.BOLD, Officer.Trait.GLORY_SEEKER, Officer.Trait.MAVERICK])
+	frigate.posture = Ship.Posture.AGGRESSIVE
+	var detachment := _station(rival, star, Rival.Mission.SHADOW)
+	detachment.target = -1
+	var calm := _add_ship(sim, "frigate")
+	_place(calm, star)
+	calm.posture = Ship.Posture.PEACEFUL
+	for day in range(1, 400):
+		if detachment.fought >= 0:
+			break
+		sim.rivals._fleet_fires(sim, detachment, star, day)
+	_check(detachment.fought > 0, "a hot-headed captain fires on unidentified ships")
+	sim.advance(float(detachment.fought), false)
+	while sim.rivals.incidents.is_empty() and sim.now < 800.0:
+		sim.advance(1.0, false)
+	var incidents := sim.rivals.open_incidents()
+	_check(incidents.size() == 1 and incidents[0].battle.cause == Battle.Cause.INCIDENT
+			and incidents[0].ship == frigate, "the Admiral hears of an incident to decide")
+	_check(rival.stirred > 0.0, "the rival takes it as provocation")
+	var dove: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.DOVES)[0]
+	var before := dove.relationship
+	sim.rivals.decide(sim, incidents[0], Rivals.Choice.REPRIMAND)
+	_check(dove.relationship > before and sim.rivals.open_incidents().is_empty(), "a reprimand pleases the Doves")
+
+	# Left undecided, the fleet takes silence as standing by the captain.
+	var battle := sim.rivals.fight(sim, _station(rival, star, Rival.Mission.SHADOW), [frigate], roundi(sim.now),
+			Battle.Cause.INCIDENT)
+	battle.instigator = frigate
+	sim.advance(400.0, false)
+	_check(sim.rivals.incidents.size() == 2 and sim.rivals.incidents[1].choice == Rivals.Choice.STAND_BY,
+			"silence means standing by the captain")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("PROTEST: ")),
+			"the rival protests")
+
+	# A false report may be found out, and Doves mind it twice as much.
+	battle = sim.rivals.fight(sim, _station(rival, star, Rival.Mission.SHADOW), [calm], roundi(sim.now),
+			Battle.Cause.INCIDENT)
+	while sim.rivals.open_incidents().is_empty():
+		sim.advance(1.0, false)
+	var incident: Rivals.Incident = sim.rivals.open_incidents()[0]
+	sim.rivals.decide(sim, incident, Rivals.Choice.COVER_UP)
+	incident.exposed_day = sim.now + 5.0
+	sim.advance(400.0, false)
+	_check(incident.exposed and sim.government.reviews.back().notes.any(func(n: String) -> bool:
+		return n.contains("as a raider fight") and n.contains("twice that for Doves")), "a cover-up found out costs at the review")
+
+
+func _test_breaking_the_rules() -> void:
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	var frigate := _armed(sim, star)
+	frigate.posture = Ship.Posture.AGGRESSIVE
+	var detachment := _station(rival, star, Rival.Mission.SHADOW, 1)
+	detachment.target = -1
+	detachment.identified = true
+	for day in range(1, 200):
+		sim.rivals._fleet_fires(sim, detachment, star, day)
+	_check(detachment.fought < 0, "under defend, frigates leave identified warships alone")
+	frigate.engage_rivals = true
+	for day in range(200, 400):
+		if detachment.fought >= 0:
+			break
+		sim.rivals._fleet_fires(sim, detachment, star, day)
+	_check(detachment.fought >= 200, "told to fire on them, a frigate does")
+	var outnumbered := _station(rival, star, Rival.Mission.SHADOW, 2)
+	outnumbered.identified = true
+	outnumbered.fought = -1000
+	for day in range(1, 100):
+		sim.rivals._fleet_fires(sim, outnumbered, star, 400 + day)
+	_check(outnumbered.fought < 0, "but not against more warships than it has frigates")
+	detachment = _station(rival, star, Rival.Mission.SHADOW, 1)
+	detachment.identified = true
+	detachment.fought = -1000
+	for day in range(500, 700):
+		if detachment.fought >= 0:
+			break
+		sim.rivals._fleet_fires(sim, detachment, star, day)
+	sim.advance(float(detachment.fought) + 200.0, false)
+	var noted: Array[String] = []
+	for note: Array in sim.government._rival_notes:
+		noted.append(note[0])
+	for review in sim.government.reviews:
+		noted.append_array(review.notes)
+	_check(rival.breach_heard > 0.0 and noted.any(func(n: String) -> bool:
+		return n.begins_with("Fired on %s's warships against the council's rules" % rival.name)), "the review counts it")
+	# With the rules at engage it is no breach.
+	pair = _lone_rival(Rival.Intention.DEFENSIVE)
+	sim = pair[0]
+	rival = pair[1]
+	rival.rules = Rival.Rules.ENGAGE
+	frigate = _armed(sim, star)
+	frigate.posture = Ship.Posture.AGGRESSIVE
+	detachment = _station(rival, star, Rival.Mission.SHADOW, 1)
+	detachment.target = -1
+	detachment.identified = true
+	for day in range(1, 200):
+		if detachment.fought >= 0:
+			break
+		sim.rivals._fleet_fires(sim, detachment, star, day)
+	sim.advance(300.0, false)
+	_check(detachment.fought > 0 and sim.government._rival_notes.is_empty() and rival.breach_heard < 0.0,
+			"under engage, attacking is within the rules")
+
+
+func _test_rules_votes() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var hawks := sim.government.councillors.filter(func(c: Councillor) -> bool:
+		return c.faction == Councillor.Faction.HAWKS).size()
+	var passed := sim.rivals.motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS, "to test", 100)
+	_check(passed == (hawks * 2 > sim.government.councillors.size()), "the Hawks alone can't change the rules")
+	rival.rules = Rival.Rules.DEFEND
+	rival.harassed_heard = 150.0
+	passed = sim.rivals.motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS, "to test", 200)
+	_check(passed and rival.rules == Rival.Rules.ENGAGE, "with shipping harassed, the Industrialists join them")
+	_check(not sim.rivals.motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.DOVES, "to test", 210),
+			"no new vote straight after the last")
+	sim.rivals._council_reconsiders(sim, rival, 200 + int(Rivals.QUIET_FOR_DEFEND) + 400)
+	_check(rival.rules == Rival.Rules.DEFEND, "after a quiet half year the Doves bring back defend")

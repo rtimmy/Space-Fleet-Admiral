@@ -72,6 +72,9 @@ var ordered_posture := Posture.DEFENSIVE
 ## When it breaks off a fight.
 var withdraw := Withdraw.HALF
 var ordered_withdraw := Withdraw.HALF
+## Told to fire on rival warships it has identified, whatever the council's rules allow.
+var engage_rivals := false
+var ordered_engage_rivals := false
 ## A frigate that chases raiders on its own, and whether headquarters has told it to.
 var hunting := false
 var ordered_hunting := false

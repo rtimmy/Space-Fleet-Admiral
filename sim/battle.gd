@@ -11,6 +11,10 @@ enum Outcome { DESTROYED, DROVE_OFF, WITHDREW, LOST }
 enum Act { RANGE, HIT, MISS, DISABLED, DESTROYED, LEAVE }
 enum Weapon { PDC, RAILGUN, TORPEDO }
 enum System { NONE = -1, DRIVE, PDC }
+## Who started a fight with a rival: its warships, our frigates within the council's rules
+## (to protect a freighter, or with the rules at Engage), our frigates against those rules on
+## the Admiral's orders, or a captain who took them for raiders.
+enum Cause { THEY_FIRED, ALLOWED, BREACH, INCIDENT }
 
 const FRIGATE_HULL := Ship.FULL_HULL
 const RAIDER_HULL := 6.0
@@ -63,6 +67,8 @@ const SYSTEM_NAMES: Array[String] = ["drive", "point defense"]
 class Unit:
 	var name: String
 	var ours: bool
+	## Built as a frigate, as ours and rival warships are, rather than a raider.
+	var frigate := false
 	## Id of one of our ships, or -1.
 	var ship := -1
 	## Who commands it, or null for a first officer or a raider.
@@ -117,6 +123,12 @@ var day := 0
 ## When the news reached headquarters.
 var heard := 0.0
 var clan: Raider
+## The rival state whose warships fought, or null in a fight with raiders.
+var rival: Rival
+## How the fight started, for a fight with a rival.
+var cause := Cause.THEY_FIRED
+## For an incident, the frigate whose captain opened fire.
+var instigator: Ship
 var units: Array[Unit] = []
 var events: Array[Event] = []
 var outcome := Outcome.DROVE_OFF
@@ -135,6 +147,11 @@ var seen := false
 ## Who led whom before and after (ship id -> id of the ship it follows, or -1).
 var leaders_before := {}
 var leaders_after := {}
+
+## Rounds before both sides break off.
+var max_rounds := MAX_ROUNDS
+## The share of hulls the other side loses before it tries to get away.
+var enemy_nerve := RAIDER_NERVE
 
 ## The share of hulls we may lose before breaking off.
 var _limit := 0.5
@@ -155,9 +172,11 @@ func raiders_left() -> int:
 func raiders_damaged() -> bool:
 	var left := units.filter(func(u: Unit) -> bool: return not u.ours and not u.destroyed)
 	var hull := 0.0
+	var full := 0.0
 	for unit: Unit in left:
 		hull += unit.hull
-	return not left.is_empty() and hull < left.size() * RAIDER_HULL * Raider.DAMAGED
+		full += unit.full
+	return not left.is_empty() and hull < full * Raider.DAMAGED
 
 
 func raiders_met() -> int:
@@ -172,6 +191,7 @@ func add_frigate(ship: Ship, captain: Officer, as_known := false, drill := 0) ->
 	var unit := Unit.new()
 	unit.name = ship.name
 	unit.ours = true
+	unit.frigate = true
 	unit.ship = ship.id
 	unit.captain = captain
 	unit.skill = captain.skills[Officer.Skill.TACTICS] if captain else 1
@@ -184,6 +204,31 @@ func add_frigate(ship: Ship, captain: Officer, as_known := false, drill := 0) ->
 	unit.drive_ok = not (ship.known_drive_hit if as_known else ship.drive_hit)
 	unit.pdc_ok = not (ship.known_pdc_hit if as_known else ship.pdc_hit)
 	units.append(unit)
+
+
+## One of a rival's warships: a frigate of its own make, with its own crews' skill.
+func add_warship(hull: float, skill: int) -> void:
+	var unit := Unit.new()
+	unit.name = "%s warship %d" % [rival.tag, raiders_met() + 1]
+	unit.frigate = true
+	unit.skill = skill
+	unit.full = FRIGATE_HULL
+	unit.hull = hull
+	unit.before = hull
+	units.append(unit)
+
+
+## What our side met, for example "3 raider ships" or "2 warships of the Vel Compact".
+func enemy_text(count := -1) -> String:
+	var n := raiders_met() if count < 0 else count
+	if rival:
+		return "%d warship%s of %s" % [n, "" if n == 1 else "s", rival.name]
+	return "%d raider ship%s" % [n, "" if n == 1 else "s"]
+
+
+## The other side in a few words: "the raiders" or "the VEL warships".
+func enemy_name() -> String:
+	return "the %s warships" % rival.tag if rival else "the raiders"
 
 
 func add_raider(hull: float, skill: int) -> void:
@@ -221,7 +266,7 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 		_limit += (rng.next() - 0.5) * 0.5
 	var distance := 2
 	_note(0, Act.RANGE, null, null, 0.0, distance)
-	for round_number in range(1, MAX_ROUNDS + 1):
+	for round_number in range(1, max_rounds + 1):
 		# Raiders try to close to railgun range. Frigates without torpedoes must too.
 		var ours := wanted if _active(true).any(func(u: Unit) -> bool: return u.salvos > 0) else mini(wanted, 1)
 		var edge := 0.5 + 0.06 * (_skill(true) - _skill(false)) - DRIVE_EDGE * (_drives_hit(true) - _drives_hit(false))
@@ -236,7 +281,7 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 		if _active(true).is_empty():
 			outcome = Outcome.LOST
 			break
-		if _lost_share(false) >= RAIDER_NERVE and rng.next() < _escape(false, distance) - (PURSUIT if pursuing else 0.0):
+		if _lost_share(false) >= enemy_nerve and rng.next() < _escape(false, distance) - (PURSUIT if pursuing else 0.0):
 			_leave(round_number, false)
 			outcome = Outcome.DROVE_OFF
 			break
@@ -244,7 +289,7 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 			_leave(round_number, true)
 			outcome = Outcome.WITHDREW
 			break
-		if round_number == MAX_ROUNDS:
+		if round_number == max_rounds:
 			var held := _lost_share(true) <= _lost_share(false)
 			outcome = Outcome.DROVE_OFF if held else Outcome.WITHDREW
 			_leave(round_number, not held)
@@ -266,7 +311,7 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 			if unit.salvos <= 0:
 				continue
 			unit.salvos -= 1
-			for i in SALVO[0 if unit.ours else 1]:
+			for i in SALVO[0 if unit.frigate else 1]:
 				var torpedo := _note(round_number, Act.HIT, unit, target, 0.0, distance)
 				torpedo.weapon = Weapon.TORPEDO
 				torpedoes.append(torpedo)
@@ -275,7 +320,7 @@ func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:
 		if distance == 0 and unit.pdc_ok:
 			var chance := _aim(unit, PDC_HIT)
 			var shot := _shot(rng, round_number, unit, target, distance, Weapon.PDC, chance)
-			shot.damage = PDC_DAMAGE[0 if unit.ours else 1] if shot.act == Act.HIT else 0.0
+			shot.damage = PDC_DAMAGE[0 if unit.frigate else 1] if shot.act == Act.HIT else 0.0
 			shots.append(shot)
 	for torpedo in torpedoes:
 		_defend(rng, torpedo)
@@ -333,7 +378,7 @@ func _fire_railgun(rng: SimRng, round_number: int, unit: Unit, target: Unit, dis
 	var shot := _shot(rng, round_number, unit, target, distance, Weapon.RAILGUN, _aim(unit, RAILGUN_HIT[distance]))
 	if shot.act == Act.HIT:
 		shot.critical = rng.next() < RAILGUN_CRITICAL
-		shot.damage = RAILGUN_DAMAGE[0 if unit.ours else 1][0 if shot.critical else 1]
+		shot.damage = RAILGUN_DAMAGE[0 if unit.frigate else 1][0 if shot.critical else 1]
 	return shot
 
 
@@ -354,7 +399,7 @@ func _defend(rng: SimRng, torpedo: Event) -> void:
 	_expected[torpedo.unit.ours] += through
 	if torpedo.act == Act.HIT:
 		_hits[torpedo.unit.ours] += 1
-		torpedo.damage = TORPEDO_DAMAGE[0 if torpedo.unit.ours else 1]
+		torpedo.damage = TORPEDO_DAMAGE[0 if torpedo.unit.frigate else 1]
 
 
 func _knock_out(rng: SimRng, shot: Event) -> void:
@@ -428,9 +473,11 @@ func _find_reason() -> void:
 	elif won and skill_gap >= 1.0:
 		reason = "%s's handling of the fight" % commander.titled_name() if commander else "better gunnery"
 	elif not won and skill_gap <= -1.0:
-		reason = "the raiders were better at this"
+		reason = "%s were better at this" % enemy_name()
 	elif won and luck >= 1.5 or not won and luck <= -1.5:
 		reason = "good luck" if won else "bad luck"
+	elif rival:
+		reason = "the frigates held their nerve" if won else "%s pressed harder" % enemy_name()
 	else:
 		reason = "frigates are tougher than raiders" if won else "the raiders pressed harder"
 

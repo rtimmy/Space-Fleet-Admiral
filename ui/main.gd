@@ -73,6 +73,7 @@ func _ready() -> void:
 	_home.yard_pressed.connect(show_building)
 	_system.route_start_picked.connect(refresh)
 	_mandates.star_picked.connect(open_star)
+	_mandates.incident_decided.connect(decide_incident)
 	_mandates.council_requested.connect(open_council)
 	_mandates.battles_requested.connect(open_battles)
 	_battle.result_seen.connect(_rewrite_log)
@@ -351,6 +352,16 @@ func set_stance(posture: Ship.Posture, withdraw: Ship.Withdraw, ship: Ship) -> v
 	refresh()
 
 
+func toggle_engage(ship: Ship) -> void:
+	sim.set_stance(ship, ship.ordered_posture, ship.ordered_withdraw, 0 if ship.ordered_engage_rivals else 1)
+	refresh()
+
+
+func decide_incident(incident: Rivals.Incident, choice: Rivals.Choice) -> void:
+	sim.rivals.decide(sim, incident, choice)
+	refresh()
+
+
 func set_formation(option: Combat.Option, ship: Ship) -> void:
 	sim.combat.reorganize(sim, ship, option)
 	refresh()
@@ -436,6 +447,7 @@ func _show_lists() -> void:
 		card.repair_pressed.connect(send_home.bind(ship))
 		card.carry_on_pressed.connect(carry_on.bind(ship))
 		card.stance_picked.connect(set_stance.bind(ship))
+		card.engage_toggled.connect(toggle_engage.bind(ship))
 		card.formation_picked.connect(set_formation.bind(ship))
 		card.fleet_named.connect(name_fleet.bind(ship))
 		%Ships.add_child(card)

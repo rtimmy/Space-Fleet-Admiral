@@ -90,9 +90,11 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			func(r: Raider) -> int: return r.hulls.size())
 	var rivals: Array[String] = []
 	for rival in sim.rivals.list:
-		rivals.append("%s %s step %d (max %d) war %d claims %d changes %d" % [rival.tag,
+		rivals.append("%s %s step %d (max %d) war %d lost %d claims %d changes %d rules %s" % [rival.tag,
 				Rival.INTENTION_NAMES[rival.intention].left(3), rival.step, rival.highest_step(), rival.warships,
-				rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size()])
+				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
+				Rival.RULES_NAMES[rival.rules]])
+	rivals.append("incidents %d" % sim.rivals.incidents.size())
 	print("         rivals: %s" % "; ".join(rivals))
 	print("         clans now %s, %d joined others" % [bands, sim.raiders.filter(
 			func(r: Raider) -> bool: return r.joined != null).size()])

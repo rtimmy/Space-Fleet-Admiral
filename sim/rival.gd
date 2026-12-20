@@ -18,7 +18,7 @@ enum Step { QUIET, PROBES, CLAIMS, SHADOWING, HARASSMENT, CLASHES, ULTIMATUM }
 const STEP_NAMES: Array[String] = ["quiet", "probes", "claims", "shadowing", "harassment", "border clashes",
 		"ultimatum"]
 ## The highest step this version of the game acts out.
-const TOP_STEP := Step.SHADOWING
+const TOP_STEP := Step.CLASHES
 ## How far each intention usually climbs.
 const USUAL_TOP: Array[int] = [Step.ULTIMATUM, Step.CLASHES, Step.SHADOWING, Step.ULTIMATUM]
 
@@ -44,6 +44,18 @@ const TRAITS: Array[String] = ["aggression", "nerve", "loss_tolerance", "arms", 
 
 ## Ships it sends into the Admiral's space.
 enum Kind { SCOUT, WARSHIPS }
+## What its warships are sent to do.
+enum Mission { SHADOW, HARASS, CLASH }
+const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight"]
+
+## The council's standing rules for the fleet toward this rival. War comes later.
+enum Rules { HOLD_FIRE, DEFEND, ENGAGE }
+const RULES_NAMES: Array[String] = ["Hold fire", "Defend", "Engage"]
+const RULES_TIPS: Array[String] = [
+	"Fire only when fired upon.",
+	"Fire on its warships when they threaten our ships or colonies.",
+	"Attack its warships on sight, outside its own systems.",
+]
 
 
 ## A scout or a few warships away from home. Headquarters sees them only where its own
@@ -52,7 +64,20 @@ class Detachment:
 	var rival: Rival
 	var kind := Kind.SCOUT
 	var count := 1
+	var mission := Mission.SHADOW
+	## Each warship's hull, as it is now.
+	var hulls: Array[float] = []
 	var track := Track.new()
+	## The fleet knows whose ships these are, on this trip.
+	var identified := false
+	## Headquarters has heard whose ships they are.
+	var known_identified := false
+	## The last day it fought.
+	var fought := -1000
+	## Freighters it has stopped or been faced down over, by ship id: the day.
+	var stopped := {}
+	## It raided the outpost it was sent to, on this trip.
+	var raided := false
 	## Where it is sent, and the day it is due home again.
 	var target := -1
 	var home_by := 0.0
@@ -74,9 +99,17 @@ class Detachment:
 		return not state.is_jumping() and state.star == rival.home and t >= home_by
 
 	func label() -> String:
+		if not known_identified:
+			return "%d unidentified ship%s" % [count, "" if count == 1 else "s"]
 		if kind == Kind.SCOUT:
 			return "%s scout" % rival.tag
 		return "%d %s warship%s" % [count, rival.tag, "" if count == 1 else "s"]
+
+	## What it is, as its own captains or the fleet would say it.
+	func what() -> String:
+		if kind == Kind.SCOUT:
+			return "a scout ship of %s" % rival.name
+		return "%d warship%s of %s" % [count, "" if count == 1 else "s", rival.name]
 
 
 var id: int
@@ -104,6 +137,20 @@ var scout: Detachment
 var shadow: Detachment
 ## Quarters in a row it was deterred.
 var deterred := 0
+## The council's rules of engagement toward it, and when they were set.
+var rules := Rules.DEFEND
+var rules_day := 0
+## Provocation left over from being fired on. It fades each quarter, slowly for a rival
+## that holds grudges.
+var stirred := 0.0
+## Warships it has lost, this year and in all.
+var year_losses := 0
+var losses := 0
+## The last day its warships stopped a freighter, fired first on the fleet, or were fired on
+## against the council's rules. Headquarters' knowledge, for the council's votes.
+var harassed_heard := -1000.0
+var clashed_heard := -1000.0
+var breach_heard := -1000.0
 ## Progress toward its next warship.
 var building := 0.0
 ## [day, step] whenever its step changed, and [day, -1 - intention] whenever its intention did.

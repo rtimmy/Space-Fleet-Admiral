@@ -22,6 +22,8 @@ const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
 const SUPPLY_ROUTE := Color(0.55, 0.85, 0.6)
 ## How bright a star is before it has been surveyed.
 const UNSURVEYED_STRENGTH := 0.4
+## Ships nobody has identified yet.
+const UNIDENTIFIED := Color(0.8, 0.8, 0.75)
 ## Rival ships headquarters has heard of fade from the map over this many days.
 const CONTACT_FADE_DAYS := 180
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
@@ -370,7 +372,7 @@ func _draw_rival_contact(detachment: Rival.Detachment) -> void:
 	var star := sim.stars[detachment.known_star]
 	var age := roundi(sim.now - detachment.known_day)
 	var fade := maxf(0.35, 1.0 - age / float(CONTACT_FADE_DAYS))
-	var color := Rivals.color(detachment.rival)
+	var color := Rivals.color(detachment.rival) if detachment.known_identified else UNIDENTIFIED
 	var at := star_position(star) + Vector2(23, -15 if detachment.kind == Rival.Kind.SCOUT else -27)
 	_diamond(at, 6.0 if detachment.kind == Rival.Kind.SCOUT else 8.0, Color(color, fade))
 	_label("%s · %dd old" % [detachment.label().to_upper(), age], at + Vector2(11, 4), Color(color, fade), 11)
@@ -412,4 +414,5 @@ func _draw_truth() -> void:
 				if not detachment.is_home(sim.now):
 					var at := _ship_at(detachment.track.state_at(sim.now), 6)
 					_diamond(at, 4.0, Color(Rivals.color(rival), 0.8))
-					_text(detachment.label() + " (true)", at + Vector2(8, -6), color, 10)
+					_text("%s, %s (true)" % [detachment.what(), Rival.MISSION_NAMES[detachment.mission]
+							if detachment.kind == Rival.Kind.WARSHIPS else "probing"], at + Vector2(8, -6), color, 10)

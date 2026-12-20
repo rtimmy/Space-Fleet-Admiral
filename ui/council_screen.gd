@@ -102,6 +102,13 @@ func show_council(sim: Simulation) -> void:
 			card.show_mandate(sim, mandate)
 			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card.focus_mode = Control.FOCUS_NONE
+		if sim.rivals and not sim.rivals.list.is_empty():
+			_report.add_child(_heading("RULES OF ENGAGEMENT"))
+			for rival in sim.rivals.list:
+				var line := _label("Toward %s: %s. %s" % [rival.name, Rival.RULES_NAMES[rival.rules],
+						Rival.RULES_TIPS[rival.rules]], "Value")
+				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				_report.add_child(line)
 
 	var votes: Array[int] = []
 	if review:

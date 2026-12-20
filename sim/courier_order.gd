@@ -20,6 +20,7 @@ var hunt := false
 var is_stance := false
 var posture := Ship.Posture.DEFENSIVE
 var withdraw := Ship.Withdraw.HALF
+var engage_rivals := false
 ## The order sends a ship home for repairs.
 var is_repair := false
 ## The order tells a ship to carry on despite its damage.
