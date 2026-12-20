@@ -95,6 +95,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
 				Rival.RULES_NAMES[rival.rules]])
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
 	print("         rivals: %s" % "; ".join(rivals))
 	print("         clans now %s, %d joined others" % [bands, sim.raiders.filter(
 			func(r: Raider) -> bool: return r.joined != null).size()])

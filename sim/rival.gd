@@ -18,7 +18,7 @@ enum Step { QUIET, PROBES, CLAIMS, SHADOWING, HARASSMENT, CLASHES, ULTIMATUM }
 const STEP_NAMES: Array[String] = ["quiet", "probes", "claims", "shadowing", "harassment", "border clashes",
 		"ultimatum"]
 ## The highest step this version of the game acts out.
-const TOP_STEP := Step.CLASHES
+const TOP_STEP := Step.ULTIMATUM
 ## How far each intention usually climbs.
 const USUAL_TOP: Array[int] = [Step.ULTIMATUM, Step.CLASHES, Step.SHADOWING, Step.ULTIMATUM]
 
@@ -151,6 +151,16 @@ var losses := 0
 var harassed_heard := -1000.0
 var clashed_heard := -1000.0
 var breach_heard := -1000.0
+## The day the Admiral refused its last ultimatum, or let it lapse.
+var refused_day := -1000.0
+## The day it last issued an ultimatum.
+var ultimatum_day := -1000.0
+## After the Admiral gave in to a demand to pull back: frigates must stay out of systems
+## within two jumps of its space from the first day to the second.
+var pullback_from := -1.0
+var pullback_until := -1.0
+## After the Admiral gave in, it is content for a while and climbs no higher than claims.
+var content_until := -1.0
 ## Progress toward its next warship.
 var building := 0.0
 ## [day, step] whenever its step changed, and [day, -1 - intention] whenever its intention did.
@@ -195,6 +205,11 @@ func values_text() -> String:
 ## The highest step it will reach, as far as this version of the game goes.
 func top_step() -> int:
 	return mini(USUAL_TOP[intention], TOP_STEP)
+
+
+## The Admiral has promised to keep frigates out of systems near it.
+func pulled_back(t: float) -> bool:
+	return t >= pullback_from and t < pullback_until
 
 
 func set_step(new_step: int, day: int) -> void:

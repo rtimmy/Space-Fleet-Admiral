@@ -106,6 +106,45 @@ const MOTION_GAP := 30
 const QUIET_FOR_DEFEND := 180.0
 const QUIET_FOR_LIFT := 365.0
 
+## Ultimatums: the days the Admiral has to answer once it arrives, the least time between
+## two from the same rival, how long a promise to pull back lasts and how long the fleet has
+## to get its frigates out, and how long a rival stays content after the Admiral gives in.
+const ANSWER_DAYS := 90
+const ULTIMATUM_GAP := 730.0
+const PULLBACK_DAYS := 365.0
+const PULLBACK_GRACE := 60.0
+const CONTENT_DAYS := 730.0
+## After a refusal, for a year, it goes looking for a fight every quarter, with one more ship.
+const REFUSED_DAYS := 365.0
+
+enum Demand { HAND_OVER, PULL_BACK }
+enum Answer { NONE, GIVE_IN, REFUSE }
+
+
+## A rival at the top of its ladder demands a colony, or that the fleet keep its frigates away.
+class Ultimatum:
+	var rival: Rival
+	var demand := Demand.PULL_BACK
+	## The colony it wants handed over.
+	var star := -1
+	var issued := 0.0
+	## When headquarters received it, or -1 while it is on its way.
+	var heard := -1.0
+	var deadline := 0.0
+	var answer := Answer.NONE
+
+	func is_open() -> bool:
+		return heard >= 0.0 and answer == Answer.NONE
+
+	func text(sim: Simulation) -> String:
+		if demand == Demand.HAND_OVER:
+			var colony := sim.economy.colony_at(star)
+			return "%s demands that you hand over %s, or it will take it." % [
+					Rivals._capitalized(rival.name), colony.name if colony else sim.stars[star].full_name()]
+		return "%s demands that you keep your frigates out of every system within %d jumps of its space for a year." % [
+				Rivals._capitalized(rival.name), Rivals.NEAR]
+
+
 enum Choice { NONE, STAND_BY, REPRIMAND, RELIEVE, COVER_UP }
 const CHOICE_NAMES: Array[String] = ["", "Stand by the captain", "Reprimand", "Relieve of command",
 		"Report it as a raider fight"]
@@ -138,6 +177,8 @@ class Incident:
 var list: Array[Rival] = []
 ## Incidents headquarters has heard of, newest last.
 var incidents: Array[Incident] = []
+## Every ultimatum issued, newest last.
+var ultimatums: Array[Ultimatum] = []
 var _rng: SimRng
 
 
@@ -238,6 +279,7 @@ func run_day(sim: Simulation, day: int) -> void:
 			_on_station(sim, detachment, day)
 	_detect(sim, day)
 	_follow_up_incidents(sim, day)
+	_follow_up_ultimatums(sim, day)
 
 
 ## What provokes a rival and what deters it now, as x and y. It sees the truth within its reach.
@@ -311,12 +353,18 @@ func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	elif rival.step > 0 and (roll < fall or rival.step > top or hurt):
 		rival.set_step(rival.step - 1, day)
 	rival.stirred *= maxf(0.0, 1.0 - STIR_FADE / rival.trait_of("grudge"))
+	if rival.step >= Rival.Step.ULTIMATUM and day - rival.ultimatum_day >= ULTIMATUM_GAP and open_ultimatum(rival) == null:
+		_issue_ultimatum(sim, rival, day)
 	_act(sim, rival, day)
 
 
 ## The highest step it can act out now: each needs something of the Admiral's within reach.
 func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 	var top := rival.top_step()
+	if day < rival.content_until:
+		top = mini(top, Rival.Step.CLAIMS)
+	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
+		top = Rival.Step.CLASHES
 	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.HARASSMENT
 	if top >= Rival.Step.HARASSMENT and harass_target(sim, rival) < 0:
@@ -352,11 +400,12 @@ func _send_warships(sim: Simulation, rival: Rival, day: int) -> void:
 	var most := SHADOW_SHIPS
 	var share := 0.5
 	var stay := SHADOW_STAY
-	if rival.step >= Rival.Step.CLASHES and _rng.next() < CLASH_CHANCE:
+	var angry := day - rival.refused_day < REFUSED_DAYS
+	if rival.step >= Rival.Step.CLASHES and (angry or _rng.next() < CLASH_CHANCE):
 		target = clash_target(sim, rival, day)
 		if target >= 0:
 			mission = Rival.Mission.CLASH
-			most = CLASH_SHIPS
+			most = CLASH_SHIPS + int(angry)
 			share = CLASH_HOME_SHARE
 			stay = CLASH_STAY
 	if target < 0 and rival.step >= Rival.Step.HARASSMENT:
@@ -882,6 +931,128 @@ static func _cause_text(sim: Simulation, battle: Battle) -> String:
 			return " The frigates fired first, on your orders, against the council's rules (%s)." % \
 					Rival.RULES_NAMES[battle.rival.rules].to_lower()
 	return ""
+
+
+# ---------- Ultimatums ----------
+
+## Its ultimatum still on the way or waiting for an answer, or null.
+func open_ultimatum(rival: Rival) -> Ultimatum:
+	for ultimatum in ultimatums:
+		if ultimatum.rival == rival and ultimatum.answer == Answer.NONE:
+			return ultimatum
+	return null
+
+
+## Ultimatums waiting for the Admiral's answer.
+func open_ultimatums() -> Array[Ultimatum]:
+	return ultimatums.filter(func(u: Ultimatum) -> bool: return u.is_open())
+
+
+# It demands a small colony near its border if there is one, otherwise that the fleet keep away.
+func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
+	var ultimatum := Ultimatum.new()
+	ultimatum.rival = rival
+	ultimatum.issued = day
+	var wanted := -1
+	for colony in sim.economy.colonies:
+		var star := colony.star.id
+		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
+				and (wanted < 0 or rival.reach[star] < rival.reach[wanted] or star == rival.target_star)):
+			wanted = star
+	if wanted >= 0:
+		ultimatum.demand = Demand.HAND_OVER
+		ultimatum.star = wanted
+	ultimatums.append(ultimatum)
+	rival.ultimatum_day = day
+	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0), "ULTIMATUM: " + ultimatum.text(sim), "hos", true)
+	report.effect = Simulation.Effect.RIVAL_ULTIMATUM
+	report.rival = rival
+
+
+## Headquarters received an ultimatum: the Admiral has a while to answer.
+func heard_ultimatum(sim: Simulation, rival: Rival, day: float) -> void:
+	var ultimatum := open_ultimatum(rival)
+	if ultimatum == null or ultimatum.heard >= 0.0:
+		return
+	ultimatum.heard = day
+	ultimatum.deadline = day + ANSWER_DAYS
+	# A colony it no longer can be given is a demand to keep away instead.
+	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
+		ultimatum.demand = Demand.PULL_BACK
+		ultimatum.star = -1
+
+
+## The Admiral answers an ultimatum, today unless another day is given.
+func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) -> void:
+	if not ultimatum.is_open() or given == Answer.NONE:
+		return
+	ultimatum.answer = given
+	var rival := ultimatum.rival
+	var gov := sim.government
+	var day := on if on >= 0.0 else sim.now
+	if given == Answer.REFUSE:
+		rival.refused_day = day
+		rival.stirred += FIRED_ON
+		gov.factions_feel({Councillor.Faction.HAWKS: 4.0, Councillor.Faction.DOVES: -4.0})
+		sim.add_log(day, "You refuse the ultimatum from %s." % rival.name, "cmd")
+		return
+	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
+		ultimatum.demand = Demand.PULL_BACK
+	if ultimatum.demand == Demand.HAND_OVER:
+		var colony := sim.economy.colony_at(ultimatum.star)
+		var star := sim.stars[ultimatum.star]
+		sim.economy.cede_colony(sim, colony)
+		star.rival = rival.id
+		star.rival_claim = -1
+		star.rival_claim_known = -1
+		rival.claims.erase(star.id)
+		rival.systems.append(star.id)
+		rival.reach = sim.count_hops(rival.systems)
+		gov.withdraw_for(sim, star.id, "%s now belongs to %s." % [colony.name, rival.name])
+		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
+				Councillor.Faction.INDUSTRIALISTS: -2.0})
+		gov.lose_confidence(sim, 8.0)
+		gov.add_rival_note("Handed %s over to %s" % [colony.name, rival.name], -10.0)
+		sim.add_log(day, "You give in to %s and hand over %s. The settlers are taken home." % [
+				rival.name, colony.name], "hos")
+	else:
+		rival.pullback_from = day + PULLBACK_GRACE
+		rival.pullback_until = day + PULLBACK_DAYS
+		gov.factions_feel({Councillor.Faction.HAWKS: -5.0, Councillor.Faction.DOVES: 3.0})
+		gov.lose_confidence(sim, 4.0)
+		gov.add_rival_note("Gave in to %s and pulled the fleet back from its border" % rival.name, -5.0)
+		sim.add_log(day, ("You give in to %s. Frigates must be out of every system within %d jumps of its space "
+				+ "by Day %d, and stay out until Day %d.") % [rival.name, NEAR, roundi(rival.pullback_from),
+				roundi(rival.pullback_until)], "hos")
+	rival.content_until = day + CONTENT_DAYS
+	rival.stirred = 0.0
+	rival.set_step(mini(rival.step, Rival.Step.CLAIMS), roundi(day))
+	_recall(sim, rival.shadow, roundi(day))
+
+
+func _follow_up_ultimatums(sim: Simulation, day: int) -> void:
+	for ultimatum in ultimatums:
+		if ultimatum.is_open() and day >= ultimatum.deadline:
+			sim.send_report(day, "No answer went to %s, so it takes your silence as a refusal." % ultimatum.rival.name,
+					"hos", true)
+			answer(sim, ultimatum, Answer.REFUSE, day)
+	# A promise to pull back is broken if it finds frigates near its space.
+	for rival in list:
+		if not rival.pulled_back(day):
+			continue
+		for ship in sim.ships:
+			if ship.role != "frigate" or not ship.alive or ship.laid_up:
+				continue
+			var star := sim.economy.system_of(ship, day)
+			if star > 0 and rival.reach[star] <= NEAR:
+				rival.pullback_until = -1.0
+				rival.content_until = -1.0
+				rival.refused_day = day
+				rival.stirred += FIRED_ON
+				sim.send_report(day + sim.courier_delay(rival.home, 0.0), ("BROKEN PROMISE: %s says %s was at %s on Day %d, "
+						+ "though you promised to keep your frigates away. It considers the agreement void.") % [
+						_capitalized(rival.name), ship.name, sim.stars[star].full_name(), day], "hos", true)
+				break
 
 
 # ---------- Incidents ----------

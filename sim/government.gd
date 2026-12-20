@@ -345,6 +345,17 @@ func _check_mandates(sim: Simulation, day: int, review_due: bool) -> void:
 					"rep" if met else "hos", not met)
 
 
+## The colony at a system was handed over to a rival: mandates and projects about it lapse.
+func withdraw_for(sim: Simulation, star_id: int, why: String) -> void:
+	var about := func(m: Mandate) -> bool: return m.star == star_id and m.state == Mandate.State.OPEN
+	for mandate: Mandate in mandates.filter(about):
+		sim.send_report(sim.now, "Mandate withdrawn: %s. %s" % [mandate.describe(sim), why], "rep", false)
+	mandates = mandates.filter(func(m: Mandate) -> bool: return not about.call(m))
+	for member in councillors:
+		if member.project and about.call(member.project):
+			member.project = null
+
+
 # Once headquarters hears that a rival has claimed a system the council wanted settled, the
 # council withdraws the mandate, and a councillor drops the project. Neither counts at the review.
 func _withdraw_claimed(sim: Simulation, day: int) -> void:

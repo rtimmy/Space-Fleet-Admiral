@@ -10,6 +10,8 @@ signal readiness_requested
 signal budget_requested
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
+## The Admiral answered an ultimatum.
+signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
 
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
@@ -89,51 +91,69 @@ func show_mandates(sim: Simulation) -> void:
 	reset_size.call_deferred()
 
 
-# A card for each incident waiting for the Admiral's decision, with the choices.
+# A card for each ultimatum and incident waiting for the Admiral, with the choices.
 func _show_incidents(sim: Simulation) -> void:
+	var ultimatums: Array[Rivals.Ultimatum] = sim.rivals.open_ultimatums() if sim.rivals else []
 	var open: Array[Rivals.Incident] = sim.rivals.open_incidents() if sim.rivals else []
-	var key := ",".join(open.map(func(i: Rivals.Incident) -> String: return str(i.get_instance_id())))
+	var waiting: Array = ultimatums + open
+	var key := ",".join(waiting.map(func(it: Object) -> String: return str(it.get_instance_id())))
 	if key == _shown_incidents:
-		for i in open.size():
-			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, open[i])
+		for i in waiting.size():
+			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, waiting[i])
 		return
 	_shown_incidents = key
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)
 		child.queue_free()
+	for ultimatum in ultimatums:
+		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
+				ultimatum.text(sim), [
+					["Give in", ANSWER_TIPS[ultimatum.demand], func() -> void:
+						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
+					["Refuse", REFUSE_TIP, func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
+				])
 	for incident in open:
-		var card := PanelContainer.new()
-		card.theme_type_variation = "Card"
-		var rows := VBoxContainer.new()
-		rows.add_theme_constant_override("separation", 4)
-		card.add_child(rows)
-		var title := Label.new()
-		title.theme_type_variation = "Heading"
-		title.text = "INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper()
-		title.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
-		rows.add_child(title)
-		var left := Label.new()
-		left.theme_type_variation = "Note"
-		left.text = _days_left(sim, incident)
-		rows.add_child(left)
-		var text := Label.new()
-		text.theme_type_variation = "Value"
-		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size.x = 280
-		text.text = incident.text()
-		rows.add_child(text)
-		var buttons := GridContainer.new()
-		buttons.columns = 2
-		rows.add_child(buttons)
+		var choices: Array = []
 		for choice: Rivals.Choice in [Rivals.Choice.STAND_BY, Rivals.Choice.REPRIMAND, Rivals.Choice.RELIEVE,
 				Rivals.Choice.COVER_UP]:
-			var button := Button.new()
-			button.text = Rivals.CHOICE_NAMES[choice]
-			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			button.tooltip_text = CHOICE_TIPS[choice]
-			button.pressed.connect(func() -> void: incident_decided.emit(incident, choice))
-			buttons.add_child(button)
-		_incidents.add_child(card)
+			choices.append([Rivals.CHOICE_NAMES[choice], CHOICE_TIPS[choice],
+					func() -> void: incident_decided.emit(incident, choice)])
+		_add_card("INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
+				incident.text(), choices)
+
+
+func _add_card(heading: String, due: String, body: String, choices: Array) -> void:
+	var card := PanelContainer.new()
+	card.theme_type_variation = "Card"
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 4)
+	card.add_child(rows)
+	var title := Label.new()
+	title.theme_type_variation = "Heading"
+	title.text = heading
+	title.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+	rows.add_child(title)
+	var left := Label.new()
+	left.theme_type_variation = "Note"
+	left.text = due
+	rows.add_child(left)
+	var text := Label.new()
+	text.theme_type_variation = "Value"
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 280
+	text.text = body
+	rows.add_child(text)
+	var buttons := GridContainer.new()
+	buttons.columns = 2
+	rows.add_child(buttons)
+	for choice: Array in choices:
+		var button := Button.new()
+		button.text = choice[0]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.tooltip_text = choice[1]
+		button.pressed.connect(choice[2])
+		buttons.add_child(button)
+	_incidents.add_child(card)
 
 
 const CHOICE_TIPS := {
@@ -144,11 +164,22 @@ const CHOICE_TIPS := {
 	Rivals.Choice.COVER_UP: ("Nothing happens now. Even odds the rival's own account comes out: then everyone thinks "
 			+ "worse of you, and Doves count it twice at the review."),
 }
+const ANSWER_TIPS := {
+	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. Costs 8 Confidence and 10 points at the "
+			+ "review; Hawks are furious, Doves relieved. The rival stays content for two years."),
+	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
+			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
+}
+const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
+		+ "more warship. Silence counts as refusing.")
 
 
-static func _days_left(sim: Simulation, incident: Rivals.Incident) -> String:
-	var days := maxi(0, ceili(incident.deadline - sim.now))
-	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, "" if days == 1 else "s"]
+static func _days_left(sim: Simulation, item: Object) -> String:
+	var days := maxi(0, ceili(item.deadline - sim.now))
+	var plural := "" if days == 1 else "s"
+	if item is Rivals.Ultimatum:
+		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
+	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]
 
 
 func _pick(card: MandateCard) -> void:

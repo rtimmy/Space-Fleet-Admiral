@@ -94,6 +94,10 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			facts.append(["Held by", "%s%s" % [holder.name, " (its home)" if star.id == holder.home else ""]])
 		elif claimant:
 			facts.append(["Claimed by", "%s · settlers won't land" % claimant.name])
+		for rival in sim.rivals.list:
+			if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0 and not holder:
+				facts.append(["Promised", "No frigates here from Day %d to Day %d (agreed with %s)" % [
+						roundi(rival.pullback_from), roundi(rival.pullback_until), rival.name]])
 	if star.id != 0:
 		facts.append(["Reach", _reach(sim, star)])
 	_fill(_facts, facts, "Dim", "Value", false)

@@ -23,7 +23,7 @@ const STARTING_SHIPS: Array[Array] = [
 ]
 
 enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE,
-		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM, RIVAL_HARASSED, RIVAL_ATTACK }
+		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM, RIVAL_HARASSED, RIVAL_ATTACK, RIVAL_ULTIMATUM }
 
 
 ## A line in the message log.
@@ -1088,6 +1088,8 @@ func _deliver_reports() -> bool:
 			Effect.RIVAL_HARASSED:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
 				rivals.heard_of_harassment(self, report.rival, report.arrives)
+			Effect.RIVAL_ULTIMATUM:
+				rivals.heard_ultimatum(self, report.rival, report.arrives)
 			Effect.RIVAL_ATTACK:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
 				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)

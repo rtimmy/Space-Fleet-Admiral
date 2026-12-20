@@ -91,6 +91,7 @@ func _initialize() -> void:
 	_test_incidents()
 	_test_breaking_the_rules()
 	_test_rules_votes()
+	_test_ultimatums()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3280,6 +3281,68 @@ func _test_breaking_the_rules() -> void:
 	sim.advance(300.0, false)
 	_check(detachment.fought > 0 and sim.government._rival_notes.is_empty() and rival.breach_heard < 0.0,
 			"under engage, attacking is within the rules")
+
+
+func _test_ultimatums() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var freighter := _add_ship(sim, "freighter")
+	freighter.ordered_duty = Duty.new(0, star)
+	freighter.duty = freighter.ordered_duty
+	rival.step = Rival.Step.ULTIMATUM
+	sim.rivals._issue_ultimatum(sim, rival, 10)
+	var ultimatum := sim.rivals.open_ultimatum(rival)
+	_check(ultimatum != null and ultimatum.demand == Rivals.Demand.HAND_OVER and ultimatum.star == star,
+			"it demands the small colony near its border")
+	_check(sim.rivals.open_ultimatums().is_empty(), "nothing to answer before it arrives")
+	sim.rivals.heard_ultimatum(sim, rival, 30.0)
+	_check(ultimatum.is_open() and is_equal_approx(ultimatum.deadline, 30.0 + Rivals.ANSWER_DAYS),
+			"once it arrives the Admiral has a while to answer")
+	var confidence := sim.government.confidence
+	sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
+	_check(sim.economy.colony_at(star) == null and sim.stars[star].rival == rival.id
+			and rival.systems.has(star) and not sim.stars[star].outpost, "giving in hands the colony over")
+	_check(freighter.ordered_duty == null, "and ends the route that served it")
+	_check(sim.government.confidence < confidence, "the council thinks less of the fleet")
+	_check(rival.step <= Rival.Step.CLAIMS and sim.rivals.available_top(sim, rival, roundi(sim.now) + 30) <= Rival.Step.CLAIMS,
+			"the rival is content for a while")
+	_check(sim.rivals.open_ultimatum(rival) == null, "and the ultimatum is settled")
+
+	# With no small colony near, it demands the fleet keep away. Silence is a refusal.
+	rival.content_until = -1.0
+	rival.step = Rival.Step.ULTIMATUM
+	sim.rivals._issue_ultimatum(sim, rival, 100)
+	ultimatum = sim.rivals.open_ultimatum(rival)
+	_check(ultimatum.demand == Rivals.Demand.PULL_BACK, "with no small colony near, it demands the fleet keep away")
+	sim.rivals.heard_ultimatum(sim, rival, 120.0)
+	sim.rivals._follow_up_ultimatums(sim, 120 + Rivals.ANSWER_DAYS)
+	_check(ultimatum.answer == Rivals.Answer.REFUSE and rival.refused_day == 120.0 + Rivals.ANSWER_DAYS,
+			"left unanswered, it takes silence as a refusal")
+	var near := _near_rival(sim, rival, 1)
+	var frigate := _armed(sim, near)
+	rival.warships = 6
+	rival.step = Rival.Step.ULTIMATUM
+	sim.rivals._send_warships(sim, rival, 220)
+	_check(rival.shadow.mission == Rival.Mission.CLASH and rival.shadow.count == Rivals.CLASH_SHIPS + 1,
+			"after a refusal it comes looking for a fight, with one more ship")
+
+	# Giving in to a demand to keep away, then breaking the promise.
+	sim.rivals._recall(sim, rival.shadow, 221)
+	rival.refused_day = -1000.0
+	sim.rivals._issue_ultimatum(sim, rival, 600)
+	ultimatum = sim.rivals.open_ultimatum(rival)
+	sim.rivals.heard_ultimatum(sim, rival, sim.now)
+	sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
+	_check(rival.pulled_back(sim.now + Rivals.PULLBACK_GRACE + 1.0) and not rival.pulled_back(sim.now),
+			"giving in leaves time to get the frigates out")
+	sim.rivals._follow_up_ultimatums(sim, roundi(sim.now + Rivals.PULLBACK_GRACE) + 1)
+	_check(rival.pullback_until < 0.0 and rival.refused_day > 0.0 and frigate.alive,
+			"a frigate still near its space breaks the promise")
 
 
 func _test_rules_votes() -> void:

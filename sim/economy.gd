@@ -887,6 +887,25 @@ func found_colony(sim: Simulation, star: StarSystem, body: SystemBody, day: floa
 	return colony
 
 
+## The Admiral hands a colony over to a rival. Supply routes that serve it or start from it
+## end, and the freighters on them come home.
+func cede_colony(sim: Simulation, colony: Colony) -> void:
+	var star := colony.star.id
+	var touches := func(duty: Duty) -> bool: return duty != null and (duty.from == star or duty.to == star)
+	for ship in sim.ships:
+		if ship.role == "freighter" and touches.call(ship.ordered_duty):
+			sim.freight.end_route(sim, ship)
+	for ship in sim.ships:
+		if touches.call(ship.ordered_duty):
+			sim.send_duty(ship, null, "%s to end its escort and hold at its next stop" % ship.name)
+		if touches.call(ship.duty):
+			ship.duty = null
+	colonies.erase(colony)
+	colony.star.outpost = false
+	colony.star.outpost_known = false
+	_update_hubs(sim)
+
+
 func freighter_capacity() -> float:
 	return _numbers.cargo
 

@@ -361,7 +361,12 @@ func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
 		draw_polyline(corners, Color(color, 0.85), 1.4, true)
 		if star.id == holder.home:
 			_label(holder.tag, at + Vector2(-12 - _text_width(holder.tag, 10), 16), color, 10)
-	elif claimant:
+		return
+	# A system the fleet has promised to keep its frigates out of gets a faint ring.
+	for rival in sim.rivals.list:
+		if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0:
+			draw_arc(at, 19.0, 0.0, TAU, 24, Color(Rivals.color(rival), 0.55), 1.0, true)
+	if claimant:
 		var color := Color(Rivals.color(claimant), 0.8)
 		var corners: Array[Vector2] = [at + Vector2(0, -14), at + Vector2(14, 0), at + Vector2(0, 14), at + Vector2(-14, 0)]
 		for i in corners.size():

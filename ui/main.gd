@@ -74,6 +74,7 @@ func _ready() -> void:
 	_system.route_start_picked.connect(refresh)
 	_mandates.star_picked.connect(open_star)
 	_mandates.incident_decided.connect(decide_incident)
+	_mandates.ultimatum_answered.connect(answer_ultimatum)
 	_mandates.council_requested.connect(open_council)
 	_mandates.battles_requested.connect(open_battles)
 	_battle.result_seen.connect(_rewrite_log)
@@ -357,6 +358,11 @@ func toggle_engage(ship: Ship) -> void:
 	refresh()
 
 
+func answer_ultimatum(ultimatum: Rivals.Ultimatum, given: Rivals.Answer) -> void:
+	sim.rivals.answer(sim, ultimatum, given)
+	refresh()
+
+
 func decide_incident(incident: Rivals.Incident, choice: Rivals.Choice) -> void:
 	sim.rivals.decide(sim, incident, choice)
 	refresh()
@@ -452,6 +458,12 @@ func _show_lists() -> void:
 		card.fleet_named.connect(name_fleet.bind(ship))
 		%Ships.add_child(card)
 		_cards.append(card)
+	# A colony handed over to a rival leaves the list: start the cards again.
+	if _colony_cards.size() > sim.economy.colonies.size():
+		for card in _colony_cards:
+			%Colonies.remove_child(card)
+			card.queue_free()
+		_colony_cards.clear()
 	while _colony_cards.size() < sim.economy.colonies.size():
 		var card := ColonyCard.new()
 		card.picked.connect(open_star.bind(sim.economy.colonies[_colony_cards.size()].star.id))
