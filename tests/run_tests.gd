@@ -115,6 +115,8 @@ func _initialize() -> void:
 	_test_recognized_claims()
 	_test_peace()
 	_test_envoy_ship()
+	_test_armistice()
+	_test_armistice_judged()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -4291,6 +4293,139 @@ func _test_envoy_ship() -> void:
 			mandate[0].check(test_sim, false)
 			_check(mandate[0].state == Mandate.State.MET, "and one in service meets it")
 	_check(asked > 0 and asked < 10, "the Doves sometimes ask for one (%d of 10)" % asked)
+
+
+func _test_armistice() -> void:
+	var made := _war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var near: int = made[2]
+	var war := sim.war
+	_check(not war.can_request_armistice(sim, rival, 500.0), "no armistice in a war's first half year")
+	_check(war.can_request_armistice(sim, rival, 600.0), "then the Admiral may ask")
+	# How the council leans, with the fleet behind.
+	for i in 2:
+		sim.combat._lost_to.append([450.0 + i, rival.id])
+	_check(war.standing(sim, rival, 600.0) == War.Standing.BEHIND, "two frigates lost and none sunk: the fleet is behind")
+	var motion := war.request_armistice(sim, rival, 600.0)
+	_check(motion != null and motion.armistice and motion.deadline == 600.0 + War.VOTE_DAYS and motion.text().contains("armistice"),
+			"the request goes to the council with a war estimate")
+	_check(war.request_armistice(sim, rival, 610.0) == null, "one request at a time")
+	var hawk := Councillor.new()
+	hawk.faction = Councillor.Faction.HAWKS
+	hawk.relationship = 50.0
+	var dove := Councillor.new()
+	dove.faction = Councillor.Faction.DOVES
+	dove.relationship = 50.0
+	_check(war.armistice_lean(sim, motion, dove, 620.0) > 0.0, "Doves are for an armistice")
+	var behind := war.armistice_lean(sim, motion, hawk, 620.0)
+	rival.losses += 4
+	war.note_sunk(rival, 500.0, 4)
+	_check(war.standing(sim, rival, 620.0) == War.Standing.AHEAD, "four sunk to two lost: ahead")
+	_check(war.armistice_lean(sim, motion, hawk, 620.0) < behind, "Hawks are firmer against it with the fleet ahead")
+	motion.staff_outlook = War.Outlook.DOUBTFUL
+	motion.outlook = War.Outlook.DOUBTFUL
+	var before := war.armistice_lean(sim, motion, hawk, 620.0)
+	war.shade(motion, -1)
+	_check(motion.shaded() == -1 and war.armistice_lean(sim, motion, hawk, 620.0) > before,
+			"a grimmer estimate leans the council toward it")
+	# The vote: asking costs the Hawks more after a dissent against the war.
+	var war_motion := War.Motion.new()
+	war_motion.rival = rival
+	war_motion.passed = true
+	war_motion.voted = true
+	war_motion.dissent = true
+	war.motions.insert(0, war_motion)
+	sim.government.councillors.assign([hawk, dove, _member(Councillor.Faction.DOVES)])
+	war.vote(sim, motion, 630.0)
+	_check(is_equal_approx(hawk.relationship, 50.0 - War.ARMISTICE_HAWKS[War.Standing.AHEAD] - War.TOLD_YOU_SO),
+			"with the fleet ahead, after a dissent, the Hawks take it hard")
+	_check(is_equal_approx(dove.relationship, 50.0 + War.ARMISTICE_DOVES[War.Standing.AHEAD]), "the Doves are pleased, a little")
+	_check(motion.passed and war.pending_armistice(rival) != null, "the Doves carry the vote")
+	var armistice := war.pending_armistice(rival)
+	_check(not war.can_request_armistice(sim, rival, 640.0), "no second request while one waits")
+	# The flag of truce: nothing happens until a frigate is at the border.
+	for ship in sim.ships:
+		_place(ship, 0)
+	war.run_day(sim, 640)
+	_check(armistice.is_pending(), "it waits for a frigate at the border")
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, near)
+	rival.trust = 100.0
+	war._rng = SimRng.new(3)
+	war.run_day(sim, 650)
+	_check(armistice.answered == 650.0 and armistice.signed == 650.0 and armistice.star == near,
+			"a rival losing the war accepts when the frigate arrives")
+	_check(sim.rivals.available_top(sim, rival, 660) <= Rival.Step.SHADOWING, "and stops fighting at once")
+	_check(rival.at_war, "headquarters doesn't know yet")
+	_deliver_until(sim, 900.0)
+	_check(not rival.at_war and rival.rules == Rival.Rules.DEFEND and armistice.heard > 650.0,
+			"when it hears, the war ends and the rules go back to defend")
+	_check(sim.diplomacy.treaty_with(rival) == null and sim.economy.colony_at(near) != null,
+			"nothing is settled: no treaty, and the colony stays ours")
+	# Each year it holds, Trust creeps up.
+	rival.trust = 40.0
+	war.run_day(sim, ceili(armistice.next_trust))
+	_check(is_equal_approx(rival.trust, 40.0 + War.ARMISTICE_TRUST * rival.trust_rate()), "a year without fighting builds Trust")
+	# In its first year a clash breaks it.
+	war.clashed(sim, rival, 700, near)
+	_check(armistice.ended == 700.0 and armistice.resumed and rival.at_war and rival.rules == Rival.Rules.ENGAGE,
+			"a clash in the first year breaks it, and the war resumes")
+	# After a year it holds through one.
+	var sturdy := War.Armistice.new()
+	sturdy.rival = rival
+	sturdy.motion = motion
+	sturdy.signed = 100.0
+	sturdy.heard = 120.0
+	war.armistices.append(sturdy)
+	rival.at_war = false
+	war.clashed(sim, rival, 700, near)
+	_check(sturdy.in_force() and not rival.at_war, "after a year, a clash doesn't end it")
+	# A treaty takes its place.
+	war.end_armistice(rival, 800.0, "a treaty")
+	_check(war.armistice_with(rival) == null, "a treaty replaces it")
+
+
+func _member(faction: Councillor.Faction) -> Councillor:
+	var member := Councillor.new()
+	member.faction = faction
+	member.relationship = 50.0
+	return member
+
+
+# Shading an armistice request is judged like a war estimate.
+func _test_armistice_judged() -> void:
+	var found := 0
+	var even_found := 0
+	for i in 12:
+		var made := _war_sim()
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		for standing: War.Standing in [War.Standing.AHEAD, War.Standing.EVEN]:
+			var motion := War.Motion.new()
+			motion.rival = rival
+			motion.armistice = true
+			motion.staff_outlook = War.Outlook.DOUBTFUL
+			motion.outlook = War.Outlook.CANNOT_WIN
+			var armistice := War.Armistice.new()
+			armistice.rival = rival
+			armistice.motion = motion
+			armistice.standing = standing
+			armistice.signed = 100.0
+			armistice.heard = 130.0
+			sim.war.armistices.assign([armistice])
+			sim.war._rng = SimRng.new(i)
+			var review := Review.new()
+			sim.war._judge_armistices(sim, review, 400)
+			_check(armistice.judged, "a grimmer estimate is judged at the next review")
+			if standing == War.Standing.AHEAD:
+				found += int(motion.found_out)
+				if motion.found_out:
+					_check(review.hawk_double < 0.0, "found out with the fleet ahead, the Hawks count it twice")
+			else:
+				even_found += int(motion.found_out)
+	_check(found > 0 and found < 12, "found out about half the time with the fleet ahead (%d of 12)" % found)
+	_check(even_found == 0, "never with the war even")
 
 
 # A war with an expansionist rival begun on Day 400, and a small colony next to its space.

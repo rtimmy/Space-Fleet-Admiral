@@ -139,6 +139,8 @@ const PEACE_WEARINESS := 0.3
 const PEACE_ATTACK := 0.5
 ## Peace talks succeed more often for each year of war, up to three.
 const PEACE_TALKS_YEARLY := 0.1
+## A rival under an armistice that has held a year is this much readier to talk.
+const ARMISTICE_TALKS := 1.3
 const CEDE_EDGE := -2
 const PEACE_FEELINGS := {Councillor.Faction.DOVES: 6.0, Councillor.Faction.HAWKS: -4.0}
 const CEDED_FEELINGS := {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.INDUSTRIALISTS: -2.0}
@@ -631,6 +633,10 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var refuse: float = REFUSE[rival.intention]
 	var attack: float = ATTACK[rival.intention]
 	agree *= rival.trust_factor()
+	# An armistice that has held a year makes it readier to talk.
+	var armistice := sim.war.armistice_with(rival) if sim.war else null
+	if armistice and armistice.heard >= 0.0 and day - armistice.signed >= Economy.YEAR:
+		agree *= ARMISTICE_TALKS
 	# At war, how high it climbed says nothing: it tires of the war, and a winner is less keen.
 	var over := maxi(0, rival.step - Rival.Step.CLAIMS)
 	if envoy.peace:
@@ -917,6 +923,8 @@ func _talks_failed(sim: Simulation, envoy: Envoy) -> void:
 func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 	treaty.heard = sim.now
 	var rival := treaty.rival
+	if sim.war:
+		sim.war.end_armistice(rival, sim.now, "The %s with %s took its place." % ["peace" if treaty.peace else "treaty", rival.name])
 	if treaty.peace:
 		_heard_peace(sim, treaty)
 		return

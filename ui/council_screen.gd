@@ -7,6 +7,8 @@ signal brief_requested(member: Councillor)
 ## The Admiral retires in favor of this officer.
 signal successor_picked(officer: Officer)
 signal closed
+## The Admiral asks the council for an armistice with a rival.
+signal armistice_requested(rival: Rival)
 
 const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
@@ -110,6 +112,16 @@ func show_council(sim: Simulation) -> void:
 						Rival.RULES_TIPS[rival.rules]], "Value")
 				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				_report.add_child(line)
+				if sim.war and sim.war.can_request_armistice(sim, rival, sim.now):
+					var ask := Button.new()
+					ask.text = "Request an armistice"
+					ask.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+					ask.tooltip_text = ("Ask the council to approve an armistice with %s: the fighting stops, and claims, colonies "
+							+ "and trade stay as they are. Hawks dislike it, the more so if the fleet is winning; Doves welcome it. "
+							+ "The council votes in %d days on your staff's war estimate, which you can shade.") % [
+							rival.name, War.VOTE_DAYS]
+					ask.pressed.connect(func() -> void: armistice_requested.emit(rival))
+					_report.add_child(ask)
 
 	var votes: Array[int] = []
 	if review:
@@ -237,6 +249,9 @@ static func _label(text: String, variation: String) -> Label:
 
 static func _war_text(sim: Simulation, rival: Rival) -> String:
 	var text := ", at war since Day %d" % rival.war_day
+	var pending := sim.war.pending_armistice(rival) if sim.war else null
+	if pending:
+		return text + "; the council has approved an armistice, waiting for a frigate to carry it to the border"
 	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
 		text += ", in a ceasefire while peace talks go on"
 	else:
@@ -249,5 +264,8 @@ static func _war_text(sim: Simulation, rival: Rival) -> String:
 static func _treaty_text(sim: Simulation, rival: Rival) -> String:
 	var treaty := sim.diplomacy.treaty_with(rival) if sim.diplomacy else null
 	if treaty == null or treaty.heard < 0.0:
+		var armistice := sim.war.armistice_with(rival) if sim.war else null
+		if armistice and armistice.heard >= 0.0:
+			return ", under the armistice of Day %d" % roundi(armistice.heard)
 		return ""
 	return ", under the treaty of Day %d (%s)" % [roundi(treaty.heard), "; ".join(treaty.terms(sim))]

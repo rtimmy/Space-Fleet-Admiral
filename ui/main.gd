@@ -99,6 +99,10 @@ func _ready() -> void:
 	_battle.result_seen.connect(_rewrite_log)
 	_battle.closed.connect(_show_new_review)
 	_council.brief_requested.connect(brief)
+	_council.armistice_requested.connect(func(rival: Rival) -> void:
+		sim.war.request_armistice(sim, rival, sim.now)
+		_council.open(sim)
+		refresh())
 	_council.closed.connect(_show_new_readiness)
 	_battle.closed.connect(_show_new_readiness)
 	_readiness.approved.connect(approve_readiness)

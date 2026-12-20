@@ -117,7 +117,8 @@ func _show_incidents(sim: Simulation) -> void:
 	var watched: Array = sim.diplomacy.treaties.filter(func(t: Diplomacy.Treaty) -> bool:
 		return t.in_force and not (t.heard_as(Diplomacy.Heard.NEW) + t.heard_as(Diplomacy.Heard.PENDING)).is_empty()) \
 			if sim.diplomacy else []
-	var waiting: Array = watched + envoys + motions + ultimatums + open
+	var truces: Array = sim.war.armistices.filter(func(a: War.Armistice) -> bool: return a.is_pending()) if sim.war else []
+	var waiting: Array = watched + envoys + truces + motions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -161,21 +162,30 @@ func _show_incidents(sim: Simulation) -> void:
 		_add_card("%s %s" % ["PEACE ENVOY TO" if envoy.peace else "ENVOY TO", envoy.rival.name.trim_prefix("the ").to_upper()],
 				_days_left(sim, envoy), body, choices,
 				ConsoleTheme.FRIENDLY)
+	for truce: War.Armistice in truces:
+		_add_card("FLAG OF TRUCE: %s" % truce.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, truce),
+				"The council approved an armistice with %s. Send any frigate to a system next to its space to carry the request under a flag of truce; %s answers when it gets there." % [
+				truce.rival.name, truce.rival.name], [], ConsoleTheme.FRIENDLY)
 	for motion in motions:
 		var choices: Array = []
 		if motion.outlook < mini(War.Outlook.CAN_WIN, motion.staff_outlook + 1):
-			choices.append(["Rosier ▲", ROSIER_TIP, func() -> void: war_shaded.emit(motion, 1)])
+			choices.append(["Rosier ▲", ARMISTICE_ROSIER_TIP if motion.armistice else ROSIER_TIP,
+					func() -> void: war_shaded.emit(motion, 1)])
 		if motion.outlook > maxi(War.Outlook.CANNOT_WIN, motion.staff_outlook - 1):
-			choices.append(["Grimmer ▼", GRIMMER_TIP, func() -> void: war_shaded.emit(motion, -1)])
-		if motion.dissent:
+			choices.append(["Grimmer ▼", ARMISTICE_GRIMMER_TIP if motion.armistice else GRIMMER_TIP,
+					func() -> void: war_shaded.emit(motion, -1)])
+		if motion.armistice:
+			pass
+		elif motion.dissent:
 			choices.append(["Withdraw dissent", "Take your dissent off the record before the vote.",
 					func() -> void: war_dissent.emit(motion, false)])
 		else:
 			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true)])
 		choices.append(["Send it now", "The council votes at once on the estimate as it stands.",
 				func() -> void: war_sent.emit(motion)])
-		_add_card("WAR MOTION: %s" % motion.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, motion),
-				motion.text(), choices)
+		_add_card("%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "WAR MOTION",
+				motion.rival.name.trim_prefix("the ").to_upper()], _days_left(sim, motion),
+				motion.text(), choices, ConsoleTheme.FRIENDLY if motion.armistice else ConsoleTheme.HOSTILE)
 	for ultimatum in ultimatums:
 		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim), [
@@ -251,6 +261,12 @@ const ROSIER_TIP := ("Send the council an outlook one step better than your staf
 		+ "on a better outlook. If the war goes badly, the council may find out at the review: Doves count it twice.")
 const GRIMMER_TIP := ("Send the council an outlook one step worse than your staff's. Councillors lean away from war "
 		+ "on a worse outlook. If the war goes well, the council may find out at the review: Hawks count it twice.")
+const ARMISTICE_ROSIER_TIP := ("Send the council an outlook one step better than your staff's. Councillors lean "
+		+ "against an armistice on a better outlook. If it is signed and the war later resumes and goes badly, the "
+		+ "council may find out at the review: Doves count it twice.")
+const ARMISTICE_GRIMMER_TIP := ("Send the council an outlook one step worse than your staff's. Councillors lean "
+		+ "toward an armistice on a worse outlook. If the fleet was ahead when it was signed, the council may find "
+		+ "out at the review: Hawks count it twice.")
 const DISSENT_TIP := ("Put on record that you advise against this war. Councillors who trust you lean against it. "
 		+ "The Hawks think less of you when the vote is held. If the council votes for war and it goes badly, "
 		+ "frigates lost to this rival count half at the review.")
@@ -266,6 +282,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:
 		return "The council votes in %d day%s, on the estimate as it stands" % [days, plural]
+	if item is War.Armistice:
+		return "A frigate must reach the border within %d day%s, or the request lapses" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]

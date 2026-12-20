@@ -121,8 +121,15 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		ours += treaty.ours.size()
 		claimed += treaty.cheats.filter(func(c: Diplomacy.Cheat) -> bool: return c.kind == Diplomacy.Breach.CLAIM).size()
 	rivals.append("recognized theirs %d, ours %d, claimed ours anyway %d" % [theirs, ours, claimed])
-	rivals.append("war motions %d, passed %d" % [sim.war.motions.size(),
-			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed).size()])
+	rivals.append("war motions %d, passed %d" % [sim.war.motions.filter(func(m: War.Motion) -> bool: return not m.armistice).size(),
+			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed and not m.armistice).size()])
+	var truces := sim.war.armistices
+	rivals.append("armistices asked %d, approved %d, signed %d, refused %d, lapsed %d, broken %d" % [
+			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.armistice).size(), truces.size(),
+			truces.filter(func(a: War.Armistice) -> bool: return a.signed >= 0.0).size(),
+			truces.filter(func(a: War.Armistice) -> bool: return a.refused).size(),
+			truces.filter(func(a: War.Armistice) -> bool: return a.lapsed).size(),
+			truces.filter(func(a: War.Armistice) -> bool: return a.resumed).size()])
 	var peaces := sim.diplomacy.treaties.filter(func(t: Diplomacy.Treaty) -> bool: return t.peace and t.heard >= 0.0)
 	var peace_outcomes := {}
 	for envoy in sim.diplomacy.envoys:
@@ -178,6 +185,7 @@ func _command(sim: Simulation, style: String) -> void:
 		_watch_rival(sim, held)
 		_carry_envoy(sim, held)
 		_report_breaches(sim)
+		_seek_armistice(sim, style, held)
 
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
@@ -487,6 +495,31 @@ func _report_breaches(sim: Simulation) -> void:
 
 func _demilitarized(sim: Simulation, star: int) -> bool:
 	return sim.diplomacy != null and (sim.diplomacy.demilitarized(star) != null or sim.diplomacy.recognized_theirs(star) != null)
+
+
+# Asks for an armistice when the war goes badly: the cautious bots as soon as the fleet is
+# behind, the hunters only two frigates behind. Then sends a free frigate to the border with it.
+func _seek_armistice(sim: Simulation, style: String, held: Dictionary) -> void:
+	for rival in sim.rivals.list:
+		var pending := sim.war.pending_armistice(rival)
+		if pending:
+			var border := Diplomacy.border_system(sim, rival)
+			if border < 0:
+				continue
+			for ship in sim.ships:
+				if ship.role == "frigate" and ship.alive and not ship.laid_up and not held.has(ship.id) \
+						and not ship.damage_known and ship.ordered_leader < 0:
+					held[ship.id] = true
+					if ship.ordered_star != border and ship.unconfirmed_orders() == 0:
+						sim.order_ship(ship, border)
+					break
+			continue
+		if not sim.war.can_request_armistice(sim, rival, sim.now):
+			continue
+		var edge := sim.war.sunk_heard(rival, rival.war_day, sim.now) \
+				- sim.combat.frigates_lost_to(rival.id, rival.war_day, sim.now)
+		if edge <= (-2 if style in ["hunter", "group"] else -1):
+			sim.war.request_armistice(sim, rival, sim.now)
 
 
 # Puts the envoy aboard a free frigate at Sol, keeps it at the border, and brings it home after.

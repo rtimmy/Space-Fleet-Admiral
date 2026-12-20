@@ -63,7 +63,73 @@ const VICTORY_RESOLVE := 0.25
 ## A hostile rival, or one whose ultimatum was refused this year, wants something it can't be given.
 const DEMAND_RESOLVE := 0.3
 
-## A council motion for war against a rival.
+# The armistice: the Admiral's way out of a war. The two fleets stop fighting and nothing is
+# settled. The Admiral may ask once a war is half a year old, at most twice a year; the council
+# votes on the request, with the war estimate, after VOTE_DAYS; then a frigate carries it under a
+# flag of truce to a system next to the rival's space.
+const ARMISTICE_AFTER := 180.0
+const ARMISTICE_GAP := 180.0
+const TRUCE_DAYS := 180.0
+## How each faction leans, with the fleet ahead, even and behind in the war as headquarters
+## knows it; a grimmer outlook and a councillor who backs the Admiral lean it toward yes.
+const ARMISTICE_LEAN := {
+	Councillor.Faction.HAWKS: [-1.2, -0.6, -0.2],
+	Councillor.Faction.DOVES: [0.8, 0.8, 0.8],
+	Councillor.Faction.INDUSTRIALISTS: [-0.3, -0.3, -0.3],
+}
+const ARMISTICE_OUTLOOK := 0.5
+const ARMISTICE_SHIPPING := 0.7
+const ARMISTICE_TRUSTED := 0.3
+## What asking costs with the Hawks and earns with the Doves, ahead, even and behind; more with
+## the Hawks after a dissent against the war, less with the Doves after a rosier war estimate.
+const ARMISTICE_HAWKS: Array[float] = [6.0, 3.0, 1.0]
+const ARMISTICE_DOVES: Array[float] = [1.0, 3.0, 3.0]
+const TOLD_YOU_SO := 3.0
+const CHANGE_OF_HEART := 2.0
+## The rival's answer: a base chance, more for each point the fleet is ahead and each year of
+## war, times its Trust; a hostile rival is less willing. Refusing costs the Admiral with Hawks.
+const ACCEPT_BASE := 0.4
+const ACCEPT_EDGE := 0.15
+const ACCEPT_YEARLY := 0.1
+const ACCEPT_HOSTILE := 0.6
+const REFUSED_COST := 2.0
+## A clash in its first year ends it, and the war resumes. Each year it holds builds Trust.
+const FRAGILE_DAYS := 365.0
+const ARMISTICE_TRUST := 4.0
+
+enum Standing { AHEAD, EVEN, BEHIND }
+const STANDING_NAMES: Array[String] = ["ahead", "even", "behind"]
+
+## An armistice the council asked for: carried under a flag of truce, then in force or refused.
+class Armistice:
+	var rival: Rival
+	var motion: Motion
+	var deadline := 0.0
+	## How the war stood, as headquarters knew it, when the council voted.
+	var standing := Standing.EVEN
+	var ship_name := ""
+	var star := -1
+	## The day the rival answered, and the day headquarters heard.
+	var answered := -1.0
+	var refused := false
+	var signed := -1.0
+	var heard := -1.0
+	var lapsed := false
+	var ended := -1.0
+	var why_ended := ""
+	## The war resumed after a clash broke it.
+	var resumed := false
+	var next_trust := -1.0
+	var judged := false
+
+	func is_pending() -> bool:
+		return answered < 0.0 and not lapsed
+
+	func in_force() -> bool:
+		return signed >= 0.0 and ended < 0.0
+
+
+## A council motion for war against a rival, or the Admiral's request for an armistice.
 class Motion:
 	var rival: Rival
 	var reason: String
@@ -88,6 +154,9 @@ class Motion:
 	## Shading found out at a review.
 	var found_out := false
 	var judged := false
+	## The Admiral's request for an armistice rather than a motion for war.
+	var armistice := false
+	var war_days := 0
 
 	func is_open() -> bool:
 		return not voted
@@ -112,6 +181,9 @@ class Motion:
 	func text() -> String:
 		var result := "The Hawks move for war against %s, %s. Your staff's war estimate: %d frigates in service against %s. %s; expect to lose %s." % [
 				rival.name, reason, frigates, fleet_text(), OUTLOOK_NAMES[outlook], losses_text()]
+		if armistice:
+			result = "You ask the council to seek an armistice with %s, after %d days of war. Your staff's war estimate: %d frigates in service against %s. %s; going on would cost %s." % [
+					rival.name, war_days, frigates, fleet_text(), OUTLOOK_NAMES[outlook].to_lower(), losses_text()]
 		if shaded() != 0:
 			result += " (Your staff said: %s.)" % OUTLOOK_NAMES[staff_outlook].to_lower()
 		if dissent:
@@ -128,6 +200,7 @@ var _rng: SimRng
 ## The council's votes on suing for peace: [day, rival, yes, no, passed].
 var peace_votes: Array = []
 var _last_peace := {}
+var armistices: Array[Armistice] = []
 
 
 func _init(sim: Simulation) -> void:
@@ -138,11 +211,34 @@ func open_motions() -> Array[Motion]:
 	return motions.filter(func(m: Motion) -> bool: return m.is_open())
 
 
-func last_motion(rival: Rival) -> Motion:
+## The latest motion for war against a rival, or armistice request when armistice is true.
+func last_motion(rival: Rival, armistice := false) -> Motion:
 	for i in range(motions.size() - 1, -1, -1):
-		if motions[i].rival == rival:
+		if motions[i].rival == rival and motions[i].armistice == armistice:
 			return motions[i]
 	return null
+
+
+## The armistice in force with a rival, or null.
+func armistice_with(rival: Rival) -> Armistice:
+	for armistice in armistices:
+		if armistice.rival == rival and armistice.in_force():
+			return armistice
+	return null
+
+
+## An armistice the council approved that still waits for a frigate to carry it, or null.
+func pending_armistice(rival: Rival) -> Armistice:
+	for armistice in armistices:
+		if armistice.rival == rival and armistice.is_pending():
+			return armistice
+	return null
+
+
+## How the war with a rival stands, as headquarters knows it.
+func standing(sim: Simulation, rival: Rival, day: float) -> Standing:
+	var edge := sunk_heard(rival, rival.war_day, day) - sim.combat.frigates_lost_to(rival.id, rival.war_day, day)
+	return Standing.AHEAD if edge >= 1 else Standing.BEHIND if edge <= -1 else Standing.EVEN
 
 
 ## Headquarters heard of a fight with a rival in which some of its warships were sunk.
@@ -168,6 +264,12 @@ func run_day(sim: Simulation, day: int) -> void:
 	for motion in open_motions():
 		if day >= motion.deadline:
 			vote(sim, motion, day)
+	for armistice in armistices:
+		if armistice.is_pending():
+			_carry_truce(sim, armistice, day)
+		elif armistice.in_force() and armistice.heard >= 0.0 and day >= armistice.next_trust:
+			armistice.next_trust += Economy.YEAR
+			armistice.rival.change_trust(ARMISTICE_TRUST, day)
 
 
 ## How far a councillor leans toward suing for peace: war-weariness less resolve.
@@ -192,7 +294,7 @@ func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -
 func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
 	if not rival.at_war or sim.government.ending or day - rival.war_day < PEACE_AFTER:
 		return
-	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP:
+	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival):
 		return
 	# Not while an envoy is already suing for peace, or out on talks the council won't cut short.
 	var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
@@ -222,6 +324,8 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 	var last := last_motion(rival)
 	if last and (last.is_open() or day - last.raised < MOTION_GAP):
 		return
+	if pending_armistice(rival):
+		return
 	var since := maxf(day - REASON_DAYS, last.raised if last else -INF)
 	var reason := ""
 	var sunk := sim.combat.frigates_lost_to(rival.id, since, day)
@@ -243,9 +347,44 @@ func raise(sim: Simulation, rival: Rival, reason: String, day: float) -> Motion:
 	var motion := Motion.new()
 	motion.rival = rival
 	motion.reason = reason
+	_estimate(sim, motion, day)
+	motions.append(motion)
+	sim.send_report(day, "WAR MOTION: %s The council votes on Day %d. You can shade the estimate or enter a dissent before then." % [
+			motion.text(), roundi(motion.deadline)], "hos", true)
+	return motion
+
+
+## Whether the Admiral may ask the council for an armistice with a rival now.
+func can_request_armistice(sim: Simulation, rival: Rival, day: float) -> bool:
+	if not rival.at_war or sim.government.ending or day - rival.war_day < ARMISTICE_AFTER:
+		return false
+	if pending_armistice(rival) or sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
+		return false
+	var last := last_motion(rival, true)
+	return last == null or not last.is_open() and day - last.raised >= ARMISTICE_GAP
+
+
+## The Admiral asks the council for an armistice; the staff draft the war estimate.
+func request_armistice(sim: Simulation, rival: Rival, day: float) -> Motion:
+	if not can_request_armistice(sim, rival, day):
+		return null
+	var motion := Motion.new()
+	motion.rival = rival
+	motion.armistice = true
+	motion.war_days = roundi(day - rival.war_day)
+	motion.reason = "to stop the fighting"
+	_estimate(sim, motion, day)
+	motions.append(motion)
+	sim.send_report(day, "ARMISTICE REQUEST: %s The council votes on Day %d. You can shade the estimate before then." % [
+			motion.text(), roundi(motion.deadline)], "cmd", false)
+	return motion
+
+
+func _estimate(sim: Simulation, motion: Motion, day: float) -> void:
 	motion.raised = day
 	motion.deadline = day + VOTE_DAYS
 	motion.frigates = Mandate.frigates(sim)
+	var rival := motion.rival
 	var fleet := sim.intel.fleet_estimate(rival, roundi(day))
 	motion.fleet_low = fleet.fleet_low
 	motion.fleet_high = fleet.fleet_high
@@ -262,10 +401,6 @@ func raise(sim: Simulation, rival: Rival, reason: String, day: float) -> Motion:
 	var losses := ceili(count * LOSS_RATE / maxf(odds, 0.5))
 	motion.losses_low = mini(motion.frigates, maxi(0, losses - 1))
 	motion.losses_high = mini(motion.frigates, losses + 1)
-	motions.append(motion)
-	sim.send_report(day, "WAR MOTION: %s The council votes on Day %d. You can shade the estimate or enter a dissent before then." % [
-			motion.text(), roundi(motion.deadline)], "hos", true)
-	return motion
 
 
 ## Sends the estimate one step rosier or grimmer than the staff's, before the vote.
@@ -303,6 +438,9 @@ func lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> fl
 func vote(sim: Simulation, motion: Motion, day: float) -> void:
 	if not motion.is_open():
 		return
+	if motion.armistice:
+		_vote_armistice(sim, motion, day)
+		return
 	var gov := sim.government
 	var rival := motion.rival
 	motion.voted = true
@@ -330,10 +468,155 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		var treaty := sim.diplomacy.treaty_with(rival) if sim.diplomacy else null
 		if treaty:
 			sim.diplomacy.end_treaty(sim, treaty, "War ends the treaty with %s" % rival.name)
+		var armistice := armistice_with(rival)
+		if armistice:
+			armistice.ended = day
+			armistice.why_ended = "The council declared war again."
 		text += ". The council declares war. %s" % Rival.RULES_TIPS[Rival.Rules.ENGAGE]
 	else:
 		text += "."
 	sim.send_report(day, text, "hos" if motion.passed else "cmd", true)
+
+
+## How a councillor leans on the Admiral's request for an armistice: above zero votes yes.
+func armistice_lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> float:
+	var rival := motion.rival
+	var result: float = ARMISTICE_LEAN[member.faction][standing(sim, rival, day)]
+	if member.faction == Councillor.Faction.INDUSTRIALISTS and day - rival.harassed_heard <= Economy.YEAR:
+		result += ARMISTICE_SHIPPING
+	result -= OUTLOOK_WEIGHT[motion.outlook] * ARMISTICE_OUTLOOK
+	if Government.backs_request(member):
+		result += ARMISTICE_TRUSTED
+	return result
+
+
+# The war motion that started the war with a rival now.
+func _war_motion(rival: Rival) -> Motion:
+	for i in range(motions.size() - 1, -1, -1):
+		var motion := motions[i]
+		if motion.rival == rival and not motion.armistice and motion.passed:
+			return motion
+	return null
+
+
+func _vote_armistice(sim: Simulation, motion: Motion, day: float) -> void:
+	var gov := sim.government
+	var rival := motion.rival
+	motion.voted = true
+	motion.voted_day = day
+	var stand := standing(sim, rival, day)
+	# The asking alone moves the factions, whatever the vote.
+	var hawks := ARMISTICE_HAWKS[stand]
+	var doves := ARMISTICE_DOVES[stand]
+	var war_motion := _war_motion(rival)
+	if war_motion and war_motion.dissent:
+		hawks += TOLD_YOU_SO
+	if war_motion and war_motion.shaded() > 0:
+		doves -= CHANGE_OF_HEART
+	gov.factions_feel({Councillor.Faction.HAWKS: -hawks, Councillor.Faction.DOVES: doves})
+	for member in gov.councillors:
+		if armistice_lean(sim, motion, member, day) > 0.0:
+			motion.yes += 1
+		else:
+			motion.no += 1
+	motion.passed = motion.yes > motion.no
+	var text := "COUNCIL: with the fleet %s in the war, your request for an armistice with %s %s, %d votes to %d." % [
+			STANDING_NAMES[stand], rival.name, "passes" if motion.passed else "fails",
+			maxi(motion.yes, motion.no), mini(motion.yes, motion.no)]
+	if motion.passed:
+		var armistice := Armistice.new()
+		armistice.rival = rival
+		armistice.motion = motion
+		armistice.standing = stand
+		armistice.deadline = day + TRUCE_DAYS
+		armistices.append(armistice)
+		text += " Send any frigate to a system next to %s's space to carry it under a flag of truce, by Day %d." % [
+				rival.name, roundi(armistice.deadline)]
+	sim.send_report(day, text, "cmd", true)
+
+
+# Waiting for a frigate at the border to carry the request. The rival answers at once.
+func _carry_truce(sim: Simulation, armistice: Armistice, day: int) -> void:
+	var rival := armistice.rival
+	if day > armistice.deadline or not rival.at_war:
+		armistice.lapsed = true
+		sim.send_report(day, "ARMISTICE: no frigate carried the council's request to %s by Day %d, and it lapses." % [
+				rival.name, roundi(armistice.deadline)], "cmd", false)
+		return
+	for ship in sim.ships:
+		if ship.role != "frigate" or not ship.alive or ship.laid_up:
+			continue
+		var star := sim.economy.system_of(ship, day)
+		if star < 0 or star == 0 or rival.reach[star] != 1:
+			continue
+		armistice.ship_name = ship.name
+		armistice.star = star
+		armistice.answered = day
+		var years := (day - rival.war_day) / Economy.YEAR
+		var chance := (ACCEPT_BASE + ACCEPT_EDGE * Diplomacy.war_edge(sim, rival, day) + ACCEPT_YEARLY * years) \
+				* rival.trust_factor()
+		if rival.intention == Rival.Intention.HOSTILE:
+			chance *= ACCEPT_HOSTILE
+		var delay := sim.courier_delay(star, 0.0)
+		if _rng.next() < clampf(chance, 0.05, 0.95):
+			armistice.signed = day
+			rival.set_step(mini(rival.step, Rival.Step.SHADOWING), day)
+			sim.rivals.cease_fire(sim, rival, day)
+			var report := sim.send_report(day + delay, ("ARMISTICE: %s accepts the armistice %s carried under a flag of truce "
+					+ "to %s on Day %d. The fighting stops; claims, colonies and trade stay as they are.") % [
+					_capitalized(rival.name), ship.name, sim.stars[star].full_name(), day], "rep", true)
+			Diplomacy._then(report, _heard_armistice.bind(sim, armistice))
+		else:
+			armistice.refused = true
+			var report := sim.send_report(day + delay, "ARMISTICE: %s refuses the armistice %s carried to %s on Day %d. The war goes on." % [
+					_capitalized(rival.name), ship.name, sim.stars[star].full_name(), day], "hos", true)
+			Diplomacy._then(report, func() -> void:
+				sim.government.factions_feel({Councillor.Faction.HAWKS: -REFUSED_COST}))
+		return
+
+
+func _heard_armistice(sim: Simulation, armistice: Armistice) -> void:
+	var rival := armistice.rival
+	armistice.heard = sim.now
+	armistice.next_trust = sim.now + Economy.YEAR
+	if armistice.ended >= 0.0:
+		return
+	rival.at_war = false
+	rival.war_ended = sim.now
+	rival.rules = Rival.Rules.DEFEND
+	rival.rules_day = roundi(sim.now)
+	sim.add_log(sim.now, "COUNCIL: the war with %s ends in an armistice. %s" % [rival.name,
+			Rival.RULES_TIPS[Rival.Rules.DEFEND]], "cmd")
+
+
+## A fight with a rival under an armistice: in its first year it ends the armistice, and the
+## war resumes without a vote.
+func clashed(sim: Simulation, rival: Rival, day: int, star: int) -> void:
+	var armistice := armistice_with(rival)
+	if armistice == null or day - armistice.signed >= FRAGILE_DAYS:
+		return
+	armistice.ended = day
+	armistice.why_ended = "A clash at %s on Day %d broke it." % [sim.stars[star].full_name(), day]
+	armistice.resumed = true
+	rival.at_war = true
+	rival.war_day = day
+	rival.war_losses_from = rival.losses
+	rival.rules = Rival.Rules.ENGAGE
+	rival.rules_day = day
+	sim.send_report(day + sim.courier_delay(star, 0.0), "ARMISTICE BROKEN: a clash with %s at %s on Day %d ends the armistice, and the war resumes. %s" % [
+			rival.name, sim.stars[star].full_name(), day, Rival.RULES_TIPS[Rival.Rules.ENGAGE]], "hos", true)
+
+
+## A treaty with a rival takes the place of an armistice.
+func end_armistice(rival: Rival, day: float, why: String) -> void:
+	var armistice := armistice_with(rival)
+	if armistice:
+		armistice.ended = day
+		armistice.why_ended = why
+
+
+static func _capitalized(text: String) -> String:
+	return text.left(1).to_upper() + text.substr(1)
 
 
 ## At the review ending on a day, the council judges each war it voted for: how it went, a
@@ -341,7 +624,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 func judge(sim: Simulation, review: Review, day: int) -> void:
 	_excused.clear()
 	for motion in motions:
-		if not motion.passed or motion.voted_day >= day:
+		if not motion.passed or motion.voted_day >= day or motion.armistice:
 			continue
 		var rival := motion.rival
 		var since := maxf(motion.voted_day, day - Economy.YEAR)
@@ -374,6 +657,32 @@ func judge(sim: Simulation, review: Review, day: int) -> void:
 				motion.found_out = true
 				review.add_hawk_note("Sent the council a grimmer war estimate for %s than the staff's" % rival.name,
 						-SHADING_POINTS)
+	_judge_armistices(sim, review, day)
+
+
+# A grimmer estimate is found out when the fleet was ahead as the armistice was signed; a rosier
+# one, when the war resumes and goes badly.
+func _judge_armistices(sim: Simulation, review: Review, day: int) -> void:
+	for armistice in armistices:
+		var motion := armistice.motion
+		if armistice.judged or armistice.heard < 0.0 or armistice.heard >= day or motion.shaded() == 0:
+			continue
+		var rival := armistice.rival
+		if motion.shaded() < 0:
+			armistice.judged = true
+			if armistice.standing == Standing.AHEAD and _rng.next() < FOUND_OUT_CHANCE:
+				motion.found_out = true
+				review.add_hawk_note("Sent the council a grimmer estimate to win an armistice with %s" % rival.name,
+						-SHADING_POINTS)
+		elif armistice.resumed:
+			var lost := sim.combat.frigates_lost_to(rival.id, armistice.ended, day)
+			var sunk := sunk_heard(rival, armistice.ended, day)
+			if lost >= BADLY_LOSSES and lost > sunk:
+				armistice.judged = true
+				if _rng.next() < FOUND_OUT_CHANCE:
+					motion.found_out = true
+					review.add_dove_note("Sent the council a rosier estimate with the armistice for %s, and the war resumed badly"
+							% rival.name, -SHADING_POINTS)
 
 
 ## Rivals whose losses count half at the review just judged: wars the Admiral dissented from,

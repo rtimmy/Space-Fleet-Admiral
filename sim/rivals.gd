@@ -370,8 +370,8 @@ func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 	var top := rival.top_step()
 	if day < rival.content_until or sim.diplomacy and sim.diplomacy.treaty_with(rival):
 		top = mini(top, Rival.Step.CLAIMS)
-	# Under a ceasefire it keeps its ships about, but fires on nobody.
-	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
+	# Under a ceasefire or an armistice it keeps its ships about, but fires on nobody.
+	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival) or sim.war and sim.war.armistice_with(rival):
 		top = mini(top, Rival.Step.SHADOWING)
 	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.CLASHES
@@ -1011,6 +1011,8 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
+	if sim.war:
+		sim.war.clashed(sim, rival, day, battle.star.id)
 	# Being fired on provokes it, and it may climb a step at once.
 	if cause != Battle.Cause.THEY_FIRED:
 		rival.stirred += FIRED_ON * rival.trait_of("grudge")
