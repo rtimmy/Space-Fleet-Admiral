@@ -31,10 +31,10 @@ func _init() -> void:
 ## The captain is whoever Roster.captains_for_new_ships() has found, or null.
 func show_order(sim: Simulation, order: Economy.Construction, captain: Officer) -> void:
 	_name.text = order.ship_name
-	_kind.text = "%s · building" % ("colony ship" if order.role == "colony" else order.role)
+	_kind.text = "%s · building" % HomePanel.BUILD_NAMES[order.role].to_lower()
 	_progress.value = order.progress(sim.now) * 100.0
 	_ready_on.text = "Ready in %s · Day %d" % [order.time_left(sim.now), order.ready_day]
-	_captain.visible = order.role != "freighter"
+	_captain.visible = Roster.role_needs_captain(order.role)
 	_captain.add_theme_color_override("font_color", ConsoleTheme.INK if captain else ConsoleTheme.HOSTILE)
 	if captain:
 		_captain.text = "Captain available: " + captain.name

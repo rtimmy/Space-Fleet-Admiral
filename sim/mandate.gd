@@ -5,7 +5,7 @@ extends RefCounted
 
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
-	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY,
+	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -28,6 +28,7 @@ const INFO := {
 	Kind.WATCH: ["Intelligence", Councillor.Faction.HAWKS, 1.0],
 	Kind.CONTACT: ["Diplomacy", Councillor.Faction.DOVES, 1.5],
 	Kind.TREATY: ["Diplomacy", Councillor.Faction.DOVES, 2.0],
+	Kind.ENVOY_SHIP: ["Diplomacy", Councillor.Faction.DOVES, 1.0],
 }
 
 var kind: Kind
@@ -108,6 +109,8 @@ func describe(sim: Simulation) -> String:
 			return "Lose no more than %d shipment%s to raiders" % [goal, "" if goal == 1.0 else "s"]
 		Kind.FRIGATES:
 			return "Have %d frigates in service" % goal
+		Kind.ENVOY_SHIP:
+			return "Have an envoy ship in service"
 		Kind.DESTROY_CLAN:
 			return "Destroy a raider clan"
 		Kind.FRONTIER:
@@ -213,6 +216,8 @@ func _tally(sim: Simulation) -> float:
 			return economy.raids_heard(issued, sim.now)
 		Kind.FRIGATES:
 			return frigates(sim)
+		Kind.ENVOY_SHIP:
+			return envoy_ships(sim)
 		Kind.DESTROY_CLAN:
 			return sim.combat.clans_beaten(0.0, INF)
 		Kind.FRONTIER, Kind.WATCH:
@@ -247,6 +252,10 @@ func _colony(sim: Simulation) -> Colony:
 
 
 ## Frigates in service.
+static func envoy_ships(sim: Simulation) -> int:
+	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "envoy" and not s.laid_up and not s.gone).size()
+
+
 static func frigates(sim: Simulation) -> int:
 	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone).size()
 

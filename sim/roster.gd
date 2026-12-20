@@ -69,7 +69,12 @@ func _init(sim: Simulation) -> void:
 # ---------- Questions ----------
 
 static func needs_captain(ship: Ship) -> bool:
-	return ship.role != "freighter" and not ship.gone and not ship.laid_up
+	return role_needs_captain(ship.role) and not ship.gone and not ship.laid_up
+
+
+## Freighters and envoy ships sail under their masters, and need no captain from the bench.
+static func role_needs_captain(role: String) -> bool:
+	return role not in ["freighter", "envoy"]
 
 
 func captain_of(ship: Ship) -> Officer:
@@ -167,7 +172,7 @@ func captains_for_new_ships(sim: Simulation) -> Dictionary:
 			free.erase(_best_by(free, ship.role, sim.now))
 	var found := {}
 	for order in sim.economy.building():
-		if order.role == "freighter":
+		if not role_needs_captain(order.role):
 			continue
 		var officer := _best_by(free, order.role, order.ready_day)
 		if officer:

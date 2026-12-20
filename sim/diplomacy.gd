@@ -50,6 +50,11 @@ const TREATY_CHANCE := {
 }
 ## A freighter caught without escort gets away this often.
 const FREIGHTER_ESCAPE := 0.35
+## An envoy ship is built to run, and gives the best chance of a meeting.
+const ENVOY_SHIP_ESCAPE := 0.6
+const ENVOY_SHIP_AGREE := 1.3
+## After a mission carried by a frigate comes to nothing, the Doves may ask for an envoy ship.
+const ENVOY_SHIP_ASK := 0.5
 
 ## What the fleet's choices cost. A complaint about the escort costs this with the Doves; a
 ## dissent, this; a violation of a treaty found out, this Confidence and relationship.
@@ -308,10 +313,13 @@ class Sighting:
 var envoys: Array[Envoy] = []
 var treaties: Array[Treaty] = []
 var _rng: SimRng
+## Its own stream, so whether the Doves ask for an envoy ship doesn't shift other rolls.
+var _ask_rng: SimRng
 
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 41 + 13)
+	_ask_rng = SimRng.new(sim.seed_value * 47 + 29)
 
 
 ## The envoy on a mission now, or null.
@@ -451,7 +459,7 @@ func sue_for_peace(sim: Simulation, rival: Rival, day: int) -> Envoy:
 func can_embark(sim: Simulation, ship: Ship) -> bool:
 	var envoy := active_envoy()
 	return (envoy != null and envoy.stage == Stage.WAITING and Roster.is_at_sol(sim, ship) and not ship.laid_up
-			and not ship.damage_known and (ship.role == "frigate" or ship.role == "freighter" and ship.ordered_duty == null))
+			and not ship.damage_known and (ship.role in ["frigate", "envoy"] or ship.role == "freighter" and ship.ordered_duty == null))
 
 
 func embark(sim: Simulation, ship: Ship) -> void:
@@ -632,6 +640,8 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 		attack *= PEACE_ATTACK
 	if on_frigate:
 		agree *= 0.7
+	elif sim.ships[envoy.ship].role == "envoy":
+		agree *= ENVOY_SHIP_AGREE
 	if not envoy.complained.is_empty():
 		agree *= 0.7
 		refuse *= 1.3
@@ -694,9 +704,9 @@ func _attack(sim: Simulation, envoy: Envoy, day: int) -> void:
 		if ship.role == "frigate":
 			safe = carried.is_empty() or not carried[0].destroyed
 		else:
-			safe = battle.is_won() or _rng.next() < FREIGHTER_ESCAPE
+			safe = battle.is_won() or _rng.next() < _escape_chance(ship)
 	else:
-		safe = ship.role == "freighter" and _rng.next() < FREIGHTER_ESCAPE
+		safe = ship.role != "frigate" and _rng.next() < _escape_chance(ship)
 	if safe:
 		var report := _end(sim, envoy, day, Outcome.ESCAPED, "%s's warships attacked %s at %s. The envoy %s escaped." % [
 				_capitalized(rival.name), ship.name, sim.stars[envoy.border].full_name(), envoy.name])
@@ -708,6 +718,10 @@ func _attack(sim: Simulation, envoy: Envoy, day: int) -> void:
 			envoy.killed = true
 			rival.envoy_killed_heard = sim.now
 			_fail_contact(sim, envoy))
+
+
+static func _escape_chance(ship: Ship) -> float:
+	return ENVOY_SHIP_ESCAPE if ship.role == "envoy" else FREIGHTER_ESCAPE
 
 
 # The talks end: a treaty, no deal, or a walkout.
@@ -768,7 +782,9 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 		var star := sim.stars[treaty.withdrawn]
 		star.rival_claim = -1
 		rival.claims.erase(star.id)
-		treaty.demilitarized.erase(star.id)
+		# The border stays demilitarized, claimed or not.
+		if star.id != envoy.border:
+			treaty.demilitarized.erase(star.id)
 	# Recognized claims, each way.
 	var mild := envoy.envoy_trait in [Trait.IDEALIST, Trait.TIMID]
 	for star in rival.claims:
@@ -789,7 +805,8 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 			treaty.withdrawn = rival.claims[0]
 			sim.stars[treaty.withdrawn].rival_claim = -1
 			rival.claims.erase(treaty.withdrawn)
-			treaty.demilitarized.erase(treaty.withdrawn)
+			if treaty.withdrawn != envoy.border:
+				treaty.demilitarized.erase(treaty.withdrawn)
 		elif treaty.cap < 0:
 			treaty.cap = 2
 	treaties.append(treaty)
@@ -841,7 +858,26 @@ func _end(sim: Simulation, envoy: Envoy, day: float, outcome: Outcome, text: Str
 	_then(report, func() -> void: envoy.ended_heard = sim.now)
 	if outcome in [Outcome.GAVE_UP, Outcome.WALKOUT, Outcome.NO_DEAL]:
 		_then(report, _talks_failed.bind(sim, envoy))
+	if outcome != Outcome.TREATY and sim.ships[envoy.ship].role == "frigate":
+		_then(report, _ask_for_envoy_ship.bind(sim))
 	return report
+
+
+# A mission carried by a frigate came to nothing: the Doves may ask the fleet for a proper
+# envoy ship, if it has none in service or building.
+func _ask_for_envoy_ship(sim: Simulation) -> void:
+	var gov := sim.government
+	if gov.ending or gov.seats(Councillor.Faction.DOVES) == 0 or Mandate.envoy_ships(sim) > 0:
+		return
+	if sim.economy.construction.any(func(o: Economy.Construction) -> bool: return o.role == "envoy"):
+		return
+	if gov.mandates.any(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.ENVOY_SHIP and m.state == Mandate.State.OPEN):
+		return
+	if _ask_rng.next() >= ENVOY_SHIP_ASK:
+		return
+	var mandate := gov.add_mandate(sim, Mandate.Kind.ENVOY_SHIP, 0, -1,
+			"The Doves ask why the envoy went on a warship", Economy.SHIP_TYPES.envoy.days)
+	mandate.star = -1
 
 
 func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
@@ -1153,7 +1189,8 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 		cheat.kind = Breach.BUILDUP
 	if cheat.kind == Breach.BUILDUP and outside.is_empty() or cheat.kind == Breach.CLAIM and open_ours.is_empty():
 		cheat.kind = Breach.PATROL
-	var zone: Array[int] = treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home]
+	var zone: Array[int] = []
+	zone.assign(treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home])
 	cheat.star = outside[_rng.index(outside.size())] if cheat.kind == Breach.BUILDUP else zone[_rng.index(zone.size())]
 	cheat.start = day
 	cheat.until = day + _between(CHEAT_DAYS)

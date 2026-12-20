@@ -14,7 +14,7 @@ const WITHDRAW_LIMITS: Array[float] = [0.25, 0.5, 2.0]
 
 var id: int
 var name: String
-## "survey", "frigate", "freighter" or "colony".
+## "survey", "frigate", "freighter", "colony" or "envoy".
 var role: String
 var track := Track.new()
 var orders: Array[CourierOrder] = []

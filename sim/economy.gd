@@ -20,12 +20,14 @@ const SHIP_TYPES := {
 	"freighter": {"cost": 4.0, "upkeep": 1.0, "days": 90, "crew": 8},
 	"frigate": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 40},
 	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150, "crew": 30},
+	"envoy": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 10},
 }
 const SHIP_NAMES := {
 	"survey": ["Sandpiper", "Heron", "Petrel", "Swift", "Plover", "Tern"],
 	"freighter": ["Ceres", "Vesta", "Pallas", "Hestia", "Iris", "Flora", "Hygiea", "Davida"],
 	"frigate": ["Steadfast", "Vigilant", "Dauntless", "Intrepid", "Valiant", "Constant"],
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
+	"envoy": ["Concord", "Amity", "Parley", "Accord", "Covenant"],
 }
 const REACTIVATION_COST := 1.0
 ## A full repair costs this share of a ship's price, and takes this share of the time it took to build.
@@ -240,7 +242,9 @@ class Plan:
 
 
 ## Kinds of upkeep, in the order they are shown.
-const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding"]
+const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy"]
+## Ordering an envoy ship: Hawks see upkeep doing nothing, Doves a fleet that takes diplomacy seriously.
+const ENVOY_SHIP_FEELINGS := {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 2.0}
 
 
 func this_year() -> Year:
@@ -587,7 +591,9 @@ func build(sim: Simulation, role: String, day := -1.0) -> void:
 	order.ready_day = ceili(day) + int(SHIP_TYPES[role].days)
 	construction.append(order)
 	sim.add_log(day, "Construction of %s (%s) has begun at Sol. Ready on Day %d."
-			% [order.ship_name, role, order.ready_day], "cmd")
+			% [order.ship_name, "envoy ship" if role == "envoy" else role, order.ready_day], "cmd")
+	if role == "envoy" and sim.government:
+		sim.government.factions_feel(ENVOY_SHIP_FEELINGS)
 
 
 ## Ships can be laid up only at home, where the order takes effect at once.

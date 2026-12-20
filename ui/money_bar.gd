@@ -10,14 +10,15 @@ signal pressed
 ## Each kind of upkeep, and each kind of spending, keeps its colour in every budget chart.
 const COLORS := {
 	"frigate": Color("338ced"), "freighter": Color("e76624"), "survey": Color("00a888"),
-	"colony": Color("d28e05"), "holding": Color("e24d8b"),
+	"colony": Color("d28e05"), "holding": Color("e24d8b"), "envoy": Color("9887ef"),
 	"ships": Color("5b7fa3"), "repairs": Color("3f5f80"), "other": Color("2f4a66"),
 	"left": Color("0f2236"), "planned": Color("1c3a5a"), "unpaid": ConsoleTheme.HOSTILE,
 	"personnel": Color("8a6fc4"), "om_left": Color("16293b"),
 }
 const NAMES := {
 	"frigate": "Upkeep: frigates", "freighter": "Upkeep: freighters", "survey": "Upkeep: survey ships",
-	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "ships": "New ships ordered",
+	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "envoy": "Upkeep: envoy ships",
+	"ships": "New ships ordered",
 	"repairs": "Repairs and torpedoes", "other": "Ships brought back into service",
 	"left": "Left to build with", "planned": "Planned builds later this year", "unpaid": "Upkeep still unpaid",
 	"personnel": "Personnel", "om_left": "O&M left for repairs and torpedoes",

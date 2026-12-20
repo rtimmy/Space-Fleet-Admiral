@@ -143,7 +143,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		_envoy.tooltip_text = ("Take %s aboard, then send this ship to %s. Their rules: %s.%s" % [envoy.name,
 				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
 				" A frigate is safest, but %s is less likely to agree to meet." % envoy.rival.name
-				if ship.role == "frigate" else " The freighter can't fight, and may not get away if attacked."])
+				if ship.role == "frigate" else
+				" An envoy ship gives the best chance of a meeting, and usually gets away if attacked."
+				if ship.role == "envoy" else " The freighter can't fight, and may not get away if attacked."])
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
@@ -178,6 +180,10 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Hunting raiders")
 	elif ship.role == "freighter":
 		notes.append("No route")
+	elif ship.role == "envoy":
+		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
+		notes.append("Carrying the envoy %s" % envoy.name if envoy and envoy.ship == ship.id
+				else "Unarmed: waits at Sol to carry an envoy")
 	if ship.role == "frigate":
 		notes.append_array(_frigate_notes(sim, ship))
 	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):

@@ -114,6 +114,7 @@ func _initialize() -> void:
 	_test_order_warnings()
 	_test_recognized_claims()
 	_test_peace()
+	_test_envoy_ship()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -4157,6 +4158,7 @@ func _test_recognized_claims() -> void:
 		var treaty := sim.diplomacy._draft_treaty(sim, envoy, 10)
 		if not treaty.recognized.is_empty():
 			drafted += 1
+			_check(treaty.demilitarized.has(envoy.border), "the border stays demilitarized")
 			_check(treaty.recognized.all(func(star: int) -> bool:
 				return rival.claims.has(star) and not treaty.demilitarized.has(star) and star != envoy.border),
 					"a recognized claim is the rival's own, outside the zone")
@@ -4183,6 +4185,13 @@ func _test_recognized_claims() -> void:
 	_check(treaty.protested.size() == 1, "a frigate in a recognized claim breaks the treaty")
 	_place(frigate, 0)
 	# Claiming ours anyway is a breach headquarters hears of for certain.
+	# A treaty with no zone left still has somewhere for a patrol to go.
+	var zone := treaty.demilitarized.duplicate()
+	treaty.demilitarized.clear()
+	var patrol := sim.diplomacy.start_cheat(sim, treaty, 250, Diplomacy.Breach.PATROL)
+	_check(patrol.star == rival.home, "with no zone, a patrol shows itself at home")
+	treaty.cheats.erase(patrol)
+	treaty.demilitarized.assign(zone)
 	var cheat := sim.diplomacy.start_cheat(sim, treaty, 300, Diplomacy.Breach.CLAIM)
 	_check(cheat.kind == Diplomacy.Breach.CLAIM and sim.stars[targets[0]].rival_claim == rival.id, "the rival claims a system it recognized as ours")
 	var sighting: Diplomacy.Sighting = treaty.sightings.back()
@@ -4202,6 +4211,86 @@ func _test_recognized_claims() -> void:
 		_check(sim.stars[targets[0]].rival_claim < 0 and not rival.claims.has(targets[0]), "protested, the rival withdraws the claim")
 		_deliver_until(sim, 1200.0)
 		_check(sim.stars[targets[0]].rival_claim_known < 0, "and headquarters hears it has")
+
+
+func _test_envoy_ship() -> void:
+	# Building one: no captain, and the factions notice.
+	var sim := Simulation.new(42, "Middle")
+	sim.economy.funds = 20.0
+	var dove := sim.government.councillors.filter(func(m: Councillor) -> bool: return m.faction == Councillor.Faction.DOVES)
+	var hawk := sim.government.councillors.filter(func(m: Councillor) -> bool: return m.faction == Councillor.Faction.HAWKS)
+	var dove_was: float = dove[0].relationship if not dove.is_empty() else 0.0
+	var hawk_was: float = hawk[0].relationship if not hawk.is_empty() else 0.0
+	sim.economy.build(sim, "envoy")
+	_check(sim.economy.construction.back().role == "envoy", "an envoy ship can be ordered")
+	_check(not Roster.role_needs_captain("envoy"), "and needs no captain")
+	if not dove.is_empty():
+		_check(dove[0].relationship > dove_was, "the Doves like it")
+	if not hawk.is_empty():
+		_check(hawk[0].relationship < hawk_was, "the Hawks don't")
+	_check(sim.economy.upkeep_by_kind(sim, true).envoy == Economy.SHIP_TYPES.envoy.upkeep, "its upkeep is its own kind")
+	# Carrying the envoy: the best chance of a meeting.
+	var agreed := {"freighter": 0, "envoy": 0}
+	for role: String in agreed:
+		for i in 60:
+			var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+			var test_sim: Simulation = pair[0]
+			var rival: Rival = pair[1]
+			rival.trust = 40.0
+			var border := Diplomacy.border_system(test_sim, rival)
+			var envoy := test_sim.diplomacy.appoint(test_sim, rival, border)
+			envoy.envoy_trait = Diplomacy.Trait.PROFESSIONAL
+			var ship := _ship_of(test_sim, "freighter") if role == "freighter" else _add_ship(test_sim, "envoy")
+			_place(ship, 0)
+			_check(test_sim.diplomacy.can_embark(test_sim, ship), "a %s at Sol can take the envoy" % role)
+			test_sim.diplomacy.embark(test_sim, ship)
+			_place(ship, border)
+			envoy.stage = Diplomacy.Stage.CONTACT
+			test_sim.diplomacy._rng = SimRng.new(i)
+			test_sim.diplomacy._answer(test_sim, envoy, 200)
+			agreed[role] += int(envoy.outcome == Diplomacy.Outcome.AGREED)
+	_check(agreed.envoy > agreed.freighter, "an envoy ship is likelier to get a meeting (%d to %d)" % [agreed.envoy, agreed.freighter])
+	# Attacked, it usually gets away.
+	var escaped := {"freighter": 0, "envoy": 0}
+	for role: String in escaped:
+		for i in 80:
+			var pair := _lone_rival(Rival.Intention.HOSTILE)
+			var test_sim: Simulation = pair[0]
+			var rival: Rival = pair[1]
+			rival.warships = 4
+			var border := Diplomacy.border_system(test_sim, rival)
+			var envoy := test_sim.diplomacy.appoint(test_sim, rival, border)
+			var ship := _ship_of(test_sim, "freighter") if role == "freighter" else _add_ship(test_sim, "envoy")
+			_place(ship, 0)
+			test_sim.diplomacy.embark(test_sim, ship)
+			_place(ship, border)
+			envoy.stage = Diplomacy.Stage.CONTACT
+			test_sim.diplomacy._rng = SimRng.new(i)
+			test_sim.diplomacy._attack(test_sim, envoy, 200)
+			escaped[role] += int(envoy.outcome == Diplomacy.Outcome.ESCAPED)
+	_check(escaped.envoy > escaped.freighter, "an envoy ship gets away more often (%d to %d)" % [escaped.envoy, escaped.freighter])
+	# After a mission on a frigate comes to nothing, the Doves may ask for one.
+	var asked := 0
+	for i in 10:
+		var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+		var test_sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		var envoy := test_sim.diplomacy.appoint(test_sim, rival, Diplomacy.border_system(test_sim, rival))
+		var frigate := _ship_of(test_sim, "frigate")
+		_place(frigate, 0)
+		test_sim.diplomacy.embark(test_sim, frigate)
+		test_sim.diplomacy._ask_rng = SimRng.new(i)
+		test_sim.diplomacy._end(test_sim, envoy, 100.0, Diplomacy.Outcome.REFUSED, "No.")
+		_deliver_until(test_sim, 400.0)
+		var mandate: Array = test_sim.government.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.ENVOY_SHIP)
+		if not mandate.is_empty():
+			asked += 1
+			_check(mandate[0].describe(test_sim) == "Have an envoy ship in service" and mandate[0].star < 0,
+					"the Doves' mandate asks for an envoy ship")
+			_add_ship(test_sim, "envoy")
+			mandate[0].check(test_sim, false)
+			_check(mandate[0].state == Mandate.State.MET, "and one in service meets it")
+	_check(asked > 0 and asked < 10, "the Doves sometimes ask for one (%d of 10)" % asked)
 
 
 # A war with an expansionist rival begun on Day 400, and a small colony next to its space.

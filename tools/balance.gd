@@ -217,7 +217,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if eco.can_build("colony"):
 			eco.build(sim, "colony")
 		return
-	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0}
+	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0}
 	for ship in sim.ships:
 		if ship.alive:
 			count[ship.role] += 1
@@ -233,6 +233,11 @@ func _command(sim: Simulation, style: String) -> void:
 		want = "frigate"
 	elif count.colony > 0:
 		return
+	# An envoy ship, when the Doves ask for one, or for the dutiful bot once they hold two seats.
+	if count.envoy == 0 and want != "freighter" and style in ["dutiful", "alone", "hunter", "group"] and (
+			_asked(sim, Mandate.Kind.ENVOY_SHIP) != null
+			or style == "dutiful" and sim.government.seats(Councillor.Faction.DOVES) >= 2):
+		want = "envoy"
 	# Leave room in the budget for the new ship's upkeep.
 	if eco.can_build(want) and eco.upkeep + 2.0 < eco.budget * 0.9:
 		eco.build(sim, want)
@@ -490,6 +495,16 @@ func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
 	if envoy == null:
 		return
 	if envoy.stage == Diplomacy.Stage.WAITING:
+		# The envoy ship if there is one, called home to Sol if it's away.
+		for ship in sim.ships:
+			if ship.role == "envoy" and ship.alive and not ship.laid_up and not ship.damage_known:
+				held[ship.id] = true
+				if sim.diplomacy.can_embark(sim, ship):
+					sim.diplomacy.embark(sim, ship)
+					sim.order_ship(ship, envoy.border)
+				elif ship.ordered_star != 0 and ship.unconfirmed_orders() == 0:
+					sim.order_ship(ship, 0)
+				return
 		var free := sim.ships.filter(func(s: Ship) -> bool:
 			return (s.role == "frigate" and s.alive and not s.laid_up and not held.has(s.id) and not s.ordered_hunting
 					and s.ordered_leader < 0 and not s.damage_known))

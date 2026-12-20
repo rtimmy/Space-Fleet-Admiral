@@ -6,7 +6,7 @@ extends Control
 const DRAG_THRESHOLD := 5.0
 const WHEEL_STEP := 1.18
 
-const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C"}
+const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C", "envoy": "E"}
 
 var sim: Simulation:
 	set(value):
