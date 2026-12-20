@@ -95,6 +95,11 @@ class Estimate:
 	var intention_sure := Sure.LOW
 	var inferred: Array[int] = []
 	var suspected: Array[int] = []
+	## The Director's read of how far it trusts us: an index into Rival.TRUST_WORDS.
+	var trust_band := 1
+	var trust_sure := Sure.LOW
+	## Its real band, for checking the Director. Never shown.
+	var trust_truth := 1
 	## What it was seen doing this year, one line for each kind of thing.
 	var activity: Array[String] = []
 	var highest_seen := -1
@@ -125,6 +130,9 @@ class Estimate:
 			size = "%d to %d warships" % [fleet_low, fleet_high]
 		var trend_text := "" if trend == "unknown" else ", %s" % trend
 		return "%s%s · %s confidence" % [size, trend_text, SURE_NAMES[fleet_sure]]
+
+	func trust_text() -> String:
+		return "%s · %s confidence" % [Rival.TRUST_WORDS[trust_band].capitalize(), SURE_NAMES[trust_sure]]
 
 	func intention_text() -> String:
 		if intention < 0:
@@ -178,10 +186,13 @@ var slant := Slant.EVEN
 var dossiers := {}
 var assessments: Array[Assessment] = []
 var _rng: SimRng
+## Its own stream, so reading Trust leaves the rest of the Director's work unchanged.
+var _trust_rng: SimRng
 
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 41 + 3)
+	_trust_rng = SimRng.new(sim.seed_value * 43 + 17)
 	# From its own draw, so the roster's officers are the same with or without a Director.
 	director = "%s %s" % [Government.FIRST_NAMES[_rng.index(Government.FIRST_NAMES.size())],
 			Roster.LAST_NAMES[_rng.index(Roster.LAST_NAMES.size())]]
@@ -362,6 +373,7 @@ func _estimate(sim: Simulation, rival: Rival, day: int, previous: Assessment) ->
 	_estimate_intention(file, estimate, day, readable)
 	_infer_values(file, estimate, day, readable)
 	_describe_activity(file, estimate, day)
+	_read_trust(sim, rival, estimate, day)
 
 	# The Director's level: the highest step it was seen at in the last two years. A rival at
 	# the top swings between clashes and ultimatums from one year to the next.
@@ -382,6 +394,24 @@ func _estimate(sim: Simulation, rival: Rival, day: int, previous: Assessment) ->
 		estimate.record = "Last year the Director rated it %s%s. It reached %s." % [LEVEL_NAMES[before.director_level],
 				"; you sent %s" % LEVEL_NAMES[before.level] if before.level != before.director_level else "", reached]
 	return estimate
+
+
+# How far the rival trusts us shows only in how it deals with us: the Director is surest after
+# talks or under a treaty, and with no dealings at all, mostly guessing.
+func _read_trust(sim: Simulation, rival: Rival, estimate: Estimate, day: int) -> void:
+	var sure := Sure.LOW
+	if sim.diplomacy:
+		for envoy in sim.diplomacy.envoys:
+			if envoy.rival == rival and envoy.ended_heard >= 0.0:
+				sure = maxi(sure, Sure.HIGH if envoy.delegation_day >= 0.0 and envoy.ended_heard > day - Economy.YEAR
+						else Sure.MODERATE) as Sure
+		if sim.diplomacy.treaty_with(rival):
+			sure = Sure.HIGH
+	estimate.trust_truth = Rival.trust_band(rival.trust)
+	estimate.trust_sure = sure
+	estimate.trust_band = estimate.trust_truth
+	if _trust_rng.next() < WRONG_CHANCE[sure]:
+		estimate.trust_band = clampi(estimate.trust_band + (1 if _trust_rng.next() < 0.5 else -1), 0, 3)
 
 
 func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:

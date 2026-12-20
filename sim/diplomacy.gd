@@ -114,6 +114,9 @@ enum Decision { IGNORE, PROTEST, SUSPEND }
 const DECISION_NAMES: Array[String] = ["take no action", "protest", "suspend the treaty"]
 enum Heard { NEW, PENDING, SET_ASIDE, DECIDED }
 
+## A protest the fleet complies with for this long earns a little Trust.
+const COMPLY_DAYS := 90
+
 const KILLED_POINTS := -15.0
 const ESCAPED_POINTS := -5.0
 const VIOLATION_POINTS := -8.0
@@ -191,6 +194,10 @@ class Treaty:
 	var sightings: Array[Sighting] = []
 	var emboldened_until := -1.0
 	var last_false := -1000.0
+	## When the rival next credits a year the treaty held, and how many protests the fleet has
+	## since answered by complying.
+	var next_held := -1.0
+	var complied := 0
 	var chastened_until := -1.0
 	## The council's decisions on the Admiral's reports: [day, Decision, whether it was right].
 	var decisions: Array = []
@@ -390,6 +397,7 @@ func run_day(sim: Simulation, day: int) -> void:
 		_follow(sim, envoy, day)
 	for treaty in treaties:
 		if treaty.in_force:
+			_credit_treaty(treaty, day)
 			_watch_treaty(sim, treaty, day)
 		if treaty.in_force:
 			_cheat(sim, treaty, day)
@@ -521,6 +529,7 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var agree: float = AGREE[rival.intention] * (0.8 + 0.1 * envoy.skill)
 	var refuse: float = REFUSE[rival.intention]
 	var attack: float = ATTACK[rival.intention]
+	agree *= rival.trust_factor()
 	if on_frigate:
 		agree *= 0.7
 	if not envoy.complained.is_empty():
@@ -610,10 +619,12 @@ func _conclude(sim: Simulation, envoy: Envoy, day: int) -> void:
 			chance -= 0.1
 	if not envoy.complained.is_empty():
 		chance -= 0.1
+	chance *= rival.trust_factor()
 	var walkout := 0.25 if envoy.envoy_trait == Trait.HARD_BARGAINER else 0.1
 	var roll := _rng.next()
 	if roll < chance:
 		var treaty := _draft_treaty(sim, envoy, day)
+		rival.change_trust(Rival.TRUST_TREATY, day)
 		var report := _end(sim, envoy, day, Outcome.TREATY, "%s signs a treaty with %s at %s: %s." % [envoy.name,
 				rival.name, sim.stars[envoy.border].full_name(), "; ".join(treaty.terms(sim))])
 		_then(report, _heard_treaty.bind(sim, treaty))
@@ -644,6 +655,15 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 		star.rival_claim = -1
 		rival.claims.erase(star.id)
 		treaty.demilitarized.erase(star.id)
+	# A rival that trusts the fleet gives one term more.
+	if rival.trust >= Rival.TRUST_DEEP:
+		if treaty.withdrawn < 0 and not rival.claims.is_empty():
+			treaty.withdrawn = rival.claims[0]
+			sim.stars[treaty.withdrawn].rival_claim = -1
+			rival.claims.erase(treaty.withdrawn)
+			treaty.demilitarized.erase(treaty.withdrawn)
+		elif treaty.cap < 0:
+			treaty.cap = 2
 	treaties.append(treaty)
 	return treaty
 
@@ -766,6 +786,21 @@ static func _fail(sim: Simulation, mandate: Mandate) -> void:
 
 # The rival watches for the fleet breaking the treaty: frigates in a demilitarized system, or
 # more than the cap near its space. It protests, and renounces a treaty broken too often.
+# The rival's Trust grows with each year the treaty holds, and each protest the fleet heeds.
+func _credit_treaty(treaty: Treaty, day: int) -> void:
+	if not treaty.binds(day):
+		return
+	if treaty.next_held < 0.0:
+		treaty.next_held = treaty.heard + Economy.YEAR
+	if day >= treaty.next_held:
+		treaty.next_held += Economy.YEAR
+		if treaty.protested.is_empty() or day - treaty.protested.back() > Economy.YEAR:
+			treaty.rival.change_trust(Rival.TRUST_HELD, day)
+	if treaty.complied < treaty.protested.size() and day - treaty.protested.back() >= COMPLY_DAYS:
+		treaty.complied = treaty.protested.size()
+		treaty.rival.change_trust(Rival.TRUST_COMPLIED, day)
+
+
 func _watch_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
 	if not treaty.binds(day):
 		return
@@ -792,8 +827,9 @@ func _watch_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
 
 
 ## The fleet broke a treaty, and the rival saw it.
-func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String) -> void:
+func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String, trust := Rival.TRUST_VIOLATION) -> void:
 	treaty.protested.append(day)
+	treaty.rival.change_trust(trust, day)
 	var report := sim.send_report(day + sim.courier_delay(treaty.rival.home, 0.0),
 			"TREATY VIOLATION: %s protests to the council that on Day %d %s." % [_capitalized(treaty.rival.name), roundi(day),
 			what], "hos", true)
@@ -809,7 +845,8 @@ func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String) -
 func fired_on(sim: Simulation, rival: Rival, day: float, star: int) -> void:
 	var treaty := treaty_with(rival)
 	if treaty and treaty.binds(day):
-		fleet_violated(sim, treaty, day, "the fleet fired first on its warships at %s" % sim.stars[star].full_name())
+		# Firing first already cost its Trust when it happened.
+		fleet_violated(sim, treaty, day, "the fleet fired first on its warships at %s" % sim.stars[star].full_name(), 0.0)
 
 
 func end_treaty(sim: Simulation, treaty: Treaty, why: String) -> void:
@@ -842,7 +879,7 @@ func cheat_chance(sim: Simulation, treaty: Treaty, day: float) -> float:
 		chance *= EMBOLDENED
 	if day < treaty.chastened_until:
 		chance *= CHASTENED
-	return chance
+	return chance * (1.5 - rival.trust / 100.0)
 
 
 func _cheat(sim: Simulation, treaty: Treaty, day: int) -> void:
@@ -869,6 +906,9 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 		kinds.append(Breach.BUILDUP)
 	var cheat := Cheat.new()
 	cheat.kind = kinds[_rng.index(kinds.size())] if kind < 0 else kind as Breach
+	# A suspicious rival mostly hedges: it masses warships outside the zone.
+	if kind < 0 and rival.trust < Rival.TRUST_LOW and not outside.is_empty() and _rng.next() < 0.7:
+		cheat.kind = Breach.BUILDUP
 	if cheat.kind == Breach.BUILDUP and outside.is_empty():
 		cheat.kind = Breach.PATROL
 	var zone: Array[int] = treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home]
@@ -1033,10 +1073,12 @@ func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: flo
 			else:
 				reply = "%s denies it indignantly." % _capitalized(rival.name)
 				rival.stirred += Rivals.FIRED_ON / 2.0
+				rival.change_trust(Rival.TRUST_FALSE_PROTEST, day)
 				_maybe_found_wrong(sim, treaty, day, WRONG_CONFIDENCE)
 			sim.send_report(day + 2.0 * sim.courier_delay(rival.home, 0.0), "TREATY: " + reply, "rep", false)
 		Decision.SUSPEND:
 			sim.government.factions_feel(SUSPEND_FEELINGS)
+			rival.change_trust(Rival.TRUST_SUSPENDED if real else Rival.TRUST_SUSPENDED_FALSE, day)
 			end_treaty(sim, treaty, "On your report (%s), the council suspends the treaty with %s" % [count, rival.name])
 			if not real:
 				rival.stirred += Rivals.FIRED_ON

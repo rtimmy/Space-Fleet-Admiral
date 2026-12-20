@@ -138,6 +138,7 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	var facts: Array[Array] = [
 		["Fleet", estimate.fleet_text()],
 		["Intention", estimate.intention_text()],
+		["Trust in us", estimate.trust_text()],
 		["Values", estimate.values_text()],
 	]
 	for i in estimate.activity.size():

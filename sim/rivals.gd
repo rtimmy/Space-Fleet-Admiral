@@ -230,6 +230,7 @@ func _place(sim: Simulation) -> void:
 		rival.warships = START_WARSHIPS + _rng.index(3)
 		if rival.values.has(Rival.Value.ACHIEVEMENT):
 			rival.skill += 1
+		rival.start_trust()
 		rival.reach = sim.count_hops(rival.systems)
 		rival.scout = _detachment(rival, Rival.Kind.SCOUT)
 		rival.shadow = _detachment(rival, Rival.Kind.WARSHIPS)
@@ -344,7 +345,7 @@ func _frigates_at(sim: Simulation, star: int, day: int) -> int:
 func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	var push := pressure(sim, rival, day)
 	rival.deterred = rival.deterred + 1 if push.y > push.x else 0
-	var climb := clampf((push.x - push.y) * rival.trait_of("aggression"), 0.0, MOST_CHANCE)
+	var climb := clampf((push.x - push.y) * rival.trait_of("aggression") * rival.climb_factor(), 0.0, MOST_CHANCE)
 	# With little to provoke it, a rival slowly calms down.
 	var calm := CALM_CHANCE if push.x - push.y < CALM_BELOW else 0.0
 	var fall := clampf((push.y - push.x + calm) / rival.trait_of("grudge"), 0.0, MOST_CHANCE)
@@ -1002,6 +1003,7 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 		if rival.step < available_top(sim, rival, day) and _rng.next() < SNAP_CHANCE * rival.trait_of("aggression"):
 			rival.set_step(rival.step + 1, day)
 	if cause in [Battle.Cause.BREACH, Battle.Cause.INCIDENT]:
+		rival.change_trust(Rival.TRUST_FIRED, day)
 		sim.send_report(day + sim.courier_delay(rival.home, 0.0), "PROTEST: %s protests that the fleet fired on its "
 				% _capitalized(rival.name) + "warships at %s on Day %d without cause, and warns that it will answer." % [
 				battle.star.full_name(), day], "hos", false)

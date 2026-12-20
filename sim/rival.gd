@@ -42,6 +42,30 @@ const EFFECTS := {
 const TRAITS: Array[String] = ["aggression", "nerve", "loss_tolerance", "arms", "readability", "grudge", "drift",
 		"home_guard"]
 
+# Trust: how far it believes the fleet and the council will act in good faith, 0 to 100. Its
+# values set where it starts and how fast it builds; it collapses as fast as anything.
+const TRUST_START := 40.0
+const TRUST_RANGE: Array[float] = [25.0, 60.0]
+const TRUSTING_VALUES: Array[int] = [Value.BENEVOLENCE, Value.UNIVERSALISM, Value.CONFORMITY]
+const TRUSTING_START := 10.0
+const POWER_START := -15.0
+const TRUSTING_RATE := 1.3
+const POWER_RATE := 0.7
+## Gains in a year are capped; losses are not.
+const TRUST_GAIN_CAP := 15.0
+const TRUST_LOW := 30.0
+const TRUST_DEEP := 60.0
+const TRUST_HIGH := 70.0
+const TRUST_WORDS: Array[String] = ["suspicious", "wary", "open", "trusting"]
+const TRUST_TREATY := 10.0
+const TRUST_HELD := 8.0
+const TRUST_COMPLIED := 3.0
+const TRUST_VIOLATION := -15.0
+const TRUST_FIRED := -20.0
+const TRUST_FALSE_PROTEST := -10.0
+const TRUST_SUSPENDED := -15.0
+const TRUST_SUSPENDED_FALSE := -30.0
+
 ## Ships it sends into the Admiral's space.
 enum Kind { SCOUT, WARSHIPS }
 ## What its warships are sent to do.
@@ -143,6 +167,9 @@ var rules_day := 0
 ## Provocation left over from being fired on. It fades each quarter, slowly for a rival
 ## that holds grudges.
 var stirred := 0.0
+var trust := TRUST_START
+var _trust_year := -1
+var _trust_gained := 0.0
 ## Warships it has lost, this year and in all.
 var year_losses := 0
 var losses := 0
@@ -190,6 +217,57 @@ static func divided(a: int, b: int) -> bool:
 
 
 ## The values that shape it this year.
+## Where its Trust starts, from its values.
+func start_trust() -> void:
+	trust = TRUST_START
+	for value in values:
+		if TRUSTING_VALUES.has(value):
+			trust += TRUSTING_START
+		elif value == Value.POWER:
+			trust += POWER_START
+	trust = clampf(trust, TRUST_RANGE[0], TRUST_RANGE[1])
+
+
+## How fast its Trust builds.
+func trust_rate() -> float:
+	var rate := 1.0
+	for value in values:
+		if TRUSTING_VALUES.has(value):
+			rate *= TRUSTING_RATE
+		elif value == Value.POWER:
+			rate *= POWER_RATE
+	return rate
+
+
+## Trust builds slowly, capped each year, and falls without limit.
+func change_trust(amount: float, day: float) -> void:
+	if amount > 0.0:
+		var year := floori(day / 365.0)
+		if year != _trust_year:
+			_trust_year = year
+			_trust_gained = 0.0
+		amount = minf(amount * trust_rate(), TRUST_GAIN_CAP - _trust_gained)
+		if amount <= 0.0:
+			return
+		_trust_gained += amount
+	trust = clampf(trust + amount, 0.0, 100.0)
+
+
+## What it risks on the fleet's good faith: 0.5 at no Trust, 1.5 at full.
+func trust_factor() -> float:
+	return 0.5 + trust / 100.0
+
+
+## Suspicious, it climbs the ladder faster; trusting, more slowly.
+func climb_factor() -> float:
+	return 1.5 if trust < TRUST_LOW else 0.5 if trust > TRUST_HIGH else 1.0
+
+
+## Its Trust in one word: suspicious, wary, open or trusting.
+static func trust_band(value: float) -> int:
+	return 0 if value < TRUST_LOW else 1 if value < 50.0 else 2 if value < TRUST_HIGH else 3
+
+
 func active_values() -> Array[int]:
 	if is_divided():
 		return [values[leading]]

@@ -109,6 +109,8 @@ func _initialize() -> void:
 	_test_cheat_chance()
 	_test_breach_seen()
 	_test_breach_decided()
+	_test_trust()
+	_test_trust_moves()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3979,6 +3981,101 @@ func _test_breach_decided() -> void:
 		if member.faction == Councillor.Faction.DOVES:
 			dove = member
 	_check(sim.diplomacy.council_lean(sim, dove, 2.5) > sim.diplomacy.council_lean(sim, dove, 0.2), "evidence moves even the Doves")
+
+
+func _test_trust() -> void:
+	var rival := Rival.new()
+	rival.values.assign([Rival.Value.BENEVOLENCE, Rival.Value.UNIVERSALISM])
+	rival.start_trust()
+	_check(rival.trust == Rival.TRUST_RANGE[1], "values that trust readily start high")
+	rival.values.assign([Rival.Value.POWER, Rival.Value.STIMULATION])
+	rival.start_trust()
+	_check(rival.trust == Rival.TRUST_RANGE[0], "power starts low")
+	_check(rival.climb_factor() > 1.0, "a suspicious rival climbs faster")
+	rival.values.assign([Rival.Value.SECURITY, Rival.Value.HEDONISM])
+	rival.start_trust()
+	rival.change_trust(10.0, 10.0)
+	rival.change_trust(10.0, 20.0)
+	_check(is_equal_approx(rival.trust, Rival.TRUST_START + Rival.TRUST_GAIN_CAP), "gains are capped each year")
+	rival.change_trust(10.0, 400.0)
+	_check(is_equal_approx(rival.trust, Rival.TRUST_START + Rival.TRUST_GAIN_CAP + 10.0), "the cap starts again next year")
+	rival.change_trust(-40.0, 401.0)
+	_check(is_equal_approx(rival.trust, 25.0), "losses are not capped")
+	var power := Rival.new()
+	power.values.assign([Rival.Value.POWER, Rival.Value.SECURITY])
+	power.change_trust(10.0, 10.0)
+	_check(power.trust < Rival.TRUST_START + 10.0, "power builds trust slowly")
+	# Trust sets how much a rival risks on the fleet.
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var treaty: Diplomacy.Treaty = made[2]
+	var other: Rival = made[1]
+	other.trust = 80.0
+	var trusting := sim.diplomacy.cheat_chance(sim, treaty, 100)
+	other.trust = 20.0
+	_check(sim.diplomacy.cheat_chance(sim, treaty, 100) > trusting * 1.5, "a suspicious rival cheats more")
+	var buildups := 0
+	for i in 40:
+		if sim.diplomacy.start_cheat(sim, treaty, 200 + i * 100).kind == Diplomacy.Breach.BUILDUP:
+			buildups += 1
+	var outside := treaty.demilitarized.any(func(z: int) -> bool:
+		return Array(sim.lanes[z]).any(func(n: int) -> bool: return other.reach[n] == 0))
+	_check(not outside or buildups > 20, "and mostly hedges with buildups")
+	var deep := _lone_rival(Rival.Intention.DEFENSIVE)
+	var friend: Rival = deep[1]
+	friend.trust = 70.0
+	var envoy: Diplomacy.Envoy = deep[0].diplomacy.appoint(deep[0], friend, Diplomacy.border_system(deep[0], friend))
+	var terms: Diplomacy.Treaty = deep[0].diplomacy._draft_treaty(deep[0], envoy, 10)
+	_check(terms.cap >= 0 or terms.withdrawn >= 0, "a trusting rival gives one term more")
+	# The Director's read is surest under a treaty.
+	var right := 0
+	for i in 20:
+		var est := Intel.Estimate.new()
+		sim.intel._trust_rng = SimRng.new(i)
+		sim.intel._read_trust(sim, other, est, 100)
+		_check(est.trust_sure == Intel.Sure.HIGH, "under a treaty the Director reads Trust with high confidence")
+		if est.trust_band == est.trust_truth:
+			right += 1
+	_check(right >= 14, "and mostly reads it right")
+
+
+func _test_trust_moves() -> void:
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var treaty: Diplomacy.Treaty = made[2]
+	rival.values.assign([Rival.Value.SECURITY, Rival.Value.HEDONISM])
+	rival.trust = 50.0
+	sim.diplomacy._credit_treaty(treaty, roundi(treaty.heard) + Economy.YEAR)
+	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_HELD), "a year the treaty holds builds trust")
+	sim.diplomacy.fleet_violated(sim, treaty, 500.0, "for a test")
+	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_HELD + Rival.TRUST_VIOLATION), "a violation it sees costs trust")
+	var after := rival.trust
+	sim.diplomacy.fired_on(sim, rival, 520.0, treaty.demilitarized[0])
+	_check(is_equal_approx(rival.trust, after), "a protest about firing first costs nothing more: the shots already did")
+	sim.diplomacy._credit_treaty(treaty, 520 + Diplomacy.COMPLY_DAYS)
+	_check(is_equal_approx(rival.trust, after + Rival.TRUST_COMPLIED), "complying after its protest earns a little back")
+	sim.diplomacy._credit_treaty(treaty, 521 + Diplomacy.COMPLY_DAYS)
+	_check(is_equal_approx(rival.trust, after + Rival.TRUST_COMPLIED), "once")
+	# The council acting on false sightings costs trust; a suspension over them costs most.
+	made = _treaty_sim(Rival.Intention.EXPANSIONIST)
+	sim = made[0]
+	rival = made[1]
+	treaty = made[2]
+	var before := rival.trust
+	var ship := _ship_of(sim, "survey")
+	for member in sim.government.councillors:
+		member.relationship = 100.0
+	for i in 3:
+		sim.diplomacy._sighting(sim, treaty, false, Diplomacy.Breach.PATROL, treaty.demilitarized[0], ship, Intel.Sure.HIGH, 600 + i, "test")
+	_deliver_until(sim, 900.0)
+	sim.diplomacy.report_sightings(treaty)
+	sim.diplomacy.council_decides(sim, 900.0)
+	var decision: int = treaty.decisions.back()[1]
+	var expected := {Diplomacy.Decision.IGNORE: 0.0, Diplomacy.Decision.PROTEST: Rival.TRUST_FALSE_PROTEST,
+			Diplomacy.Decision.SUSPEND: Rival.TRUST_SUSPENDED_FALSE}
+	_check(decision != Diplomacy.Decision.IGNORE and is_equal_approx(rival.trust, maxf(0.0, before + expected[decision])),
+			"acting on false sightings costs the rival's trust")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,
