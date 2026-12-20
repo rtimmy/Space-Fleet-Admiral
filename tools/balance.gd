@@ -113,6 +113,14 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			decided[decision[1]] += 1
 	rivals.append("breaches %d, sighted %d (+%d false), council ignored %d, protested %d, suspended %d" % [
 			breaches, seen, false_seen, decided[0], decided[1], decided[2]])
+	var theirs := 0
+	var ours := 0
+	var claimed := 0
+	for treaty in sim.diplomacy.treaties:
+		theirs += treaty.recognized.size()
+		ours += treaty.ours.size()
+		claimed += treaty.cheats.filter(func(c: Diplomacy.Cheat) -> bool: return c.kind == Diplomacy.Breach.CLAIM).size()
+	rivals.append("recognized theirs %d, ours %d, claimed ours anyway %d" % [theirs, ours, claimed])
 	rivals.append("war motions %d, passed %d" % [sim.war.motions.size(),
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed).size()])
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
@@ -463,7 +471,7 @@ func _report_breaches(sim: Simulation) -> void:
 
 
 func _demilitarized(sim: Simulation, star: int) -> bool:
-	return sim.diplomacy != null and sim.diplomacy.demilitarized(star) != null
+	return sim.diplomacy != null and (sim.diplomacy.demilitarized(star) != null or sim.diplomacy.recognized_theirs(star) != null)
 
 
 # Puts the envoy aboard a free frigate at Sol, keeps it at the border, and brings it home after.

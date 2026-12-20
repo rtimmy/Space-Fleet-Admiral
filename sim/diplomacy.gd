@@ -109,10 +109,17 @@ const WRONG_SUSPEND_CONFIDENCE := 5.0
 const WRONG_DOVES := 4.0
 const SUSPEND_FEELINGS := {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -3.0}
 
-enum Breach { PATROL, BUILDUP, UNMARKED }
+enum Breach { PATROL, BUILDUP, UNMARKED, CLAIM }
 enum Decision { IGNORE, PROTEST, SUSPEND }
 const DECISION_NAMES: Array[String] = ["take no action", "protest", "suspend the treaty"]
 enum Heard { NEW, PENDING, SET_ASIDE, DECIDED }
+
+# Recognized claims. The council recognizes some of the rival's claims, more readily with an
+# idealist or timid envoy; the rival recognizes up to two empty sites next to its border that
+# the council wants, more readily with a hard bargainer.
+const RECOGNIZE_THEIRS := 0.4
+const RECOGNIZE_OURS := 0.4
+const MOST_OURS := 2
 
 ## A protest the fleet complies with for this long earns a little Trust.
 const COMPLY_DAYS := 90
@@ -183,6 +190,10 @@ class Treaty:
 	var cap := -1
 	## A claim the rival gave up, or -1.
 	var withdrawn := -1
+	## The rival's claims the council recognizes, where the fleet's warships may not go, and
+	## empty systems the rival recognizes as ours, which it may not claim.
+	var recognized: Array[int] = []
+	var ours: Array[int] = []
 	var in_force := true
 	var ended := -1.0
 	var why_ended := ""
@@ -228,7 +239,14 @@ class Treaty:
 			result.append("no more than %d frigate%s within %d jumps of its space" % [cap, "" if cap == 1 else "s", CAP_JUMPS])
 		if withdrawn >= 0:
 			result.append("%s gives up its claim to %s" % [rival.name, sim.stars[withdrawn].full_name()])
+		if not recognized.is_empty():
+			result.append("the council recognizes %s's claim to %s, and keeps its warships out" % [rival.name, _names(sim, recognized)])
+		if not ours.is_empty():
+			result.append("%s recognizes our claim to %s, and will not claim it" % [rival.name, _names(sim, ours)])
 		return result
+
+	static func _names(sim: Simulation, stars: Array[int]) -> String:
+		return ", ".join(stars.map(func(star: int) -> String: return sim.stars[star].full_name()))
 
 
 ## A breach of a treaty by the rival.
@@ -287,6 +305,22 @@ func treaty_with(rival: Rival) -> Treaty:
 func demilitarized(star: int) -> Treaty:
 	for treaty in treaties:
 		if treaty.covers(star):
+			return treaty
+	return null
+
+
+## A treaty under which the council recognizes a rival's claim to a system.
+func recognized_theirs(star: int) -> Treaty:
+	for treaty in treaties:
+		if treaty.in_force and treaty.recognized.has(star):
+			return treaty
+	return null
+
+
+## A treaty under which a rival recognizes a system as ours.
+func recognized_ours(star: int, rival: Rival = null) -> Treaty:
+	for treaty in treaties:
+		if treaty.in_force and treaty.ours.has(star) and (rival == null or treaty.rival == rival):
 			return treaty
 	return null
 
@@ -655,6 +689,16 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 		star.rival_claim = -1
 		rival.claims.erase(star.id)
 		treaty.demilitarized.erase(star.id)
+	# Recognized claims, each way.
+	var mild := envoy.envoy_trait in [Trait.IDEALIST, Trait.TIMID]
+	for star in rival.claims:
+		if star != envoy.border and _rng.next() < RECOGNIZE_THEIRS + (0.25 if mild else -0.2 if hard else 0.0):
+			treaty.recognized.append(star)
+			treaty.demilitarized.erase(star)
+	for star in sim.rivals.claim_targets(sim, rival):
+		if treaty.ours.size() < MOST_OURS and sim.government._is_site(sim, sim.stars[star]) \
+				and _rng.next() < RECOGNIZE_OURS + (0.3 if hard else -0.2 if envoy.envoy_trait == Trait.TIMID else 0.0):
+			treaty.ours.append(star)
 	# A rival that trusts the fleet gives one term more.
 	if rival.trust >= Rival.TRUST_DEEP:
 		if treaty.withdrawn < 0 and not rival.claims.is_empty():
@@ -818,6 +862,9 @@ func _watch_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
 		if treaty.demilitarized.has(star):
 			where = "%s was at %s, which the treaty demilitarized" % [ship.name, sim.stars[star].full_name()]
 			break
+		if treaty.recognized.has(star):
+			where = "%s was at %s, which the treaty recognizes as its own" % [ship.name, sim.stars[star].full_name()]
+			break
 		if rival.reach[star] <= CAP_JUMPS:
 			near += 1
 	if where == "" and treaty.cap >= 0 and near > treaty.cap:
@@ -887,6 +934,13 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 				result.append(("This breaks the treaty with %s: no warships at %s. If %s sees it, it protests; the Doves "
 						+ "lose patience, its trust falls, and a second protest ends the treaty.") % [rival.name,
 						", ".join(crossed), rival.name])
+			var theirs: Array[String] = []
+			for star in passes:
+				if treaty.recognized.has(star):
+					theirs.append(sim.stars[star].full_name() + ("" if star == dest else " (on the way)"))
+			if not theirs.is_empty():
+				result.append("This breaks the treaty with %s: the council recognizes %s as its own, and our warships keep out." % [
+						rival.name, ", ".join(theirs)])
 			if treaty.cap >= 0 and rival.reach[dest] <= CAP_JUMPS:
 				var near := _frigates_near(sim, rival, ship)
 				if near + 1 > treaty.cap:
@@ -965,20 +1019,31 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 	var kinds: Array[Breach] = [Breach.PATROL, Breach.UNMARKED]
 	if not outside.is_empty():
 		kinds.append(Breach.BUILDUP)
+	var open_ours := treaty.ours.filter(func(star: int) -> bool:
+		return sim.stars[star].rival_claim < 0 and not sim.stars[star].outpost)
+	if not open_ours.is_empty():
+		kinds.append(Breach.CLAIM)
 	var cheat := Cheat.new()
 	cheat.kind = kinds[_rng.index(kinds.size())] if kind < 0 else kind as Breach
 	# A suspicious rival mostly hedges: it masses warships outside the zone.
 	if kind < 0 and rival.trust < Rival.TRUST_LOW and not outside.is_empty() and _rng.next() < 0.7:
 		cheat.kind = Breach.BUILDUP
-	if cheat.kind == Breach.BUILDUP and outside.is_empty():
+	if cheat.kind == Breach.BUILDUP and outside.is_empty() or cheat.kind == Breach.CLAIM and open_ours.is_empty():
 		cheat.kind = Breach.PATROL
 	var zone: Array[int] = treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home]
 	cheat.star = outside[_rng.index(outside.size())] if cheat.kind == Breach.BUILDUP else zone[_rng.index(zone.size())]
 	cheat.start = day
 	cheat.until = day + _between(CHEAT_DAYS)
+	if cheat.kind == Breach.CLAIM:
+		cheat.star = open_ours[_rng.index(open_ours.size())]
 	if cheat.kind == Breach.BUILDUP:
 		rival.warships += 1
 	treaty.cheats.append(cheat)
+	# A claim is broadcast: headquarters hears it for certain, and the claim stands.
+	if cheat.kind == Breach.CLAIM:
+		sim.rivals.claim_star(sim, rival, sim.stars[cheat.star], roundi(day))
+		_sighting(sim, treaty, true, Breach.CLAIM, cheat.star, null, Intel.Sure.HIGH, day,
+				"%s claimed it, though the treaty recognizes it as ours" % rival.name)
 	return cheat
 
 
@@ -1022,7 +1087,7 @@ func _observe(sim: Simulation, treaty: Treaty, day: int) -> void:
 				_sighting(sim, treaty, false, Breach.PATROL, zone, ship, Intel.Sure.LOW, day,
 						"unidentified warships, perhaps from %s" % treaty.rival.name)
 			continue
-		if cheat.kind == Breach.UNMARKED or day - cheat.last_seen < SEEN_GAP:
+		if cheat.kind in [Breach.UNMARKED, Breach.CLAIM] or day - cheat.last_seen < SEEN_GAP:
 			continue
 		var here := star == cheat.star
 		if not here and not sim.lanes[cheat.star].has(star):
@@ -1040,18 +1105,20 @@ func _observe(sim: Simulation, treaty: Treaty, day: int) -> void:
 		_sighting(sim, treaty, true, cheat.kind, cheat.star, ship, sure, day, text)
 
 
+# A sighting by one of the fleet's ships, or with no ship, the rival's own broadcast.
 func _sighting(sim: Simulation, treaty: Treaty, real: bool, kind: Breach, star: int, ship: Ship, sure: Intel.Sure,
 		day: float, text: String) -> Sighting:
 	var sighting := Sighting.new()
 	sighting.day = day
 	sighting.star = star
-	sighting.ship = ship.name
+	sighting.ship = ship.name if ship else "its broadcast"
 	sighting.kind = kind
 	sighting.sure = sure
 	sighting.real = real
 	sighting.text = text
 	treaty.sightings.append(sighting)
-	var report := sim.send_report(day + sim.report_delay(ship.track.state_at(day)), "TREATY WATCH: %s. You can report it to the council." %
+	var delay := sim.report_delay(ship.track.state_at(day)) if ship else sim.courier_delay(star, 0.0)
+	var report := sim.send_report(day + delay, "TREATY WATCH: %s. You can report it to the council." %
 			_capitalized(sighting.line(sim)), "hos", true)
 	_then(report, func() -> void: sighting.heard = sim.now)
 	return sighting
@@ -1131,12 +1198,23 @@ func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: flo
 				if cheat:
 					cheat.until = day
 				treaty.chastened_until = day + AFTER_DAYS
+				var taken := treaty.ours.filter(func(star: int) -> bool: return sim.stars[star].rival_claim == rival.id)
+				if not taken.is_empty():
+					reply = "%s withdraws its claim to %s, calling it a clerical error." % [_capitalized(rival.name),
+							Treaty._names(sim, taken)]
+					for star: int in taken:
+						sim.stars[star].rival_claim = -1
+						rival.claims.erase(star)
 			else:
 				reply = "%s denies it indignantly." % _capitalized(rival.name)
 				rival.stirred += Rivals.FIRED_ON / 2.0
 				rival.change_trust(Rival.TRUST_FALSE_PROTEST, day)
 				_maybe_found_wrong(sim, treaty, day, WRONG_CONFIDENCE)
-			sim.send_report(day + 2.0 * sim.courier_delay(rival.home, 0.0), "TREATY: " + reply, "rep", false)
+			var answer := sim.send_report(day + 2.0 * sim.courier_delay(rival.home, 0.0), "TREATY: " + reply, "rep", false)
+			_then(answer, func() -> void:
+				for star in treaty.ours:
+					if sim.stars[star].rival_claim < 0 and sim.stars[star].rival_claim_known == rival.id:
+						sim.stars[star].rival_claim_known = -1)
 		Decision.SUSPEND:
 			sim.government.factions_feel(SUSPEND_FEELINGS)
 			rival.change_trust(Rival.TRUST_SUSPENDED if real else Rival.TRUST_SUSPENDED_FALSE, day)

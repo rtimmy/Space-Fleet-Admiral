@@ -112,6 +112,7 @@ func _initialize() -> void:
 	_test_trust()
 	_test_trust_moves()
 	_test_order_warnings()
+	_test_recognized_claims()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -4136,6 +4137,70 @@ func _test_order_warnings() -> void:
 	_check(other.diplomacy.order_warnings(other, freighter, envoy.border).is_empty(), "which breaks nothing")
 	_check(other.diplomacy.order_warnings(other, freighter, 0).any(func(w: String) -> bool: return w.contains("walkout")),
 			"sending it elsewhere warns that the talks would end")
+
+
+func _test_recognized_claims() -> void:
+	# Drafting: recognized claims leave the zone, and the border never does.
+	var drafted := 0
+	for i in 30:
+		var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		for n in 3:
+			var targets := sim.rivals.claim_targets(sim, rival)
+			if not targets.is_empty():
+				sim.rivals.claim_star(sim, rival, sim.stars[targets[0]], 0)
+		var envoy := sim.diplomacy.appoint(sim, rival, Diplomacy.border_system(sim, rival))
+		envoy.envoy_trait = Diplomacy.Trait.IDEALIST
+		sim.diplomacy._rng = SimRng.new(i)
+		var treaty := sim.diplomacy._draft_treaty(sim, envoy, 10)
+		if not treaty.recognized.is_empty():
+			drafted += 1
+			_check(treaty.recognized.all(func(star: int) -> bool:
+				return rival.claims.has(star) and not treaty.demilitarized.has(star) and star != envoy.border),
+					"a recognized claim is the rival's own, outside the zone")
+	_check(drafted > 0, "treaties sometimes recognize the rival's claims")
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var treaty: Diplomacy.Treaty = made[2]
+	var targets := sim.rivals.claim_targets(sim, rival)
+	_check(targets.size() >= 2, "the test rival has systems left to claim")
+	if targets.size() < 2:
+		return
+	# Ours: the rival may not claim it.
+	treaty.ours.assign([targets[0]])
+	_check(not sim.rivals.claim_targets(sim, rival).has(targets[0]), "the rival does not claim a system it recognizes as ours")
+	# Theirs: a frigate there breaks the treaty, and the order form says so.
+	sim.rivals.claim_star(sim, rival, sim.stars[targets[1]], 0)
+	treaty.recognized.assign([targets[1]])
+	var frigate := _ship_of(sim, "frigate")
+	_check(sim.diplomacy.order_warnings(sim, frigate, targets[1]).any(func(w: String) -> bool: return w.contains("recognizes")),
+			"the order form warns of a recognized claim")
+	_place(frigate, targets[1])
+	sim.diplomacy._watch_treaty(sim, treaty, Diplomacy.GRACE_DAYS + 5)
+	_check(treaty.protested.size() == 1, "a frigate in a recognized claim breaks the treaty")
+	_place(frigate, 0)
+	# Claiming ours anyway is a breach headquarters hears of for certain.
+	var cheat := sim.diplomacy.start_cheat(sim, treaty, 300, Diplomacy.Breach.CLAIM)
+	_check(cheat.kind == Diplomacy.Breach.CLAIM and sim.stars[targets[0]].rival_claim == rival.id, "the rival claims a system it recognized as ours")
+	var sighting: Diplomacy.Sighting = treaty.sightings.back()
+	_check(sighting.real and sighting.sure == Intel.Sure.HIGH and sighting.kind == Diplomacy.Breach.CLAIM,
+			"its broadcast is evidence beyond doubt")
+	_deliver_until(sim, 600.0)
+	_check(sim.stars[targets[0]].rival_claim_known == rival.id and sighting.heard >= 0.0, "headquarters hears the claim")
+	# A protest makes it withdraw the claim.
+	for member in sim.government.councillors:
+		member.relationship = 50.0
+	sim.diplomacy.report_sightings(treaty)
+	sim.government.confidence = 50.0
+	sim.diplomacy.council_decides(sim, 600.0)
+	var decision: int = treaty.decisions.back()[1]
+	_check(decision != Diplomacy.Decision.IGNORE, "the council acts on a claim it heard for itself")
+	if decision == Diplomacy.Decision.PROTEST:
+		_check(sim.stars[targets[0]].rival_claim < 0 and not rival.claims.has(targets[0]), "protested, the rival withdraws the claim")
+		_deliver_until(sim, 1200.0)
+		_check(sim.stars[targets[0]].rival_claim_known < 0, "and headquarters hears it has")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

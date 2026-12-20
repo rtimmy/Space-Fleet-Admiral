@@ -501,7 +501,8 @@ func claim_targets(sim: Simulation, rival: Rival) -> Array[int]:
 	var from := sim.count_hops(Array(rival.systems + rival.claims, TYPE_INT, "", null))
 	for star in sim.stars:
 		if (star.id != 0 and not star.outpost and star.rival < 0 and star.rival_claim < 0
-				and star.main_body != null and from[star.id] == 1):
+				and star.main_body != null and from[star.id] == 1
+				and not (sim.diplomacy and sim.diplomacy.recognized_ours(star.id, rival))):
 			result.append(star.id)
 	if rival.active_values().has(Rival.Value.TRADITION):
 		var named := result.filter(func(id: int) -> bool: return sim.stars[id].claim != "")
@@ -653,7 +654,11 @@ func _claim(sim: Simulation, rival: Rival, day: int) -> void:
 	var targets := claim_targets(sim, rival)
 	if targets.is_empty():
 		return
-	var star := sim.stars[targets[_rng.index(targets.size())]]
+	claim_star(sim, rival, sim.stars[targets[_rng.index(targets.size())]], day)
+
+
+## It claims a system and broadcasts the claim.
+func claim_star(sim: Simulation, rival: Rival, star: StarSystem, day: int) -> void:
 	star.rival_claim = rival.id
 	rival.claims.append(star.id)
 	var report := sim.send_report(day + sim.courier_delay(star.id, 0.0),
