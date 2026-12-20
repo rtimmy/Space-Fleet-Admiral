@@ -82,6 +82,9 @@ func _ready() -> void:
 	_mandates.war_dissent.connect(func(motion: War.Motion, dissent: bool) -> void:
 		sim.war.set_dissent(motion, dissent)
 		refresh())
+	_mandates.envoy_dissent.connect(func() -> void:
+		sim.diplomacy.enter_dissent(sim)
+		refresh())
 	_mandates.war_sent.connect(func(motion: War.Motion) -> void:
 		sim.war.vote(sim, motion, sim.now)
 		refresh())
@@ -486,6 +489,9 @@ func _show_lists() -> void:
 		card.engage_toggled.connect(toggle_engage.bind(ship))
 		card.formation_picked.connect(set_formation.bind(ship))
 		card.fleet_named.connect(name_fleet.bind(ship))
+		card.envoy_embarked.connect(func() -> void:
+			sim.diplomacy.embark(sim, ship)
+			refresh())
 		%Ships.add_child(card)
 		_cards.append(card)
 	# A colony handed over to a rival leaves the list: start the cards again.

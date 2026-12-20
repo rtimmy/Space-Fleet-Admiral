@@ -98,6 +98,10 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0 and not holder:
 				facts.append(["Promised", "No frigates here from Day %d to Day %d (agreed with %s)" % [
 						roundi(rival.pullback_from), roundi(rival.pullback_until), rival.name]])
+		var treaty := sim.diplomacy.demilitarized(star.id) if sim.diplomacy else null
+		if treaty and treaty.heard >= 0.0:
+			facts.append(["Treaty", "Demilitarized by the treaty with %s: no warships of either side, from Day %d" % [
+					treaty.rival.name, roundi(treaty.heard) + Diplomacy.GRACE_DAYS]])
 	if star.id != 0:
 		facts.append(["Reach", _reach(sim, star)])
 	_fill(_facts, facts, "Dim", "Value", false)

@@ -5,7 +5,7 @@ extends RefCounted
 
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
-	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH,
+	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -26,6 +26,8 @@ const INFO := {
 	Kind.DESTROY_CLAN: ["Security", Councillor.Faction.HAWKS, 2.0],
 	Kind.FRONTIER: ["Deterrence", Councillor.Faction.HAWKS, 1.0],
 	Kind.WATCH: ["Intelligence", Councillor.Faction.HAWKS, 1.0],
+	Kind.CONTACT: ["Diplomacy", Councillor.Faction.DOVES, 1.5],
+	Kind.TREATY: ["Diplomacy", Councillor.Faction.DOVES, 2.0],
 }
 
 var kind: Kind
@@ -110,6 +112,10 @@ func describe(sim: Simulation) -> String:
 			return "Keep a frigate at or next to %s for %d days" % [place, goal]
 		Kind.WATCH:
 			return "Watch the space of %s for %d days" % [sim.rivals.by_id(rival_id).name, goal]
+		Kind.CONTACT:
+			return "Get the envoy to %s to open contact with %s" % [place, sim.rivals.by_id(rival_id).name]
+		Kind.TREATY:
+			return "Conclude a treaty with %s" % sim.rivals.by_id(rival_id).name
 	return "Restore calm at %s" % place
 
 

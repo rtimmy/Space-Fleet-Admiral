@@ -367,7 +367,7 @@ func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 ## The highest step it can act out now: each needs something of the Admiral's within reach.
 func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 	var top := rival.top_step()
-	if day < rival.content_until:
+	if day < rival.content_until or sim.diplomacy and sim.diplomacy.treaty_with(rival):
 		top = mini(top, Rival.Step.CLAIMS)
 	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.CLASHES
@@ -695,6 +695,12 @@ func _dispatch(sim: Simulation, detachment: Rival.Detachment, day: int, target: 
 
 
 # Turns a detachment for home from wherever it is.
+## Calls a rival's scout and warships home, as when it signs a treaty.
+func recall_warships(sim: Simulation, rival: Rival, day: int) -> void:
+	for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+		_recall(sim, detachment, day)
+
+
 func _recall(sim: Simulation, detachment: Rival.Detachment, day: int) -> void:
 	if detachment.home_by <= day:
 		return
@@ -1233,6 +1239,8 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 					"after its warships fired on the fleet at %s" % battle.star.short_name(), roundi(day))
 		Battle.Cause.BREACH:
 			rival.breach_heard = day
+			if sim.diplomacy:
+				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
 			var won := battle.is_won() and not lost
 			gov.factions_feel({Councillor.Faction.HAWKS: 4.0 if won else -4.0 if lost else -2.0,
 					Councillor.Faction.DOVES: -8.0, Councillor.Faction.INDUSTRIALISTS: -2.0 if not lost else -4.0})
@@ -1243,6 +1251,8 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 				motion(sim, rival, Rival.Rules.HOLD_FIRE, Councillor.Faction.DOVES,
 						"after the fleet fired on its warships against the rules and lost ships", roundi(day))
 		Battle.Cause.INCIDENT:
+			if sim.diplomacy:
+				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
 			var incident := Incident.new()
 			incident.rival = rival
 			incident.ship = sim.ships[battle.instigator.id] if battle.instigator else sim.ships[battle.ours()[0].ship]

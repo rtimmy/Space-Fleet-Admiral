@@ -746,6 +746,8 @@ func approve(sim: Simulation) -> void:
 		report.answer = sim.government.answer_request(sim, report.day)
 		if sim.intel:
 			sim.intel.respond(sim)
+		if sim.diplomacy:
+			sim.diplomacy.consider_mandate(sim, sim.intel.latest_sent())
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")

@@ -157,7 +157,9 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 	var since := maxf(day - REASON_DAYS, last.raised if last else -INF)
 	var reason := ""
 	var sunk := sim.combat.frigates_lost_to(rival.id, since, day)
-	if sunk > 0:
+	if rival.envoy_killed_heard > since:
+		reason = "after its warships killed the council's envoy"
+	elif sunk > 0:
 		reason = "after its warships sank %d of the fleet's frigates" % sunk
 	elif rival.raided_heard > since:
 		reason = "after its warships raided one of our colonies"
@@ -256,6 +258,9 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		rival.rules_day = roundi(day)
 		rival.stirred += 2.0 * Rivals.FIRED_ON
 		gov.factions_feel(WAR_FEELINGS)
+		var treaty := sim.diplomacy.treaty_with(rival) if sim.diplomacy else null
+		if treaty:
+			sim.diplomacy.end_treaty(sim, treaty, "War ends the treaty with %s" % rival.name)
 		text += ". The council declares war. %s" % Rival.RULES_TIPS[Rival.Rules.ENGAGE]
 	else:
 		text += "."
@@ -271,15 +276,19 @@ func judge(sim: Simulation, review: Review, day: int) -> void:
 			continue
 		var rival := motion.rival
 		var since := maxf(motion.voted_day, day - Economy.YEAR)
-		# Only the years the war lasted.
+		# Only the war this vote started, and only the years it lasted.
+		if motions.any(func(m: Motion) -> bool:
+				return m.rival == rival and m.passed and m.voted_day > motion.voted_day and m.voted_day < day):
+			continue
 		if not rival.at_war and rival.war_ended <= since:
 			continue
 		var lost := sim.combat.frigates_lost_to(rival.id, since, day)
 		var sunk := sunk_heard(rival, since, day)
 		var badly := lost >= BADLY_LOSSES and lost > sunk
 		var well := sunk >= BADLY_LOSSES and sunk > lost
-		review.notes.append("The war against %s: %d frigate%s lost, %d of its warships sunk" % [
-				rival.name, lost, "" if lost == 1 else "s", sunk])
+		if lost + sunk > 0:
+			review.notes.append("The war against %s: %d frigate%s lost, %d of its warships sunk" % [
+					rival.name, lost, "" if lost == 1 else "s", sunk])
 		if badly and motion.dissent:
 			_excused[rival.id] = true
 		if motion.judged or motion.shaded() == 0:

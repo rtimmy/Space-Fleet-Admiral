@@ -103,6 +103,9 @@ func _initialize() -> void:
 	_test_war_motion()
 	_test_war_vote()
 	_test_war_judged()
+	_test_envoy_voyage()
+	_test_envoy_attacked()
+	_test_treaty()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3704,6 +3707,149 @@ func _test_war_judged() -> void:
 			"frigates lost in a war you warned against count half")
 	_check(motion.judged, "a rosier estimate is judged when the war goes badly")
 	_check(review.notes.any(func(n: String) -> bool: return n.begins_with("The war against")), "the review sums up the war")
+
+
+# Delivers every report due by a day, as if the clock had reached it.
+func _deliver_until(sim: Simulation, day: float) -> void:
+	sim.now = day
+	sim._deliver_reports()
+
+
+func _test_envoy_voyage() -> void:
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var diplomacy := sim.diplomacy
+	var border := Diplomacy.border_system(sim, rival)
+	_check(border > 0 and rival.reach[border] == 1, "the border system is next to the rival's space")
+	var envoy := diplomacy.appoint(sim, rival, border)
+	envoy.envoy_trait = Diplomacy.Trait.IDEALIST
+	_check(sim.government.mandates.any(func(m: Mandate) -> bool:
+		return m.kind == Mandate.Kind.CONTACT and m.rival_id == rival.id), "the Doves ask for contact")
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, 0)
+	var dove: Councillor
+	for member in sim.government.councillors:
+		if member.faction == Councillor.Faction.DOVES:
+			dove = member
+	var dove_was := dove.relationship
+	diplomacy.enter_dissent(sim)
+	_check(envoy.dissent and dove.relationship < dove_was, "a dissent costs the Doves' regard at once")
+	_check(diplomacy.can_embark(sim, frigate), "a frigate at Sol can carry the envoy")
+	diplomacy.embark(sim, frigate)
+	_check(envoy.stage == Diplomacy.Stage.SAILING and diplomacy.carrier(sim) == frigate, "the envoy goes aboard")
+	_check(not diplomacy.can_embark(sim, _ship_of(sim, "freighter")), "and nobody else can take them")
+	_place(frigate, border)
+	var escort := _add_ship(sim, "frigate")
+	_place(escort, border)
+	diplomacy.run_day(sim, 100)
+	_check(envoy.stage == Diplomacy.Stage.CONTACT and envoy.complained.has("size"),
+			"at the border the envoy broadcasts, and an idealist complains of any escort")
+	_place(frigate, sim.lanes[0][0] if sim.lanes[0][0] != border else sim.lanes[0][1])
+	diplomacy.run_day(sim, 101)
+	_check(envoy.stage == Diplomacy.Stage.SAILING, "taking the ship away stops the broadcast")
+	_place(frigate, border)
+	diplomacy.run_day(sim, 102)
+	envoy.stage = Diplomacy.Stage.AWAITING
+	envoy.delegation_day = 103.0
+	diplomacy.run_day(sim, 103)
+	_check(envoy.stage == Diplomacy.Stage.TALKS and envoy.talks_end >= 103 + Diplomacy.TALKS_DAYS[0],
+			"the delegation comes, and talks begin")
+	envoy.talks_end = 104.0
+	diplomacy.run_day(sim, 104)
+	_check(envoy.stage == Diplomacy.Stage.RETURNING and envoy.outcome in [Diplomacy.Outcome.TREATY,
+			Diplomacy.Outcome.NO_DEAL, Diplomacy.Outcome.WALKOUT], "the talks end, and the envoy waits to go home")
+	_place(frigate, 0)
+	diplomacy.run_day(sim, 105)
+	_check(envoy.stage == Diplomacy.Stage.DONE and diplomacy.active_envoy() == null, "back at Sol the envoy goes ashore")
+
+
+func _test_envoy_attacked() -> void:
+	var killed := 0
+	var escaped := 0
+	for i in 12:
+		var pair := _lone_rival(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		rival.warships = 4
+		var border := Diplomacy.border_system(sim, rival)
+		var envoy := sim.diplomacy.appoint(sim, rival, border)
+		sim.diplomacy._rng = SimRng.new(i)
+		if i % 2 == 0:
+			sim.diplomacy.enter_dissent(sim)
+		var freighter := _ship_of(sim, "freighter")
+		_place(freighter, 0)
+		sim.diplomacy.embark(sim, freighter)
+		_place(freighter, border)
+		envoy.stage = Diplomacy.Stage.CONTACT
+		sim.diplomacy._attack(sim, envoy, 200)
+		_deliver_until(sim, 400.0)
+		var review := Review.new()
+		sim.diplomacy.judge(sim, review, ceili(envoy.ended_heard))
+		var share := 0.5 if envoy.dissent else 1.0
+		if envoy.outcome == Diplomacy.Outcome.KILLED:
+			killed += 1
+			_check(envoy.killed and is_equal_approx(review.dove_double, Diplomacy.KILLED_POINTS * share),
+					"a killed envoy costs the review, Doves double, half with a dissent")
+			_check(sim.government.mandates.any(func(m: Mandate) -> bool:
+				return m.kind == Mandate.Kind.CONTACT and m.state == Mandate.State.FAILED), "and the mandate fails")
+			sim.war.run_day(sim, Economy.YEAR)
+			_check(not sim.war.motions.is_empty() and sim.war.motions[0].reason.contains("envoy"),
+					"and the Hawks move for war")
+		else:
+			escaped += 1
+			_check(envoy.escaped and envoy.stage == Diplomacy.Stage.RETURNING, "an envoy who got away waits to go home")
+	_check(killed > 0 and escaped > 0, "an unescorted freighter sometimes gets away")
+
+
+func _test_treaty() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var diplomacy := sim.diplomacy
+	var border := Diplomacy.border_system(sim, rival)
+	var envoy := diplomacy.appoint(sim, rival, border)
+	sim.government.add_mandate(sim, Mandate.Kind.TREATY, border, rival.id, "test")
+	var treaty := diplomacy._draft_treaty(sim, envoy, 300)
+	treaty.cap = -1
+	_check(treaty.demilitarized.has(border), "the border system is demilitarized")
+	rival.step = Rival.Step.CLASHES
+	diplomacy._heard_treaty(sim, treaty)
+	_check(rival.rules == Rival.Rules.HOLD_FIRE and rival.step == Rival.Step.CLAIMS
+			and sim.rivals.available_top(sim, rival, 400) <= Rival.Step.CLAIMS, "a pact holds the rival at claims")
+	_check(sim.government.mandates.any(func(m: Mandate) -> bool:
+		return m.kind == Mandate.Kind.TREATY and m.state == Mandate.State.MET), "the treaty mandate is met")
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, border)
+	diplomacy.run_day(sim, roundi(treaty.heard) + 1)
+	_check(treaty.protested.is_empty(), "the fleet has time to comply")
+	var day := roundi(treaty.heard) + Diplomacy.GRACE_DAYS + 1
+	diplomacy.run_day(sim, day)
+	_check(treaty.protested.size() == 1, "a frigate in a demilitarized system breaks the treaty")
+	diplomacy.run_day(sim, day + 1)
+	_check(treaty.protested.size() == 1, "the rival protests at most once a month")
+	_deliver_until(sim, day + 200.0)
+	_check(treaty.violations_heard.size() == 1 and treaty.in_force, "the council hears of it")
+	diplomacy.run_day(sim, day + Diplomacy.PROTEST_GAP + 1)
+	_deliver_until(sim, day + 400.0)
+	_check(not treaty.in_force and rival.rules == Rival.Rules.DEFEND, "broken twice, the rival renounces it")
+	var review := Review.new()
+	diplomacy.judge(sim, review, ceili(treaty.violations_heard.back()))
+	_check(is_equal_approx(review.dove_double, Diplomacy.VIOLATION_POINTS * 2), "the review counts each violation")
+	var kept := _lone_rival(Rival.Intention.DEFENSIVE)
+	var other: Simulation = kept[0]
+	var friend: Rival = kept[1]
+	var held := other.diplomacy._draft_treaty(other, other.diplomacy.appoint(other, friend,
+			Diplomacy.border_system(other, friend)), 10)
+	other.diplomacy._heard_treaty(other, held)
+	review = Review.new()
+	other.diplomacy.judge(other, review, Economy.YEAR * 2)
+	_check(review.notes.any(func(n: String) -> bool: return n.contains("held all year")), "a treaty that held earns credit")
+	var motion := other.war.raise(other, friend, "for a test", 800.0)
+	motion.outlook = War.Outlook.CAN_WIN
+	other.government.confidence = 80.0
+	other.war.vote(other, motion, 810.0)
+	_check(motion.passed and not held.in_force, "a vote for war ends the treaty")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

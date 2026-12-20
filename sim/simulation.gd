@@ -73,6 +73,8 @@ class Report:
 	## Where a ship that was told to explore says it will be next, or -1.
 	var next_star := -1
 	var stopped_exploring := false
+	## Anything else that happens when it arrives.
+	var on_arrival := Callable()
 	## How the mission of the ship went, if that is news.
 	var mishap := false
 	var success := false
@@ -123,6 +125,7 @@ var rivals: Rivals
 ## The Director of Fleet Intelligence and the yearly threat assessment. Null when there is no economy.
 var intel: Intel
 var war: War
+var diplomacy: Diplomacy
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -160,6 +163,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		rivals = Rivals.new(self)
 		intel = Intel.new(self)
 		war = War.new(self)
+		diplomacy = Diplomacy.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -205,6 +209,7 @@ func tick() -> bool:
 			government.run_day(self, day)
 			rivals.run_day(self, day)
 			war.run_day(self, day)
+			diplomacy.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target
@@ -1115,6 +1120,8 @@ func _deliver_reports() -> bool:
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLAIMS, 0, null, report.star)
+		if report.on_arrival.is_valid():
+			report.on_arrival.call()
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
 			roster.heard_of_mishap(report.ship, report.arrives)
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:

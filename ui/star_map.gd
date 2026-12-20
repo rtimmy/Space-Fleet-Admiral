@@ -366,6 +366,12 @@ func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
 	for rival in sim.rivals.list:
 		if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0:
 			draw_arc(at, 19.0, 0.0, TAU, 24, Color(Rivals.color(rival), 0.55), 1.0, true)
+	# A system a treaty demilitarized gets a dashed ring in the rival's color.
+	var treaty := sim.diplomacy.demilitarized(star.id) if sim.diplomacy else null
+	if treaty and treaty.heard >= 0.0:
+		var ring := Color(Rivals.color(treaty.rival), 0.7)
+		for i in 12:
+			draw_arc(at, 21.0, i * TAU / 12.0, (i + 0.55) * TAU / 12.0, 4, ring, 1.2, true)
 	if claimant:
 		var color := Color(Rivals.color(claimant), 0.8)
 		var corners: Array[Vector2] = [at + Vector2(0, -14), at + Vector2(14, 0), at + Vector2(0, 14), at + Vector2(-14, 0)]

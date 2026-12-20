@@ -369,6 +369,18 @@ func add_threat_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id
 			"rep", false)
 
 
+## A mandate the council issues during the year, about a rival: an envoy's mission, which
+## takes a trip to a border system and the news back, and some days there.
+func add_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id: int, why: String, days_there := 0.0) -> Mandate:
+	var mandate := Mandate.new(kind, star)
+	mandate.rival_id = rival_id
+	mandate.deadline_year = _deadline(sim, _year(sim), _trip_days(sim, sim.stars[star]) + days_there)
+	mandate.start(sim)
+	mandates.append(mandate)
+	sim.send_report(sim.now, "%s with a new mandate: %s." % [why, mandate.describe(sim)], "rep", false)
+	return mandate
+
+
 ## The colony at a system was handed over to a rival: mandates and projects about it lapse.
 func withdraw_for(sim: Simulation, star_id: int, why: String) -> void:
 	var about := func(m: Mandate) -> bool: return m.star == star_id and m.state == Mandate.State.OPEN
@@ -378,6 +390,14 @@ func withdraw_for(sim: Simulation, star_id: int, why: String) -> void:
 	for member in councillors:
 		if member.project and about.call(member.project):
 			member.project = null
+
+
+## The council withdraws a mandate that is no longer the fleet's to meet. It doesn't count.
+func withdraw(sim: Simulation, mandate: Mandate, why: String) -> void:
+	if not mandates.has(mandate) or mandate.state != Mandate.State.OPEN:
+		return
+	sim.send_report(sim.now, "Mandate withdrawn: %s. %s" % [mandate.describe(sim), why], "rep", false)
+	mandates.erase(mandate)
 
 
 # Once headquarters hears that a rival has claimed a system the council wanted settled, the
@@ -477,6 +497,8 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 		sim.intel.judge(sim, review, day)
 	if sim.war:
 		sim.war.judge(sim, review, day)
+	if sim.diplomacy:
+		sim.diplomacy.judge(sim, review, day)
 	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
 	if beaten:
 		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))

@@ -17,6 +17,8 @@ signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
 signal war_shaded(motion: War.Motion, change: int)
 signal war_dissent(motion: War.Motion, dissent: bool)
 signal war_sent(motion: War.Motion)
+## The Admiral entered a dissent against the envoy's mission.
+signal envoy_dissent
 
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
@@ -107,8 +109,12 @@ func _show_incidents(sim: Simulation) -> void:
 	var motions: Array[War.Motion] = sim.war.open_motions() if sim.war else []
 	var ultimatums: Array[Rivals.Ultimatum] = sim.rivals.open_ultimatums() if sim.rivals else []
 	var open: Array[Rivals.Incident] = sim.rivals.open_incidents() if sim.rivals else []
-	var waiting: Array = motions + ultimatums + open
+	var envoy: Diplomacy.Envoy = sim.diplomacy.active_envoy() if sim.diplomacy else null
+	var envoys: Array = [envoy] if envoy else []
+	var waiting: Array = envoys + motions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
+		if it is Diplomacy.Envoy:
+			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
@@ -118,6 +124,16 @@ func _show_incidents(sim: Simulation) -> void:
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)
 		child.queue_free()
+	if envoy:
+		var choices: Array = []
+		if envoy.stage == Diplomacy.Stage.WAITING and not envoy.dissent:
+			choices.append(["Enter a dissent", ENVOY_DISSENT_TIP, envoy_dissent.emit])
+		var body := "%s, to %s at %s. Rules: %s.\n%s%s" % [envoy.title(), envoy.rival.name,
+				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
+				"" if envoy.stage == Diplomacy.Stage.WAITING else envoy.news,
+				"\nYou have entered a dissent." if envoy.dissent else ""]
+		_add_card("ENVOY TO %s" % envoy.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, envoy), body, choices,
+				ConsoleTheme.FRIENDLY)
 	for motion in motions:
 		var choices: Array = []
 		if motion.outlook < mini(War.Outlook.CAN_WIN, motion.staff_outlook + 1):
@@ -150,7 +166,7 @@ func _show_incidents(sim: Simulation) -> void:
 				incident.text(), choices)
 
 
-func _add_card(heading: String, due: String, body: String, choices: Array) -> void:
+func _add_card(heading: String, due: String, body: String, choices: Array, color := ConsoleTheme.HOSTILE) -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	var rows := VBoxContainer.new()
@@ -159,7 +175,7 @@ func _add_card(heading: String, due: String, body: String, choices: Array) -> vo
 	var title := Label.new()
 	title.theme_type_variation = "Heading"
 	title.text = heading
-	title.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+	title.add_theme_color_override("font_color", color)
 	rows.add_child(title)
 	var left := Label.new()
 	left.theme_type_variation = "Note"
@@ -198,6 +214,8 @@ const ANSWER_TIPS := {
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 }
+const ENVOY_DISSENT_TIP := ("Put on record that you advise against this mission or its rules. The Doves think less "
+		+ "of you at once. If the envoy is attacked or killed, the review counts it half.")
 const ROSIER_TIP := ("Send the council an outlook one step better than your staff's. Councillors lean toward war "
 		+ "on a better outlook. If the war goes badly, the council may find out at the review: Doves count it twice.")
 const GRIMMER_TIP := ("Send the council an outlook one step worse than your staff's. Councillors lean away from war "
@@ -210,6 +228,9 @@ const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for
 
 
 static func _days_left(sim: Simulation, item: Object) -> String:
+	if item is Diplomacy.Envoy:
+		return "News from Day %d" % roundi(item.news_day) if item.stage != Diplomacy.Stage.WAITING else \
+				"Waiting at Sol for a ship"
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:

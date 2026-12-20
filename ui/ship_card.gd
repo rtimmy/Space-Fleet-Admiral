@@ -24,6 +24,8 @@ signal repair_pressed
 signal carry_on_pressed
 ## The ship's name was clicked: show where it is.
 signal find_pressed
+## The Admiral puts the council's envoy aboard.
+signal envoy_embarked
 
 const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
@@ -41,6 +43,7 @@ var _hunt := Button.new()
 var _engage := Button.new()
 var _repair := Button.new()
 var _carry_on := Button.new()
+var _envoy := Button.new()
 var _posture := OptionButton.new()
 var _withdraw := OptionButton.new()
 var _squadron := OptionButton.new()
@@ -103,6 +106,9 @@ func _init() -> void:
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
 	_rows.add_child(_explore)
+	_envoy.text = "Carry the envoy"
+	_envoy.pressed.connect(envoy_embarked.emit)
+	_rows.add_child(_envoy)
 	_rows.add_child(_service)
 
 
@@ -131,6 +137,13 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_show_captain(sim, ship)
 	_show_frigate(sim, ship)
 	_show_repairs(sim, ship)
+	_envoy.visible = selected and sim.diplomacy != null and sim.diplomacy.can_embark(sim, ship)
+	if _envoy.visible:
+		var envoy := sim.diplomacy.active_envoy()
+		_envoy.tooltip_text = ("Take %s aboard, then send this ship to %s. Their rules: %s.%s" % [envoy.name,
+				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
+				" A frigate is safest, but %s is less likely to agree to meet." % envoy.rival.name
+				if ship.role == "frigate" else " The freighter can't fight, and may not get away if attacked."])
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
@@ -147,6 +160,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_status.text = _describe(sim, known.state)
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.time)
 	var notes: Array[String] = []
+	var carried := sim.diplomacy.carrier(sim) if sim.diplomacy else null
+	if carried == ship:
+		notes.append("Carrying the envoy %s" % sim.diplomacy.active_envoy().name)
 	if ship.request_known:
 		notes.append("Asks to come home for repairs")
 	if ship.known_needs_repair() and Roster.is_at_sol(sim, ship):

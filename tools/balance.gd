@@ -95,6 +95,12 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
 				Rival.RULES_NAMES[rival.rules]])
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	var outcomes := {}
+	for envoy in sim.diplomacy.envoys:
+		var key: String = Diplomacy.Outcome.keys()[envoy.outcome].to_lower()
+		outcomes[key] = outcomes.get(key, 0) + 1
+	rivals.append("envoys %s; treaties %d, broken %d" % [str(outcomes), sim.diplomacy.treaties.size(),
+			sim.diplomacy.treaties.filter(func(t: Diplomacy.Treaty) -> bool: return not t.in_force).size()])
 	rivals.append("war motions %d, passed %d" % [sim.war.motions.size(),
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed).size()])
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
@@ -140,6 +146,7 @@ func _command(sim: Simulation, style: String) -> void:
 	if style in ["dutiful", "alone", "hunter", "group"]:
 		_obey(sim, targeted, held)
 		_watch_rival(sim, held)
+		_carry_envoy(sim, held)
 
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
@@ -167,7 +174,7 @@ func _command(sim: Simulation, style: String) -> void:
 			"frigate":
 				if style == "convoy":
 					_assign_escort(sim, ship)
-				elif eco.colony_at(state.star) == null:
+				elif eco.colony_at(state.star) == null or _demilitarized(sim, state.star):
 					dest = _unserved(sim, targeted, "frigate")
 		if dest > 0 and dest != state.star:
 			targeted[ship.role + str(dest)] = true
@@ -315,7 +322,7 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"],
 			[Mandate.Kind.SURVEY_STAR, "survey"]]:
 		var mandate := _asked(sim, pair[0])
-		if mandate == null or targeted.has(pair[1] + str(mandate.star)):
+		if mandate == null or targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):
 			continue
 		for ship in sim.ships:
 			var state := sim.last_known(ship).state
@@ -425,9 +432,49 @@ func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 
 func _unserved(sim: Simulation, targeted: Dictionary, role: String) -> int:
 	for colony in sim.economy.colonies:
-		if not targeted.has(role + str(colony.star.id)):
+		if not targeted.has(role + str(colony.star.id)) and not (role == "frigate" and _demilitarized(sim, colony.star.id)):
 			return colony.star.id
 	return -1
+
+
+func _demilitarized(sim: Simulation, star: int) -> bool:
+	return sim.diplomacy != null and sim.diplomacy.demilitarized(star) != null
+
+
+# Puts the envoy aboard a free frigate at Sol, keeps it at the border, and brings it home after.
+func _carry_envoy(sim: Simulation, held: Dictionary) -> void:
+	var envoy := sim.diplomacy.active_envoy()
+	if envoy == null:
+		return
+	if envoy.stage == Diplomacy.Stage.WAITING:
+		var free := sim.ships.filter(func(s: Ship) -> bool:
+			return (s.role == "frigate" and s.alive and not s.laid_up and not held.has(s.id) and not s.ordered_hunting
+					and s.ordered_leader < 0 and not s.damage_known))
+		for ship: Ship in free:
+			if sim.diplomacy.can_embark(sim, ship):
+				sim.diplomacy.embark(sim, ship)
+				sim.order_ship(ship, envoy.border)
+				held[ship.id] = true
+				return
+		# None at Sol: call one home for the envoy.
+		for ship: Ship in free:
+			if ship.ordered_star == 0:
+				held[ship.id] = true
+				return
+		if not free.is_empty() and free[0].unconfirmed_orders() == 0:
+			sim.order_ship(free[0], 0)
+			held[free[0].id] = true
+		return
+	var carrier := sim.ships[envoy.ship]
+	if not carrier.alive:
+		return
+	held[carrier.id] = true
+	if envoy.news.begins_with("Aboard") or envoy.stage == Diplomacy.Stage.SAILING and carrier.ordered_star != envoy.border:
+		if carrier.ordered_star != envoy.border and carrier.unconfirmed_orders() == 0 and envoy.stage == Diplomacy.Stage.SAILING:
+			sim.order_ship(carrier, envoy.border)
+	# Once headquarters hears the mission is over, the envoy comes home.
+	if envoy.ended_heard >= 0.0 and carrier.ordered_star != 0 and carrier.unconfirmed_orders() == 0:
+		sim.order_ship(carrier, 0)
 
 
 # The hunter asks for as much Procurement as the council allows: O&M at its floor and

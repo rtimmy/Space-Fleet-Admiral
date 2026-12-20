@@ -156,6 +156,8 @@ var raided_heard := -1000.0
 var at_war := false
 var war_day := -1000.0
 var war_ended := -1000.0
+## The last day headquarters heard its warships killed an envoy.
+var envoy_killed_heard := -1000.0
 var breach_heard := -1000.0
 ## The day the Admiral refused its last ultimatum, or let it lapse.
 var refused_day := -1000.0
