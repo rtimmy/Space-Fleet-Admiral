@@ -581,6 +581,7 @@ func _claim(sim: Simulation, rival: Rival, day: int) -> void:
 			"CLAIM: %s claims %s and warns other ships away (broadcast on Day %d)." % [
 			_capitalized(rival.name), star.full_name(), day], "hos", true)
 	report.effect = Simulation.Effect.RIVAL_CLAIM
+	report.day = day
 	report.star = star.id
 	report.rival = rival
 
@@ -967,6 +968,7 @@ func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
 	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0), "ULTIMATUM: " + ultimatum.text(sim), "hos", true)
 	report.effect = Simulation.Effect.RIVAL_ULTIMATUM
 	report.rival = rival
+	report.day = day
 
 
 ## Headquarters received an ultimatum: the Admiral has a while to answer.
@@ -1133,6 +1135,10 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 	var rival := battle.rival
 	var gov := sim.government
 	var lost := not battle.ours(true).is_empty()
+	# Who fired first matters to the Director: a clash, or only warships where ours found them.
+	var opened := battle.cause == Battle.Cause.THEY_FIRED
+	sim.intel.note(rival, day, battle.day, Rival.Step.CLASHES if opened else Rival.Step.SHADOWING,
+			battle.raiders_met(), opened and rival.reach[battle.star.id] <= 1, battle.star.id)
 	match battle.cause:
 		Battle.Cause.THEY_FIRED:
 			rival.clashed_heard = day

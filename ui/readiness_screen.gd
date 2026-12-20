@@ -6,6 +6,7 @@ extends ColorRect
 
 signal approved
 signal closed
+signal threats_requested
 
 const RATING_COLORS: Array[Color] = [
 	ConsoleTheme.STALE, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
@@ -125,6 +126,20 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_heading("COMMITMENTS"))
 		for commitment in report.commitments:
 			_body.add_child(_commitment_row(commitment))
+
+	if report.quarter == 4 and draft and sim.intel and sim.intel.draft():
+		_body.add_child(_heading("THREAT ASSESSMENT · YEAR %d" % (report.year + 1)))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		var text := _label("%s, Director of Fleet Intelligence, has drafted the threat assessment. It goes to the council with this report."
+				% sim.intel.director, "Value")
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(text)
+		var open := Button.new()
+		open.text = "Read and shade it"
+		open.pressed.connect(threats_requested.emit)
+		line.add_child(open)
+		_body.add_child(line)
 
 	if report.quarter == 4 and (draft or report.answer):
 		_body.add_child(_heading("ANNUAL READINESS REQUEST · YEAR %d" % (report.year + 1)))

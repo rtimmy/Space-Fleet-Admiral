@@ -463,6 +463,8 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(15.0, mishaps * 5.0) * personnel_share)
 	if review.cuts[Economy.Priority.PROCUREMENT]:
 		review.notes.append("The council cut Procurement: frigate and settlement mandates failed count half")
+	if sim.intel:
+		sim.intel.judge(sim, review, day)
 	review.misreports = sim.readiness.misreports(day - Economy.YEAR, day)
 	if review.misreports:
 		review.notes.append("Misreported readiness found out %s (−%d, twice that for Hawks)" % [

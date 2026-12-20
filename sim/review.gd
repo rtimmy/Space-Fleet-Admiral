@@ -24,6 +24,10 @@ var adjustment := 0.0
 var crew_losses := 0.0
 ## Points lost over rivals that Doves mind twice as much, already negative.
 var dove_double := 0.0
+## Shading of the threat assessment found out this year, already negative: a threat played
+## down, which Hawks mind twice as much, and one played up, which Industrialists do.
+var hawk_double := 0.0
+var industrialist_double := 0.0
 ## Misreported readiness the council found out about this year. Hawks mind it twice as much.
 var misreports := 0
 ## Fixes the Admiral committed to and didn't deliver this year. Industrialists mind it twice as much.
@@ -57,6 +61,16 @@ func add_loss_note(text: String, points: float) -> void:
 func add_dove_note(text: String, points: float) -> void:
 	notes.append("%s (−%d, twice that for Doves)" % [text, absf(points)])
 	dove_double += points
+
+
+func add_hawk_note(text: String, points: float) -> void:
+	notes.append("%s (−%d, twice that for Hawks)" % [text, absf(points)])
+	hawk_double += points
+
+
+func add_industrialist_note(text: String, points: float) -> void:
+	notes.append("%s (−%d, twice that for Industrialists)" % [text, absf(points)])
+	industrialist_double += points
 
 
 func failed_count() -> int:

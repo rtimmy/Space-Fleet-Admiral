@@ -120,6 +120,8 @@ var government: Government
 var readiness: Readiness
 ## The rival states at the sector's edge. Null when there is no economy.
 var rivals: Rivals
+## The Director of Fleet Intelligence and the yearly threat assessment. Null when there is no economy.
+var intel: Intel
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -155,6 +157,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		government = Government.new(self)
 		readiness = Readiness.new(self)
 		rivals = Rivals.new(self)
+		intel = Intel.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -199,6 +202,7 @@ func tick() -> bool:
 			readiness.run_day(self, day)
 			government.run_day(self, day)
 			rivals.run_day(self, day)
+			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target
 	_known_cache.clear()
@@ -1085,16 +1089,29 @@ func _deliver_reports() -> bool:
 				combat.heard(self, report.battle, report.arrives)
 			Effect.RIVAL_SIGHTED:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, report.identified)
+				if report.identified:
+					var scouting := report.detachment.kind == Rival.Kind.SCOUT
+					intel.note(report.rival, report.arrives, report.day,
+							Rival.Step.PROBES if scouting else Rival.Step.SHADOWING, 0 if scouting else report.detachment.count,
+							null, report.star)
 			Effect.RIVAL_HARASSED:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
 				rivals.heard_of_harassment(self, report.rival, report.arrives)
+				intel.note(report.rival, report.arrives, report.day, Rival.Step.HARASSMENT, report.detachment.count, null,
+						report.star)
 			Effect.RIVAL_ULTIMATUM:
 				rivals.heard_ultimatum(self, report.rival, report.arrives)
+				var demand := rivals.open_ultimatum(report.rival)
+				intel.note(report.rival, report.arrives, report.day, Rival.Step.ULTIMATUM, 0,
+						demand.demand if demand else Rivals.Demand.PULL_BACK, demand.star if demand else -1)
 			Effect.RIVAL_ATTACK:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
 				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)
+				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
+						report.rival.reach[report.star] <= 1, report.star)
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
+				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLAIMS, 0, null, report.star)
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
 			roster.heard_of_mishap(report.ship, report.arrives)
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:

@@ -92,6 +92,10 @@ func _initialize() -> void:
 	_test_breaking_the_rules()
 	_test_rules_votes()
 	_test_ultimatums()
+	_test_counting_a_fleet()
+	_test_threat_estimates()
+	_test_threat_assessment()
+	_test_shading_found_out()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3343,6 +3347,153 @@ func _test_ultimatums() -> void:
 	sim.rivals._follow_up_ultimatums(sim, roundi(sim.now + Rivals.PULLBACK_GRACE) + 1)
 	_check(rival.pullback_until < 0.0 and rival.refused_day > 0.0 and frigate.alive,
 			"a frigate still near its space breaks the promise")
+
+
+func _test_counting_a_fleet() -> void:
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.warships = 5
+	var file := sim.intel.dossier(rival)
+	for day in range(10, 400, Intel.WATCH_EVERY):
+		sim.intel._watch(sim, day)
+	_check(file.counts.is_empty(), "nobody near its space, nobody counts its fleet")
+	_armed(sim, _near_rival(sim, rival, 1))
+	for day in range(410, 800, Intel.WATCH_EVERY):
+		sim.intel._watch(sim, day)
+	_check(file.counts.size() >= 3, "a frigate next to its space counts its fleet")
+	_check(file.counts.all(func(c: Array) -> bool: return absi(c[2] - 5) <= 1 and c[0] > c[1]),
+			"close to the truth, and heard later by courier")
+	var gaps := 1000
+	for i in range(1, file.counts.size()):
+		gaps = mini(gaps, file.counts[i][1] - file.counts[i - 1][1])
+	_check(gaps >= Intel.COUNT_GAP, "not more often than once a month")
+
+
+func _test_threat_estimates() -> void:
+	_check(Intel.level_of(Rival.Step.QUIET) == Intel.Level.LOW and Intel.level_of(Rival.Step.SHADOWING) == Intel.Level.MODERATE
+			and Intel.level_of(Rival.Step.HARASSMENT) == Intel.Level.SUBSTANTIAL
+			and Intel.level_of(Rival.Step.ULTIMATUM) == Intel.Level.CRITICAL, "levels follow the ladder")
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.values.assign([Rival.Value.CONFORMITY, Rival.Value.TRADITION])
+	var estimate := Intel.Estimate.new()
+	estimate.rival = rival
+	sim.intel._estimate_intention(sim.intel.dossier(rival), estimate, 365, 1.0)
+	_check(estimate.intention == -1, "with nothing seen, its intention is unknown")
+	for i in 4:
+		sim.intel.note(rival, 100.0 + i, 90.0 + i, Rival.Step.CLAIMS)
+	sim.intel.note(rival, 200.0, 190.0, Rival.Step.ULTIMATUM, 0, Rivals.Demand.HAND_OVER, 5)
+	var right := 0
+	for trial in 40:
+		estimate = Intel.Estimate.new()
+		estimate.rival = rival
+		sim.intel._estimate_intention(sim.intel.dossier(rival), estimate, 365, rival.trait_of("readability"))
+		right += int(estimate.intention == Rival.Intention.EXPANSIONIST)
+	_check(estimate.intention_sure != Intel.Sure.HIGH and right >= 20,
+			"claims and an ultimatum read as expansion, though it could be hostile")
+	for i in 3:
+		sim.intel.note(rival, 230.0 + i, 220.0 + i, Rival.Step.SHADOWING, 2, null, 5)
+	var defensive := _lone_rival(Rival.Intention.DEFENSIVE)
+	var quiet: Rival = defensive[1]
+	quiet.values.assign([Rival.Value.CONFORMITY, Rival.Value.TRADITION])
+	for i in 5:
+		defensive[0].intel.note(quiet, 100.0 + i * 50, 90.0 + i * 50, Rival.Step.SHADOWING, 2, null, 7)
+	right = 0
+	for trial in 40:
+		estimate = Intel.Estimate.new()
+		estimate.rival = quiet
+		defensive[0].intel._estimate_intention(defensive[0].intel.dossier(quiet), estimate, 365, 1.0)
+		right += int(estimate.intention == Rival.Intention.DEFENSIVE)
+	_check(estimate.intention_sure >= Intel.Sure.MODERATE and right >= 28, "a state that only ever shadows reads as defensive")
+	var counts := sim.intel.dossier(rival).counts
+	counts.append([20.0, 10.0, 3])
+	counts.append([340.0, 330.0, 5])
+	estimate = Intel.Estimate.new()
+	estimate.rival = rival
+	sim.intel._estimate_fleet(sim.intel.dossier(rival), estimate, 365, 1.0)
+	_check(estimate.fleet_low <= 5 and estimate.fleet_high >= 5 and estimate.trend == "growing",
+			"the fleet is the last count, and growing")
+	_check(estimate.fleet_sure == Intel.Sure.HIGH, "two counts this year give high confidence")
+	estimate = Intel.Estimate.new()
+	estimate.rival = rival
+	sim.intel._estimate_fleet(sim.intel.dossier(rival), estimate, 335, 1.0)
+	_check(estimate.fleet_sure != Intel.Sure.HIGH and estimate.trend == "unknown",
+			"a count not yet heard counts for nothing")
+
+
+func _test_threat_assessment() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	sim.intel.slant = Intel.Slant.EVEN
+	sim.intel.note(rival, 200.0, 190.0, Rival.Step.HARASSMENT, 2)
+	sim.advance(Economy.YEAR + 1.0, false)
+	var assessment := sim.intel.draft()
+	_check(assessment != null and assessment.year == 1 and assessment.estimates.size() == 1,
+			"the Director drafts an assessment at the year's end")
+	var estimate := assessment.estimates[0]
+	_check(estimate.highest_seen == Rival.Step.HARASSMENT and estimate.activity.has("Freighters stopped once"),
+			"it lists what the rival was seen doing")
+	_check(absi(estimate.director_level - Intel.Level.SUBSTANTIAL) <= 2, "and rates it from that")
+	_check(not estimate.gaps.is_empty() and assessment.recommendation != "", "it names the gaps and recommends")
+	sim.intel.shade(estimate, 1)
+	sim.intel.shade(estimate, 1)
+	_check(estimate.shaded() == 1 or estimate.director_level == Intel.Level.CRITICAL, "shading moves one step at most")
+	while sim.readiness.draft():
+		sim.readiness.approve(sim)
+	_check(assessment.approved and sim.intel.draft() == null, "it goes to the council with the readiness report")
+	sim.intel.shade(estimate, -1)
+	_check(estimate.shaded() == 1 or estimate.director_level == Intel.Level.CRITICAL, "and can't be shaded once sent")
+	sim.advance(Economy.YEAR, false)
+	_check(sim.intel.assessments.size() == 2 and sim.intel.draft().estimates[0].record.begins_with("Last year"),
+			"next year's assessment recalls last year's")
+
+
+func _test_shading_found_out() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var played_down := _shaded_assessment(sim, rival, Intel.Level.SEVERE, Intel.Level.SUBSTANTIAL, 0)
+	sim.intel.note(rival, 300.0, 280.0, Rival.Step.CLASHES, 3)
+	var review := Review.new()
+	sim.intel.judge(sim, review, Economy.YEAR)
+	_check(played_down.estimates[0].found_out and review.hawk_double < 0.0, "a threat played down comes out when it climbs past")
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool:
+		return c.faction == Councillor.Faction.HAWKS)[0]
+	var dove: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool:
+		return c.faction == Councillor.Faction.DOVES)[0]
+	hawk.relationship = dove.relationship
+	hawk.character = dove.character
+	_check(hawk.score(review, 50.0) < dove.score(review, 50.0), "Hawks mind it twice as much")
+	var found := 0
+	for trial in 20:
+		var played_up := _shaded_assessment(sim, rival, Intel.Level.LOW, Intel.Level.MODERATE, Economy.YEAR * (trial + 1))
+		review = Review.new()
+		sim.intel.judge(sim, review, Economy.YEAR * (trial + 2))
+		found += int(played_up.estimates[0].found_out)
+	_check(found > 2 and found < 18, "a threat played up comes out about half the time when it stays quiet")
+	var right := _shaded_assessment(sim, rival, Intel.Level.SEVERE, Intel.Level.SUBSTANTIAL, Economy.YEAR * 30)
+	sim.intel.note(rival, Economy.YEAR * 30 + 50.0, Economy.YEAR * 30 + 40.0, Rival.Step.HARASSMENT, 2)
+	review = Review.new()
+	sim.intel.judge(sim, review, Economy.YEAR * 31)
+	_check(not right.estimates[0].found_out and review.notes.is_empty(),
+			"lowering an alarmist's rating to the truth is never found out")
+
+
+func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,
+		day: int) -> Intel.Assessment:
+	var assessment := Intel.Assessment.new()
+	assessment.day = day
+	assessment.approved = true
+	var estimate := Intel.Estimate.new()
+	estimate.rival = rival
+	estimate.director_level = director_level
+	estimate.level = sent
+	assessment.estimates.append(estimate)
+	sim.intel.assessments.append(assessment)
+	return assessment
 
 
 func _test_rules_votes() -> void:

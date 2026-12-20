@@ -741,6 +741,8 @@ func approve(sim: Simulation) -> void:
 	# The annual readiness request goes in with the fourth-quarter report.
 	if report.quarter == 4:
 		report.answer = sim.government.answer_request(sim, report.day)
+		if sim.intel:
+			sim.intel.approve(sim)
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
 	sim.add_log(day, text, "cmd")

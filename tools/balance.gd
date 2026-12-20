@@ -97,6 +97,23 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
 	print("         rivals: %s" % "; ".join(rivals))
+	# How well the Director did: intentions named rightly, and levels that matched what the
+	# rival really reached the next year (or too high, or too low).
+	var named := 0
+	var judged := 0
+	var levels := [0, 0, 0]
+	for assessment in sim.intel.assessments:
+		for estimate in assessment.estimates:
+			if estimate.intention >= 0:
+				judged += 1
+				named += int(estimate.intention == estimate.truth)
+			var until := assessment.day + Economy.YEAR
+			if until > sim.now:
+				continue
+			var truth := Intel.level_of(sim.intel.dossier(estimate.rival).highest_heard(assessment.day, until))
+			levels[0 if estimate.director_level == truth else 1 if estimate.director_level > truth else 2] += 1
+	print("         intel: %s, intentions right %d of %d, levels right %d, high %d, low %d" % [
+			Intel.SLANT_NAMES[sim.intel.slant], named, judged, levels[0], levels[1], levels[2]])
 	print("         clans now %s, %d joined others" % [bands, sim.raiders.filter(
 			func(r: Raider) -> bool: return r.joined != null).size()])
 	print("  %5d  %s  stages %s  budget %.0f upkeep %.0f funds %.0f  materials %.2f room %.2f  ships %d raiders %d raids %d short %d  (%d ms)" % [

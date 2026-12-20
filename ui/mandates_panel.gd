@@ -8,6 +8,7 @@ signal council_requested
 signal battles_requested
 signal readiness_requested
 signal budget_requested
+signal threats_requested
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral answered an ultimatum.
@@ -61,6 +62,12 @@ func _init() -> void:
 	budget.tooltip_text = "Where the fleet's money comes from and goes, this year and ahead"
 	budget.pressed.connect(budget_requested.emit)
 	top.add_child(budget)
+	var threats := Button.new()
+	threats.name = "Threats"
+	threats.text = "Threats"
+	threats.tooltip_text = "Read the Director of Fleet Intelligence's yearly threat assessment"
+	threats.pressed.connect(threats_requested.emit)
+	top.add_child(threats)
 	_incidents.add_theme_constant_override("separation", 5)
 	rows.add_child(_incidents)
 	_list.add_theme_constant_override("separation", 5)
