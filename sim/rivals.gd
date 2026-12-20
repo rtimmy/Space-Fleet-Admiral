@@ -1224,6 +1224,8 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 	var opened := battle.cause == Battle.Cause.THEY_FIRED
 	sim.intel.note(rival, day, battle.day, Rival.Step.CLASHES if opened else Rival.Step.SHADOWING,
 			battle.raiders_met(), "border" if opened and rival.reach[battle.star.id] <= 1 else "fired", battle.star.id)
+	if sim.war:
+		sim.war.note_sunk(rival, day, battle.raiders_met() - battle.raiders_left())
 	match battle.cause:
 		Battle.Cause.THEY_FIRED:
 			rival.clashed_heard = day
@@ -1266,6 +1268,7 @@ func heard_of_harassment(sim: Simulation, rival: Rival, day: float) -> void:
 ## Headquarters heard that a rival's warships attacked an outpost.
 func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> void:
 	rival.clashed_heard = day
+	rival.raided_heard = day
 	motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
 			"after its warships attacked the outpost at %s" % sim.stars[star].short_name(), roundi(day))
 
@@ -1289,21 +1292,27 @@ func motion(sim: Simulation, rival: Rival, rules: Rival.Rules, mover: Councillor
 				yes += int(harassed == raising)
 	var no := gov.councillors.size() - yes
 	var passed := yes > no
+	var ends_war := passed and rival.at_war and rules < Rival.Rules.ENGAGE
 	if passed:
 		rival.rules = rules
 		rival.rules_day = day
+		if ends_war:
+			rival.at_war = false
+			rival.war_ended = day
 	else:
 		rival.rules_day = day
 	sim.send_report(day, "COUNCIL: the %ss moved to set the rules of engagement toward %s to %s, %s. The motion %s, %d votes to %d.%s" % [
 			Councillor.FACTION_NAMES[mover], rival.name, Rival.RULES_NAMES[rules].to_lower(), why,
 			"passed" if passed else "failed", maxi(yes, no), mini(yes, no),
-			" " + Rival.RULES_TIPS[rules] if passed else ""], "cmd", passed)
+			(" The war is over." if ends_war else "") + (" " + Rival.RULES_TIPS[rules] if passed else "")], "cmd", passed)
 	return passed
 
 
 # Each quarter the council may relax rules it tightened or raised, once things are quiet.
 func _council_reconsiders(sim: Simulation, rival: Rival, day: int) -> void:
-	if rival.rules == Rival.Rules.ENGAGE and day - rival.clashed_heard > QUIET_FOR_DEFEND:
+	# A war lasts at least a year.
+	if (rival.rules == Rival.Rules.ENGAGE and day - rival.clashed_heard > QUIET_FOR_DEFEND
+			and (not rival.at_war or day - rival.war_day >= Economy.YEAR)):
 		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.DOVES,
 				"since its warships have not fired on the fleet for half a year", day)
 	elif rival.rules == Rival.Rules.HOLD_FIRE and day - maxf(rival.breach_heard, rival.rules_day) > QUIET_FOR_LIFT:

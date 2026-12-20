@@ -475,6 +475,8 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(20.0, lost * 10.0) * personnel_share)
 	if sim.intel:
 		sim.intel.judge(sim, review, day)
+	if sim.war:
+		sim.war.judge(sim, review, day)
 	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
 	if beaten:
 		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))
@@ -483,20 +485,26 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 			- sim.roster.battle_losses(day - Economy.YEAR, day))
 	if fallen:
 		# Losses to a rival the assessment rated Severe or worse count half.
+		# So do losses in a war the Admiral dissented from that went the way they warned.
 		var excused := 0
 		var excused_to: Array[String] = []
-		if sim.intel:
-			for rival in sim.intel.allowed(day):
+		var allowed: Array[Rival] = sim.intel.allowed(day) if sim.intel else []
+		var warned: Array[int] = sim.war.excused() if sim.war else []
+		var why := ""
+		if sim.rivals:
+			for rival in sim.rivals.list:
+				if not allowed.has(rival) and not warned.has(rival.id):
+					continue
 				var to_rival := sim.combat.frigates_lost_to(rival.id, day - Economy.YEAR, day)
 				if to_rival > 0:
 					excused += to_rival
 					excused_to.append(rival.name)
 		excused = mini(excused, fallen)
-		var why := ""
 		if om_share < 1.0:
 			why += "; the council cut O&M"
 		if excused > 0:
-			why += "; %d to %s, rated a severe threat, count half" % [excused, " and ".join(excused_to)]
+			why += "; %d to %s count half: %s" % [excused, " and ".join(excused_to),
+					"you warned against the war" if not warned.is_empty() else "rated a severe threat"]
 		review.add_loss_note("%d frigate%s lost in battle%s" % [fallen, "" if fallen == 1 else "s", why],
 				-minf(12.0, (fallen - excused / 2.0) * 4.0) * om_share)
 	if mishaps:

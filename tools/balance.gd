@@ -95,6 +95,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
 				Rival.RULES_NAMES[rival.rules]])
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	rivals.append("war motions %d, passed %d" % [sim.war.motions.size(),
+			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed).size()])
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
 	print("         rivals: %s" % "; ".join(rivals))
 	# How well the Director did: intentions named rightly, and levels that matched what the

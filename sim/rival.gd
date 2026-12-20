@@ -48,7 +48,7 @@ enum Kind { SCOUT, WARSHIPS }
 enum Mission { SHADOW, HARASS, CLASH }
 const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight"]
 
-## The council's standing rules for the fleet toward this rival. War comes later.
+## The council's standing rules for the fleet toward this rival. A vote for war sets them to Engage.
 enum Rules { HOLD_FIRE, DEFEND, ENGAGE }
 const RULES_NAMES: Array[String] = ["Hold fire", "Defend", "Engage"]
 const RULES_TIPS: Array[String] = [
@@ -150,6 +150,12 @@ var losses := 0
 ## against the council's rules. Headquarters' knowledge, for the council's votes.
 var harassed_heard := -1000.0
 var clashed_heard := -1000.0
+## The last day headquarters heard its warships raided one of the Admiral's colonies.
+var raided_heard := -1000.0
+## The council has declared war on it, and when; and when the last war ended.
+var at_war := false
+var war_day := -1000.0
+var war_ended := -1000.0
 var breach_heard := -1000.0
 ## The day the Admiral refused its last ultimatum, or let it lapse.
 var refused_day := -1000.0

@@ -13,6 +13,10 @@ signal threats_requested
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral answered an ultimatum.
 signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
+## The Admiral shaded a war estimate, entered or withdrew a dissent, or sent it to the vote.
+signal war_shaded(motion: War.Motion, change: int)
+signal war_dissent(motion: War.Motion, dissent: bool)
+signal war_sent(motion: War.Motion)
 
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
@@ -100,10 +104,12 @@ func show_mandates(sim: Simulation) -> void:
 
 # A card for each ultimatum and incident waiting for the Admiral, with the choices.
 func _show_incidents(sim: Simulation) -> void:
+	var motions: Array[War.Motion] = sim.war.open_motions() if sim.war else []
 	var ultimatums: Array[Rivals.Ultimatum] = sim.rivals.open_ultimatums() if sim.rivals else []
 	var open: Array[Rivals.Incident] = sim.rivals.open_incidents() if sim.rivals else []
-	var waiting: Array = ultimatums + open
-	var key := ",".join(waiting.map(func(it: Object) -> String: return str(it.get_instance_id())))
+	var waiting: Array = motions + ultimatums + open
+	var key := ",".join(waiting.map(func(it: Object) -> String:
+		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
 			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, waiting[i])
@@ -112,6 +118,21 @@ func _show_incidents(sim: Simulation) -> void:
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)
 		child.queue_free()
+	for motion in motions:
+		var choices: Array = []
+		if motion.outlook < mini(War.Outlook.CAN_WIN, motion.staff_outlook + 1):
+			choices.append(["Rosier ▲", ROSIER_TIP, func() -> void: war_shaded.emit(motion, 1)])
+		if motion.outlook > maxi(War.Outlook.CANNOT_WIN, motion.staff_outlook - 1):
+			choices.append(["Grimmer ▼", GRIMMER_TIP, func() -> void: war_shaded.emit(motion, -1)])
+		if motion.dissent:
+			choices.append(["Withdraw dissent", "Take your dissent off the record before the vote.",
+					func() -> void: war_dissent.emit(motion, false)])
+		else:
+			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true)])
+		choices.append(["Send it now", "The council votes at once on the estimate as it stands.",
+				func() -> void: war_sent.emit(motion)])
+		_add_card("WAR MOTION: %s" % motion.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, motion),
+				motion.text(), choices)
 	for ultimatum in ultimatums:
 		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim), [
@@ -177,6 +198,13 @@ const ANSWER_TIPS := {
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 }
+const ROSIER_TIP := ("Send the council an outlook one step better than your staff's. Councillors lean toward war "
+		+ "on a better outlook. If the war goes badly, the council may find out at the review: Doves count it twice.")
+const GRIMMER_TIP := ("Send the council an outlook one step worse than your staff's. Councillors lean away from war "
+		+ "on a worse outlook. If the war goes well, the council may find out at the review: Hawks count it twice.")
+const DISSENT_TIP := ("Put on record that you advise against this war. Councillors who trust you lean against it. "
+		+ "The Hawks think less of you when the vote is held. If the council votes for war and it goes badly, "
+		+ "frigates lost to this rival count half at the review.")
 const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
 		+ "more warship. Silence counts as refusing.")
 
@@ -184,6 +212,8 @@ const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for
 static func _days_left(sim: Simulation, item: Object) -> String:
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
+	if item is War.Motion:
+		return "The council votes in %d day%s, on the estimate as it stands" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]

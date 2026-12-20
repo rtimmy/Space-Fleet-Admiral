@@ -208,6 +208,22 @@ func latest() -> Assessment:
 	return assessments.back() if not assessments.is_empty() else null
 
 
+## The latest assessment the council has.
+func latest_sent() -> Assessment:
+	for i in range(assessments.size() - 1, -1, -1):
+		if assessments[i].approved:
+			return assessments[i]
+	return null
+
+
+## What headquarters can tell of a rival's fleet on a day, as the staff would draft it.
+func fleet_estimate(rival: Rival, day: int) -> Estimate:
+	var estimate := Estimate.new()
+	estimate.rival = rival
+	_estimate_fleet(dossier(rival), estimate, day, rival.trait_of("readability"))
+	return estimate
+
+
 ## The highest threat level the council has, or will have once the draft goes in.
 func threat_level() -> int:
 	var shown := latest()

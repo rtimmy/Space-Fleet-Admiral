@@ -122,6 +122,7 @@ var readiness: Readiness
 var rivals: Rivals
 ## The Director of Fleet Intelligence and the yearly threat assessment. Null when there is no economy.
 var intel: Intel
+var war: War
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -158,6 +159,7 @@ func _init(p_seed: int, era_name: String, with_economy := true) -> void:
 		readiness = Readiness.new(self)
 		rivals = Rivals.new(self)
 		intel = Intel.new(self)
+		war = War.new(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -202,6 +204,7 @@ func tick() -> bool:
 			readiness.run_day(self, day)
 			government.run_day(self, day)
 			rivals.run_day(self, day)
+			war.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target

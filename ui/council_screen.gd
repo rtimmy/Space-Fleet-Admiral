@@ -105,8 +105,8 @@ func show_council(sim: Simulation) -> void:
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
-				var line := _label("Toward %s: %s. %s" % [rival.name, Rival.RULES_NAMES[rival.rules],
-						Rival.RULES_TIPS[rival.rules]], "Value")
+				var line := _label("Toward %s: %s%s. %s" % [rival.name, Rival.RULES_NAMES[rival.rules],
+						", at war since Day %d" % rival.war_day if rival.at_war else "", Rival.RULES_TIPS[rival.rules]], "Value")
 				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				_report.add_child(line)
 

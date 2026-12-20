@@ -100,6 +100,9 @@ func _initialize() -> void:
 	_test_threat_supplement()
 	_test_threat_mandates()
 	_test_loss_allowance()
+	_test_war_motion()
+	_test_war_vote()
+	_test_war_judged()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -3600,6 +3603,107 @@ func _test_loss_allowance() -> void:
 	other_sim.government._weigh_the_rest(other_sim, review, day)
 	_check(hidden.estimates[0].found_out and is_equal_approx(review.crew_losses, -8.0),
 			"none for a threat played down and found out")
+
+
+# A frigate headquarters heard was lost to a rival on a day.
+func _lose_frigate_to(sim: Simulation, rival: Rival, day: float) -> void:
+	sim.combat._frigates_lost.append(day)
+	sim.combat._lost_to.append([day, rival.id])
+
+
+func _test_war_motion() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var war := sim.war
+	war.run_day(sim, Economy.YEAR)
+	_check(war.motions.is_empty(), "no war motion without a reason")
+	_lose_frigate_to(sim, rival, Economy.YEAR - 10.0)
+	war.run_day(sim, Economy.YEAR)
+	_check(war.open_motions().size() == 1 and war.motions[0].reason.contains("sank 1"),
+			"the Hawks move for war after the rival sinks a frigate")
+	war.run_day(sim, Economy.YEAR)
+	_check(war.motions.size() == 1, "one motion at a time")
+	var motion := war.motions[0]
+	_check(motion.frigates == Mandate.frigates(sim) and motion.fleet_sure == Intel.Sure.LOW
+			and motion.staff_outlook == War.Outlook.CANNOT_WIN, "the staff can't promise a win against a fleet they can't count")
+	_check(motion.losses_high <= motion.frigates, "nor expect to lose more frigates than there are")
+	war.shade(motion, 1)
+	war.shade(motion, 1)
+	_check(motion.outlook == War.Outlook.DOUBTFUL and motion.shaded() == 1, "shading goes one step at most")
+	war.shade(motion, -1)
+	war.shade(motion, -1)
+	_check(motion.outlook == War.Outlook.CANNOT_WIN, "and no lower than the worst")
+	sim.government.confidence = 50.0
+	war.run_day(sim, roundi(motion.deadline))
+	_check(not motion.is_open() and not motion.passed and not rival.at_war,
+			"at the deadline the council votes, and won't fight a war it is told it can't win")
+	rival.raided_heard = Economy.YEAR * 2 - 5.0
+	war.run_day(sim, Economy.YEAR * 2)
+	_check(war.motions.size() == 2 and war.motions[1].reason.contains("raided"), "a raid on a colony is a reason too")
+
+
+func _test_war_vote() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var war := sim.war
+	var gov := sim.government
+	gov.confidence = 50.0
+	var motion := war.raise(sim, rival, "for a test", 100.0)
+	motion.outlook = War.Outlook.COSTLY
+	var dove: Councillor
+	var hawk: Councillor
+	for member in gov.councillors:
+		if member.faction == Councillor.Faction.DOVES:
+			dove = member
+		elif member.faction == Councillor.Faction.HAWKS:
+			hawk = member
+	dove.relationship = 70.0
+	var before := war.lean(sim, motion, dove, 100.0)
+	_check(war.lean(sim, motion, hawk, 100.0) > 0.0 and before < 0.0, "Hawks lean toward war and Doves away")
+	war.set_dissent(motion, true)
+	_check_near(war.lean(sim, motion, dove, 100.0), before - War.DISSENT_TRUSTED, "a councillor who trusts you heeds your dissent")
+	var hawk_was := hawk.relationship
+	war.vote(sim, motion, 110.0)
+	_check_near(hawk.relationship, maxf(0.0, hawk_was - War.DISSENT_COST), "and the Hawks hold it against you")
+	var other := _lone_rival(Rival.Intention.HOSTILE)
+	var war_sim: Simulation = other[0]
+	var enemy: Rival = other[1]
+	war_sim.government.confidence = 50.0
+	_shaded_assessment(war_sim, enemy, Intel.Level.SEVERE, Intel.Level.SEVERE, 0)
+	var case := war_sim.war.raise(war_sim, enemy, "for a test", 400.0)
+	case.outlook = War.Outlook.CAN_WIN
+	war_sim.war.vote(war_sim, case, 410.0)
+	_check(case.passed and case.yes == war_sim.government.councillors.size(),
+			"a severe threat the fleet can beat wins every vote")
+	_check(enemy.at_war and enemy.rules == Rival.Rules.ENGAGE, "and war sets the rules to engage")
+	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + roundi(Rivals.QUIET_FOR_DEFEND) + 10)
+	_check(enemy.at_war, "a war lasts at least a year")
+	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + Economy.YEAR + 10)
+	_check(not enemy.at_war and enemy.rules == Rival.Rules.DEFEND, "then a quiet half year ends it")
+
+
+func _test_war_judged() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	sim.government.confidence = 50.0
+	_shaded_assessment(sim, rival, Intel.Level.MODERATE, Intel.Level.MODERATE, 0)
+	var motion := sim.war.raise(sim, rival, "for a test", 400.0)
+	motion.outlook = War.Outlook.CAN_WIN
+	sim.war.vote(sim, motion, 410.0)
+	# The council voted for war over the Admiral's dissent.
+	motion.dissent = true
+	var day := Economy.YEAR * 2
+	for i in 2:
+		_lose_frigate_to(sim, rival, 500.0)
+	var review := Review.new()
+	sim.government._weigh_the_rest(sim, review, day)
+	_check(motion.passed and is_equal_approx(review.crew_losses, -4.0),
+			"frigates lost in a war you warned against count half")
+	_check(motion.judged, "a rosier estimate is judged when the war goes badly")
+	_check(review.notes.any(func(n: String) -> bool: return n.begins_with("The war against")), "the review sums up the war")
 
 
 func _shaded_assessment(sim: Simulation, rival: Rival, director_level: Intel.Level, sent: Intel.Level,

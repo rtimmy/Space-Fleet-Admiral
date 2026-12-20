@@ -76,6 +76,15 @@ func _ready() -> void:
 	_mandates.star_picked.connect(open_star)
 	_mandates.incident_decided.connect(decide_incident)
 	_mandates.ultimatum_answered.connect(answer_ultimatum)
+	_mandates.war_shaded.connect(func(motion: War.Motion, change: int) -> void:
+		sim.war.shade(motion, change)
+		refresh())
+	_mandates.war_dissent.connect(func(motion: War.Motion, dissent: bool) -> void:
+		sim.war.set_dissent(motion, dissent)
+		refresh())
+	_mandates.war_sent.connect(func(motion: War.Motion) -> void:
+		sim.war.vote(sim, motion, sim.now)
+		refresh())
 	_mandates.council_requested.connect(open_council)
 	_mandates.battles_requested.connect(open_battles)
 	_battle.result_seen.connect(_rewrite_log)
