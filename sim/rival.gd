@@ -101,6 +101,8 @@ class Detachment:
 	var fought := -1000
 	## Freighters it has stopped or been faced down over, by ship id: the day.
 	var stopped := {}
+	## The claim where frigates showed the flag, when it harasses shipping in answer; else -1.
+	var answering := -1
 	## It raided the outpost it was sent to, on this trip.
 	var raided := false
 	## Where it is sent, and the day it is due home again.

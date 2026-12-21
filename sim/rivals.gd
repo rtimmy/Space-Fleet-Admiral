@@ -133,6 +133,11 @@ const FLAG_MOST := 2.0
 ## at border clashes tests them with this chance.
 const FLAG_RECENT := 30
 const FLAG_TEST := 0.5
+## An expansionist or hostile rival that saw frigates in its claim within FLAG_ANSWER_DAYS
+## answers, each time it weighs its course, with this chance by harassing shipping, from the
+## claims step on rather than waiting to climb to harassment.
+const FLAG_ANSWER_DAYS := 91
+const FLAG_HARASS := 0.7
 ## When headquarters hears of a claim, the chance for each Hawk seat that the Hawks ask for
 ## the flag to be shown there, and for how long.
 const FLAG_ASK := 0.25
@@ -217,6 +222,11 @@ var _objected := {}
 ## Frigate-days showing the flag, incursions and Dove objections, for the record.
 var flag_total := 0.0
 var incursions := 0
+## Harassment missions sent in answer to the flag, and freighters stopped on them; all
+## freighters stopped.
+var answers := 0
+var answer_stops := 0
+var stops := 0
 
 
 func _init(sim: Simulation) -> void:
@@ -457,14 +467,33 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 				chance = OPPORTUNIST_CLAIM_CHANCE
 		if _rng.next() < chance:
 			_claim(sim, rival, day)
-	if rival.step >= Rival.Step.SHADOWING and rival.shadow.is_home(day):
-		_send_warships(sim, rival, day)
-	elif rival.step < Rival.Step.SHADOWING:
+	var answer := answers_flag(sim, rival, day) and _flag_rng.next() < FLAG_HARASS
+	if (rival.step >= Rival.Step.SHADOWING or answer) and rival.shadow.is_home(day):
+		_send_warships(sim, rival, day, answer)
+	elif rival.step < Rival.Step.SHADOWING and not answer:
 		_recall(sim, rival.shadow, day)
 
 
-# Sends warships out on the mission its step calls for.
-func _send_warships(sim: Simulation, rival: Rival, day: int) -> void:
+## Whether a rival may answer frigates showing the flag in its claims by harassing shipping
+## now: expansionist or hostile, at claims or above, the flag seen lately, nothing holding
+## it back, and a lane in reach.
+func answers_flag(sim: Simulation, rival: Rival, day: int) -> bool:
+	if not rival.intention in [Rival.Intention.EXPANSIONIST, Rival.Intention.HOSTILE] or rival.step < Rival.Step.CLAIMS:
+		return false
+	if rival.flag_star < 0 or day - rival.flag_day > FLAG_ANSWER_DAYS or rival.top_step() < Rival.Step.HARASSMENT:
+		return false
+	if day < rival.content_until or rival.at_war:
+		return false
+	if sim.diplomacy and (sim.diplomacy.treaty_with(rival) or sim.diplomacy.ceasefire_with(rival)):
+		return false
+	if sim.war and sim.war.armistice_with(rival):
+		return false
+	return harass_target(sim, rival) >= 0
+
+
+# Sends warships out on the mission its step calls for, or to harass shipping in answer to
+# the flag shown in its claims.
+func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) -> void:
 	var guard := rival.trait_of("home_guard")
 	var mission := Rival.Mission.SHADOW
 	var target := -1
@@ -479,12 +508,16 @@ func _send_warships(sim: Simulation, rival: Rival, day: int) -> void:
 			most = CLASH_SHIPS + int(angry)
 			share = CLASH_HOME_SHARE
 			stay = CLASH_STAY
-	if target < 0 and rival.step >= Rival.Step.HARASSMENT:
+	var answering := -1
+	if target < 0 and (rival.step >= Rival.Step.HARASSMENT or answer):
 		target = harass_target(sim, rival)
 		if target >= 0:
 			mission = Rival.Mission.HARASS
 			most = HARASS_SHIPS
 			stay = HARASS_STAY
+			if answer:
+				answering = rival.flag_star
+				answers += 1
 	if target < 0:
 		target = shadow_target(sim, rival, day)
 	var going := mini(most, rival.warships - ceili(rival.warships * share * guard))
@@ -496,6 +529,7 @@ func _send_warships(sim: Simulation, rival: Rival, day: int) -> void:
 	detachment.hulls.assign(range(going).map(func(_i: int) -> float: return Battle.FRIGATE_HULL))
 	detachment.stopped.clear()
 	detachment.raided = false
+	detachment.answering = answering
 	_dispatch(sim, detachment, day, target, lerpf(stay[0], stay[1], _rng.next()))
 
 
@@ -985,6 +1019,9 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 			if rival.rules >= Rival.Rules.DEFEND and frigates.size() >= DEFEND_ODDS * detachment.hulls.size():
 				if fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED).is_won():
 					continue
+		stops += 1
+		if detachment.answering >= 0:
+			answer_stops += 1
 		var what := "the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo
 		ship.cargo = 0.0
 		ship.has_supplies = false
@@ -997,6 +1034,9 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 					detachment.hulls.size(), "" if detachment.hulls.size() == 1 else "s"]
 		elif frigates.is_empty():
 			why = " It had no frigate to protect it."
+		if detachment.answering >= 0:
+			why += " Its captain said it answers our frigates at %s, in space %s claims." % [
+					sim.stars[detachment.answering].full_name(), rival.name]
 		var report := sim.send_report(day + delay, "HARASSED: %s stopped %s at %s on Day %d and impounded %s.%s" % [
 				_capitalized(detachment.what()), ship.name, sim.stars[star].full_name(), day, what, why], "hos", true)
 		_mark_sighting(report, detachment, star, day)

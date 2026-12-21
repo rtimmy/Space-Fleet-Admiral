@@ -123,8 +123,9 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("recognized theirs %d, ours %d, claimed ours anyway %d" % [theirs, ours, claimed])
 	rivals.append("war motions %d, passed %d" % [sim.war.motions.filter(func(m: War.Motion) -> bool: return not m.armistice).size(),
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.passed and not m.armistice).size()])
-	rivals.append("flag shown %d frigate-days, objections %d, incursions %d" % [roundi(sim.rivals.flag_total),
-			sim.rivals._objected.size(), sim.rivals.incursions])
+	rivals.append("flag shown %d frigate-days, objections %d, incursions %d, answered %d (stopped %d of %d)" % [
+			roundi(sim.rivals.flag_total), sim.rivals._objected.size(), sim.rivals.incursions, sim.rivals.answers,
+			sim.rivals.answer_stops, sim.rivals.stops])
 	var truces := sim.war.armistices
 	rivals.append("armistices asked %d, approved %d, signed %d, refused %d, lapsed %d, broken %d" % [
 			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.armistice).size(), truces.size(),

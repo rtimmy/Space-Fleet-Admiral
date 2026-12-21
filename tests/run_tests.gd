@@ -118,6 +118,7 @@ func _initialize() -> void:
 	_test_armistice()
 	_test_armistice_judged()
 	_test_show_flag()
+	_test_flag_answered()
 	_test_incursion()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
@@ -4484,6 +4485,45 @@ func _test_show_flag() -> void:
 		t_sim.rivals._watch_frigates(t_sim, day)
 	_deliver_until(t_sim, 400.0)
 	_check(is_equal_approx(dove.relationship, 50.0 - Rivals.FLAG_OBJECTION), "the Doves object once while the treaty is in force")
+
+
+# An expansionist answers frigates in its claim by harassing shipping before it climbs to it.
+func _test_flag_answered() -> void:
+	var made := _claim_sim(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var claim: int = made[2]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var freighter := _add_ship(sim, "freighter")
+	freighter.ordered_duty = Duty.new(0, star)
+	freighter.duty = freighter.ordered_duty
+	rival.step = Rival.Step.CLAIMS
+	rival.warships = 4
+	_check(sim.rivals.harass_target(sim, rival) >= 0, "there is shipping in reach")
+	_check(not sim.rivals.answers_flag(sim, rival, 100), "no flag shown, no answer")
+	_place(_ship_of(sim, "frigate"), claim)
+	sim.rivals._watch_frigates(sim, 100)
+	_check(sim.rivals.answers_flag(sim, rival, 120), "frigates in its claim: it may answer from the claims step")
+	_check(not sim.rivals.answers_flag(sim, rival, 100 + Rivals.FLAG_ANSWER_DAYS + 1), "not once the flag is long gone")
+	var sent := 0
+	for i in 20:
+		rival.shadow = sim.rivals._detachment(rival, Rival.Kind.WARSHIPS)
+		sim.rivals._act(sim, rival, 120)
+		if not rival.shadow.is_home(120) and rival.shadow.mission == Rival.Mission.HARASS:
+			sent += 1
+			_check(rival.shadow.answering == claim, "its warships go to harass shipping in answer")
+	_check(sent > 5 and sent < 20, "most quarters, not every one (%d of 20)" % sent)
+	# Opportunists, defensive states and rivals under a treaty don't answer this way.
+	rival.intention = Rival.Intention.OPPORTUNIST
+	_check(not sim.rivals.answers_flag(sim, rival, 120), "an opportunist doesn't")
+	rival.intention = Rival.Intention.DEFENSIVE
+	_check(not sim.rivals.answers_flag(sim, rival, 120), "a defensive state only shadows")
+	rival.intention = Rival.Intention.EXPANSIONIST
+	rival.content_until = 1000.0
+	_check(not sim.rivals.answers_flag(sim, rival, 120), "nor a rival content after an ultimatum")
 
 
 func _test_incursion() -> void:
