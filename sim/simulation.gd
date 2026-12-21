@@ -126,6 +126,8 @@ var rivals: Rivals
 var intel: Intel
 var war: War
 var diplomacy: Diplomacy
+## Where raiders and rivals have seen the Admiral's frigates lately.
+var watch: FleetWatch
 ## Newest first.
 var log_entries: Array[LogEntry] = []
 ## Goes up whenever something headquarters can see changes.
@@ -136,12 +138,14 @@ var _unspent_days := 0.0
 var _last_detection_day := 0
 var _reports: Array[Report] = []
 var _known_cache := {}
+var _patrol_rng: SimRng
 
 
 ## prototype_sector builds the original prototype's 40-star sector whatever the era,
 ## for checking against the prototype; games use the era's own sector.
 func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector := false) -> void:
 	seed_value = p_seed
+	_patrol_rng = SimRng.new(seed_value * 61 + 7)
 	era = Era.by_name(era_name)
 	if prototype_sector:
 		stars = SectorGenerator.generate(seed_value)
@@ -169,6 +173,8 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		intel = Intel.new(self)
 		war = War.new(self)
 		diplomacy = Diplomacy.new(self)
+		watch = FleetWatch.new(stars.size(), era)
+		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
@@ -176,7 +182,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		var held: Array[String] = []
 		for rival in rivals.list:
 			held.append("%s, from %s" % [rival.name, stars[rival.home].full_name()])
-		add_log(0.0, "Rival states at the sector's edge: %s. Their ships and intentions are unknown." % "; ".join(held), "cmd")
+		add_log(0.0, "Rival states: %s. Their ships and intentions are unknown." % "; ".join(held), "cmd")
 
 
 # ---------- Commands and questions from the interface ----------
@@ -206,6 +212,7 @@ func tick() -> bool:
 	for day in range(_last_detection_day + 1, int(target) + 1):
 		_detect_raiders(day)
 		if economy:
+			watch.record(self, day)
 			economy.run_day(self, day)
 			combat.run_day(self, day)
 			roster.run_day(self, day)
@@ -241,6 +248,7 @@ func send_move(ship: Ship, dest: int, body: SystemBody = null) -> void:
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
 	ship.ordered_hunting = false
+	ship.ordered_patrol = []
 	_send_order(ship, CourierOrder.new(now, _delivery_time(ship), dest, body),
 			"%s to proceed to %s" % [ship.name, stars[dest].full_name()])
 
@@ -252,6 +260,7 @@ func send_duty(ship: Ship, duty: Duty, what: String) -> void:
 	order.duty = duty
 	ship.ordered_star = -1
 	ship.ordered_hunting = false
+	ship.ordered_patrol = []
 	ship.ordered_duty = duty
 	_send_order(ship, order, what)
 
@@ -279,9 +288,74 @@ func set_hunting(ship: Ship, on: bool) -> void:
 	order.is_hunt = true
 	order.hunt = on
 	ship.ordered_hunting = on
+	ship.ordered_patrol = []
 	ship.ordered_star = -1
 	_send_order(ship, order, "%s to hunt raiders" % ship.name if on
 			else "%s to stop hunting and hold where it is" % ship.name)
+
+
+## Fewest and most systems a patrol can cover.
+const PATROL_MIN := 2
+const PATROL_MAX := 4
+## Days a patrol stays at each system, at least and at most.
+const PATROL_STAY: Array[float] = [20.0, 40.0]
+
+
+## Can headquarters send this frigate on patrol?
+func can_patrol(ship: Ship) -> bool:
+	return (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
+			and ship.ordered_leader < 0 and combat != null)
+
+
+## Tells a frigate and its squadron to patrol some systems, in a new random order each
+## circuit, so that raiders and rivals learn how often it is at each but not when.
+func set_patrol(ship: Ship, systems: Array[int]) -> void:
+	if not can_patrol(ship) or systems.size() < PATROL_MIN or systems.size() > PATROL_MAX:
+		return
+	freight.release_convoy(self, ship)
+	var order := CourierOrder.new(now, _delivery_time(ship), -1)
+	order.is_patrol = true
+	order.patrol = systems.duplicate()
+	ship.ordered_patrol = systems.duplicate()
+	ship.ordered_hunting = false
+	ship.ordered_star = -1
+	ship.patrol_draft = []
+	_send_order(ship, order, "%s to patrol %s" % [ship.name, patrol_names(systems)])
+
+
+## For example "Halcyon, GJ 1061 and Wolf 359".
+func patrol_names(systems: Array[int]) -> String:
+	var names: Array[String] = []
+	for id in systems:
+		names.append(stars[id].full_name())
+	if names.size() < 2:
+		return "".join(names)
+	return ", ".join(names.slice(0, -1)) + " and " + names[-1]
+
+
+# A patroller goes on to its next system: on arrival after a stay, otherwise at once.
+# Each circuit visits every system once, in a new random order; the first stop is the nearest.
+func _patrol_next(ship: Ship, t: float, arrived: bool) -> void:
+	var here := ship.track.state_at(t).next_star()
+	ship.patrol_left.erase(here)
+	if ship.patrol_left.is_empty():
+		ship.patrol_left = ship.patrol.filter(func(id: int) -> bool: return id != here)
+		if not arrived and here not in ship.patrol:
+			ship.patrol_left = ship.patrol.duplicate()
+	if ship.patrol_left.is_empty():
+		return
+	var next: int
+	if arrived:
+		next = ship.patrol_left[_patrol_rng.index(ship.patrol_left.size())]
+	else:
+		next = ship.patrol_left[0]
+		for id in ship.patrol_left:
+			if jumps(here, id) < jumps(here, next):
+				next = id
+	var leave := t
+	if arrived:
+		leave += PATROL_STAY[0] + _patrol_rng.next() * (PATROL_STAY[1] - PATROL_STAY[0])
+	replan(ship, leave, next)
 
 
 ## Tells a frigate and its squadron how to behave around raiders.
@@ -705,6 +779,8 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.leader = -1
 	if not order.keeps_course():
 		ship.hunting = order.is_hunt and order.hunt
+		ship.patrol = order.patrol.duplicate() if order.is_patrol else ([] as Array[int])
+		ship.patrol_left = []
 		ship.station = -1
 	if order.is_stance:
 		ship.posture = order.posture
@@ -720,6 +796,10 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.hunting_since = order.delivered
 		if not ship.hunting:
 			_hold(ship, order.delivered)
+	elif order.is_patrol:
+		ship.duty = null
+		_patrol_next(ship, order.delivered, false)
+		what = "orders to patrol " + patrol_names(ship.patrol)
 	elif order.is_explore:
 		ship.exploring = order.explore
 		if ship.exploring:
@@ -902,6 +982,10 @@ func _arrive(ship: Ship) -> void:
 	if ship.duty or ship.leader >= 0:
 		# An escort doesn't report every stop, and a squadron's leader reports for all.
 		return
+	if not ship.patrol.is_empty():
+		# A patrol reports only when something happens.
+		_patrol_next(ship, ship.arrival_time, true)
+		return
 	if ship.hunting:
 		send_report(heard, "%s has lost the raiders' trail and waits at Sol for a new sighting." % ship.name, "rep", false)
 		return
@@ -980,6 +1064,9 @@ func _resume(ship: Ship, t: float) -> String:
 		return " It is rejoining its squadron."
 	if ship.hunting:
 		return " It is resuming the hunt."
+	if not ship.patrol.is_empty():
+		_patrol_next(ship, t, false)
+		return " It is resuming its patrol."
 	if ship.duty:
 		replan(ship, t, ship.duty.from)
 		return " It is returning to its convoy."

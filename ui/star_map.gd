@@ -44,6 +44,11 @@ var selected_star := -1:
 		queue_redraw()
 ## Where the selected freighter's new route would start, or -1.
 var route_start := -1
+## Shows how often frigates have been at each system lately, as raiders and rivals know it.
+var show_coverage := false:
+	set(value):
+		show_coverage = value
+		queue_redraw()
 
 var _glide: Tween
 
@@ -187,9 +192,12 @@ func _draw() -> void:
 				draw_line(star_position(a), star_position(sim.stars[b]), LANE_IN_REACH if in_reach else LANE, 1.0, true)
 	_draw_supply_routes()
 	for ship in sim.ships:
+		_draw_patrol(ship)
 		_draw_planned_route(ship)
 	_draw_order_preview()
 	_draw_stars()
+	if show_coverage and sim.watch:
+		_draw_coverage()
 	for raider in sim.raiders:
 		if raider.is_known():
 			_draw_raider(raider)
@@ -207,13 +215,16 @@ func _draw() -> void:
 		_draw_truth()
 
 
+# Rings every 5 light-years out to the sector's edge, every 10 in the larger sectors.
 func _draw_grid() -> void:
-	for radius: int in [5, 10, 15, 20]:
+	var edge := ceilf(maxf(20.0, sim.era.sector_radius))
+	var step := 5 if edge <= 25.0 else 10
+	for radius: int in range(step, int(edge) + 1, step):
 		_draw_ring(Vector3.ZERO, radius, GRID, false)
 		_text("%d ly" % radius, _point(radius, 0.0, 0.0) + Vector2(4, -3), GRID_TEXT, 10)
 	for i in 12:
 		var angle := i / 12.0 * TAU
-		draw_line(_flat(Vector3.ZERO), _point(cos(angle) * 21.0, sin(angle) * 21.0, 0.0), SPOKE, 1.0, true)
+		draw_line(_flat(Vector3.ZERO), _point(cos(angle) * (edge + 1.0), sin(angle) * (edge + 1.0), 0.0), SPOKE, 1.0, true)
 
 
 # Each supply route once, beside the lanes it uses: solid when all its freighters
@@ -236,6 +247,40 @@ func _draw_supply_routes() -> void:
 				draw_line(a, b, color, 2.0, true)
 			else:
 				draw_dashed_line(a, b, color, 2.0, 3.0, true, true)
+
+
+# A patrol as a dotted loop through its systems; the selected frigate's plan in white.
+func _draw_patrol(ship: Ship) -> void:
+	if ship.gone or ship.laid_up or ship.role != "frigate":
+		return
+	var chosen := ship.id == selected_ship
+	if chosen and not ship.patrol_draft.is_empty():
+		_draw_loop(ship.patrol_draft, Color(1, 1, 1, 0.7))
+	if not ship.ordered_patrol.is_empty():
+		_draw_loop(ship.ordered_patrol, Color(ConsoleTheme.FRIENDLY, 0.8 if chosen else 0.3))
+
+
+func _draw_loop(systems: Array[int], color: Color) -> void:
+	for i in systems.size():
+		var a := _flat(_star_place(systems[i]))
+		if systems.size() > 1:
+			var b := _flat(_star_place(systems[(i + 1) % systems.size()]))
+			if systems.size() > 2 or i == 0:
+				draw_dashed_line(a, b, color, 1.4, 2.5, true, true)
+		_circle(a, 19.0, color, 1.2)
+
+
+# A ring around each watched system that fills as frigates are there more of the time.
+func _draw_coverage() -> void:
+	for star in sim.stars:
+		var level := sim.watch.level(star.id)
+		var at := _flat(_star_place(star.id))
+		if level < 0.02 or not Rect2(Vector2.ZERO, size).has_point(at):
+			continue
+		_circle(at, 24.0, Color(ConsoleTheme.FRIENDLY, 0.15), 3.0)
+		draw_arc(at, 24.0, -PI / 2.0, -PI / 2.0 + TAU * level, 32, Color(ConsoleTheme.FRIENDLY, 0.85), 3.0, true)
+		if _zoom > NAMES_ZOOM or star.id == selected_star:
+			_text("%d%%" % roundi(level * 100.0), at + Vector2(-10, 38), Color(ConsoleTheme.FRIENDLY, 0.9), 10)
 
 
 func _draw_planned_route(ship: Ship) -> void:

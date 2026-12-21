@@ -63,12 +63,19 @@ func _ready() -> void:
 	_era.item_selected.connect(func(_index: int) -> void: new_sector())
 	%NewSector.pressed.connect(new_sector)
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
+	var coverage := CheckBox.new()
+	coverage.text = "Show coverage"
+	coverage.tooltip_text = ("How often frigates have been at each system lately, as raiders and rivals know it. "
+			+ "The ring fills as a system is watched more of the time.")
+	coverage.toggled.connect(_maps.set_show_coverage)
+	%ShowTruth.add_sibling(coverage)
 	_maps.star_picked.connect(select_star)
 	_maps.body_picked.connect(select_body)
 	_maps.view_changed.connect(refresh)
 	_system.body_picked.connect(select_body)
 	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
+	_system.patrol_toggled.connect(toggle_patrol_stop)
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
 	_home.yard_pressed.connect(show_building)
@@ -386,6 +393,27 @@ func carry_on(ship: Ship) -> void:
 	refresh()
 
 
+## Sends the patrol planned for a frigate, or with no plan stops the one it is on.
+func press_patrol(ship: Ship) -> void:
+	if ship.patrol_draft.is_empty():
+		sim.order_ship(ship, sim.last_known(ship).state.next_star())
+	else:
+		sim.set_patrol(ship, ship.patrol_draft)
+	refresh()
+
+
+## Adds the selected system to the selected frigate's patrol plan, or takes it off.
+func toggle_patrol_stop() -> void:
+	var ship := sim.ships[_selected_ship]
+	if _selected_star < 0 or not sim.can_patrol(ship):
+		return
+	if _selected_star in ship.patrol_draft:
+		ship.patrol_draft.erase(_selected_star)
+	elif ship.patrol_draft.size() < Simulation.PATROL_MAX:
+		ship.patrol_draft.append(_selected_star)
+	refresh()
+
+
 func toggle_hunting(ship: Ship) -> void:
 	sim.set_hunting(ship, not ship.ordered_hunting)
 	refresh()
@@ -493,6 +521,10 @@ func _show_lists() -> void:
 		card.explore_toggled.connect(toggle_exploring.bind(ship))
 		card.captain_picked.connect(assign_captain.bind(ship))
 		card.hunt_toggled.connect(toggle_hunting.bind(ship))
+		card.patrol_pressed.connect(press_patrol.bind(ship))
+		card.patrol_cleared.connect(func() -> void:
+			ship.patrol_draft.clear()
+			refresh())
 		card.repair_pressed.connect(send_home.bind(ship))
 		card.carry_on_pressed.connect(carry_on.bind(ship))
 		card.stance_picked.connect(set_stance.bind(ship))

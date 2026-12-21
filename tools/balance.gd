@@ -13,6 +13,8 @@ extends SceneTree
 ##   three, adding a squadron whenever three more frigates wait at Sol, and promotes the
 ##   group's lead captain to Commodore when it can, for the group's bonus.
 ## alone: like dutiful, but sends every new ship out under its first officer.
+## patrol: like dutiful, but each free frigate patrols two or three nearby colonies that no
+##   other frigate covers, rather than standing guard at one.
 ## greedy: settles anything, anywhere, and builds only colony ships.
 
 const YEARS := 20
@@ -28,7 +30,7 @@ var _recalled := -1
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "greedy"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -183,7 +185,7 @@ func _command(sim: Simulation, style: String) -> void:
 	var held := {}
 	if style in ["hunter", "group"]:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
-	if style in ["dutiful", "alone", "hunter", "group"]:
+	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
 		_obey(sim, targeted, held)
 		_watch_rival(sim, held)
 		_carry_envoy(sim, held)
@@ -196,7 +198,7 @@ func _command(sim: Simulation, style: String) -> void:
 			sim.send_home(ship)
 	for ship in sim.ships:
 		if (ship.gone or ship.laid_up or ship.damage_known or ship.unconfirmed_orders() > 0 or ship.ordered_hunting
-				or ship.ordered_leader >= 0 or held.has(ship.id)):
+				or ship.ordered_leader >= 0 or held.has(ship.id) or not ship.ordered_patrol.is_empty()):
 			continue
 		var state := sim.last_known(ship).state
 		if state.kind != Leg.Kind.STAY or state.f > 0.0:
@@ -216,6 +218,8 @@ func _command(sim: Simulation, style: String) -> void:
 			"frigate":
 				if style == "convoy":
 					_assign_escort(sim, ship)
+				elif style == "patrol":
+					dest = _assign_patrol(sim, ship, targeted, state.star)
 				elif eco.colony_at(state.star) == null or _demilitarized(sim, state.star):
 					dest = _unserved(sim, targeted, "frigate")
 		if dest > 0 and dest != state.star:
@@ -233,7 +237,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if style in ["dutiful", "alone", "hunter", "group"]:
+	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
 		count.frigate -= (int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
 				+ int(_asked(sim, Mandate.Kind.FRONTIER) != null))
 	if style in ["hunter", "group"] and eco.colonies.size() >= 5:
@@ -245,7 +249,7 @@ func _command(sim: Simulation, style: String) -> void:
 	elif count.colony > 0:
 		return
 	# An envoy ship, when the Doves ask for one, or for the dutiful bot once they hold two seats.
-	if count.envoy == 0 and want != "freighter" and style in ["dutiful", "alone", "hunter", "group"] and (
+	if count.envoy == 0 and want != "freighter" and style in ["dutiful", "alone", "hunter", "group", "patrol"] and (
 			_asked(sim, Mandate.Kind.ENVOY_SHIP) != null
 			or style == "dutiful" and sim.government.seats(Councillor.Faction.DOVES) >= 2):
 		want = "envoy"
@@ -374,7 +378,7 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 		for ship in sim.ships:
 			var state := sim.last_known(ship).state
 			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0 and not held.has(ship.id)
-					and not ship.ordered_hunting and ship.ordered_leader < 0
+					and not ship.ordered_hunting and ship.ordered_leader < 0 and ship.ordered_patrol.is_empty()
 					and state.kind == Leg.Kind.STAY and state.f <= 0.0 and state.star != mandate.star
 					and (ship.role == "survey" or pair[0] in [Mandate.Kind.FRONTIER, Mandate.Kind.SHOW_FLAG]
 						or sim.economy.colony_at(state.star) == null)):
@@ -454,7 +458,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 	var best := -1
 	var best_score := 0.0
-	var rich := (style in ["dutiful", "alone", "hunter", "group"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
+	var rich := (style in ["dutiful", "alone", "hunter", "group", "patrol"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
 			func(s: StarSystem) -> bool:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))
@@ -475,6 +479,36 @@ func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 			best_score = score
 			best = star.id
 	return best
+
+
+# Sends a free frigate to patrol the colony nearest it that nobody covers and up to two more
+# near that one. With only one such colony it goes to stand guard there: returns where.
+func _assign_patrol(sim: Simulation, ship: Ship, targeted: Dictionary, here: int) -> int:
+	var covered := {}
+	for other in sim.ships:
+		if other.role == "frigate" and other.alive:
+			for id in other.ordered_patrol:
+				covered[id] = true
+	# A frigate already standing guard takes its own colony into the patrol.
+	var mine := here if ship.ordered_star == here and sim.economy.colony_at(here) != null else -1
+	var open := sim.economy.colonies.map(func(c: Colony) -> int: return c.star.id).filter(func(id: int) -> bool:
+		return (not covered.has(id) and (id == mine or not targeted.has("frigate%d" % id))
+				and not _demilitarized(sim, id) and not sim.crosses_rival(ship, here, id)))
+	if open.is_empty():
+		return -1
+	var from_here := sim.count_hops([here])
+	open.sort_custom(func(a: int, b: int) -> bool: return from_here[a] < from_here[b])
+	var first: int = open[0]
+	if open.size() == 1:
+		return first if first != here or sim.economy.colony_at(here) == null else -1
+	var from_first := sim.count_hops([first])
+	open.sort_custom(func(a: int, b: int) -> bool: return from_first[a] < from_first[b])
+	var stops: Array[int] = []
+	stops.assign(open.slice(0, Simulation.PATROL_MAX - 1))
+	for id in stops:
+		targeted["frigate%d" % id] = true
+	sim.set_patrol(ship, stops)
+	return -1
 
 
 func _unserved(sim: Simulation, targeted: Dictionary, role: String) -> int:

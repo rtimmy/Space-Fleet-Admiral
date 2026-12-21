@@ -577,6 +577,8 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.duty = from.duty
 	to.hunting = from.hunting
 	to.hunting_since = from.hunting_since
+	to.patrol = from.patrol
+	to.patrol_left = from.patrol_left
 	to.posture = from.posture
 	to.withdraw = from.withdraw
 	to.station = from.station
@@ -587,6 +589,8 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 				sim.ships[id].duty = sim.ships[id].duty.with_escort(to.id)
 	from.duty = null
 	from.hunting = false
+	from.patrol = []
+	from.patrol_left = []
 	from.station = -1
 
 
@@ -599,6 +603,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.ordered_leader = -1
 	to.ordered_duty = from.ordered_duty
 	to.ordered_hunting = from.ordered_hunting
+	to.ordered_patrol = from.ordered_patrol
 	to.ordered_posture = from.ordered_posture
 	to.ordered_withdraw = from.ordered_withdraw
 	to.ordered_star = from.ordered_star
@@ -608,6 +613,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 				sim.ships[id].ordered_duty = sim.ships[id].ordered_duty.with_escort(to.id)
 	from.ordered_duty = null
 	from.ordered_hunting = false
+	from.ordered_patrol = []
 	from.ordered_star = -1
 
 

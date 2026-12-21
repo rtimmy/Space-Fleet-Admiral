@@ -6,6 +6,8 @@ signal order_requested
 signal view_requested
 signal body_picked(body: SystemBody)
 signal route_start_picked
+## The selected system was added to the frigate's patrol plan, or taken off it.
+signal patrol_toggled
 
 const TYPE_NAMES := {
 	"M": "Red dwarf", "K": "Orange dwarf", "G": "Yellow dwarf", "F": "Yellow-white", "A": "White", "D": "White dwarf",
@@ -47,10 +49,14 @@ var _start_for := Vector2i(-1, -1)
 @onready var _estimate_box: Control = %EstimateBox
 @onready var _estimate: GridContainer = %Estimate
 @onready var _send: Button = %SendButton
+var _patrol := Button.new()
 
 
 func _ready() -> void:
 	_send.pressed.connect(order_requested.emit)
+	_patrol.name = "PatrolButton"
+	_patrol.pressed.connect(patrol_toggled.emit)
+	_send.add_sibling(_patrol)
 	_warning.name = "Warning"
 	_warning.theme_type_variation = "Value"
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -70,6 +76,7 @@ func _ready() -> void:
 func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0
+	_patrol.visible = false
 	_update_start(sim, star_id, ship)
 	if star_id < 0:
 		return
@@ -362,6 +369,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
 	if ship.ordered_hunting:
 		_order_note.text = "%s is hunting raiders. Sending it here ends that." % ship.name
+	if not ship.ordered_patrol.is_empty():
+		_order_note.text = "%s is patrolling %s. Sending it here ends that." % [
+				ship.name, patrol_names(sim, ship.ordered_patrol)]
 	if ship.request_known:
 		_order_note.text = ("%s has asked to come home for repairs. Sending it here refuses the request, "
 				+ "and its captain will take that badly.") % ship.name
@@ -373,6 +383,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_show_warning(sim, ship)
 		_send.theme_type_variation = "Danger"
 		_send.text = "Send without a captain"
+	_show_patrol(sim, star, ship)
 	var breaks := sim.diplomacy.order_warnings(sim, ship, star.id) if sim.diplomacy else ([] as Array[String])
 	if not breaks.is_empty():
 		_breaks.visible = true
@@ -392,6 +403,37 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	elif ship.captain >= 0:
 		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
+
+
+# Adding the system to the frigate's patrol plan, or taking it off. The plan is sent from the ship's card.
+func _show_patrol(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	_patrol.visible = sim.can_patrol(ship)
+	if not _patrol.visible:
+		return
+	var draft := ship.patrol_draft
+	var planned := star.id in draft
+	_patrol.disabled = not planned and draft.size() >= Simulation.PATROL_MAX
+	if planned:
+		_patrol.text = "Take %s off the patrol" % star.short_name()
+	elif _patrol.disabled:
+		_patrol.text = "A patrol covers at most %d systems" % Simulation.PATROL_MAX
+	elif draft.is_empty():
+		_patrol.text = "Add %s to a patrol" % star.short_name()
+	else:
+		_patrol.text = "Add %s to the patrol (%d so far)" % [star.short_name(), draft.size()]
+	_patrol.tooltip_text = ("Plan a patrol of %d to %d systems, then send it from %s's card. It visits them in a new "
+			+ "random order each circuit, so raiders and rivals learn how often it is at each, but not when.") % [
+			Simulation.PATROL_MIN, Simulation.PATROL_MAX, ship.name]
+
+
+## For example "Halcyon, Wolf 359 and GJ 1061", with short names.
+static func patrol_names(sim: Simulation, systems: Array[int]) -> String:
+	var names: Array[String] = []
+	for id in systems:
+		names.append(sim.stars[id].short_name())
+	if names.size() < 2:
+		return "".join(names)
+	return ", ".join(names.slice(0, -1)) + " and " + names[-1]
 
 
 # How a squadron would fare against raiders, as far as headquarters can tell.

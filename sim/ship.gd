@@ -92,6 +92,14 @@ var squadron_no := 0
 var formation_name := ""
 ## Where a frigate has been told to stand guard, or -1. It returns there after repairs.
 var station := -1
+## Systems a frigate patrols, visiting them in a new random order each circuit; empty if
+## it isn't patrolling. ordered_patrol is what headquarters last ordered.
+var patrol: Array[int] = []
+var ordered_patrol: Array[int] = []
+## Systems still to visit on this circuit.
+var patrol_left: Array[int] = []
+## A patrol headquarters is drawing up for the ship but hasn't sent yet.
+var patrol_draft: Array[int] = []
 
 ## Every ship's hull rating when it is in good repair.
 const FULL_HULL := 10.0

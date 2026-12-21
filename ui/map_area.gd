@@ -61,6 +61,10 @@ func select(star_id: int, ship_id: int, body: SystemBody, route_start: int) -> v
 	_system.selected_body = body
 
 
+func set_show_coverage(on: bool) -> void:
+	_sector.show_coverage = on
+
+
 func set_show_truth(on: bool) -> void:
 	_sector.show_truth = on
 	_system.show_truth = on

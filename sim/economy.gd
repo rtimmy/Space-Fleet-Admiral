@@ -1042,6 +1042,20 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			ship.has_supplies = false
 
 
+# A target picked at random, each as likely as it is unwatched: one with watch 0.5 half as
+# likely as one nobody guards.
+func _least_watched(sim: Simulation, targets: Array[int], band: int) -> int:
+	var total := 0.0
+	for id in targets:
+		total += 1.0 - sim.watch.deters(id, band)
+	var pick := _rng.next() * total
+	for id in targets:
+		pick -= 1.0 - sim.watch.deters(id, band)
+		if pick < 0.0:
+			return id
+	return targets.back()
+
+
 # Where raiders could rob someone: colonies, and the systems that freighters without an
 # escort pass through.
 func _raid_targets(sim: Simulation) -> Array[int]:
@@ -1059,6 +1073,8 @@ func _raid_targets(sim: Simulation) -> Array[int]:
 
 
 # Raiders are drawn to easy targets, and leave where there are enough frigates to stop them.
+# They choose where to go by how often they have heard of frigates there lately, not by
+# where the frigates are now, so a patrol may surprise them and a gap may tempt them.
 func _direct_raiders(sim: Simulation, day: int) -> void:
 	var all_targets := _raid_targets(sim)
 	for raider in sim.raiders:
@@ -1070,11 +1086,12 @@ func _direct_raiders(sim: Simulation, day: int) -> void:
 		var roll := _rng.next()
 		if place.is_jumping() or Combat.is_gathering(sim, raider):
 			continue
+		var band := raider.hulls.size()
 		var targets := all_targets.filter(func(id: int) -> bool:
-			return id != place.star and not Combat.is_deterred(sim, raider, id, day))
+			return id != place.star and sim.watch.deters(id, band) < 1.0)
 		if Combat.is_deterred(sim, raider, place.star, day):
 			# They don't notice at once, which gives hunters a chance to catch them.
 			if roll < SLIP_AWAY_CHANCE:
 				sim.send_raider(raider, day, -1, _rng)
 		elif not targets.is_empty() and colony_at(place.star) == null and roll < RAID_CHANCE:
-			sim.send_raider(raider, day, targets[_rng.index(targets.size())], _rng)
+			sim.send_raider(raider, day, _least_watched(sim, targets, band), _rng)

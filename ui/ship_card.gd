@@ -12,6 +12,10 @@ signal explore_toggled
 signal captain_picked(officer: Officer)
 ## Start or stop hunting raiders.
 signal hunt_toggled
+## Send the patrol planned for this frigate, or stop the one it is on.
+signal patrol_pressed
+## Throw away the patrol plan.
+signal patrol_cleared
 signal stance_picked(posture: Ship.Posture, withdraw: Ship.Withdraw)
 ## Fire on rival warships whatever the council's rules allow, or stop.
 signal engage_toggled
@@ -40,6 +44,8 @@ var _listed := ""
 var _captain_line := Label.new()
 var _captain := OptionButton.new()
 var _hunt := Button.new()
+var _patrol := Button.new()
+var _patrol_clear := Button.new()
 var _engage := Button.new()
 var _repair := Button.new()
 var _carry_on := Button.new()
@@ -95,13 +101,17 @@ func _init() -> void:
 		_fleet_name.release_focus())
 	_fleet_name.focus_exited.connect(func() -> void: fleet_named.emit(_fleet_name.text.strip_edges()))
 	_hunt.pressed.connect(hunt_toggled.emit)
+	_patrol.pressed.connect(patrol_pressed.emit)
+	_patrol_clear.text = "Clear the patrol plan"
+	_patrol_clear.pressed.connect(patrol_cleared.emit)
 	_engage.pressed.connect(engage_toggled.emit)
 	_repair.text = "Send home for repairs"
 	_repair.pressed.connect(repair_pressed.emit)
 	_carry_on.text = "Carry on"
 	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
-	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt, _engage]:
+	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt, _patrol,
+			_patrol_clear, _engage]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
 	_explore.pressed.connect(explore_toggled.emit)
@@ -178,12 +188,16 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Exploring on its own")
 	elif ship.ordered_hunting:
 		notes.append("Hunting raiders")
+	elif not ship.ordered_patrol.is_empty():
+		notes.append("Patrolling " + SystemPanel.patrol_names(sim, ship.ordered_patrol))
 	elif ship.role == "freighter":
 		notes.append("No route")
 	elif ship.role == "envoy":
 		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
 		notes.append("Carrying the envoy %s" % envoy.name if envoy and envoy.ship == ship.id
 				else "Unarmed: waits at Sol to carry an envoy")
+	if not ship.patrol_draft.is_empty():
+		notes.append("Patrol plan: " + SystemPanel.patrol_names(sim, ship.patrol_draft))
 	if ship.role == "frigate":
 		notes.append_array(_frigate_notes(sim, ship))
 	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):
@@ -312,6 +326,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_posture.visible = leads
 	_withdraw.visible = leads
 	_hunt.visible = leads and not ship.damage_known
+	_show_patrol(sim, ship, leads)
 	_show_engage(sim, ship, leads)
 	_squadron.visible = false
 	_fleet_name.visible = false
@@ -327,6 +342,29 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_hunt.tooltip_text = ("It goes into orbit where it is and waits for orders." if ship.ordered_hunting
 			else "Goes to the latest sighting, follows the trail and attacks, until you call it off.")
 	_show_squadrons(sim, ship)
+
+
+# Sends the planned patrol, or stops the patrol the frigate is on.
+func _show_patrol(sim: Simulation, ship: Ship, leads: bool) -> void:
+	var draft := ship.patrol_draft
+	_patrol.visible = leads and sim.can_patrol(ship) and (not draft.is_empty() or not ship.ordered_patrol.is_empty())
+	_patrol_clear.visible = leads and not draft.is_empty()
+	if not _patrol.visible:
+		return
+	if draft.is_empty():
+		_patrol.text = "Stop patrolling"
+		_patrol.disabled = false
+		_patrol.theme_type_variation = ""
+		_patrol.tooltip_text = "It goes into orbit at its next stop and waits for orders."
+		return
+	var alone := ship.captain < 0
+	_patrol.disabled = draft.size() < Simulation.PATROL_MIN
+	_patrol.text = ("Pick at least %d systems" % Simulation.PATROL_MIN if _patrol.disabled
+			else "Patrol without a captain" if alone else "Patrol %d systems" % draft.size())
+	_patrol.theme_type_variation = "Danger" if alone else "Primary"
+	_patrol.tooltip_text = ("Visits %s in a new random order each circuit, %d to %d days at each. Raiders and "
+			+ "rivals learn how often it is at each system, but not when.") % [SystemPanel.patrol_names(sim, draft),
+			roundi(Simulation.PATROL_STAY[0]), roundi(Simulation.PATROL_STAY[1])]
 
 
 # The order to fire on rival warships, which breaks the council's rules toward any rival
@@ -433,6 +471,8 @@ static func _whereabouts(sim: Simulation, frigate: Ship) -> String:
 		return "in convoy"
 	if frigate.ordered_hunting:
 		return "hunting"
+	if not frigate.ordered_patrol.is_empty():
+		return "patrolling"
 	if frigate.ordered_star >= 0:
 		var there := sim.last_known(frigate).state
 		if there.is_jumping() or there.star != frigate.ordered_star:

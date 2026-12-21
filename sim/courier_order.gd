@@ -16,6 +16,9 @@ var explore := false
 ## The order sends a frigate hunting, or ends it.
 var is_hunt := false
 var hunt := false
+## The order sends a frigate to patrol these systems.
+var is_patrol := false
+var patrol: Array[int] = []
 ## The order only changes how a frigate fights.
 var is_stance := false
 var posture := Ship.Posture.DEFENSIVE

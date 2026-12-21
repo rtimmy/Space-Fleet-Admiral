@@ -339,7 +339,8 @@ func run_day(sim: Simulation, day: int) -> void:
 	_follow_up_ultimatums(sim, day)
 
 
-## What provokes a rival and what deters it now, as x and y. It sees the truth within its reach.
+## What provokes a rival and what deters it now, as x and y. It knows the Admiral's colonies
+## within its reach, and judges the frigates there by how often it has seen them lately.
 func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 	var near_colonies := 0
 	var open_colonies := 0
@@ -347,22 +348,19 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 		var star := colony.star.id
 		if rival.reach[star] <= NEAR:
 			near_colonies += 1
-		if rival.reach[star] <= REACH and _frigates_at(sim, star, day) == 0:
+		if rival.reach[star] <= REACH and is_unguarded(sim, star):
 			open_colonies += 1
-	var near_frigates := 0
-	var reach_frigates := 0
+	var near_frigates := 0.0
+	var reach_frigates := 0.0
+	for star in sim.stars.size():
+		if rival.reach[star] <= NEAR:
+			near_frigates += sim.watch.frigates(star)
+		if rival.reach[star] <= REACH:
+			reach_frigates += sim.watch.frigates(star)
 	var laid_up := 0
 	for ship in sim.ships:
-		if ship.role != "frigate" or not ship.alive:
-			continue
-		if ship.laid_up:
+		if ship.role == "frigate" and ship.alive and ship.laid_up:
 			laid_up += 1
-			continue
-		var star := sim.economy.system_of(ship, day)
-		if star >= 0 and rival.reach[star] <= NEAR:
-			near_frigates += 1
-		if star >= 0 and rival.reach[star] <= REACH:
-			reach_frigates += 1
 	var strength := float(maxi(1, rival.warships))
 	var push: Vector2
 	var weighs_odds := rival.intention in [Rival.Intention.EXPANSIONIST, Rival.Intention.OPPORTUNIST]
@@ -723,13 +721,22 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 	return best
 
 
-## The Admiral's colonies within some jumps of its space, on a route it can take, with no
-## frigate there.
+## A colony counts as unguarded when a frigate has been there less than this share of the
+## time lately, as far as the rival knows.
+const UNGUARDED := 0.25
+
+
+static func is_unguarded(sim: Simulation, star: int) -> bool:
+	return sim.watch.level(star) < UNGUARDED
+
+
+## The Admiral's colonies within some jumps of its space, on a route it can take, that it
+## counts as unguarded.
 func unguarded(sim: Simulation, rival: Rival, day: int, jumps: int) -> Array[int]:
 	var result: Array[int] = []
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if rival.reach[star] <= jumps and _frigates_at(sim, star, day) == 0 and _route_ok(sim, rival, star):
+		if rival.reach[star] <= jumps and is_unguarded(sim, star) and _route_ok(sim, rival, star):
 			result.append(star)
 	return result
 

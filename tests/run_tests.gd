@@ -121,6 +121,9 @@ func _initialize() -> void:
 	_test_flag_answered()
 	_test_flag_reach()
 	_test_incursion()
+	_test_watch()
+	_test_patrol()
+	_test_raiders_go_by_watch()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -1220,6 +1223,12 @@ func _with_clan(count: int) -> Simulation:
 
 func _place(ship: Ship, star_id: int) -> void:
 	ship.track.legs.assign([Leg.stay(star_id, 0.0, 0.0, Leg.FOREVER)])
+
+
+# Raiders and rivals learn where frigates keep watch only over months. This lets them
+# know the frigates as placed, as if they had always been there.
+func _seen(sim: Simulation) -> void:
+	sim.watch.start(sim)
 
 
 func _test_postures() -> void:
@@ -3007,6 +3016,7 @@ func _test_rival_deterrence() -> void:
 	var post := _near_rival(sim, rival, 2)
 	for i in 4:
 		_place(_add_ship(sim, "frigate"), post)
+	_seen(sim)
 	for quarter in range(1, 9):
 		sim.rivals.weigh(sim, rival, quarter * 91)
 	_check(rival.step == Rival.Step.QUIET and rival.deterred >= 4, "frigates in reach deter an opportunist")
@@ -3020,12 +3030,14 @@ func _test_rival_deterrence() -> void:
 	for i in 2:
 		frigates.append(_add_ship(sim, "frigate"))
 		_place(frigates[-1], post)
+	_seen(sim)
 	for quarter in range(1, 13):
 		sim.rivals.weigh(sim, rival, quarter * 91)
 	_check(rival.step == Rival.Step.SHADOWING and rival.shadow.target == post,
 			"frigates on its border provoke a defensive rival into shadowing them")
 	for ship in frigates:
 		_place(ship, 0)
+	_seen(sim)
 	for quarter in range(13, 41):
 		sim.rivals.weigh(sim, rival, quarter * 91)
 	_check(rival.step == Rival.Step.QUIET, "and it calms down once they leave")
@@ -4795,6 +4807,7 @@ func _test_distinct_intentions() -> void:
 	# An opportunist goes where no frigate guards.
 	rival.set_intention(Rival.Intention.OPPORTUNIST, 50)
 	_armed(sim, near)
+	_seen(sim)
 	_check(sim.rivals.clash_target(sim, rival, 60) == far, "an opportunist raids the colony nobody guards")
 
 
@@ -4814,3 +4827,107 @@ func _test_rules_votes() -> void:
 			"no new vote straight after the last")
 	sim.rivals._council_reconsiders(sim, rival, 200 + int(Rivals.QUIET_FOR_DEFEND) + 400)
 	_check(rival.rules == Rival.Rules.DEFEND, "after a quiet half year the Doves bring back defend")
+
+
+# Raiders and rivals know where frigates keep watch only from what they saw a while ago.
+func _test_watch() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	sim.rivals.list.clear()
+	var frigate := _ship_of(sim, "frigate")
+	var post := sim.lanes[0][0]
+	_check(sim.watch.level(0) == 1.0 and sim.watch.level(post) == 0.0,
+			"at first they know the fleet as it starts, at Sol")
+	_check(sim.watch.window == 180 and sim.watch.lag == 30, "in the Middle era they look back 180 days, 30 days late")
+	_place(frigate, post)
+	sim.advance(sim.watch.lag - 1, false)
+	_check(sim.watch.level(post) == 0.0, "a frigate that has just arrived isn't known yet")
+	sim.advance(sim.watch.window / 2.0, false)
+	var part := sim.watch.level(post)
+	_check(part > 0.4 and part < 0.6, "half a window later it shows half the time: %.2f" % part)
+	sim.advance(sim.watch.window, false)
+	_check(sim.watch.level(post) == 1.0, "a fixed post shows plainly")
+	_check(is_equal_approx(sim.watch.deters(post, 1), 1.0) and is_equal_approx(sim.watch.deters(post, 2), 0.5),
+			"a band twice the frigates usually there is less put off")
+
+
+# A patrol visits its systems in a changing order and says nothing unless something happens.
+func _test_patrol() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	sim.rivals.list.clear()
+	sim.economy.draws_raiders = false
+	var frigate := _ship_of(sim, "frigate")
+	var stops: Array[int] = []
+	for id in sim.lanes[0]:
+		if stops.size() < 3:
+			stops.append(id)
+	if stops.size() < 3:
+		_check(false, "Sol has three neighbors on this map")
+		return
+	sim.set_patrol(frigate, [stops[0]] as Array[int])
+	_check(frigate.ordered_patrol.is_empty(), "a patrol needs at least two systems")
+	sim.set_patrol(frigate, stops)
+	_check(frigate.ordered_patrol == stops, "headquarters notes the patrol")
+	var logged := sim.log_entries.size()
+	var visits: Array[int] = []
+	var stays: Array[float] = []
+	var came := 0.0
+	var seen := {}
+	for id in stops:
+		seen[id] = 0.0
+	for day in 2000:
+		sim.advance(1.0, false)
+		if day >= 1000:
+			for id in stops:
+				seen[id] += sim.watch.level(id) / 1000.0
+		var state := frigate.track.state_at(sim.now)
+		var in_orbit := state.kind == Leg.Kind.STAY and state.f == 0.0
+		if in_orbit and (visits.is_empty() or state.star != visits[-1]):
+			if not visits.is_empty() and came > 0.0:
+				stays.append(sim.now - 1.0 - came)
+			visits.append(state.star)
+			came = sim.now
+		elif not in_orbit and came > 0.0 and stays.size() < visits.size():
+			stays.append(sim.now - 1.0 - came)
+			came = -1.0
+	_check(frigate.patrol == stops, "the frigate takes up the patrol")
+	_check(stops.all(func(id: int) -> bool: return visits.count(id) >= 5),
+			"it keeps visiting every system: %s" % str(visits))
+	var steps := {}
+	var repeats := false
+	for i in range(1, visits.size()):
+		repeats = repeats or visits[i] == visits[i - 1]
+		steps[Vector2i(visits[i - 1], visits[i])] = true
+	_check(not repeats and steps.size() >= 5, "in a changing order: %d different legs" % steps.size())
+	_check(stays.size() >= 5 and stays.all(func(d: float) -> bool:
+			return d >= Simulation.PATROL_STAY[0] - 1.0 and d <= Simulation.PATROL_STAY[1] + 1.0),
+			"staying 20 to 40 days at each: %s" % str(stays.slice(0, 8)))
+	var said := sim.log_entries.slice(logged).filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.contains("on station"))
+	_check(said.is_empty(), "a patrol doesn't report each stop")
+	_check(stops.all(func(id: int) -> bool: return seen[id] > 0.1 and seen[id] < 0.7),
+			"each system is watched part of the time, on average: %s" % str(seen.values()))
+	sim.order_ship(frigate, 0)
+	_check(frigate.ordered_patrol.is_empty(), "another order ends the patrol")
+	sim.advance(200.0, false)
+	_check(frigate.patrol.is_empty() and frigate.track.state_at(sim.now).star == 0, "and the frigate goes where it was sent")
+
+
+# Raiders choose where to go by watch: a fixed post keeps a lone raider away, and a band
+# bigger than the frigates usually there is only partly put off.
+func _test_raiders_go_by_watch() -> void:
+	var sim := _with_clan(1)
+	var guarded := sim.lanes[0][0]
+	var open := sim.lanes[0][1]
+	_place(_ship_of(sim, "frigate"), guarded)
+	_seen(sim)
+	var picks := {guarded: 0, open: 0}
+	for i in 300:
+		picks[sim.economy._least_watched(sim, [guarded, open] as Array[int], 1)] += 1
+	_check(picks[guarded] == 0, "a lone raider never picks a system with a frigate always there")
+	picks = {guarded: 0, open: 0}
+	for i in 300:
+		picks[sim.economy._least_watched(sim, [guarded, open] as Array[int], 2)] += 1
+	_check(picks[guarded] > 60 and picks[guarded] < 140,
+			"two raiders pick it about a third of the time: %d of 300" % picks[guarded])
