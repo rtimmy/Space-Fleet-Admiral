@@ -119,6 +119,7 @@ func _initialize() -> void:
 	_test_armistice_judged()
 	_test_show_flag()
 	_test_flag_answered()
+	_test_flag_reach()
 	_test_incursion()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
@@ -4516,14 +4517,54 @@ func _test_flag_answered() -> void:
 			sent += 1
 			_check(rival.shadow.answering == claim, "its warships go to harass shipping in answer")
 	_check(sent > 5 and sent < 20, "most quarters, not every one (%d of 20)" % sent)
-	# Opportunists, defensive states and rivals under a treaty don't answer this way.
+	# Opportunists and rivals held back don't answer this way.
 	rival.intention = Rival.Intention.OPPORTUNIST
 	_check(not sim.rivals.answers_flag(sim, rival, 120), "an opportunist doesn't")
 	rival.intention = Rival.Intention.DEFENSIVE
-	_check(not sim.rivals.answers_flag(sim, rival, 120), "a defensive state only shadows")
+	_check(sim.rivals.answers_flag(sim, rival, 120), "a defensive state answers too, though it never climbs to harassment")
 	rival.intention = Rival.Intention.EXPANSIONIST
 	rival.content_until = 1000.0
 	_check(not sim.rivals.answers_flag(sim, rival, 120), "nor a rival content after an ultimatum")
+
+
+# Answering, it looks for shipping one jump farther than usual.
+func _test_flag_reach() -> void:
+	var sim: Simulation
+	var rival: Rival
+	var far := -1
+	for seed_value in range(1, 40):
+		sim = Simulation.new(seed_value, "Middle")
+		sim.raiders.clear()
+		rival = sim.rivals.list[0]
+		sim.rivals.list.assign([rival])
+		rival.intention = Rival.Intention.DEFENSIVE
+		for star in sim.stars:
+			if star.id != 0 and star.rival < 0 and star.main_body and rival.reach[star.id] == Rivals.REACH + 1 \
+					and sim.rivals._route_ok(sim, rival, star.id) \
+					and Array(sim.find_route(0, star.id)).all(func(s: int) -> bool: return s == 0 or rival.reach[s] > Rivals.REACH):
+				far = star.id
+				break
+		if far >= 0:
+			break
+	if far < 0:
+		_check(false, "some map has a lane from Sol just beyond a rival's reach")
+		return
+	var claim := _near_rival(sim, rival, 1)
+	sim.rivals.claim_star(sim, rival, sim.stars[claim], 0)
+	for ship in sim.ships:
+		_place(ship, 0)
+	sim.stars[far].outpost = true
+	sim.stars[far].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[far], sim.stars[far].main_body, 0.0)
+	var freighter := _add_ship(sim, "freighter")
+	freighter.ordered_duty = Duty.new(0, far)
+	freighter.duty = freighter.ordered_duty
+	rival.step = Rival.Step.CLAIMS
+	_check(sim.rivals.harass_target(sim, rival) < 0, "a lane just beyond its reach is out of reach for harassment")
+	_check(sim.rivals.harass_target(sim, rival, Rivals.REACH + Rivals.FLAG_REACH) == far, "but not for an answer")
+	_place(_ship_of(sim, "frigate"), claim)
+	sim.rivals._watch_frigates(sim, 100)
+	_check(sim.rivals.answers_flag(sim, rival, 120), "so it can answer the flag there")
 
 
 func _test_incursion() -> void:

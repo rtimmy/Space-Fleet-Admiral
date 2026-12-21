@@ -133,11 +133,13 @@ const FLAG_MOST := 2.0
 ## at border clashes tests them with this chance.
 const FLAG_RECENT := 30
 const FLAG_TEST := 0.5
-## An expansionist or hostile rival that saw frigates in its claim within FLAG_ANSWER_DAYS
+## A rival other than an opportunist that saw frigates in its claim within FLAG_ANSWER_DAYS
 ## answers, each time it weighs its course, with this chance by harassing shipping, from the
-## claims step on rather than waiting to climb to harassment.
+## claims step on rather than waiting to climb to harassment (a defensive state, which never
+## climbs that far, too). It looks for shipping FLAG_REACH jumps farther than it usually would.
 const FLAG_ANSWER_DAYS := 91
 const FLAG_HARASS := 0.7
+const FLAG_REACH := 1
 ## When headquarters hears of a claim, the chance for each Hawk seat that the Hawks ask for
 ## the flag to be shown there, and for how long.
 const FLAG_ASK := 0.25
@@ -475,12 +477,12 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 
 
 ## Whether a rival may answer frigates showing the flag in its claims by harassing shipping
-## now: expansionist or hostile, at claims or above, the flag seen lately, nothing holding
-## it back, and a lane in reach.
+## now: not an opportunist, at claims or above, the flag seen lately, nothing holding it
+## back, and a lane within its reach and one jump farther.
 func answers_flag(sim: Simulation, rival: Rival, day: int) -> bool:
-	if not rival.intention in [Rival.Intention.EXPANSIONIST, Rival.Intention.HOSTILE] or rival.step < Rival.Step.CLAIMS:
+	if rival.intention == Rival.Intention.OPPORTUNIST or rival.step < Rival.Step.CLAIMS:
 		return false
-	if rival.flag_star < 0 or day - rival.flag_day > FLAG_ANSWER_DAYS or rival.top_step() < Rival.Step.HARASSMENT:
+	if rival.flag_star < 0 or day - rival.flag_day > FLAG_ANSWER_DAYS:
 		return false
 	if day < rival.content_until or rival.at_war:
 		return false
@@ -488,7 +490,7 @@ func answers_flag(sim: Simulation, rival: Rival, day: int) -> bool:
 		return false
 	if sim.war and sim.war.armistice_with(rival):
 		return false
-	return harass_target(sim, rival) >= 0
+	return harass_target(sim, rival, REACH + FLAG_REACH) >= 0
 
 
 # Sends warships out on the mission its step calls for, or to harass shipping in answer to
@@ -510,7 +512,7 @@ func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) ->
 			stay = CLASH_STAY
 	var answering := -1
 	if target < 0 and (rival.step >= Rival.Step.HARASSMENT or answer):
-		target = harass_target(sim, rival)
+		target = harass_target(sim, rival, REACH + FLAG_REACH if answer else REACH)
 		if target >= 0:
 			mission = Rival.Mission.HARASS
 			most = HARASS_SHIPS
@@ -639,10 +641,10 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 	return -1
 
 
-## A system on the Admiral's shipping lanes within its reach, nearest its space, where its
+## A system on the Admiral's shipping lanes within some jumps of its space, nearest it, where its
 ## warships can stop freighters: for a hostile state, on a lane serving the colony it wants,
 ## nearest that colony; for an expansionist, next to its claims if it can. -1 if there is none.
-func harass_target(sim: Simulation, rival: Rival) -> int:
+func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
 		var wanted := rival.target_star
@@ -653,7 +655,7 @@ func harass_target(sim: Simulation, rival: Rival) -> int:
 					or wanted not in [ship.duty.from, ship.duty.to]):
 				continue
 			for star in sim.find_route(ship.duty.from, ship.duty.to):
-				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH
+				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
 						and (closest < 0 or gap[star] < gap[closest]) and _route_ok(sim, rival, star)):
 					closest = star
 		if closest >= 0:
@@ -665,7 +667,7 @@ func harass_target(sim: Simulation, rival: Rival) -> int:
 			if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
 				continue
 			for star in sim.find_route(ship.duty.from, ship.duty.to):
-				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH and near_claims[star] <= 1
+				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach and near_claims[star] <= 1
 						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _route_ok(sim, rival, star)):
 					nearest = star
 		if nearest >= 0:
@@ -675,7 +677,7 @@ func harass_target(sim: Simulation, rival: Rival) -> int:
 		if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
 			continue
 		for star in sim.find_route(ship.duty.from, ship.duty.to):
-			if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= REACH
+			if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
 					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)):
 				best = star
 	return best
