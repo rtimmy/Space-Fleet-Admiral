@@ -138,10 +138,15 @@ var _reports: Array[Report] = []
 var _known_cache := {}
 
 
-func _init(p_seed: int, era_name: String, with_economy := true) -> void:
+## prototype_sector builds the original prototype's 40-star sector whatever the era,
+## for checking against the prototype; games use the era's own sector.
+func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector := false) -> void:
 	seed_value = p_seed
 	era = Era.by_name(era_name)
-	stars = SectorGenerator.generate(seed_value)
+	if prototype_sector:
+		stars = SectorGenerator.generate(seed_value)
+	else:
+		stars = SectorGenerator.generate(seed_value, era.star_count, era.sector_radius)
 	for a in stars:
 		var near := PackedInt32Array()
 		for b in stars:

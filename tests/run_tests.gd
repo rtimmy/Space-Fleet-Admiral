@@ -152,7 +152,8 @@ func _same(a: Variant, b: Variant) -> bool:
 
 
 # The same seeds and orders must give the same sector, movements and messages as
-# the original prototype.
+# the original prototype. The prototype had a 40-star sector in every era, so the
+# later eras are checked on that sector rather than their own larger one.
 func _test_matches_web_prototype() -> void:
 	var reference: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REFERENCE))
 	_check_near(1.0 / Simulation.TICK_DAYS, reference.ticksPerDay, "ticks per day")
@@ -162,7 +163,7 @@ func _test_matches_web_prototype() -> void:
 
 func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 	var label := "seed %d %s" % [run.seed, run.era]
-	var sim := Simulation.new(int(run.seed), run.era, false)
+	var sim := Simulation.new(int(run.seed), run.era, false, true)
 	# The prototype used the same crossing time everywhere.
 	for star in sim.stars:
 		star.crossing = 1.0
@@ -613,8 +614,13 @@ func _test_economy_repeats() -> void:
 func _with_colonies(count: int) -> Simulation:
 	var sim := Simulation.new(42, "Middle")
 	sim.raiders.clear()
+	sim.economy.draws_raiders = false
 	sim.rivals.list.clear()
-	for star in sim.stars:
+	# The nearest habitable systems first, so colonies sit close to Sol.
+	var near := sim.stars.duplicate()
+	near.sort_custom(func(x: StarSystem, y: StarSystem) -> bool:
+		return sim.hops[x.id] < sim.hops[y.id] or (sim.hops[x.id] == sim.hops[y.id] and x.id < y.id))
+	for star: StarSystem in near:
 		if (star.world != "none" and star.id != 0 and sim.hops[star.id] <= Economy.REACH
 				and sim.economy.colonies.size() < count):
 			star.outpost = true
@@ -683,12 +689,14 @@ func _test_feeder_route() -> void:
 	hub.stock = 0.0
 	var fed := false
 	var visited_sol := false
-	var last := 0.0
 	for i in 2000:
+		var carried := ship.cargo
+		var stock := hub.stock
 		sim.advance(1.0, false)
-		fed = fed or hub.stock > last + 1.0
-		last = hub.stock
 		var state := ship.track.state_at(sim.now)
+		# Unloaded at the hub: its stock grows by at least the cargo.
+		fed = fed or (carried > 0.0 and ship.cargo == 0.0 and state.star == hub.star.id
+				and hub.stock >= stock + carried - 0.001)
 		visited_sol = visited_sol or (i > 200 and not state.is_jumping() and state.star == 0)
 	_check(small.supplies > 0.0, "the hub supplies the small colony")
 	_check(fed, "its materials pile up at the hub")
@@ -2916,12 +2924,13 @@ func _test_rivals_placed() -> void:
 			counts[list.size()] = true
 			strong = strong and list.any(func(r: Rival) -> bool: return r.warships >= Rivals.STRONG)
 			for rival in list:
+				var from_home := sim.count_hops([rival.home])
 				held = held and rival.home != 0 and rival.values[0] != rival.values[1]
 				for id in rival.systems:
 					held = held and sim.stars[id].rival == rival.id and id != 0
 				for other in list:
 					if other != rival:
-						apart = apart and rival.reach[other.home] >= Rivals.APART
+						apart = apart and from_home[other.home] >= Rivals.APART
 	_check(counts.keys().all(func(n: int) -> bool: return n >= 1 and n <= Rivals.MOST) and counts.size() > 1,
 			"one to three rivals, and not always the same number")
 	_check(strong, "at least one rival is strong enough to be dangerous")
@@ -4561,7 +4570,10 @@ func _test_flag_reach() -> void:
 	freighter.duty = freighter.ordered_duty
 	rival.step = Rival.Step.CLAIMS
 	_check(sim.rivals.harass_target(sim, rival) < 0, "a lane just beyond its reach is out of reach for harassment")
-	_check(sim.rivals.harass_target(sim, rival, Rivals.REACH + Rivals.FLAG_REACH) == far, "but not for an answer")
+	# Any stop on the lane one jump farther will do; on a larger map there may be more than one.
+	var answer := sim.rivals.harass_target(sim, rival, Rivals.REACH + Rivals.FLAG_REACH)
+	_check(answer >= 0 and rival.reach[answer] == Rivals.REACH + Rivals.FLAG_REACH
+			and answer in Array(sim.find_route(0, far)), "but not for an answer")
 	_place(_ship_of(sim, "frigate"), claim)
 	sim.rivals._watch_frigates(sim, 100)
 	_check(sim.rivals.answers_flag(sim, rival, 120), "so it can answer the flag there")

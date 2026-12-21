@@ -14,9 +14,13 @@ const NAMES: Array[Array] = [
 ]
 const COLORS: Array[Color] = [Color("b98cff"), Color("ff6fc8"), Color("ff9a4a")]
 const MOST := 3
-## Jumps from Sol to a rival's home, tried in turn until one fits, and between rivals.
+## Jumps from Sol to a rival's home, tried in turn until one fits: a home lies from
+## this many jumps out to HOME_BAND more. Homes are placed by distance from Sol, not at
+## the sector's edge, so a larger sector leaves room behind a rival rather than between
+## it and the Admiral. APART is the jumps kept between rivals.
 const HOME_JUMPS: Array[int] = [4, 3, 2]
-const APART := 3
+const HOME_BAND := 1
+const APART := 4
 ## Warships it starts with: this many and up to two more. One rival always has at least STRONG.
 const START_WARSHIPS := 2
 const STRONG := 4
@@ -287,11 +291,12 @@ func _place(sim: Simulation) -> void:
 		strongest.warships = maxi(strongest.warships, STRONG)
 
 
-# A star at the sector's edge, far from Sol and from the other rivals.
+# A star in the band of jumps from Sol, toward its outer side, and away from the other rivals.
 func _pick_home(sim: Simulation) -> int:
 	for jumps in HOME_JUMPS:
 		var options := sim.stars.filter(func(s: StarSystem) -> bool:
 			return (s.id != 0 and s.rival < 0 and sim.hops[s.id] >= jumps
+					and sim.hops[s.id] <= jumps + HOME_BAND
 					and sim.hops[s.id] < Simulation.UNREACHABLE and not _near_other(s.id, APART - 1)))
 		if options.is_empty():
 			continue

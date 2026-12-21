@@ -110,6 +110,8 @@ class Construction:
 
 
 var condition := Condition.STABLE
+## Whether colonies draw new raider clans. Tests of supply and convoys turn it off.
+var draws_raiders := true
 var colonies: Array[Colony] = []
 var construction: Array[Construction] = []
 
@@ -689,7 +691,8 @@ func run_day(sim: Simulation, day: int) -> void:
 		_start_year(sim, day)
 		sim.combat.new_year(sim, day)
 	elif day % YEAR == floori(YEAR / 2.0):
-		_attract_raiders(sim, day)
+		if draws_raiders:
+			_attract_raiders(sim, day)
 	if not plans.is_empty():
 		_order_plans(sim, day)
 
