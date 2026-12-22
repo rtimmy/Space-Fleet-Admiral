@@ -130,6 +130,8 @@ func set_baseline(sim: Simulation) -> void:
 func change(sim: Simulation, rival: Rival, amount: float, day: float, why: String) -> void:
 	if amount == 0.0:
 		return
+	if amount > 0.0:
+		amount *= RegimeRules.CREDIBILITY_GAINS[sim.government.regime()]
 	for other in sim.rivals.list:
 		var share := amount if other == rival else amount * SPREAD
 		other.credibility = clampf(other.credibility + share, 0.0, 100.0)
@@ -211,6 +213,7 @@ func heard_of(sim: Simulation, rival: Rival, kind: Kind, star: int, day: float) 
 	grievance.star = star
 	grievance.heard = day
 	grievances.append(grievance)
+	rival.struck_heard = day
 	var line := line_at(star)
 	if line and open_crossing(line, rival) == null:
 		_cross(sim, line, rival, star, day, "%s %s at %s" % [Rivals._capitalized(rival.name), KIND_NAMES[kind],
@@ -219,6 +222,7 @@ func heard_of(sim: Simulation, rival: Rival, kind: Kind, star: int, day: float) 
 
 ## Headquarters heard an ultimatum: one that demands a colony behind a red line crosses it.
 func heard_ultimatum(sim: Simulation, rival: Rival, star: int, day: float) -> void:
+	rival.struck_heard = day
 	var line := line_at(star) if star >= 0 else null
 	if line and open_crossing(line, rival) == null:
 		_cross(sim, line, rival, star, day, "%s demands %s" % [Rivals._capitalized(rival.name),

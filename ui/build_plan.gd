@@ -114,13 +114,13 @@ func _draw() -> void:
 					draw_string(font, Vector2(_x(_sim.now) + 6, cy + 4), "laid up", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ConsoleTheme.DIM)
 			"order":
 				var order: Economy.Construction = row.order
-				_bar(order.ready_day - Economy.SHIP_TYPES[order.role].days, order.ready_day, cy, BUILD_COLOR, false)
+				_bar(order.ready_day - order.days, order.ready_day, cy, BUILD_COLOR, false)
 				_arrow(order.ready_day, _end, cy, color, false, true)
 			"plan":
 				var plan: Economy.Plan = row.plan
 				var short: float = _gaps.get(plan, 0.0)
 				var edge := ConsoleTheme.HOSTILE if short > 0.0 else ConsoleTheme.CHROME
-				var ready := plan.day + float(Economy.SHIP_TYPES[plan.role].days)
+				var ready := plan.day + float(_sim.economy.build_days(plan.role))
 				_bar(plan.day, ready, cy, edge, true)
 				_arrow(ready, _end, cy, color, true, true)
 
@@ -188,7 +188,7 @@ func _plan_at(at: Vector2) -> Economy.Plan:
 	if index < 0 or index >= _rows.size() or _rows[index].kind != "plan":
 		return null
 	var plan: Economy.Plan = _rows[index].plan
-	var ready := plan.day + float(Economy.SHIP_TYPES[plan.role].days)
+	var ready := plan.day + float(_sim.economy.build_days(plan.role))
 	return plan if at.x >= _x(plan.day) - 4.0 and at.x <= _x(ready) + 4.0 else null
 
 
@@ -231,7 +231,8 @@ func _get_tooltip(at: Vector2) -> String:
 	var type: Dictionary = Economy.SHIP_TYPES[row.role]
 	match row.kind:
 		"header":
-			return "%s: cost %d, %d days to build, upkeep %d a year" % [row.name, type.cost, type.days, type.upkeep]
+			return "%s: cost %s, %d days to build, upkeep %d a year" % [row.name, String.num(_sim.economy.cost(row.role), 1),
+					_sim.economy.build_days(row.role), type.upkeep]
 		"ship":
 			var ship: Ship = row.ship
 			var text := ship.name

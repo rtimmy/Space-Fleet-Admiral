@@ -176,6 +176,11 @@ func _show_confidence(government: Government) -> void:
 		service += " The council has removed %d before. After %d removals it abolishes the office." % [
 				government.removals, Government.MAX_REMOVALS]
 	_report.add_child(_label(service, "Note"))
+	var regime := government.regime()
+	var terms := RegimeRules.PERKS[regime]
+	if RegimeRules.CONSTRAINTS[regime] != "":
+		terms += " " + RegimeRules.CONSTRAINTS[regime]
+	_report.add_child(_label("Under %s: %s" % [government.government_name(), terms], "Note"))
 
 
 func _show_retirement(sim: Simulation) -> void:

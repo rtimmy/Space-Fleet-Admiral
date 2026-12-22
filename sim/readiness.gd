@@ -890,7 +890,8 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 			var damage := maxf(0.0, Ship.FULL_HULL - ship.known_hull) + (Ship.FULL_HULL * 0.25
 					if ship.known_drive_hit or ship.known_pdc_hit else 0.0)
 			var rate := sim.economy.repair_rate(ship, yard)
-			issue.cost = damage / Ship.FULL_HULL * Economy.SHIP_TYPES[ship.role].cost * Economy.REPAIR_COST_SHARE
+			issue.cost = (damage / Ship.FULL_HULL * Economy.SHIP_TYPES[ship.role].cost * Economy.REPAIR_COST_SHARE
+					* RegimeRules.REPAIR_COST[sim.economy.regime])
 			issue.estimate = _days_to(sim, ship, yard, day) + ceili(damage / rate)
 			if issue.kind == Problem.STALLED:
 				issue.fix = "Find the money to finish repairs to %s." % ship.name

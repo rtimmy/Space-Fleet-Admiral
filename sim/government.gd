@@ -168,6 +168,7 @@ func _init(sim: Simulation) -> void:
 		member.project = _new_project(sim, member)
 	# A state that starts away from the center has its council tilted to match: a seat for each step.
 	alignment = REGIME_ALIGNMENTS[sim.starting_regime]
+	sim.economy.regime = regime()
 	var steps := sim.starting_regime - Regime.REPUBLIC
 	for i in absi(steps):
 		move_seat(sim, Councillor.Faction.HAWKS if steps < 0 else Councillor.Faction.DOVES)
@@ -643,7 +644,7 @@ func _settle_confidence(sim: Simulation, review: Review) -> void:
 	confidence = clampf(confidence + Review.CONFIDENCE_CHANGES[review.grade], 0.0, 100.0)
 	review.confidence_after = confidence
 	_failing_reviews = _failing_reviews + 1 if was_on_probation and review.is_failing() else 0
-	if confidence <= 0.0 or _failing_reviews >= 2:
+	if confidence <= 0.0 or _failing_reviews >= RegimeRules.FAILING_REVIEWS[regime()]:
 		review.verdict = _relieve(sim)
 	elif on_probation() and not was_on_probation:
 		review.verdict = "Admiral %s is on probation. Two failing reviews in a row will end this command." % admiral
@@ -871,7 +872,7 @@ func _days_to_settle(sim: Simulation, exotic: bool) -> float:
 
 # Days until a new ship could be ready. Short of funds means waiting for next year's budget.
 func _days_to_build(sim: Simulation, role: String) -> float:
-	return Economy.SHIP_TYPES[role].days + (0.0 if sim.economy.can_build(role) else float(Economy.YEAR))
+	return sim.economy.build_days(role) + (0.0 if sim.economy.can_build(role) else float(Economy.YEAR))
 
 
 # A frigate with nothing to do: at home or somewhere without a colony, and not escorting.

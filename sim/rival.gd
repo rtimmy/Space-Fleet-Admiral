@@ -180,6 +180,9 @@ var trust := TRUST_START
 var credibility := Credibility.START
 ## Whether it will test the Admiral's red lines this quarter.
 var tests_lines := false
+## The last day the council heard of this rival striking the state: stopping a freighter,
+## firing on the fleet, raiding a colony or making demands. -1 if never.
+var struck_heard := -1.0
 var _trust_year := -1
 var _trust_gained := 0.0
 ## Warships it has lost, this year and in all.

@@ -135,6 +135,11 @@ func _cross(sim: Simulation, before: int, after: int, day: int) -> void:
 	sim.send_report(day, ("THE STATE CHANGES: " + text) % [government_name(after), TITLES[after]], "hos" if toward_force else "rep",
 			true)
 	sim.government.move_seat(sim, Councillor.Faction.HAWKS if toward_force else Councillor.Faction.DOVES)
+	sim.economy.regime = after
+	var changes := RegimeRules.PERKS[after]
+	if RegimeRules.CONSTRAINTS[after] != "":
+		changes += " " + RegimeRules.CONSTRAINTS[after]
+	sim.add_log(day, "Under %s: %s" % [government_name(after), changes], "cmd")
 	if sim.credibility:
 		sim.credibility.set_baseline(sim)
 

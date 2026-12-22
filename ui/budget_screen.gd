@@ -151,6 +151,10 @@ func show_budget(sim: Simulation) -> void:
 	var economy := sim.economy
 	var year := economy.this_year()
 	_title.text = "FLEET BUDGET · YEAR %d" % year.year
+	for i in FleetChart.ROLES.size():
+		var role: String = FleetChart.ROLES[i]
+		_plan_menu.get_popup().set_item_text(i, "%s · cost %s · %d days · upkeep %d" % [HomePanel.BUILD_NAMES[role],
+				String.num(economy.cost(role), 1), economy.build_days(role), Economy.SHIP_TYPES[role].upkeep])
 	var planned := 0.0
 	for amount: float in economy.planned_this_year().values():
 		planned += amount

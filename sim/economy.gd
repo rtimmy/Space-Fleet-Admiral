@@ -98,10 +98,12 @@ class Construction:
 	var role: String
 	var ship_name: String
 	var ready_day: int
+	## How long it takes to build.
+	var days := 1
 
 	## Share of the work done, 0 to 1.
 	func progress(now: float) -> float:
-		return clampf(1.0 - (ready_day - now) / Economy.SHIP_TYPES[role].days, 0.0, 1.0)
+		return clampf(1.0 - (ready_day - now) / days, 0.0, 1.0)
 
 	## For example "42 days".
 	func time_left(now: float) -> String:
@@ -112,6 +114,8 @@ class Construction:
 var condition := Condition.STABLE
 ## Whether colonies draw new raider clans. Tests of supply and convoys turn it off.
 var draws_raiders := true
+## The state's regime, which changes what ships cost and how colonies do: see RegimeRules.
+var regime := Government.Regime.REPUBLIC
 var colonies: Array[Colony] = []
 var construction: Array[Construction] = []
 
@@ -293,7 +297,7 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 	var revenue := 0.0
 	for colony in known_colonies(sim.now):
 		var known := colony.last_known(sim.now)
-		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
+		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
 	var kinds := upkeep_by_kind(sim, true)
 	var fleet := fleet_by_role(sim, true)
 	for i in years:
@@ -314,11 +318,11 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 			year.ships[role] = 0.0
 		# Planned ships count once they would be ready, and cost money the year they are ordered.
 		for plan in plans:
-			if plan.day + SHIP_TYPES[plan.role].days <= start:
+			if plan.day + build_days(plan.role) <= start:
 				year.upkeep[plan.role] += SHIP_TYPES[plan.role].upkeep
 				year.fleet[plan.role] += 1
 			if plan.day >= start and plan.day < start + YEAR:
-				year.ships[plan.role] += SHIP_TYPES[plan.role].cost
+				year.ships[plan.role] += cost(plan.role)
 		result.append(year)
 	return result
 
@@ -348,7 +352,7 @@ func planned_this_year() -> Dictionary:
 		result[role] = 0.0
 	for plan in plans:
 		if plan.day < this_year().year * YEAR:
-			result[plan.role] += SHIP_TYPES[plan.role].cost
+			result[plan.role] += cost(plan.role)
 	return result
 
 
@@ -383,7 +387,7 @@ func plan_gaps(sim: Simulation, years: int) -> Dictionary:
 			return p.day < finish and p.day >= finish - YEAR or i == 0 and p.day < finish))
 		waiting.clear()
 		for plan in due:
-			var cost: float = SHIP_TYPES[plan.role].cost
+			var cost: float = cost(plan.role)
 			if money >= cost:
 				money -= cost
 				if not result.has(plan):
@@ -408,7 +412,7 @@ func _order_plans(sim: Simulation, day: int) -> void:
 			plan.waiting = true
 			sim.send_report(day, "A planned %s can't be started: %s. It waits until there is money." % [plan.role,
 					"upkeep is unpaid" if shortfall > 0.0 else "%.1f left of the %.1f it costs" % [
-					funds, SHIP_TYPES[plan.role].cost]], "hos", false)
+					funds, cost(plan.role)]], "hos", false)
 
 
 func _open_ledger(sim: Simulation, number: int, carried: float, lapsed: float, repaid: float,
@@ -569,7 +573,17 @@ func is_overstretched(colony: Colony) -> bool:
 
 
 func can_build(role: String) -> bool:
-	return shortfall <= 0.0 and funds >= SHIP_TYPES[role].cost
+	return shortfall <= 0.0 and funds >= cost(role)
+
+
+## What a ship costs to build under the state's regime.
+func cost(role: String) -> float:
+	return SHIP_TYPES[role].cost * (RegimeRules.FRIGATE_COST[regime] if role == "frigate" else 1.0)
+
+
+## How long a ship takes to build under the state's regime.
+func build_days(role: String) -> int:
+	return roundi(SHIP_TYPES[role].days * (RegimeRules.FRIGATE_DAYS[regime] if role == "frigate" else 1.0))
 
 
 ## Ships under construction, the next to be finished first.
@@ -585,12 +599,13 @@ func build(sim: Simulation, role: String, day := -1.0) -> void:
 		return
 	if day < 0.0:
 		day = sim.now
-	funds -= SHIP_TYPES[role].cost
-	this_year().ships[role] += SHIP_TYPES[role].cost
+	funds -= cost(role)
+	this_year().ships[role] += cost(role)
 	var order := Construction.new()
 	order.role = role
 	order.ship_name = _next_name(role)
-	order.ready_day = ceili(day) + int(SHIP_TYPES[role].days)
+	order.days = build_days(role)
+	order.ready_day = ceili(day) + order.days
 	construction.append(order)
 	sim.add_log(day, "Construction of %s (%s) has begun at Sol. Ready on Day %d."
 			% [order.ship_name, "envoy ship" if role == "envoy" else role, order.ready_day], "cmd")
@@ -704,7 +719,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 	var far := is_overstretched(colony)
 
 	if support > 0.0:
-		var rate: float = (GROWTH_PER_YEAR * WORLD_GROWTH[colony.body.world] * support
+		var rate: float = (GROWTH_PER_YEAR * WORLD_GROWTH[colony.body.world] * support * RegimeRules.COLONY_GROWTH[regime]
 				* (0.5 if far else 1.0) * (1.0 - colony.unrest / 100.0))
 		var full := colony.population / (colony.body.capacity * 1e6)
 		colony.population += colony.population * rate * maxf(0.0, 1.0 - full) / YEAR
@@ -779,7 +794,8 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 		if ship.repair_needed() <= 0.0:
 			continue
 		var points := minf(repair_rate(ship, state.star), ship.repair_needed())
-		var cost: float = points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
+		var cost: float = (points / Ship.FULL_HULL * SHIP_TYPES[ship.role].cost * REPAIR_COST_SHARE
+				* RegimeRules.REPAIR_COST[regime])
 		if om_funds < cost:
 			if not ship.repair_stalled:
 				sim.add_log(day, "Repairs to %s have stopped: the O&M money has run out." % ship.name, "hos")
@@ -830,7 +846,7 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 		if order.ready_day <= day:
 			construction.erase(order)
 			var ship := Ship.new(sim.ships.size(), order.ship_name, order.role)
-			ship.ordered_day = order.ready_day - SHIP_TYPES[order.role].days
+			ship.ordered_day = order.ready_day - order.days
 			ship.ready_day = order.ready_day
 			sim.ships.append(ship)
 			sim.send_report(day, "%s (%s) is complete and waiting at Sol%s." % [order.ship_name, order.role,
@@ -856,7 +872,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	budget = _numbers.budget * PAY_SCALE * BUDGET_SHARE[condition]
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
-		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0)
+		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
 	var gross := budget
 	budget = maxf(MINIMUM_BUDGET, budget - owed)
 	var repaid := maxf(0.0, gross - budget)

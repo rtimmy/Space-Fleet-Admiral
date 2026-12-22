@@ -476,15 +476,26 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 			motion.yes += 1
 		else:
 			motion.no += 1
-	motion.passed = motion.yes > motion.no
+	var needed := RegimeRules.war_votes(gov.regime(), rival, day)
+	motion.passed = motion.yes >= needed if needed > 0 else motion.yes > motion.no
 	var text := "COUNCIL: the vote on war against %s %s, %d votes to %d" % [rival.name,
 			"passes" if motion.passed else "fails", maxi(motion.yes, motion.no), mini(motion.yes, motion.no)]
+	if needed > 0 and not motion.passed and motion.yes > motion.no:
+		text = "COUNCIL: the vote on war against %s fails: %d votes to %d, short of the %d that %s needs for a war on a rival that hasn't struck us" % [
+				rival.name, motion.yes, motion.no, needed, gov.government_name()]
 	if motion.dissent:
 		text += ", over your dissent" if motion.passed else ", as you advised"
 	if not motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR_VOTED_DOWN, day, "voted down war with %s" % rival.name)
 	if motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
+		var inquiry := RegimeRules.INQUIRY_CONFIDENCE[gov.regime()]
+		if inquiry > 0.0:
+			var provoked := RegimeRules.provoked(rival, day)
+			gov.lose_confidence(sim, inquiry if provoked else 2.0 * inquiry)
+			sim.send_report(day, ("INQUIRY: %s opens an inquiry into the war with %s%s. The Admiral must answer for "
+					+ "every order that led to it.") % [gov.government_name().left(1).to_upper() + gov.government_name().substr(1),
+					rival.name, "" if provoked else ", which it did not start"], "hos", false)
 		rival.at_war = true
 		rival.war_losses_from = rival.losses
 		rival.war_day = day

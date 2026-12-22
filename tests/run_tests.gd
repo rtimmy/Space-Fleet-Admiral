@@ -128,6 +128,7 @@ func _initialize() -> void:
 	_test_red_lines()
 	_test_regime_credibility()
 	_test_regime_drift()
+	_test_regime_rules()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5291,3 +5292,63 @@ func _test_regime_drift() -> void:
 			"showing the flag in its claims leans toward Force, once a year")
 	lone.government.drift.flag_shown(rival, 400.0)
 	_check(lone.government.drift.pending() == RegimeDrift.INCURSION + 2.0 * RegimeDrift.FLAG, "and again the next year")
+
+
+# What each regime gives the Admiral and holds against them.
+func _test_regime_rules() -> void:
+	var republic := Simulation.new(42, "Middle")
+	var hegemony := Simulation.new(42, "Middle", true, false, Government.Regime.MARTIAL_HEGEMONY)
+	var commonwealth := Simulation.new(42, "Middle", true, false, Government.Regime.COMMONWEALTH)
+	var concord := Simulation.new(42, "Middle", true, false, Government.Regime.CONCORD)
+	_check_near(hegemony.economy.cost("frigate"), 4.5, "a Hegemony builds frigates for a quarter less")
+	_check_near(republic.economy.cost("frigate"), 6.0, "a Republic pays full price")
+	_check_near(hegemony.economy.cost("survey"), 3.0, "and the discount is for warships only")
+	_check(concord.economy.build_days("frigate") == 150, "a Concord is slow to arm")
+	concord.economy.funds = 50.0
+	concord.economy.build(concord, "frigate", 10.0)
+	var order: Economy.Construction = concord.economy.construction.back()
+	_check(order.ready_day == 160 and is_equal_approx(order.progress(85.0), 0.5), "and its yards take the longer time")
+
+	# Rivals fear a Hegemony.
+	var rival: Rival = hegemony.rivals.list[0]
+	var was := rival.credibility
+	hegemony.credibility.change(hegemony, rival, 10.0, 10.0, "test")
+	_check_near(rival.credibility, was + 15.0, "under a Hegemony what the Admiral does counts half again")
+	was = rival.credibility
+	hegemony.credibility.change(hegemony, rival, -10.0, 10.0, "test")
+	_check_near(rival.credibility, was - 10.0, "but failures count the same")
+
+	# A Commonwealth needs five votes for a war the rival didn't start.
+	var target: Rival = commonwealth.rivals.list[0]
+	_check(RegimeRules.war_votes(commonwealth.government.regime(), target, 100.0) == 5, "a Commonwealth needs 5 votes")
+	_check(RegimeRules.war_votes(republic.government.regime(), republic.rivals.list[0], 100.0) == 0, "a Republic a majority")
+	commonwealth.credibility.heard_of(commonwealth, target, Credibility.Kind.RAID, target.home, 90.0)
+	_check(RegimeRules.war_votes(commonwealth.government.regime(), target, 100.0) == 0, "unless the rival struck first")
+	_check(RegimeRules.war_votes(commonwealth.government.regime(), target, 90.0 + 400.0) == 5, "within the past year")
+	var motion := commonwealth.war.raise(commonwealth, target, "for a test", 600.0)
+	motion.outlook = War.Outlook.CAN_WIN
+	commonwealth.government.confidence = 50.0
+	commonwealth.war.vote(commonwealth, motion, 610.0)
+	_check(motion.passed == (motion.yes >= 5), "the vote counts five, not a majority")
+
+	# A Concord's inquiry.
+	var foe: Rival = concord.rivals.list[0]
+	_shaded_assessment(concord, foe, Intel.Level.SEVERE, Intel.Level.SEVERE, 0)
+	concord.credibility.heard_of(concord, foe, Credibility.Kind.RAID, foe.home, 395.0)
+	var war := concord.war.raise(concord, foe, "for a test", 400.0)
+	war.outlook = War.Outlook.CAN_WIN
+	concord.government.confidence = 80.0
+	concord.war.vote(concord, war, 410.0)
+	if war.passed:
+		_check(_reports_with(concord, "INQUIRY") == 1, "a Concord opens an inquiry into a war")
+
+	# A Hegemony keeps diplomacy closed and purges quickly.
+	_check(not RegimeRules.CONTACT_OPEN[hegemony.government.regime()], "a Hegemony's Doves don't ask for contact")
+	_check(RegimeRules.FAILING_REVIEWS[hegemony.government.regime()] == 1, "and one failing review on probation ends a command")
+
+	# Crossing into a regime changes the economy's rules too.
+	republic.government.alignment = -15.0
+	republic.government.drift.shift(-10.0, 300.0, "test")
+	republic.government.drift.apply(republic, Review.new(), 365)
+	_check(republic.government.regime() == Government.Regime.EXPANSIONIST_STATE and is_equal_approx(republic.economy.cost("frigate"), 5.4),
+			"an Expansionist State builds frigates for a tenth less")

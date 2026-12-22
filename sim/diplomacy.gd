@@ -390,6 +390,8 @@ func consider_mandate(sim: Simulation, assessment: Intel.Assessment) -> void:
 	if sim.government.mandates.any(func(m: Mandate) -> bool:
 			return m.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and m.state == Mandate.State.OPEN):
 		return
+	if not RegimeRules.CONTACT_OPEN[sim.government.regime()]:
+		return
 	var worst: Intel.Estimate
 	for estimate in assessment.estimates:
 		if estimate.rival.at_war or treaty_with(estimate.rival):
@@ -562,7 +564,7 @@ func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
 			if envoy.stage == Stage.AWAITING and day >= envoy.delegation_day:
 				envoy.stage = Stage.TALKS
 				sim.government.drift.shift(RegimeDrift.TALKS, day, "held talks with %s" % envoy.rival.name)
-				envoy.talks_end = day + _between(TALKS_DAYS)
+				envoy.talks_end = day + _between(TALKS_DAYS) / RegimeRules.DIPLOMACY_SPEED[sim.government.regime()]
 				envoy.next_round = day + ROUND_DAYS
 				_report(sim, envoy, day, "%s's delegation reached %s, and talks begin." % [
 						_capitalized(envoy.rival.name), sim.stars[envoy.border].full_name()], "rep")
@@ -630,7 +632,7 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var on_frigate := sim.ships[envoy.ship].role == "frigate"
 	var frigates := _escort(sim, envoy, day).size() + int(on_frigate)
 	var strength := frigates / maxf(1.0, rival.warships / 2.0)
-	var agree: float = AGREE[rival.intention] * (0.8 + 0.1 * envoy.skill)
+	var agree: float = AGREE[rival.intention] * (0.8 + 0.1 * envoy.skill) * RegimeRules.AGREE[sim.government.regime()]
 	var refuse: float = REFUSE[rival.intention]
 	var attack: float = ATTACK[rival.intention]
 	agree *= rival.trust_factor()
@@ -670,7 +672,7 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 	elif roll < attack + agree:
 		envoy.stage = Stage.AWAITING
 		envoy.outcome = Outcome.AGREED
-		envoy.delegation_day = day + _between(DELEGATION_DAYS)
+		envoy.delegation_day = day + _between(DELEGATION_DAYS) / RegimeRules.DIPLOMACY_SPEED[sim.government.regime()]
 		# Agreeing to peace talks, it calls its warships home; its scouts and shadows go on.
 		if envoy.peace:
 			rival.set_step(mini(rival.step, Rival.Step.SHADOWING), day)
@@ -942,11 +944,16 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		if mandate.kind == Mandate.Kind.TREATY and mandate.rival_id == rival.id and mandate.state == Mandate.State.OPEN:
 			mandate.state = Mandate.State.MET
 			mandate.settled = sim.now
-	sim.government.factions_feel({Councillor.Faction.DOVES: 6.0, Councillor.Faction.HAWKS: -2.0})
+	var regime := sim.government.regime()
+	sim.government.factions_feel({Councillor.Faction.DOVES: 6.0, Councillor.Faction.HAWKS: -2.0 - RegimeRules.TREATY_HAWKS[regime]})
 	sim.government.confidence = minf(100.0, sim.government.confidence + 3.0)
+	var cost := ""
+	if RegimeRules.TREATY_CONFIDENCE[regime] > 0.0:
+		sim.government.lose_confidence(sim, RegimeRules.TREATY_CONFIDENCE[regime])
+		cost = " In %s it costs you: the Hawks call it weakness." % sim.government.government_name()
 	sim.send_report(sim.now, ("TREATY: the council ratifies the treaty with %s. From Day %d the fleet is bound by it: %s. "
-			+ "The fleet is to hold fire toward it.") % [rival.name, roundi(sim.now) + GRACE_DAYS,
-			"; ".join(treaty.terms(sim))], "rep", true)
+			+ "The fleet is to hold fire toward it.%s") % [rival.name, roundi(sim.now) + GRACE_DAYS,
+			"; ".join(treaty.terms(sim)), cost], "rep", true)
 
 
 # The council ratifies a peace: the war ends, and a colony the rival won is handed over.

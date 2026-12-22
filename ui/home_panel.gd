@@ -88,8 +88,9 @@ func _show_yard(sim: Simulation, economy: Economy) -> void:
 	var any := false
 	var menu := _build.get_popup()
 	for i in BUILD_ORDER.size():
-		var type: Dictionary = Economy.SHIP_TYPES[BUILD_ORDER[i]]
-		menu.set_item_text(i, "%s · cost %d · %d days" % [BUILD_NAMES[BUILD_ORDER[i]], type.cost, type.days])
+		var role: String = BUILD_ORDER[i]
+		menu.set_item_text(i, "%s · cost %s · %d days" % [BUILD_NAMES[role], String.num(economy.cost(role), 1),
+				economy.build_days(role)])
 		menu.set_item_disabled(i, not economy.can_build(BUILD_ORDER[i]))
 		any = any or economy.can_build(BUILD_ORDER[i])
 	_build.disabled = not any
