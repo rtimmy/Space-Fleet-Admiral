@@ -481,6 +481,8 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 			"passes" if motion.passed else "fails", maxi(motion.yes, motion.no), mini(motion.yes, motion.no)]
 	if motion.dissent:
 		text += ", over your dissent" if motion.passed else ", as you advised"
+	if not motion.passed:
+		sim.government.drift.shift(RegimeDrift.WAR_VOTED_DOWN, day, "voted down war with %s" % rival.name)
 	if motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
 		rival.at_war = true

@@ -561,6 +561,7 @@ func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
 				return
 			if envoy.stage == Stage.AWAITING and day >= envoy.delegation_day:
 				envoy.stage = Stage.TALKS
+				sim.government.drift.shift(RegimeDrift.TALKS, day, "held talks with %s" % envoy.rival.name)
 				envoy.talks_end = day + _between(TALKS_DAYS)
 				envoy.next_round = day + ROUND_DAYS
 				_report(sim, envoy, day, "%s's delegation reached %s, and talks begin." % [
@@ -930,6 +931,8 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		_heard_peace(sim, treaty)
 		return
 	sim.government.drift.shift(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
+	if not treaty.recognized.is_empty():
+		sim.government.drift.shift(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)
 	rival.rules = Rival.Rules.HOLD_FIRE
 	rival.rules_day = roundi(sim.now)
 	if rival.step > Rival.Step.CLAIMS:
@@ -1447,6 +1450,7 @@ func judge(sim: Simulation, review: Review, day: int) -> void:
 					"once" if found == 1 else "%d times" % found], VIOLATION_POINTS * found)
 		elif treaty.in_force and treaty.heard >= 0.0 and treaty.heard <= after:
 			review.add_note("The treaty with %s held all year" % treaty.rival.name, HELD_POINTS)
+			sim.government.drift.shift(RegimeDrift.TREATY_HELD, day, "kept the treaty with %s all year" % treaty.rival.name)
 
 
 func _between(range_days: Array[int]) -> int:

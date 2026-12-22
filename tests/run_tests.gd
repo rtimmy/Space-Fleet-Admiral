@@ -3706,11 +3706,14 @@ func _test_war_vote() -> void:
 	dove.relationship = 70.0
 	var before := war.lean(sim, motion, dove, 100.0)
 	_check(war.lean(sim, motion, hawk, 100.0) > 0.0 and before < 0.0, "Hawks lean toward war and Doves away")
+	var drift_was := gov.drift.pending()
 	war.set_dissent(motion, true)
 	_check_near(war.lean(sim, motion, dove, 100.0), before - War.DISSENT_TRUSTED, "a councillor who trusts you heeds your dissent")
 	var hawk_was := hawk.relationship
 	war.vote(sim, motion, 110.0)
 	_check_near(hawk.relationship, maxf(0.0, hawk_was - War.DISSENT_COST), "and the Hawks hold it against you")
+	_check(motion.passed or gov.drift.pending() == drift_was + RegimeDrift.WAR_VOTED_DOWN,
+			"a war voted down leans the state toward Diplomacy")
 	var other := _lone_rival(Rival.Intention.HOSTILE)
 	var war_sim: Simulation = other[0]
 	var enemy: Rival = other[1]
@@ -3722,6 +3725,7 @@ func _test_war_vote() -> void:
 	_check(case.passed and case.yes == war_sim.government.councillors.size(),
 			"a severe threat the fleet can beat wins every vote")
 	_check(enemy.at_war and enemy.rules == Rival.Rules.ENGAGE, "and war sets the rules to engage")
+	_check(war_sim.government.drift.totals.get("went to war", 0.0) == RegimeDrift.WAR, "and war leans the state toward Force")
 	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + roundi(Rivals.QUIET_FOR_DEFEND) + 10)
 	_check(enemy.at_war, "a war lasts at least a year")
 	war_sim.rivals._council_reconsiders(war_sim, enemy, 410 + Economy.YEAR + 10)
@@ -3885,6 +3889,11 @@ func _test_treaty() -> void:
 	other.diplomacy._heard_treaty(other, held)
 	review = Review.new()
 	other.diplomacy.judge(other, review, Economy.YEAR * 2)
+	var drift := other.government.drift
+	_check(drift.totals.get("signed a treaty", 0.0) == RegimeDrift.TREATY, "a treaty leans the state toward Diplomacy")
+	_check(drift.totals.get("recognized claims", 0.0) == (RegimeDrift.RECOGNIZED
+			if not held.recognized.is_empty() else 0.0), "and so does recognizing the rival's claims")
+	_check(drift.totals.get("kept the treaty", 0.0) == RegimeDrift.TREATY_HELD, "and keeping it all year")
 	_check(review.notes.any(func(n: String) -> bool: return n.contains("held all year")), "a treaty that held earns credit")
 	var motion := other.war.raise(other, friend, "for a test", 800.0)
 	motion.outlook = War.Outlook.CAN_WIN

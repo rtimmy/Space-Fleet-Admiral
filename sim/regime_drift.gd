@@ -19,6 +19,10 @@ const FLAG := -1.0
 const TREATY := 6.0
 const PEACE := 6.0
 const ARMISTICE := 3.0
+const TALKS := 2.0
+const TREATY_HELD := 2.0
+const RECOGNIZED := 2.0
+const WAR_VOTED_DOWN := 2.0
 ## Failing a faction's mandate while Confidence holds is read as principled refusal: a Hawk
 ## mandate pulls toward Diplomacy, a Dove mandate toward Force.
 const PUSHBACK := 2.0
@@ -74,7 +78,7 @@ func flag_shown(rival: Rival, day: float) -> void:
 func shift(amount: float, day: float, why: String) -> void:
 	if amount != 0.0:
 		shifts.append([day, amount, why])
-		var cause := why.get_slice(" with ", 0).get_slice(" on ", 0).get_slice(" in ", 0).get_slice(" into ", 0)
+		var cause := why.get_slice(" with ", 0).get_slice(" on ", 0).get_slice(" in ", 0).get_slice(" into ", 0).get_slice(" of ", 0)
 		totals[cause] = totals.get(cause, 0.0) + amount
 
 
