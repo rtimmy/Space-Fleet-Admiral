@@ -124,6 +124,8 @@ func _initialize() -> void:
 	_test_watch()
 	_test_patrol()
 	_test_raiders_go_by_watch()
+	_test_credibility()
+	_test_red_lines()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -4931,3 +4933,228 @@ func _test_raiders_go_by_watch() -> void:
 		picks[sim.economy._least_watched(sim, [guarded, open] as Array[int], 2)] += 1
 	_check(picks[guarded] > 60 and picks[guarded] < 140,
 			"two raiders pick it about a third of the time: %d of 300" % picks[guarded])
+
+
+# A rival's read of the Admiral's resolve: what moves it, how word travels, and what it does.
+func _test_credibility() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	var cred := sim.credibility
+	_check(sim.rivals.list.size() >= 2, "a sector with more than one rival, for word to travel")
+	var rival := sim.rivals.list[0]
+	var other := sim.rivals.list[1]
+	_check(rival.credibility == Credibility.START and other.credibility == Credibility.START, "every rival starts at 50")
+	cred.change(sim, rival, 10.0, 0.0, "test")
+	_check_near(rival.credibility, 60.0, "a change moves that rival's read")
+	_check_near(other.credibility, 55.0, "and every other rival takes half")
+	cred.change(sim, rival, 100.0, 0.0, "test")
+	_check(rival.credibility == 100.0, "it tops out at 100")
+	for r in sim.rivals.list:
+		r.credibility = 50.0
+	_check_near(Credibility.climb_factor(rival), 1.0, "at 50 it climbs as before")
+	rival.credibility = 0.0
+	_check_near(Credibility.climb_factor(rival), 1.5, "doubting the Admiral, it climbs half again as readily")
+	_check_near(Credibility.fall_factor(rival), 0.5, "and steps back half as readily")
+	rival.credibility = 100.0
+	_check_near(Credibility.climb_factor(rival), 0.5, "sure of an answer, it climbs half as readily")
+	_check_near(Credibility.fall_factor(rival), 1.5, "and steps back half again as readily")
+
+	# Showing the flag: a point for every 30 frigate-days, at most 3 a quarter.
+	for r in sim.rivals.list:
+		r.credibility = 50.0
+	cred.flag_shown(sim, rival, 45.0, 91.0)
+	_check_near(rival.credibility, 51.0, "45 frigate-days in its claims earn a point")
+	cred.flag_shown(sim, rival, 400.0, 182.0)
+	_check_near(rival.credibility, 54.0, "and no more than 3 in a quarter")
+
+	# Ultimatums.
+	for r in sim.rivals.list:
+		r.credibility = 50.0
+	cred.refused_ultimatum(sim, rival, 10.0)
+	_check_near(rival.credibility, 58.0, "refusing an ultimatum earns 8")
+	cred.gave_in(sim, rival, 20.0)
+	_check_near(rival.credibility, 43.0, "giving in costs 15")
+	_check_near(other.credibility, 50.0 + 4.0 - 7.5, "and every other rival hears of both")
+
+	# An incident nobody answers.
+	for r in sim.rivals.list:
+		r.credibility = 50.0
+	var far := -1
+	for star in sim.stars:
+		if star.id != 0 and sim.hops[star.id] >= 3 and star.rival < 0:
+			far = star.id
+			break
+	for i in 4:
+		cred.heard_of(sim, rival, Credibility.Kind.STOP, far, 100.0)
+	cred.run_day(sim, 150)
+	_check_near(rival.credibility, 50.0, "the fleet has 90 days to answer")
+	cred.run_day(sim, 191)
+	_check_near(rival.credibility, 41.0, "unanswered stopped freighters cost 3 each, at most 9 a quarter")
+	_check(cred.grievances.is_empty(), "and are settled")
+	cred.heard_of(sim, rival, Credibility.Kind.RAID, far, 200.0)
+	cred.run_day(sim, 291)
+	_check_near(rival.credibility, 36.0, "an unanswered attack costs 5")
+	# Answered by a frigate reaching the system.
+	var frigate := _armed(sim, far)
+	cred.heard_of(sim, rival, Credibility.Kind.CLASH, far, 300.0)
+	cred.run_day(sim, 301)
+	_check(cred.grievances.is_empty(), "a frigate reaching the system answers it")
+	cred.run_day(sim, 400)
+	_check_near(rival.credibility, 36.0, "and it costs nothing")
+	_place(frigate, 0)
+	# Or by showing the flag in its claims.
+	cred.heard_of(sim, rival, Credibility.Kind.STOP, far, 400.0)
+	rival.flag_day = 420.0
+	cred.run_day(sim, 421)
+	_check(cred.grievances.is_empty(), "so does showing the flag in its claims")
+
+	# Fights.
+	for r in sim.rivals.list:
+		r.credibility = 50.0
+	cred.faced_down(sim, rival, 500.0)
+	_check_near(rival.credibility, 55.0, "facing down its harassers earns 5")
+	cred.clashed(sim, rival, false, 510.0)
+	_check_near(rival.credibility, 57.0, "standing and fighting in a clash earns 2 even when beaten")
+	cred.armistice_asked(sim, rival, false, 520.0)
+	_check_near(rival.credibility, 57.0, "asking for an armistice when not ahead costs nothing")
+	cred.armistice_asked(sim, rival, true, 530.0)
+	_check_near(rival.credibility, 52.0, "asking while ahead costs 5")
+
+	# Memories fade each year, and the Hawks count the year's change at the review.
+	rival.credibility = 90.0
+	cred._year_start[rival.id] = 50.0
+	var review := Review.new()
+	cred.judge(sim, review)
+	_check(review.hawk_only > 0.0 and review.notes.size() == 1, "the Hawks count a year of rising credibility")
+	var hawk: Councillor
+	var dove: Councillor
+	for member in sim.government.councillors:
+		if member.faction == Councillor.Faction.HAWKS:
+			hawk = member
+		elif member.faction == Councillor.Faction.DOVES:
+			dove = member
+	if hawk and dove:
+		var plain := Review.new()
+		_check_near(hawk.score(review, 50.0) - hawk.score(plain, 50.0), review.hawk_only, "in the Hawks' score")
+		_check_near(dove.score(review, 50.0), dove.score(plain, 50.0), "and the Doves don't")
+	cred.run_day(sim, Economy.YEAR * 2)
+	_check_near(rival.credibility, 86.0, "each year it drifts a tenth of the way back to 50")
+
+	# Doubting the Admiral, an ultimatum demands a bigger colony.
+	var pair := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var lone: Simulation = pair[0]
+	var bold: Rival = pair[1]
+	var star := _near_rival(lone, bold, Rivals.REACH)
+	lone.stars[star].outpost = true
+	lone.stars[star].outpost_known = true
+	lone.economy.found_colony(lone, lone.stars[star], lone.stars[star].main_body, 0.0)
+	_check(lone.rivals.wanted_colony(lone, bold) < 0, "believing the Admiral, it asks for no colony that far off")
+	bold.credibility = 20.0
+	_check(lone.rivals.wanted_colony(lone, bold) == star, "doubting the Admiral, it does")
+
+	# Its read changes the odds that it climbs: over many quarters, a doubting rival climbs more.
+	var climbs := [0, 0]
+	for i in 2:
+		var test := _lone_rival(Rival.Intention.EXPANSIONIST)
+		var tsim: Simulation = test[0]
+		var trival: Rival = test[1]
+		trival.credibility = 10.0 if i == 0 else 90.0
+		for quarter in range(1, 201):
+			trival.step = Rival.Step.QUIET
+			tsim.rivals.weigh(tsim, trival, quarter * 91)
+			climbs[i] += int(trival.step > Rival.Step.QUIET)
+			trival.credibility = 10.0 if i == 0 else 90.0
+	_check(climbs[0] > climbs[1], "a rival that doubts the Admiral climbs more often (%d against %d)" % climbs)
+
+
+func _test_red_lines() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var cred := sim.credibility
+	var star := _near_rival(sim, rival, 2)
+	_check(not cred.can_declare(sim, star), "a red line goes around a colony")
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var doves := _feeling(sim, Councillor.Faction.DOVES)
+	var line := cred.declare(sim, star)
+	_check(line != null and cred.line_at(star) == line, "the Admiral draws a red line around a colony")
+	_check(doves < 0.0 or _feeling(sim, Councillor.Faction.DOVES) < doves, "the Doves dislike it")
+	_check(cred.declare(sim, star) == null, "only one line around a system")
+	rival.credibility = 60.0
+	rival.target_star = star
+	_check(not cred.deters(rival, star), "it only keeps a rival away once the rival hears of it")
+	cred.run_day(sim, roundi(line.heard_by[rival.id]) + 1)
+	_check(cred.deters(rival, star), "a rival that believes the Admiral keeps away")
+	_check(sim.rivals.wanted_colony(sim, rival) != star, "and demands some other colony")
+	rival.credibility = 40.0
+	rival.tests_lines = false
+	_check(cred.deters(rival, star), "one that doubts the Admiral keeps away too, most quarters")
+	rival.tests_lines = true
+	_check(not cred.deters(rival, star), "but now and then tests the line")
+	var tests := 0
+	for i in 400:
+		cred.roll_tests(rival)
+		tests += int(rival.tests_lines)
+	_check(tests > 60 and tests < 140, "about one quarter in four (%d of 400)" % tests)
+
+	# Crossed and answered by asking the council for war.
+	for r in sim.rivals.list:
+		r.credibility = 40.0
+	var day := 400.0
+	cred.heard_of(sim, rival, Credibility.Kind.RAID, star, day)
+	var crossing := cred.open_crossing(line, rival)
+	_check(crossing != null and cred.open_crossings().size() == 1, "an attack behind the line crosses it")
+	cred.heard_of(sim, rival, Credibility.Kind.STOP, star, day + 5.0)
+	_check(cred.open_crossings().size() == 1, "once, until it is settled")
+	var hawks := _feeling(sim, Councillor.Faction.HAWKS)
+	_check(sim.war.can_ask_for_war(sim, rival), "the Admiral may ask the council for war")
+	var motion := sim.war.ask_for_war(sim, rival, "after it crossed the red line", day + 10.0)
+	_check(motion != null and motion.requested and motion.text().begins_with("You ask the council"), "the motion is the Admiral's")
+	cred.run_day(sim, roundi(day) + 11)
+	_check(crossing.held and not crossing.is_open(), "asking for war answers the line")
+	_check_near(rival.credibility, 50.0, "the line held: +10")
+	_check(hawks < 0.0 or _feeling(sim, Councillor.Faction.HAWKS) > hawks, "the Hawks approve")
+
+	# Crossed again, and left unanswered.
+	sim.war.motions.clear()
+	day = 700.0
+	cred.heard_of(sim, rival, Credibility.Kind.CLASH, star, day)
+	crossing = cred.open_crossing(line, rival)
+	var confidence := sim.government.confidence
+	cred.run_day(sim, roundi(day) + 50)
+	_check(crossing.is_open(), "the Admiral has 90 days")
+	cred.run_day(sim, roundi(day + Credibility.ANSWER_DAYS))
+	_check(crossing.failed, "after which the line is broken")
+	_check(rival.credibility < 30.0, "and every rival thinks much less of the Admiral's word")
+	_check(sim.government.confidence < confidence, "and so does the council")
+
+	# Crossed, and answered by fighting its warships.
+	rival.credibility = 40.0
+	cred.heard_of(sim, rival, Credibility.Kind.STOP, star, 900.0)
+	crossing = cred.open_crossing(line, rival)
+	cred.fought(rival, 950.0)
+	cred.run_day(sim, 951)
+	_check(crossing.held, "fighting its warships anywhere answers the line")
+
+	# An ultimatum demanding the colony crosses it too.
+	cred.heard_ultimatum(sim, rival, star, 1000.0)
+	_check(cred.open_crossing(line, rival) != null, "so does an ultimatum demanding the colony")
+
+	# Withdrawing a line.
+	rival.credibility = 50.0
+	cred.withdraw(sim, line)
+	_check(cred.line_at(star) == null and cred.open_crossings().is_empty(), "the Admiral can withdraw a line")
+	_check_near(rival.credibility, 45.0, "which costs 5 with every rival")
+
+
+# How a faction's councillors feel about the Admiral, all together; -1 if it holds no seat.
+func _feeling(sim: Simulation, faction: Councillor.Faction) -> float:
+	var members := sim.government.councillors.filter(func(m: Councillor) -> bool: return m.faction == faction)
+	if members.is_empty():
+		return -1.0
+	var total := 0.0
+	for member: Councillor in members:
+		total += member.relationship
+	return total

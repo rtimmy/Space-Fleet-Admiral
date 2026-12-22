@@ -157,6 +157,8 @@ class Motion:
 	## The Admiral's request for an armistice rather than a motion for war.
 	var armistice := false
 	var war_days := 0
+	## The Admiral asked for war, rather than the Hawks moving it.
+	var requested := false
 
 	func is_open() -> bool:
 		return not voted
@@ -181,6 +183,9 @@ class Motion:
 	func text() -> String:
 		var result := "The Hawks move for war against %s, %s. Your staff's war estimate: %d frigates in service against %s. %s; expect to lose %s." % [
 				rival.name, reason, frigates, fleet_text(), OUTLOOK_NAMES[outlook], losses_text()]
+		if requested:
+			result = "You ask the council to declare war on %s, %s. Your staff's war estimate: %d frigates in service against %s. %s; expect to lose %s." % [
+					rival.name, reason, frigates, fleet_text(), OUTLOOK_NAMES[outlook], losses_text()]
 		if armistice:
 			result = "You ask the council to seek an armistice with %s, after %d days of war. Your staff's war estimate: %d frigates in service against %s. %s; going on would cost %s." % [
 					rival.name, war_days, frigates, fleet_text(), OUTLOOK_NAMES[outlook].to_lower(), losses_text()]
@@ -343,15 +348,34 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 
 
 ## The Hawks move for war, and the staff draft the war estimate.
-func raise(sim: Simulation, rival: Rival, reason: String, day: float) -> Motion:
+func raise(sim: Simulation, rival: Rival, reason: String, day: float, requested := false) -> Motion:
 	var motion := Motion.new()
 	motion.rival = rival
 	motion.reason = reason
+	motion.requested = requested
 	_estimate(sim, motion, day)
 	motions.append(motion)
 	sim.send_report(day, "WAR MOTION: %s The council votes on Day %d. You can shade the estimate or enter a dissent before then." % [
 			motion.text(), roundi(motion.deadline)], "hos", true)
 	return motion
+
+
+## Whether the Admiral may ask the council to declare war on a rival now.
+func can_ask_for_war(sim: Simulation, rival: Rival) -> bool:
+	if rival.at_war or sim.government.ending or pending_armistice(rival):
+		return false
+	var last := last_motion(rival)
+	return last == null or not last.is_open()
+
+
+## The Admiral asks the council for war, and the staff draft the war estimate.
+func ask_for_war(sim: Simulation, rival: Rival, reason: String, day := -1.0) -> Motion:
+	day = sim.now if day < 0.0 else day
+	if not can_ask_for_war(sim, rival):
+		return null
+	if sim.credibility:
+		sim.credibility.asked_for_war(rival, day)
+	return raise(sim, rival, reason, day, true)
 
 
 ## Whether the Admiral may ask the council for an armistice with a rival now.
@@ -552,6 +576,8 @@ func _carry_truce(sim: Simulation, armistice: Armistice, day: int) -> void:
 		armistice.ship_name = ship.name
 		armistice.star = star
 		armistice.answered = day
+		if sim.credibility:
+			sim.credibility.armistice_asked(sim, rival, armistice.standing == Standing.AHEAD, day)
 		var years := (day - rival.war_day) / Economy.YEAR
 		var chance := (ACCEPT_BASE + ACCEPT_EDGE * Diplomacy.war_edge(sim, rival, day) + ACCEPT_YEARLY * years) \
 				* rival.trust_factor()

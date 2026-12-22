@@ -126,6 +126,7 @@ var rivals: Rivals
 var intel: Intel
 var war: War
 var diplomacy: Diplomacy
+var credibility: Credibility
 ## Where raiders and rivals have seen the Admiral's frigates lately.
 var watch: FleetWatch
 ## Newest first.
@@ -173,6 +174,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		intel = Intel.new(self)
 		war = War.new(self)
 		diplomacy = Diplomacy.new(self)
+		credibility = Credibility.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
@@ -222,6 +224,7 @@ func tick() -> bool:
 			rivals.run_day(self, day)
 			war.run_day(self, day)
 			diplomacy.run_day(self, day)
+			credibility.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target
@@ -1228,7 +1231,7 @@ func _deliver_reports() -> bool:
 							null, report.star)
 			Effect.RIVAL_HARASSED:
 				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
-				rivals.heard_of_harassment(self, report.rival, report.arrives)
+				rivals.heard_of_harassment(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.HARASSMENT, report.detachment.count, null,
 						report.star)
 			Effect.RIVAL_ULTIMATUM:

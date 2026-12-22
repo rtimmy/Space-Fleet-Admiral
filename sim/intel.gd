@@ -100,6 +100,11 @@ class Estimate:
 	var trust_sure := Sure.LOW
 	## Its real band, for checking the Director. Never shown.
 	var trust_truth := 1
+	## The Director's read of how far it believes the fleet will answer: an index into
+	## Credibility.WORDS, and its real band, never shown.
+	var resolve_band := 1
+	var resolve_sure := Sure.LOW
+	var resolve_truth := 1
 	## What it was seen doing this year, one line for each kind of thing.
 	var activity: Array[String] = []
 	var highest_seen := -1
@@ -133,6 +138,10 @@ class Estimate:
 
 	func trust_text() -> String:
 		return "%s · %s confidence" % [Rival.TRUST_WORDS[trust_band].capitalize(), SURE_NAMES[trust_sure]]
+
+	func resolve_text() -> String:
+		var words := Credibility.WORDS[resolve_band]
+		return "%s · %s confidence" % [words.left(1).to_upper() + words.substr(1), SURE_NAMES[resolve_sure]]
 
 	func intention_text() -> String:
 		if intention < 0:
@@ -188,11 +197,13 @@ var assessments: Array[Assessment] = []
 var _rng: SimRng
 ## Its own stream, so reading Trust leaves the rest of the Director's work unchanged.
 var _trust_rng: SimRng
+var _resolve_rng: SimRng
 
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 41 + 3)
 	_trust_rng = SimRng.new(sim.seed_value * 43 + 17)
+	_resolve_rng = SimRng.new(sim.seed_value * 47 + 19)
 	# From its own draw, so the roster's officers are the same with or without a Director.
 	director = "%s %s" % [Government.FIRST_NAMES[_rng.index(Government.FIRST_NAMES.size())],
 			Roster.LAST_NAMES[_rng.index(Roster.LAST_NAMES.size())]]
@@ -374,6 +385,7 @@ func _estimate(sim: Simulation, rival: Rival, day: int, previous: Assessment) ->
 	_infer_values(file, estimate, day, readable)
 	_describe_activity(file, estimate, day)
 	_read_trust(sim, rival, estimate, day)
+	_read_resolve(sim, rival, estimate, day)
 
 	# The Director's level: the highest step it was seen at in the last two years. A rival at
 	# the top swings between clashes and ultimatums from one year to the next.
@@ -412,6 +424,21 @@ func _read_trust(sim: Simulation, rival: Rival, estimate: Estimate, day: int) ->
 	estimate.trust_band = estimate.trust_truth
 	if _trust_rng.next() < WRONG_CHANCE[sure]:
 		estimate.trust_band = clampi(estimate.trust_band + (1 if _trust_rng.next() < 0.5 else -1), 0, 3)
+
+
+# How far the rival believes the fleet will answer shows in what it has seen the fleet do: the
+# more the fleet and that rival tested each other this year, the surer the Director.
+func _read_resolve(sim: Simulation, rival: Rival, estimate: Estimate, day: int) -> void:
+	if sim.credibility == null:
+		return
+	var dealings := sim.credibility.changes.filter(func(c: Array) -> bool:
+		return c[1] == rival.id and c[0] > day - Economy.YEAR and c[0] <= day).size()
+	var sure := Sure.HIGH if dealings >= 3 else Sure.MODERATE if dealings >= 1 else Sure.LOW
+	estimate.resolve_truth = Credibility.band(rival.credibility)
+	estimate.resolve_sure = sure
+	estimate.resolve_band = estimate.resolve_truth
+	if _resolve_rng.next() < WRONG_CHANCE[sure]:
+		estimate.resolve_band = clampi(estimate.resolve_band + (1 if _resolve_rng.next() < 0.5 else -1), 0, 3)
 
 
 func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:

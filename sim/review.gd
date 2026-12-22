@@ -28,6 +28,8 @@ var dove_double := 0.0
 ## down, which Hawks mind twice as much, and one played up, which Industrialists do.
 var hawk_double := 0.0
 var industrialist_double := 0.0
+## Points only the Hawks count.
+var hawk_only := 0.0
 ## Misreported readiness the council found out about this year. Hawks mind it twice as much.
 var misreports := 0
 ## Fixes the Admiral committed to and didn't deliver this year. Industrialists mind it twice as much.
@@ -66,6 +68,11 @@ func add_dove_note(text: String, points: float) -> void:
 func add_hawk_note(text: String, points: float) -> void:
 	notes.append("%s (−%d, twice that for Hawks)" % [text, absf(points)])
 	hawk_double += points
+
+
+func add_hawk_only_note(text: String, points: float) -> void:
+	notes.append("%s (%s%d, Hawks only)" % [text, "+" if points > 0.0 else "−", absf(points)])
+	hawk_only += points
 
 
 func add_industrialist_note(text: String, points: float) -> void:

@@ -499,6 +499,8 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 		sim.war.judge(sim, review, day)
 	if sim.diplomacy:
 		sim.diplomacy.judge(sim, review, day)
+	if sim.credibility:
+		sim.credibility.judge(sim, review)
 	var beaten := sim.combat.clans_beaten(day - Economy.YEAR, day)
 	if beaten:
 		review.add_note("%d raider clan%s destroyed" % [beaten, "" if beaten == 1 else "s"], minf(12.0, beaten * 6.0))

@@ -17,6 +17,8 @@ signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
 signal war_shaded(motion: War.Motion, change: int)
 signal war_dissent(motion: War.Motion, dissent: bool)
 signal war_sent(motion: War.Motion)
+## The Admiral asks the council for war on a rival that crossed a red line.
+signal war_requested(crossing: Credibility.Crossing)
 ## The Admiral entered a dissent against the envoy's mission.
 signal envoy_dissent
 ## The Admiral reports what the fleet saw of a rival's breaches, or sets it aside.
@@ -118,13 +120,16 @@ func _show_incidents(sim: Simulation) -> void:
 		return t.in_force and not (t.heard_as(Diplomacy.Heard.NEW) + t.heard_as(Diplomacy.Heard.PENDING)).is_empty()) \
 			if sim.diplomacy else []
 	var truces: Array = sim.war.armistices.filter(func(a: War.Armistice) -> bool: return a.is_pending()) if sim.war else []
-	var waiting: Array = watched + envoys + truces + motions + ultimatums + open
+	var crossed: Array = sim.credibility.open_crossings() if sim.credibility else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
 		if it is Diplomacy.Treaty:
 			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
 					it.heard_as(Diplomacy.Heard.PENDING).size()]
+		if it is Credibility.Crossing:
+			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
@@ -174,7 +179,7 @@ func _show_incidents(sim: Simulation) -> void:
 		if motion.outlook > maxi(War.Outlook.CANNOT_WIN, motion.staff_outlook - 1):
 			choices.append(["Grimmer ▼", ARMISTICE_GRIMMER_TIP if motion.armistice else GRIMMER_TIP,
 					func() -> void: war_shaded.emit(motion, -1)])
-		if motion.armistice:
+		if motion.armistice or motion.requested:
 			pass
 		elif motion.dissent:
 			choices.append(["Withdraw dissent", "Take your dissent off the record before the vote.",
@@ -186,6 +191,16 @@ func _show_incidents(sim: Simulation) -> void:
 		_add_card("%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "WAR MOTION",
 				motion.rival.name.trim_prefix("the ").to_upper()], _days_left(sim, motion),
 				motion.text(), choices, ConsoleTheme.FRIENDLY if motion.armistice else ConsoleTheme.HOSTILE)
+	for crossing: Credibility.Crossing in crossed:
+		var choices: Array = []
+		if sim.war.can_ask_for_war(sim, crossing.rival):
+			choices.append(["Ask the council for war", ASK_WAR_TIP, func() -> void: war_requested.emit(crossing)])
+		_add_card("RED LINE CROSSED: %s" % crossing.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, crossing),
+				("%s struck at %s, behind your red line. Answer by fighting its warships anywhere, or by asking the "
+				+ "council for war. Answered: +%d credibility with it, and the Hawks approve. Unanswered: %d with it, "
+				+ "half that with every other rival, and the Hawks and the council think less of you.") % [
+				_capitalized(crossing.rival.name), sim.stars[crossing.star].full_name(), roundi(Credibility.LINE_HELD),
+				roundi(Credibility.LINE_FAILED)], choices)
 	for ultimatum in ultimatums:
 		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim), [
@@ -270,6 +285,8 @@ const ARMISTICE_GRIMMER_TIP := ("Send the council an outlook one step worse than
 const DISSENT_TIP := ("Put on record that you advise against this war. Councillors who trust you lean against it. "
 		+ "The Hawks think less of you when the vote is held. If the council votes for war and it goes badly, "
 		+ "frigates lost to this rival count half at the review.")
+const ASK_WAR_TIP := ("The staff draft a war estimate and the council votes in 30 days. Asking answers the red "
+		+ "line, whichever way the vote goes.")
 const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
 		+ "more warship. Silence counts as refusing.")
 
@@ -284,6 +301,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "The council votes in %d day%s, on the estimate as it stands" % [days, plural]
 	if item is War.Armistice:
 		return "A frigate must reach the border within %d day%s, or the request lapses" % [days, plural]
+	if item is Credibility.Crossing:
+		return "Answer within %d day%s, or the line is broken" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]
@@ -292,6 +311,10 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 func _pick(card: MandateCard) -> void:
 	if card.mandate.star >= 0:
 		star_picked.emit(card.mandate.star)
+
+
+static func _capitalized(text: String) -> String:
+	return text.left(1).to_upper() + text.substr(1)
 
 
 static func confidence_color(confidence: float) -> Color:

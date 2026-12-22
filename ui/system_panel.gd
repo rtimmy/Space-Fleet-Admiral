@@ -8,6 +8,8 @@ signal body_picked(body: SystemBody)
 signal route_start_picked
 ## The selected system was added to the frigate's patrol plan, or taken off it.
 signal patrol_toggled
+## Draw a red line around the selected colony, or withdraw the one there.
+signal red_line_toggled
 
 const TYPE_NAMES := {
 	"M": "Red dwarf", "K": "Orange dwarf", "G": "Yellow dwarf", "F": "Yellow-white", "A": "White", "D": "White dwarf",
@@ -50,10 +52,14 @@ var _start_for := Vector2i(-1, -1)
 @onready var _estimate: GridContainer = %Estimate
 @onready var _send: Button = %SendButton
 var _patrol := Button.new()
+var _red_line := Button.new()
 
 
 func _ready() -> void:
 	_send.pressed.connect(order_requested.emit)
+	_red_line.name = "RedLineButton"
+	_red_line.pressed.connect(red_line_toggled.emit)
+	_colony_facts.add_sibling(_red_line)
 	_patrol.name = "PatrolButton"
 	_patrol.pressed.connect(patrol_toggled.emit)
 	_send.add_sibling(_patrol)
@@ -126,10 +132,37 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		facts.append(["Reach", _reach(sim, star)])
 	_fill(_facts, facts, "Dim", "Value", false)
 	_show_colony(sim, colony)
+	_show_red_line(sim, star, colony)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
 	_show_order_form(sim, star, ship, body)
+
+
+# Drawing a red line around a colony, or withdrawing it.
+func _show_red_line(sim: Simulation, star: StarSystem, colony: Colony) -> void:
+	var cred := sim.credibility
+	var line := cred.line_at(star.id) if cred else null
+	_red_line.visible = cred != null and colony != null and star.id != 0 and (line != null or not sim.rivals.list.is_empty())
+	if not _red_line.visible:
+		return
+	_red_line.disabled = line == null and not cred.can_declare(sim, star.id)
+	_red_line.theme_type_variation = "Danger"
+	if line:
+		_red_line.text = "Withdraw the red line"
+		_red_line.tooltip_text = ("Take back your word that an attack here will be answered. Every rival thinks "
+				+ "%d less of your resolve.") % absi(roundi(Credibility.LINE_WITHDRAWN))
+	elif _red_line.disabled:
+		_red_line.text = "Red lines: at most %d" % Credibility.MOST_LINES
+		_red_line.tooltip_text = "Withdraw one of your red lines to draw another."
+	else:
+		_red_line.text = "Draw a red line here"
+		_red_line.tooltip_text = ("Declare that an attack on %s will be answered. Every rival hears of it by courier. "
+				+ "Those that believe you keep away; those that doubt you may test it. If one stops a freighter, fires "
+				+ "on the fleet or attacks here, you have %d days to fight its warships or ask the council for war: "
+				+ "+%d credibility with it if you do, %d and the Hawks' anger if you don't. The Doves dislike it (%d).") % [
+				star.short_name(), roundi(Credibility.ANSWER_DAYS), roundi(Credibility.LINE_HELD),
+				roundi(Credibility.LINE_FAILED), roundi(Credibility.LINE_DOVES)]
 
 
 func _show_colony(sim: Simulation, colony: Colony) -> void:

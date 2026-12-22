@@ -59,6 +59,7 @@ func score(review: Review, confidence: float) -> float:
 	result += review.crew_losses * (DOVE_CREW_WEIGHT if faction == Faction.DOVES else 1.0)
 	result += review.dove_double * (2.0 if faction == Faction.DOVES else 1.0)
 	result += review.hawk_double * (2.0 if faction == Faction.HAWKS else 1.0)
+	result += review.hawk_only if faction == Faction.HAWKS else 0.0
 	result += review.industrialist_double * (2.0 if faction == Faction.INDUSTRIALISTS else 1.0)
 	result -= Readiness.misreport_points(review.misreports) * (2.0 if faction == Faction.HAWKS else 1.0)
 	result -= Readiness.broken_points(review.broken) * (2.0 if faction == Faction.INDUSTRIALISTS else 1.0)

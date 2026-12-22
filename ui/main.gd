@@ -76,6 +76,13 @@ func _ready() -> void:
 	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
 	_system.patrol_toggled.connect(toggle_patrol_stop)
+	_system.red_line_toggled.connect(func() -> void:
+		var line := sim.credibility.line_at(_selected_star)
+		if line:
+			sim.credibility.withdraw(sim, line)
+		else:
+			sim.credibility.declare(sim, _selected_star)
+		refresh())
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
 	_home.yard_pressed.connect(show_building)
@@ -97,6 +104,10 @@ func _ready() -> void:
 		refresh())
 	_mandates.envoy_dissent.connect(func() -> void:
 		sim.diplomacy.enter_dissent(sim)
+		refresh())
+	_mandates.war_requested.connect(func(crossing: Credibility.Crossing) -> void:
+		sim.war.ask_for_war(sim, crossing.rival, "after its warships struck %s, behind your red line"
+				% sim.stars[crossing.star].short_name())
 		refresh())
 	_mandates.war_sent.connect(func(motion: War.Motion) -> void:
 		sim.war.vote(sim, motion, sim.now)

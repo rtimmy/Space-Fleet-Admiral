@@ -12,6 +12,8 @@ extends SceneTree
 ## group: like hunter, but grows the hunting squadron into a group of three squadrons of
 ##   three, adding a squadron whenever three more frigates wait at Sol, and promotes the
 ##   group's lead captain to Commodore when it can, for the group's bonus.
+##   Both also draw red lines around the two colonies nearest a rival's space, and ask the
+##   council for war when one is crossed.
 ## alone: like dutiful, but sends every new ship out under its first officer.
 ## patrol: like dutiful, but each free frigate patrols two or three nearby colonies that no
 ##   other frigate covers, rather than standing guard at one.
@@ -95,8 +97,16 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 		rivals.append("%s %s step %d (max %d) war %d lost %d claims %d changes %d rules %s trust %d" % [rival.tag,
 				Rival.INTENTION_NAMES[rival.intention].left(3), rival.step, rival.highest_step(), rival.warships,
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
-				Rival.RULES_NAMES[rival.rules], roundi(rival.trust)])
+				Rival.RULES_NAMES[rival.rules], roundi(rival.trust)] + " cred %d" % roundi(rival.credibility))
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	var cred := sim.credibility
+	var cred_up := cred.changes.filter(func(c: Array) -> bool: return c[2] > 0.0).size()
+	var cred_down := cred.changes.filter(func(c: Array) -> bool: return c[2] < 0.0).size()
+	rivals.append("credibility changes +%d -%d, red lines %d, crossings %d, held %d, failed %d, requested wars %d" % [
+			cred_up, cred_down, cred.red_lines.size(), cred.crossings.size(),
+			cred.crossings.filter(func(c: Credibility.Crossing) -> bool: return c.held).size(),
+			cred.crossings.filter(func(c: Credibility.Crossing) -> bool: return c.failed).size(),
+			sim.war.motions.filter(func(m: War.Motion) -> bool: return m.requested).size()])
 	var outcomes := {}
 	for envoy in sim.diplomacy.envoys:
 		var key: String = Diplomacy.Outcome.keys()[envoy.outcome].to_lower()
@@ -185,6 +195,7 @@ func _command(sim: Simulation, style: String) -> void:
 	var held := {}
 	if style in ["hunter", "group"]:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
+		_hold_red_lines(sim)
 	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
 		_obey(sim, targeted, held)
 		_watch_rival(sim, held)
@@ -358,6 +369,31 @@ func _promote_leaders(sim: Simulation, head: Ship, group: bool) -> void:
 	var chief := sim.roster.captain_of(head)
 	if group and chief and chief.rank == Combat.SQUADRON_RANK:
 		sim.roster.promote(sim, chief)
+
+
+# Red lines around the colonies nearest a rival, once there are five colonies; a crossing is
+# answered by asking the council for war.
+func _hold_red_lines(sim: Simulation) -> void:
+	var cred := sim.credibility
+	if cred == null or sim.rivals.list.is_empty():
+		return
+	for crossing in cred.open_crossings():
+		if sim.war.can_ask_for_war(sim, crossing.rival):
+			sim.war.ask_for_war(sim, crossing.rival, "after it crossed the red line at %s" % sim.stars[crossing.star].short_name())
+	if sim.economy.colonies.size() < 5 or cred.red_lines.size() >= Credibility.MOST_LINES:
+		return
+	var nearest := -1
+	var gap := Simulation.UNREACHABLE
+	for colony in sim.economy.colonies:
+		var star := colony.star.id
+		if not cred.can_declare(sim, star):
+			continue
+		for rival in sim.rivals.list:
+			if rival.reach[star] < gap:
+				gap = rival.reach[star]
+				nearest = star
+	if nearest >= 0 and gap <= Rivals.REACH:
+		cred.declare(sim, nearest)
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:

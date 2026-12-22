@@ -176,6 +176,10 @@ var flag_since := 0.0
 var flag_star := -1
 var flag_day := -1000.0
 var trust := TRUST_START
+## Its read of the Admiral's resolve, from 0 to 100: see Credibility.
+var credibility := Credibility.START
+## Whether it will test the Admiral's red lines this quarter.
+var tests_lines := false
 var _trust_year := -1
 var _trust_gained := 0.0
 ## Warships it has lost, this year and in all.

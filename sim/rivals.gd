@@ -411,13 +411,18 @@ func _frigates_at(sim: Simulation, star: int, day: int) -> int:
 ## Once a quarter a rival may climb a step or step back down, and then acts on where it stands.
 func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	var push := pressure(sim, rival, day)
+	if sim.credibility:
+		sim.credibility.flag_shown(sim, rival, rival.flag_days, day)
+		sim.credibility.roll_tests(rival)
 	rival.flag_days = 0.0
 	rival.flag_since = day
 	rival.deterred = rival.deterred + 1 if push.y > push.x else 0
-	var climb := clampf((push.x - push.y) * rival.trait_of("aggression") * rival.climb_factor(), 0.0, MOST_CHANCE)
+	var climb := clampf((push.x - push.y) * rival.trait_of("aggression") * rival.climb_factor()
+			* Credibility.climb_factor(rival), 0.0, MOST_CHANCE)
 	# With little to provoke it, a rival slowly calms down.
 	var calm := CALM_CHANCE if push.x - push.y < CALM_BELOW else 0.0
-	var fall := clampf((push.y - push.x + calm) / rival.trait_of("grudge"), 0.0, MOST_CHANCE)
+	var fall := clampf((push.y - push.x + calm) / rival.trait_of("grudge") * Credibility.fall_factor(rival),
+			0.0, MOST_CHANCE)
 	var top := available_top(sim, rival, day)
 	# More losses than it tolerates in a year make it step back.
 	var hurt := rival.year_losses >= ceili(LOSSES_TOLERATED * rival.trait_of("loss_tolerance"))
@@ -659,7 +664,8 @@ func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 				continue
 			for star in sim.find_route(ship.duty.from, ship.duty.to):
 				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
-						and (closest < 0 or gap[star] < gap[closest]) and _route_ok(sim, rival, star)):
+						and (closest < 0 or gap[star] < gap[closest]) and _route_ok(sim, rival, star)
+						and not _deterred(sim, rival, star)):
 					closest = star
 		if closest >= 0:
 			return closest
@@ -671,7 +677,8 @@ func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 				continue
 			for star in sim.find_route(ship.duty.from, ship.duty.to):
 				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach and near_claims[star] <= 1
-						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _route_ok(sim, rival, star)):
+						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _route_ok(sim, rival, star)
+						and not _deterred(sim, rival, star)):
 					nearest = star
 		if nearest >= 0:
 			return nearest
@@ -681,7 +688,8 @@ func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 			continue
 		for star in sim.find_route(ship.duty.from, ship.duty.to):
 			if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
-					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)):
+					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+						and not _deterred(sim, rival, star)):
 				best = star
 	return best
 
@@ -697,11 +705,11 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 			return flagged
 		_choose_target(sim, rival)
 		var wanted := rival.target_star
-		if wanted >= 0 and rival.reach[wanted] <= REACH and _route_ok(sim, rival, wanted):
+		if wanted >= 0 and rival.reach[wanted] <= REACH and _route_ok(sim, rival, wanted) and not _deterred(sim, rival, wanted):
 			return wanted
 	# An opportunist goes for a colony with no frigate on guard, nearest first.
 	if rival.intention == Rival.Intention.OPPORTUNIST:
-		var open := unguarded(sim, rival, day, REACH)
+		var open := unguarded(sim, rival, day, REACH).filter(func(s: int) -> bool: return not _deterred(sim, rival, s))
 		if not open.is_empty():
 			open.sort_custom(func(a: int, b: int) -> bool: return rival.reach[a] < rival.reach[b])
 			return open[0]
@@ -710,13 +718,15 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 		if ship.role == "frigate" and ship.alive and not ship.laid_up:
 			var star := sim.economy.system_of(ship, day)
 			if (star > 0 and sim.stars[star].rival < 0 and rival.reach[star] <= NEAR
-					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)):
+					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+					and not _deterred(sim, rival, star)):
 				best = star
 	if best >= 0:
 		return best
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star):
+		if (rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+				and not _deterred(sim, rival, star)):
 			best = star
 	return best
 
@@ -1029,9 +1039,13 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 				_mark_sighting(faced, detachment, star, day)
 				faced.ship = frigates[0]
 				faced.success = true
+				if sim.credibility:
+					sim.credibility.faced_down(sim, rival, day)
 				continue
 			if rival.rules >= Rival.Rules.DEFEND and frigates.size() >= DEFEND_ODDS * detachment.hulls.size():
 				if fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED).is_won():
+					if sim.credibility:
+						sim.credibility.faced_down(sim, rival, day)
 					continue
 		stops += 1
 		if detachment.answering >= 0:
@@ -1070,7 +1084,9 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 	var frigates := _frigates_in(sim, star, day)
 	if not frigates.is_empty():
 		detachment.raided = true
-		fight(sim, detachment, frigates, day, Battle.Cause.THEY_FIRED)
+		var battle := fight(sim, detachment, frigates, day, Battle.Cause.THEY_FIRED)
+		if sim.credibility:
+			sim.credibility.clashed(sim, detachment.rival, battle.is_won(), day)
 		if not detachment.hulls.is_empty():
 			_recall(sim, detachment, day)
 		return
@@ -1217,6 +1233,8 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	report.battle = battle
 	if sim.war:
 		sim.war.clashed(sim, rival, day, battle.star.id)
+	if sim.credibility:
+		sim.credibility.fought(rival, day)
 	# Being fired on provokes it, and it may climb a step at once.
 	if cause != Battle.Cause.THEY_FIRED:
 		rival.stirred += FIRED_ON * rival.trait_of("grudge")
@@ -1262,14 +1280,26 @@ func wanted_colony(sim: Simulation, rival: Rival) -> int:
 	var wanted := -1
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
-		if rival.target_star >= 0 and sim.economy.colony_at(rival.target_star):
+		if rival.target_star >= 0 and sim.economy.colony_at(rival.target_star) and not _deterred(sim, rival, rival.target_star):
 			return rival.target_star
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
 		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
-				and (wanted < 0 or rival.reach[star] < rival.reach[wanted])):
+				and (wanted < 0 or rival.reach[star] < rival.reach[wanted]) and not _deterred(sim, rival, star)):
 			wanted = star
+	# Doubting the Admiral will answer, it asks for a bigger colony, or one farther off.
+	if wanted < 0 and rival.credibility < Credibility.BOLD_DEMANDS:
+		for colony in sim.economy.colonies:
+			var star := colony.star.id
+			if (rival.reach[star] <= REACH and not colony.is_hub() and (wanted < 0 or rival.reach[star] < rival.reach[wanted])
+					and not _deterred(sim, rival, star)):
+				wanted = star
 	return wanted
+
+
+# A red line it believes the Admiral will hold keeps it from striking there.
+func _deterred(sim: Simulation, rival: Rival, star: int) -> bool:
+	return sim.credibility != null and sim.credibility.deters(rival, star)
 
 
 func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
@@ -1299,6 +1329,8 @@ func heard_ultimatum(sim: Simulation, rival: Rival, day: float) -> void:
 	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
 		ultimatum.demand = Demand.PULL_BACK
 		ultimatum.star = -1
+	if sim.credibility and ultimatum.demand == Demand.HAND_OVER:
+		sim.credibility.heard_ultimatum(sim, rival, ultimatum.star, day)
 
 
 ## The Admiral answers an ultimatum, today unless another day is given.
@@ -1309,6 +1341,11 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	var rival := ultimatum.rival
 	var gov := sim.government
 	var day := on if on >= 0.0 else sim.now
+	if sim.credibility:
+		if given == Answer.REFUSE:
+			sim.credibility.refused_ultimatum(sim, rival, day)
+		else:
+			sim.credibility.gave_in(sim, rival, day)
 	if given == Answer.REFUSE:
 		rival.refused_day = day
 		rival.stirred += FIRED_ON
@@ -1467,6 +1504,8 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 	match battle.cause:
 		Battle.Cause.THEY_FIRED:
 			rival.clashed_heard = day
+			if sim.credibility:
+				sim.credibility.heard_of(sim, rival, Credibility.Kind.CLASH, battle.star.id, day)
 			motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
 					"after its warships fired on the fleet at %s" % battle.star.short_name(), roundi(day))
 		Battle.Cause.BREACH:
@@ -1500,8 +1539,10 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 
 
 ## Headquarters heard that a rival's warships stopped a freighter.
-func heard_of_harassment(sim: Simulation, rival: Rival, day: float) -> void:
+func heard_of_harassment(sim: Simulation, rival: Rival, star: int, day: float) -> void:
 	rival.harassed_heard = day
+	if sim.credibility:
+		sim.credibility.heard_of(sim, rival, Credibility.Kind.STOP, star, day)
 	if rival.rules == Rival.Rules.HOLD_FIRE:
 		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.HAWKS,
 				"after its warships stopped a freighter the fleet was not allowed to defend", roundi(day))
@@ -1509,6 +1550,8 @@ func heard_of_harassment(sim: Simulation, rival: Rival, day: float) -> void:
 
 ## Headquarters heard that a rival's warships attacked an outpost.
 func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> void:
+	if sim.credibility:
+		sim.credibility.heard_of(sim, rival, Credibility.Kind.RAID, star, day)
 	rival.clashed_heard = day
 	rival.raided_heard = day
 	motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,

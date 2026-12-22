@@ -339,6 +339,8 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 			1.0 if star.survey_known else UNSURVEYED_STRENGTH)
 
 	_draw_rival_mark(star, at)
+	if sim.credibility and sim.credibility.line_at(star.id):
+		_circle(at, 14.0, Color(ConsoleTheme.HOSTILE, 0.9), 2.0)
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""
