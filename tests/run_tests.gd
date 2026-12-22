@@ -5390,8 +5390,8 @@ func _test_regime_rules() -> void:
 	# A Hegemony keeps diplomacy closed and purges quickly.
 	_check(not RegimeRules.CONTACT_OPEN[hegemony.government.regime()], "a Hegemony's Doves don't ask for contact")
 	_check(RegimeRules.FAILING_REVIEWS[hegemony.government.regime()] == 1, "and one failing review on probation ends a command")
-	hegemony.government.confidence = 30.0
-	republic.government.confidence = 30.0
+	hegemony.government.confidence = 27.0
+	republic.government.confidence = 27.0
 	_check(hegemony.government.on_probation() and not republic.government.on_probation(),
 			"a Hegemony puts the Admiral on probation sooner")
 	var restless: Colony = hegemony.economy.colonies[0] if not hegemony.economy.colonies.is_empty() else null

@@ -18,7 +18,7 @@ const CONTACT_OPEN: Array[bool] = [false, true, true, true, true]
 ## A Martial Hegemony relieves an Admiral after one failing review on probation, not two, and
 ## puts them on probation sooner.
 const FAILING_REVIEWS: Array[int] = [1, 2, 2, 2, 2]
-const PROBATION: Array[float] = [35.0, 25.0, 25.0, 25.0, 25.0]
+const PROBATION: Array[float] = [30.0, 25.0, 25.0, 25.0, 25.0]
 ## A Martial Hegemony's colonies are never quiet: their unrest stays at least this high, which
 ## cuts what they earn and how fast they grow.
 const UNREST_FLOOR: Array[float] = [20.0, 0.0, 0.0, 0.0, 0.0]
@@ -47,7 +47,7 @@ const PERKS: Array[String] = [
 	"Delegations come and talks finish in two thirds of the time, and rivals are readier to meet.",
 ]
 const CONSTRAINTS: Array[String] = [
-	("The Doves never ask for contact; only peace talks are open. Probation starts below 35 Confidence, and one "
+	("The Doves never ask for contact; only peace talks are open. Probation starts below 30 Confidence, and one "
 			+ "failing review on probation ends a command. Colonies are never quiet: unrest stays at 20 or more."),
 	"Each treaty costs 4 Confidence and Hawk goodwill.",
 	"",
