@@ -1,6 +1,6 @@
 class_name Government
 extends RefCounted
-## The player's employer. A council of seven issues mandates, reviews each year and
+## The player's employer. A council of seven (fewer toward Martial Hegemony) issues mandates, reviews each year and
 ## gains or loses Confidence in the Admiral, who is the player. It knows only what headquarters knows.
 
 const SEATS := 7
@@ -10,6 +10,9 @@ enum Regime { MARTIAL_HEGEMONY, EXPANSIONIST_STATE, REPUBLIC, COMMONWEALTH, CONC
 const REGIME_NAMES: Array[String] = ["Martial Hegemony", "Expansionist State", "Republic", "Commonwealth", "Concord"]
 const REGIME_ALIGNMENTS: Array[float] = [-80.0, -40.0, 0.0, 40.0, 80.0]
 const REGIME_FLOORS: Array[float] = [-100.0, -59.5, -19.5, 19.5, 59.5]
+## The council keeps all its seats down to this alignment, the Expansionist State's center. Past it a
+## seat is abolished for each 10 points toward Force, until one remains at the extreme.
+const FULL_COUNCIL := -40.0
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
 ## An Admiral in good standing can retire after this many years and name a successor.
@@ -153,6 +156,61 @@ func move_seat(sim: Simulation, toward: Councillor.Faction) -> void:
 			Councillor.FACTION_NAMES[away], member.name, Councillor.FACTION_NAMES[toward]], "cmd")
 
 
+## How many seats the council has at an alignment.
+static func seats_for(at: float) -> int:
+	if at >= FULL_COUNCIL:
+		return SEATS
+	return clampi(1 + roundi((SEATS - 1) * (at + 100.0) / (FULL_COUNCIL + 100.0)), 1, SEATS)
+
+
+## Abolishes or restores seats until the council has as many as the alignment allows. The Doves'
+## seats go first, then the larger of the Hawks and Industrialists (the Industrialists on a tie), and
+## the last seat is a Hawk's. A restored seat goes to the faction with the fewest, the Doves first.
+func fit_council(sim: Simulation, day: int, quiet := false) -> void:
+	var wanted := seats_for(alignment)
+	while councillors.size() > wanted:
+		var away := Councillor.Faction.DOVES
+		if seats(away) == 0:
+			var hawks := seats(Councillor.Faction.HAWKS)
+			var industrialists := seats(Councillor.Faction.INDUSTRIALISTS)
+			if councillors.size() == 2 and hawks > 0:
+				away = Councillor.Faction.INDUSTRIALISTS if industrialists > 0 else Councillor.Faction.HAWKS
+			elif hawks > industrialists:
+				away = Councillor.Faction.HAWKS
+			else:
+				away = Councillor.Faction.INDUSTRIALISTS
+		var leaving: Councillor
+		for member in councillors:
+			if member.faction == away and (leaving == null or member.relationship < leaving.relationship):
+				leaving = member
+		councillors.erase(leaving)
+		var last := seats(away) == 0
+		if quiet:
+			continue
+		sim.send_report(day, "The %s abolishes a council seat: %s (%s) loses it, and %d seats remain.%s" % [
+				government_name(), leaving.name, Councillor.FACTION_NAMES[away], councillors.size(),
+				(" The %s no longer sit on the council." % Councillor.FACTION_NAMES[away]) if last else ""],
+				"hos", false)
+		if last:
+			for mandate in mandates.duplicate():
+				if mandate.sponsor() == away:
+					withdraw(sim, mandate, "No one on the council speaks for it now.")
+	while councillors.size() < wanted:
+		var toward := Councillor.Faction.DOVES
+		for faction: Councillor.Faction in [Councillor.Faction.INDUSTRIALISTS, Councillor.Faction.HAWKS]:
+			if seats(faction) < seats(toward):
+				toward = faction
+		var member := Councillor.new()
+		member.name = _new_name()
+		member.faction = toward
+		member.character = _rng.index(Councillor.TRAIT_NAMES.size()) as Councillor.Trait
+		member.project = _new_project(sim, member)
+		councillors.append(member)
+		if not quiet:
+			sim.send_report(day, "The %s restores a council seat: %s takes it for the %s, and the council has %d seats." % [
+					government_name(), member.name, Councillor.FACTION_NAMES[toward], councillors.size()], "rep", false)
+
+
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 17 + 3)
 	admiral = _new_name()
@@ -172,6 +230,8 @@ func _init(sim: Simulation) -> void:
 	var steps := sim.starting_regime - Regime.REPUBLIC
 	for i in absi(steps):
 		move_seat(sim, Councillor.Faction.HAWKS if steps < 0 else Councillor.Faction.DOVES)
+	# A state that starts deep toward Force starts with the smaller council, without reports.
+	fit_council(sim, 0, true)
 	# In the first year the council sets the split to its own preference.
 	var first := round_split(preference([]))
 	sim.economy.open_first_year(sim, apply_floor(first, Economy.om_floor(sim.economy.budget, sim.economy.upkeep)))
@@ -763,7 +823,8 @@ func _options(sim: Simulation, for_year: int) -> Array:
 			return
 		mandate.deadline_year = _deadline(sim, for_year, days)
 		if mandate.kind == Mandate.Kind.SETTLE_WORLD or mandate.deadline_year - for_year < LONGEST_MANDATE:
-			result.append([mandate, need * (0.4 + seats(mandate.sponsor()) * 0.3)])
+			if seats(mandate.sponsor()) > 0:
+				result.append([mandate, need * (0.4 + seats(mandate.sponsor()) * 0.3)])
 	var short_of_materials := economy.materials_ratio(sim.now) < 1.0
 	var raids := economy.raids_heard(sim.now - Economy.YEAR, sim.now)
 

@@ -122,6 +122,7 @@ func apply(sim: Simulation, review: Review, day: int) -> void:
 		_cross(sim, before, after, day)
 	elif absf(amount) >= 1.0:
 		_warn(sim, amount, day)
+	gov.fit_council(sim, day)
 
 
 # Headlines when the state moves toward the next regime and is close to it.

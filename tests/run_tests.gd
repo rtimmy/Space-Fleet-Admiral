@@ -129,6 +129,7 @@ func _initialize() -> void:
 	_test_regime_credibility()
 	_test_regime_drift()
 	_test_regime_rules()
+	_test_council_seats()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5274,15 +5275,16 @@ func _test_regime_drift() -> void:
 	var republic := Simulation.new(42, "Middle")
 	var hegemony := Simulation.new(42, "Middle", true, false, Government.Regime.MARTIAL_HEGEMONY)
 	var concord := Simulation.new(42, "Middle", true, false, Government.Regime.CONCORD)
-	_check(hegemony.government.seats(Councillor.Faction.HAWKS) > republic.government.seats(Councillor.Faction.HAWKS),
-			"a Hegemony starts with more Hawks")
+	_check(hegemony.government.seats(Councillor.Faction.HAWKS) * 2 > hegemony.government.councillors.size()
+			and republic.government.seats(Councillor.Faction.HAWKS) * 2 < republic.government.councillors.size(),
+			"a Hegemony starts with the Hawks in the majority")
 	_check(concord.government.seats(Councillor.Faction.DOVES) > republic.government.seats(Councillor.Faction.DOVES),
 			"a Concord starts with more Doves")
 	_check(hegemony.government.title() == "Lord Admiral" and concord.government.title() == "Commissioner",
 			"and its own title for the head of the fleet")
 	for faction in Councillor.Faction.size():
-		_check(hegemony.government.seats(faction) >= 1 and concord.government.seats(faction) >= 1,
-				"every faction keeps a seat (%s)" % Councillor.FACTION_NAMES[faction])
+		_check(concord.government.seats(faction) >= 1,
+				"in a Concord every faction keeps a seat (%s)" % Councillor.FACTION_NAMES[faction])
 
 	# What moves it.
 	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
@@ -5300,6 +5302,44 @@ func _test_regime_drift() -> void:
 
 
 # What each regime gives the Admiral and holds against them.
+# Seats are abolished as the state moves toward Martial Hegemony, and restored as it moves back.
+func _test_council_seats() -> void:
+	_check(Government.seats_for(0.0) == 7 and Government.seats_for(-40.0) == 7, "a full council down to -40")
+	_check(Government.seats_for(-60.0) == 5 and Government.seats_for(-80.0) == 3
+			and Government.seats_for(-100.0) == 1, "then a seat fewer for each 10 points, down to one")
+
+	var start := Simulation.new(42, "Middle", true, false, Government.Regime.MARTIAL_HEGEMONY)
+	var gov := start.government
+	_check(gov.councillors.size() == 3, "a Martial Hegemony starts with three seats")
+	_check(gov.seats(Councillor.Faction.DOVES) == 0 and gov.seats(Councillor.Faction.HAWKS) >= 2,
+			"held by the Hawks, with no Doves")
+	_check(_reports_with(start, "abolishes") == 0, "without reports")
+	_check(not gov.mandates.any(func(m: Mandate) -> bool: return m.sponsor() == Councillor.Faction.DOVES),
+			"and no one asks for Dove mandates")
+
+	var sim := Simulation.new(42, "Middle")
+	gov = sim.government
+	gov.alignment = -80.0
+	gov.fit_council(sim, 400)
+	_check(gov.councillors.size() == 3 and _reports_with(sim, "abolishes a council seat") == 4,
+			"each seat abolished is reported")
+	_check(gov.seats(Councillor.Faction.DOVES) == 0 and _reports_with(sim, "no longer sit on the council") >= 1,
+			"the Doves' seats go first")
+	_check(not gov.mandates.any(func(m: Mandate) -> bool: return m.sponsor() == Councillor.Faction.DOVES),
+			"and their mandates are withdrawn")
+	_check(gov.seats(Councillor.Faction.HAWKS) == 2 and gov.seats(Councillor.Faction.INDUSTRIALISTS) == 1,
+			"then the larger faction's, so an Industrialist stays")
+	gov.alignment = -100.0
+	gov.fit_council(sim, 800)
+	_check(gov.councillors.size() == 1 and gov.seats(Councillor.Faction.HAWKS) == 1, "the last seat is a Hawk's")
+	gov.alignment = 0.0
+	gov.fit_council(sim, 1200)
+	_check(gov.councillors.size() == Government.SEATS and _reports_with(sim, "restores a council seat") == 6,
+			"seats come back as the state moves away from Force")
+	for faction: Councillor.Faction in Councillor.Faction.values():
+		_check(gov.seats(faction) >= 2, "%ss get seats back" % Councillor.FACTION_NAMES[faction])
+
+
 func _test_regime_rules() -> void:
 	var republic := Simulation.new(42, "Middle")
 	var hegemony := Simulation.new(42, "Middle", true, false, Government.Regime.MARTIAL_HEGEMONY)
