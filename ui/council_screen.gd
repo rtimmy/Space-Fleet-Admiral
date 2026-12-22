@@ -168,7 +168,7 @@ func _show_confidence(government: Government) -> void:
 	bar.custom_minimum_size.y = 8
 	bar.show_percentage = false
 	bar.value = government.confidence
-	bar.modulate = MandatesPanel.confidence_color(government.confidence)
+	bar.modulate = MandatesPanel.confidence_color(government.confidence, government.probation_line())
 	_report.add_child(bar)
 	var service := "%s %s of %s, in office since Year %d." % [government.title(), government.admiral,
 			government.government_name(), government.admiral_since]

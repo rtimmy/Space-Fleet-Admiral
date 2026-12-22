@@ -726,7 +726,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 	else:
 		colony.population = maxf(50.0, colony.population * (1.0 - 0.5 / YEAR))
 
-	var unrest_goal := (40.0 if far else 0.0) + 50.0 * (1.0 - support)
+	var unrest_goal := maxf((40.0 if far else 0.0) + 50.0 * (1.0 - support), RegimeRules.UNREST_FLOOR[regime])
 	colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
 
 	colony.output = (colony.body.output * TIER_VALUE[colony.body.resources] * STAGE_OUTPUT[colony.stage]

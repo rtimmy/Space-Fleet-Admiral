@@ -329,6 +329,8 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 	var last := last_motion(rival)
 	if last and (last.is_open() or day - last.raised < MOTION_GAP):
 		return
+	if last and last.voted and not last.passed and day - last.voted_day < RegimeRules.FAILED_MOTION_GAP:
+		return
 	if pending_armistice(rival):
 		return
 	var since := maxf(day - REASON_DAYS, last.raised if last else -INF)
@@ -486,7 +488,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 	if motion.dissent:
 		text += ", over your dissent" if motion.passed else ", as you advised"
 	if not motion.passed:
-		sim.government.drift.shift(RegimeDrift.WAR_VOTED_DOWN, day, "voted down war with %s" % rival.name)
+		sim.government.drift.voted_down(rival, day)
 	if motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
 		var inquiry := RegimeRules.INQUIRY_CONFIDENCE[gov.regime()]

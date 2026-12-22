@@ -15,8 +15,15 @@ const COLONY_GROWTH: Array[float] = [1.0, 1.0, 1.0, 1.2, 1.0]
 const CREDIBILITY_GAINS: Array[float] = [1.5, 1.0, 1.0, 1.0, 1.0]
 ## Under a Martial Hegemony the Doves never ask for contact: only peace talks are open.
 const CONTACT_OPEN: Array[bool] = [false, true, true, true, true]
-## A Martial Hegemony relieves an Admiral after one failing review on probation, not two.
+## A Martial Hegemony relieves an Admiral after one failing review on probation, not two, and
+## puts them on probation sooner.
 const FAILING_REVIEWS: Array[int] = [1, 2, 2, 2, 2]
+const PROBATION: Array[float] = [35.0, 25.0, 25.0, 25.0, 25.0]
+## A Martial Hegemony's colonies are never quiet: their unrest stays at least this high, which
+## cuts what they earn and how fast they grow.
+const UNREST_FLOOR: Array[float] = [20.0, 0.0, 0.0, 0.0, 0.0]
+## After a vote for war fails, the Hawks wait this long before moving again against that rival.
+const FAILED_MOTION_GAP := 730.0
 ## In an Expansionist State a treaty costs political capital: Confidence and Hawk goodwill.
 const TREATY_CONFIDENCE: Array[float] = [0.0, 4.0, 0.0, 0.0, 0.0]
 const TREATY_HAWKS: Array[float] = [0.0, 3.0, 0.0, 0.0, 0.0]
@@ -40,7 +47,8 @@ const PERKS: Array[String] = [
 	"Delegations come and talks finish in two thirds of the time, and rivals are readier to meet.",
 ]
 const CONSTRAINTS: Array[String] = [
-	"The Doves never ask for contact; only peace talks are open. One failing review on probation ends a command.",
+	("The Doves never ask for contact; only peace talks are open. Probation starts below 35 Confidence, and one "
+			+ "failing review on probation ends a command. Colonies are never quiet: unrest stays at 20 or more."),
 	"Each treaty costs 4 Confidence and Hawk goodwill.",
 	"",
 	"A war on a rival that hasn't struck in the past year needs 5 votes, not a majority.",

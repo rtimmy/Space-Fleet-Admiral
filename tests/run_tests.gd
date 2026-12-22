@@ -3685,6 +3685,11 @@ func _test_war_motion() -> void:
 			"at the deadline the council votes, and won't fight a war it is told it can't win")
 	rival.raided_heard = Economy.YEAR * 2 - 5.0
 	war.run_day(sim, Economy.YEAR * 2)
+	_check(war.motions.size() == 1, "after a vote fails, the Hawks wait two years to move again")
+	# The Hawks look each quarter: the first new year after the wait.
+	var again := ceili((motion.voted_day + RegimeRules.FAILED_MOTION_GAP) / Economy.YEAR) * Economy.YEAR
+	rival.raided_heard = again - 5.0
+	war.run_day(sim, again)
 	_check(war.motions.size() == 2 and war.motions[1].reason.contains("raided"), "a raid on a colony is a reason too")
 
 
@@ -5345,6 +5350,22 @@ func _test_regime_rules() -> void:
 	# A Hegemony keeps diplomacy closed and purges quickly.
 	_check(not RegimeRules.CONTACT_OPEN[hegemony.government.regime()], "a Hegemony's Doves don't ask for contact")
 	_check(RegimeRules.FAILING_REVIEWS[hegemony.government.regime()] == 1, "and one failing review on probation ends a command")
+	hegemony.government.confidence = 30.0
+	republic.government.confidence = 30.0
+	_check(hegemony.government.on_probation() and not republic.government.on_probation(),
+			"a Hegemony puts the Admiral on probation sooner")
+	var restless: Colony = hegemony.economy.colonies[0] if not hegemony.economy.colonies.is_empty() else null
+	if restless:
+		restless.unrest = 0.0
+		hegemony.economy._run_colony(hegemony, restless, 10)
+		_check(restless.unrest > 0.0, "a Hegemony's colonies are never quiet")
+
+	# A war voted down leans toward Diplomacy once a year, whichever rival.
+	var drift := republic.government.drift
+	var before := drift.pending()
+	drift.voted_down(republic.rivals.list[0], 1000.0)
+	drift.voted_down(republic.rivals.list[-1], 1010.0)
+	_check_near(drift.pending(), before + RegimeDrift.WAR_VOTED_DOWN, "a war voted down counts once a year")
 
 	# Crossing into a regime changes the economy's rules too.
 	republic.government.alignment = -15.0

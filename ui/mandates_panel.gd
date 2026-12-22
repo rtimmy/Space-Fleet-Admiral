@@ -94,7 +94,7 @@ func show_mandates(sim: Simulation) -> void:
 	_battles.visible = not sim.combat.battles.is_empty()
 	_readiness.visible = not sim.readiness.reports.is_empty()
 	_readiness.theme_type_variation = "Primary" if sim.readiness.draft() else ""
-	_bar.modulate = confidence_color(government.confidence)
+	_bar.modulate = confidence_color(government.confidence, government.probation_line())
 	_show_incidents(sim)
 	while _cards.size() < government.mandates.size():
 		var card := MandateCard.new()
@@ -317,7 +317,7 @@ static func _capitalized(text: String) -> String:
 	return text.left(1).to_upper() + text.substr(1)
 
 
-static func confidence_color(confidence: float) -> Color:
-	if confidence < Government.PROBATION:
+static func confidence_color(confidence: float, probation := Government.PROBATION) -> Color:
+	if confidence < probation:
 		return ConsoleTheme.HOSTILE
 	return ConsoleTheme.STALE if confidence < 40.0 else Color.WHITE

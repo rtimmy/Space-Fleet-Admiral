@@ -65,6 +65,15 @@ var crossings: Array = []
 var totals := {}
 ## The year each rival last counted for showing the flag, by id.
 var _flag_year := {}
+var _voted_down_year := -1
+
+
+## A war voted down counts once a year, whichever rival it was against.
+func voted_down(rival: Rival, day: float) -> void:
+	var year := floori(day / Economy.YEAR)
+	if _voted_down_year != year:
+		_voted_down_year = year
+		shift(WAR_VOTED_DOWN, day, "voted down war with %s" % rival.name)
 
 
 ## Showing the flag in a rival's claims counts once a year for each rival.

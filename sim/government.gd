@@ -323,7 +323,12 @@ func _answer(sim: Simulation, asked: Array[int], floor: int, after: float, until
 
 
 func on_probation() -> bool:
-	return confidence < PROBATION
+	return confidence < probation_line()
+
+
+## The Confidence below which the Admiral is on probation under this regime.
+func probation_line() -> float:
+	return RegimeRules.PROBATION[regime()]
 
 
 func seats(faction: Councillor.Faction) -> int:
