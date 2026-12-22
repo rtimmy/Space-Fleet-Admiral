@@ -90,9 +90,9 @@ func show_council(sim: Simulation) -> void:
 	if review:
 		_show_review(sim, review)
 	else:
-		_report.add_child(_label(("Admiral %s, the council answers for a growing home world and you answer to the "
-				+ "council. It sets your mandates, reviews you at the end of each year and votes on your grade.")
-				% government.admiral, "Value"))
+		_report.add_child(_label(("%s %s, the council of %s answers for a growing home world and you answer to "
+				+ "the council. It sets your mandates, reviews you at the end of each year and votes on your grade.")
+				% [government.title(), government.admiral, government.government_name()], "Value"))
 	_show_confidence(government)
 	if government.ending == "":
 		_show_retirement(sim)
@@ -170,7 +170,8 @@ func _show_confidence(government: Government) -> void:
 	bar.value = government.confidence
 	bar.modulate = MandatesPanel.confidence_color(government.confidence)
 	_report.add_child(bar)
-	var service := "Admiral %s, in office since Year %d." % [government.admiral, government.admiral_since]
+	var service := "%s %s of %s, in office since Year %d." % [government.title(), government.admiral,
+			government.government_name(), government.admiral_since]
 	if government.removals and government.ending == "":
 		service += " The council has removed %d before. After %d removals it abolishes the office." % [
 				government.removals, Government.MAX_REMOVALS]

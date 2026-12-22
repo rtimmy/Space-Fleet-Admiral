@@ -115,10 +115,15 @@ var baseline := START
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 67 + 29)
-	baseline = START + REGIME_START[sim.government.regime()]
+	set_baseline(sim)
 	for rival in sim.rivals.list:
 		rival.credibility = baseline
 		_year_start[rival.id] = baseline
+
+
+## Where reads start and drift back to follows the regime, and moves when the regime changes.
+func set_baseline(sim: Simulation) -> void:
+	baseline = START + REGIME_START[sim.government.regime()]
 
 
 ## Moves one rival's read of the Admiral, and half as far for every other rival.

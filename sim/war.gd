@@ -482,6 +482,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 	if motion.dissent:
 		text += ", over your dissent" if motion.passed else ", as you advised"
 	if motion.passed:
+		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
 		rival.at_war = true
 		rival.war_losses_from = rival.losses
 		rival.war_day = day
@@ -611,6 +612,7 @@ func _heard_armistice(sim: Simulation, armistice: Armistice) -> void:
 	rival.war_ended = sim.now
 	rival.rules = Rival.Rules.DEFEND
 	rival.rules_day = roundi(sim.now)
+	sim.government.drift.shift(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
 	sim.add_log(sim.now, "COUNCIL: the war with %s ends in an armistice. %s" % [rival.name,
 			Rival.RULES_TIPS[Rival.Rules.DEFEND]], "cmd")
 

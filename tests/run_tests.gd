@@ -127,6 +127,7 @@ func _initialize() -> void:
 	_test_credibility()
 	_test_red_lines()
 	_test_regime_credibility()
+	_test_regime_drift()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5189,3 +5190,95 @@ func _test_regime_credibility() -> void:
 			[60.0, 4], [100.0, 4]]:
 		gov.alignment = pair[0]
 		_check(gov.regime() == pair[1], "alignment %d is a %s" % [pair[0], Government.REGIME_NAMES[pair[1]]])
+
+
+func _reports_with(sim: Simulation, text: String) -> int:
+	return sim._reports.filter(func(r: Simulation.Report) -> bool: return r.text.contains(text)).size()
+
+
+# The state drifts along the Force/Diplomacy axis with what the fleet and the council do.
+func _test_regime_drift() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var gov := sim.government
+	var drift := gov.drift
+	_check(gov.title() == "Admiral" and gov.government_name() == "the Terran Republic", "a Republic has an Admiral")
+	drift.shift(RegimeDrift.WAR, 10.0, "test")
+	drift.shift(RegimeDrift.TREATY, 20.0, "test")
+	_check(gov.alignment == 0.0, "nothing moves until the review")
+	drift.apply(sim, Review.new(), 365)
+	_check_near(gov.alignment, -2.0, "the review applies the year's drift")
+	_check(drift.shifts.is_empty(), "and starts a new year")
+	for i in 4:
+		drift.shift(RegimeDrift.BROKE_TREATY, 30.0, "test")
+	drift.apply(sim, Review.new(), 730)
+	_check_near(gov.alignment, -2.0 - RegimeDrift.MOST_A_YEAR, "at most 25 in a year")
+
+	# Crossing into a new regime.
+	var hawks := gov.seats(Councillor.Faction.HAWKS)
+	_check(gov.regime() == Government.Regime.EXPANSIONIST_STATE, "the state has become an Expansionist State")
+	_check(drift.crossings.size() == 1 and _reports_with(sim, "THE STATE CHANGES") == 1, "with an announcement")
+	_check(gov.title() == "Marshal" and gov.government_name() == "the Terran Directorate",
+			"a new name for the government and a new title for the Admiral")
+	_check(gov.councillors.size() == Government.SEATS, "the council keeps its size")
+	_check(sim.credibility.baseline == 55.0, "rivals now expect a firmer answer")
+	var before := Simulation.new(42, "Middle")
+	_check(hawks == before.government.seats(Councillor.Faction.HAWKS) + 1, "and a seat goes to the Hawks")
+
+	# Inertia: far from the center, it is hard to pull back.
+	gov.alignment = -75.0
+	drift.shift(20.0, 800.0, "test")
+	drift.apply(sim, Review.new(), 1095)
+	_check_near(gov.alignment, -75.0 + 20.0 * (1.0 - 75.0 / RegimeDrift.INERTIA), "moving back toward the center is slower")
+	gov.alignment = 10.0
+	drift.shift(-20.0, 1100.0, "test")
+	drift.apply(sim, Review.new(), 1460)
+	_check_near(gov.alignment, 10.0 - 20.0 * (1.0 - 10.0 / RegimeDrift.INERTIA), "near the center, hardly at all")
+
+	# Warnings as a threshold nears.
+	gov.alignment = -5.0
+	var headlines := _reports_with(sim, "NEWS:")
+	drift.shift(-8.0, 1500.0, "test")
+	drift.apply(sim, Review.new(), 1825)
+	_check(gov.regime() == Government.Regime.REPUBLIC and _reports_with(sim, "NEWS:") == headlines + 1,
+			"close to a new regime, the news warns of it")
+
+	# Refusing a faction's mandate while Confidence holds pushes back.
+	gov.alignment = 0.0
+	gov.confidence = 60.0
+	var review := Review.new()
+	var refused := Mandate.new(Mandate.Kind.FRIGATES)
+	refused.state = Mandate.State.FAILED
+	review.settled.append(refused)
+	drift.apply(sim, review, 2190)
+	_check_near(gov.alignment, RegimeDrift.PUSHBACK, "failing a Hawk mandate pulls toward Diplomacy")
+	gov.confidence = 30.0
+	drift.apply(sim, review, 2555)
+	_check_near(gov.alignment, RegimeDrift.PUSHBACK, "but not when Confidence is low")
+
+	# A state that starts away from the center has a council to match.
+	var republic := Simulation.new(42, "Middle")
+	var hegemony := Simulation.new(42, "Middle", true, false, Government.Regime.MARTIAL_HEGEMONY)
+	var concord := Simulation.new(42, "Middle", true, false, Government.Regime.CONCORD)
+	_check(hegemony.government.seats(Councillor.Faction.HAWKS) > republic.government.seats(Councillor.Faction.HAWKS),
+			"a Hegemony starts with more Hawks")
+	_check(concord.government.seats(Councillor.Faction.DOVES) > republic.government.seats(Councillor.Faction.DOVES),
+			"a Concord starts with more Doves")
+	_check(hegemony.government.title() == "Lord Admiral" and concord.government.title() == "Commissioner",
+			"and its own title for the head of the fleet")
+	for faction in Councillor.Faction.size():
+		_check(hegemony.government.seats(faction) >= 1 and concord.government.seats(faction) >= 1,
+				"every faction keeps a seat (%s)" % Councillor.FACTION_NAMES[faction])
+
+	# What moves it.
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	var lone: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var frigate := _armed(lone, rival.home)
+	lone.rivals._incursion(lone, rival, frigate, rival.home, 50)
+	_check(lone.government.drift.pending() == RegimeDrift.INCURSION, "sending frigates into a rival's space leans toward Force")
+	lone.government.drift.flag_shown(rival, 100.0)
+	lone.government.drift.flag_shown(rival, 200.0)
+	_check(lone.government.drift.pending() == RegimeDrift.INCURSION + RegimeDrift.FLAG,
+			"showing the flag in its claims leans toward Force, once a year")
+	lone.government.drift.flag_shown(rival, 400.0)
+	_check(lone.government.drift.pending() == RegimeDrift.INCURSION + 2.0 * RegimeDrift.FLAG, "and again the next year")

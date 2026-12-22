@@ -926,8 +926,10 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 	if sim.war:
 		sim.war.end_armistice(rival, sim.now, "The %s with %s took its place." % ["peace" if treaty.peace else "treaty", rival.name])
 	if treaty.peace:
+		sim.government.drift.shift(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
 		_heard_peace(sim, treaty)
 		return
+	sim.government.drift.shift(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
 	rival.rules = Rival.Rules.HOLD_FIRE
 	rival.rules_day = roundi(sim.now)
 	if rival.step > Rival.Step.CLAIMS:
@@ -1049,9 +1051,11 @@ func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String, t
 			what], "hos", true)
 	_then(report, func() -> void:
 		treaty.violations_heard.append(sim.now)
+		sim.government.drift.shift(RegimeDrift.VIOLATION, sim.now, "violated the treaty with %s" % treaty.rival.name)
 		sim.government.factions_feel({Councillor.Faction.DOVES: -VIOLATION_COST})
 		sim.government.lose_confidence(sim, VIOLATION_CONFIDENCE)
 		if treaty.violations_heard.size() >= VIOLATIONS_TO_RENOUNCE and treaty.in_force:
+			sim.government.drift.shift(RegimeDrift.BROKE_TREATY, sim.now, "broke the treaty with %s" % treaty.rival.name)
 			end_treaty(sim, treaty, "%s renounces the treaty: the fleet has broken it too often" % _capitalized(treaty.rival.name)))
 
 

@@ -102,9 +102,10 @@ class Answer:
 		return not cuts.is_empty() and cuts[priority]
 
 
-## Where the state stands from −100 (Force) to +100 (Diplomacy). Set at setup; it doesn't
-## drift yet.
+## Where the state stands from −100 (Force) to +100 (Diplomacy). It starts where setup puts
+## it and drifts with what the fleet and the council do: see RegimeDrift.
 var alignment := 0.0
+var drift := RegimeDrift.new()
 
 
 ## The regime its alignment puts it in.
@@ -120,6 +121,38 @@ func regime_name() -> String:
 	return REGIME_NAMES[regime()]
 
 
+## The government's name, such as "the Terran Republic".
+func government_name() -> String:
+	return RegimeDrift.government_name(regime())
+
+
+## The Admiral's title under this regime, such as "Marshal".
+func title() -> String:
+	return RegimeDrift.title(regime())
+
+
+## A seat changes hands toward a faction: from Doves to Hawks or Hawks to Doves, or from the
+## Industrialists when that faction is down to one seat. Every faction keeps at least one.
+func move_seat(sim: Simulation, toward: Councillor.Faction) -> void:
+	var away := Councillor.Faction.DOVES if toward == Councillor.Faction.HAWKS else Councillor.Faction.HAWKS
+	if seats(away) <= 1:
+		away = Councillor.Faction.INDUSTRIALISTS
+	if seats(away) <= 1:
+		return
+	var leaving: Councillor
+	for member in councillors:
+		if member.faction == away and (leaving == null or member.relationship < leaving.relationship):
+			leaving = member
+	var member := Councillor.new()
+	member.name = _new_name()
+	member.faction = toward
+	member.character = _rng.index(Councillor.TRAIT_NAMES.size()) as Councillor.Trait
+	member.project = _new_project(sim, member)
+	councillors[councillors.find(leaving)] = member
+	sim.add_log(sim.now, "%s (%s) loses a seat on the council; %s takes it for the %ss." % [leaving.name,
+			Councillor.FACTION_NAMES[away], member.name, Councillor.FACTION_NAMES[toward]], "cmd")
+
+
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 17 + 3)
 	admiral = _new_name()
@@ -133,6 +166,11 @@ func _init(sim: Simulation) -> void:
 		councillors.append(member)
 	for member in councillors:
 		member.project = _new_project(sim, member)
+	# A state that starts away from the center has its council tilted to match: a seat for each step.
+	alignment = REGIME_ALIGNMENTS[sim.starting_regime]
+	var steps := sim.starting_regime - Regime.REPUBLIC
+	for i in absi(steps):
+		move_seat(sim, Councillor.Faction.HAWKS if steps < 0 else Councillor.Faction.DOVES)
 	# In the first year the council sets the split to its own preference.
 	var first := round_split(preference([]))
 	sim.economy.open_first_year(sim, apply_floor(first, Economy.om_floor(sim.economy.budget, sim.economy.upkeep)))
@@ -480,6 +518,8 @@ func _review(sim: Simulation, day: int) -> void:
 	_grace = false
 	_update_relationships(review)
 	_settle_confidence(sim, review)
+	if ending == "":
+		drift.apply(sim, review, day)
 
 	if ending == "":
 		var kept := mandates.size()

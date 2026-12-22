@@ -127,6 +127,8 @@ var intel: Intel
 var war: War
 var diplomacy: Diplomacy
 var credibility: Credibility
+## Where the state started on the Force/Diplomacy axis: a Government.Regime.
+var starting_regime := Government.Regime.REPUBLIC
 ## Where raiders and rivals have seen the Admiral's frigates lately.
 var watch: FleetWatch
 ## Newest first.
@@ -170,8 +172,8 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		freight = Freight.new()
 		roster = Roster.new(self)
 		combat = Combat.new(self)
+		starting_regime = regime
 		government = Government.new(self)
-		government.alignment = Government.REGIME_ALIGNMENTS[regime]
 		readiness = Readiness.new(self)
 		rivals = Rivals.new(self)
 		intel = Intel.new(self)

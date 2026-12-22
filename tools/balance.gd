@@ -26,6 +26,8 @@ const SEEDS := [1977, 42, 7, 99, 1234, 5150]
 
 # Mandates met and failed, by kind.
 var _outcomes := {}
+## What moved the state, summed over all games, by cause.
+var _drift_totals := {}
 # The hunter's squadron leader while it is called back to Sol, or -1.
 var _recalled := -1
 
@@ -36,6 +38,8 @@ func _init() -> void:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
+			print("      drift by cause: %s" % str(_drift_totals))
+			_drift_totals.clear()
 			for kind: Mandate.Kind in _outcomes:
 				print("      %s: met %d, failed %d" % [Mandate.Kind.keys()[kind], _outcomes[kind][0], _outcomes[kind][1]])
 			_outcomes.clear()
@@ -99,6 +103,12 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
 				Rival.RULES_NAMES[rival.rules], roundi(rival.trust)] + " cred %d" % roundi(rival.credibility))
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	var drift := sim.government.drift
+	for cause: String in drift.totals:
+		_drift_totals[cause] = _drift_totals.get(cause, 0.0) + drift.totals[cause]
+	rivals.append("regime %s, alignment %d, crossings %d, seats H%d D%d I%d" % [sim.government.regime_name(),
+			roundi(sim.government.alignment), drift.crossings.size(), sim.government.seats(Councillor.Faction.HAWKS),
+			sim.government.seats(Councillor.Faction.DOVES), sim.government.seats(Councillor.Faction.INDUSTRIALISTS)])
 	var cred := sim.credibility
 	var cred_up := cred.changes.filter(func(c: Array) -> bool: return c[2] > 0.0).size()
 	var cred_down := cred.changes.filter(func(c: Array) -> bool: return c[2] < 0.0).size()

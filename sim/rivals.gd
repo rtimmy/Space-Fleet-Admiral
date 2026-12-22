@@ -413,6 +413,8 @@ func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	var push := pressure(sim, rival, day)
 	if sim.credibility:
 		sim.credibility.flag_shown(sim, rival, rival.flag_days, day)
+	if rival.flag_days >= Credibility.FLAG_PER_DAYS:
+		sim.government.drift.flag_shown(rival, day)
 		sim.credibility.roll_tests(rival)
 	rival.flag_days = 0.0
 	rival.flag_since = day
@@ -867,6 +869,7 @@ func _doves_object(sim: Simulation, rival: Rival, ship: Ship, star: int, day: in
 func _incursion(sim: Simulation, rival: Rival, ship: Ship, star: int, day: int) -> void:
 	incursions += 1
 	rival.stirred += INCURSION_STIR
+	sim.government.drift.shift(RegimeDrift.INCURSION, day, "sent frigates into %s's space" % rival.name)
 	var treaty := sim.diplomacy.treaty_with(rival) if sim.diplomacy else null
 	var what := "%s entered %s, its own space" % [ship.name, sim.stars[star].full_name()]
 	if treaty and treaty.heard >= 0.0:
@@ -1510,6 +1513,7 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 					"after its warships fired on the fleet at %s" % battle.star.short_name(), roundi(day))
 		Battle.Cause.BREACH:
 			rival.breach_heard = day
+			gov.drift.shift(RegimeDrift.FIRST_STRIKE, day, "fired first on %s's warships" % rival.name)
 			if sim.diplomacy:
 				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
 			var won := battle.is_won() and not lost
@@ -1522,6 +1526,7 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 				motion(sim, rival, Rival.Rules.HOLD_FIRE, Councillor.Faction.DOVES,
 						"after the fleet fired on its warships against the rules and lost ships", roundi(day))
 		Battle.Cause.INCIDENT:
+			gov.drift.shift(RegimeDrift.FIRST_STRIKE, day, "fired first on %s's warships" % rival.name)
 			if sim.diplomacy:
 				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
 			var incident := Incident.new()
