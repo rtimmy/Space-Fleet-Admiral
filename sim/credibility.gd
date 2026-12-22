@@ -30,9 +30,11 @@ const ANSWER_DAYS := 90.0
 const BOLD_DEMANDS := 30.0
 
 const MOST_LINES := 2
-## At or above this credibility a rival won't strike a red line; below it, it may test one.
+## At or above this credibility a rival respects a red line, testing it only now and then;
+## below it, it tests one more often. The chance it tests lines in a quarter, either way.
 const LINE_RESPECTED := 50.0
 const LINE_TEST := 0.25
+const LINE_TEST_BELIEVING := 0.1
 const LINE_HELD := 10.0
 const LINE_FAILED := -25.0
 const LINE_WITHDRAWN := -5.0
@@ -291,18 +293,19 @@ func withdraw(sim: Simulation, line: RedLine, day := -1.0) -> void:
 	sim.add_log(day, "You withdraw the red line at %s." % sim.stars[line.star].full_name(), "cmd")
 
 
-## Whether a rival will keep its warships away from a system for fear of the answer. One that
-## doubts the Admiral's resolve may test the line: it rolls once a quarter.
+## Whether a rival will keep its warships away from a system for fear of the answer. It may
+## test the line: it rolls once a quarter, more often if it doubts the Admiral's resolve.
 func deters(rival: Rival, star: int) -> bool:
 	var line := line_at(star)
 	if line == null or not line.known.has(rival.id):
 		return false
-	return rival.credibility >= LINE_RESPECTED or not rival.tests_lines
+	return not rival.tests_lines
 
 
-## Once a quarter, a rival that doubts the Admiral decides whether to test red lines.
+## Once a quarter, a rival decides whether to test red lines.
 func roll_tests(rival: Rival) -> void:
-	rival.tests_lines = rival.credibility < LINE_RESPECTED and _rng.next() < LINE_TEST
+	var chance := LINE_TEST_BELIEVING if rival.credibility >= LINE_RESPECTED else LINE_TEST
+	rival.tests_lines = _rng.next() < chance
 
 
 func open_crossing(line: RedLine, rival: Rival) -> Crossing:

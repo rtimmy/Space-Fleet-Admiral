@@ -158,7 +158,7 @@ func _show_red_line(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 	else:
 		_red_line.text = "Draw a red line here"
 		_red_line.tooltip_text = ("Declare that an attack on %s will be answered. Every rival hears of it by courier. "
-				+ "Those that believe you keep away; those that doubt you may test it. If one stops a freighter, fires "
+				+ "Those that believe you mostly keep away; those that doubt you test it more often. If one stops a freighter, fires "
 				+ "on the fleet or attacks here, you have %d days to fight its warships or ask the council for war: "
 				+ "+%d credibility with it if you do, %d and the Hawks' anger if you don't. The Doves dislike it (%d).") % [
 				star.short_name(), roundi(Credibility.ANSWER_DAYS), roundi(Credibility.LINE_HELD),

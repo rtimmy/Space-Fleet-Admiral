@@ -5084,20 +5084,24 @@ func _test_red_lines() -> void:
 	_check(cred.declare(sim, star) == null, "only one line around a system")
 	rival.credibility = 60.0
 	rival.target_star = star
+	rival.tests_lines = false
 	_check(not cred.deters(rival, star), "it only keeps a rival away once the rival hears of it")
 	cred.run_day(sim, roundi(line.heard_by[rival.id]) + 1)
 	_check(cred.deters(rival, star), "a rival that believes the Admiral keeps away")
 	_check(sim.rivals.wanted_colony(sim, rival) != star, "and demands some other colony")
-	rival.credibility = 40.0
-	rival.tests_lines = false
-	_check(cred.deters(rival, star), "one that doubts the Admiral keeps away too, most quarters")
 	rival.tests_lines = true
-	_check(not cred.deters(rival, star), "but now and then tests the line")
+	_check(not cred.deters(rival, star), "but in a quarter it tests lines, it may strike there")
 	var tests := 0
 	for i in 400:
 		cred.roll_tests(rival)
 		tests += int(rival.tests_lines)
-	_check(tests > 60 and tests < 140, "about one quarter in four (%d of 400)" % tests)
+	_check(tests > 20 and tests < 65, "a rival that believes the Admiral tests lines about one quarter in ten (%d of 400)" % tests)
+	rival.credibility = 40.0
+	tests = 0
+	for i in 400:
+		cred.roll_tests(rival)
+		tests += int(rival.tests_lines)
+	_check(tests > 60 and tests < 140, "one that doubts the Admiral, about one quarter in four (%d of 400)" % tests)
 
 	# Crossed and answered by asking the council for war.
 	for r in sim.rivals.list:
