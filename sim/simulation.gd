@@ -144,7 +144,9 @@ var _patrol_rng: SimRng
 
 ## prototype_sector builds the original prototype's 40-star sector whatever the era,
 ## for checking against the prototype; games use the era's own sector.
-func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector := false) -> void:
+## `regime` is where the state starts on the Force/Diplomacy axis: a Government.Regime.
+func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector := false,
+		regime := Government.Regime.REPUBLIC) -> void:
 	seed_value = p_seed
 	_patrol_rng = SimRng.new(seed_value * 61 + 7)
 	era = Era.by_name(era_name)
@@ -169,6 +171,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		roster = Roster.new(self)
 		combat = Combat.new(self)
 		government = Government.new(self)
+		government.alignment = Government.REGIME_ALIGNMENTS[regime]
 		readiness = Readiness.new(self)
 		rivals = Rivals.new(self)
 		intel = Intel.new(self)
@@ -177,9 +180,10 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		credibility = Credibility.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		watch.start(self)
-	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly). Select a ship, "
+	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
-			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0")], "cmd")
+			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0"),
+			" Government: %s." % government.regime_name() if government else ""], "cmd")
 	if rivals:
 		var held: Array[String] = []
 		for rival in rivals.list:

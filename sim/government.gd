@@ -4,6 +4,12 @@ extends RefCounted
 ## gains or loses Confidence in the Admiral, who is the player. It knows only what headquarters knows.
 
 const SEATS := 7
+## The regimes along the Force/Diplomacy axis, from Force to Diplomacy, the alignment each
+## begins at when chosen at setup, and the alignment above which each one starts.
+enum Regime { MARTIAL_HEGEMONY, EXPANSIONIST_STATE, REPUBLIC, COMMONWEALTH, CONCORD }
+const REGIME_NAMES: Array[String] = ["Martial Hegemony", "Expansionist State", "Republic", "Commonwealth", "Concord"]
+const REGIME_ALIGNMENTS: Array[float] = [-80.0, -40.0, 0.0, 40.0, 80.0]
+const REGIME_FLOORS: Array[float] = [-100.0, -59.5, -19.5, 19.5, 59.5]
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
 ## An Admiral in good standing can retire after this many years and name a successor.
@@ -94,6 +100,24 @@ class Answer:
 
 	func is_cut(priority: Economy.Priority) -> bool:
 		return not cuts.is_empty() and cuts[priority]
+
+
+## Where the state stands from −100 (Force) to +100 (Diplomacy). Set at setup; it doesn't
+## drift yet.
+var alignment := 0.0
+
+
+## The regime its alignment puts it in.
+func regime() -> Regime:
+	var result := Regime.MARTIAL_HEGEMONY
+	for i in REGIME_FLOORS.size():
+		if alignment >= REGIME_FLOORS[i]:
+			result = i as Regime
+	return result
+
+
+func regime_name() -> String:
+	return REGIME_NAMES[regime()]
 
 
 func _init(sim: Simulation) -> void:

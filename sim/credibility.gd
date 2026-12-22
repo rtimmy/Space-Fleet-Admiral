@@ -6,7 +6,10 @@ extends RefCounted
 ## Admiral can also draw red lines around colonies, and must then hold them.
 
 const START := 50.0
-## Each year it drifts this share of the way back to START, as memories fade.
+## How far the Admiral's regime moves where every rival starts, from Martial Hegemony to
+## Concord: a warlike state is believed to answer, a peaceable one is doubted.
+const REGIME_START: Array[float] = [10.0, 5.0, 0.0, -5.0, -10.0]
+## Each year it drifts this share of the way back to where it started, as memories fade.
 const DRIFT := 0.1
 ## Every other rival takes this share of each change.
 const SPREAD := 0.5
@@ -106,11 +109,16 @@ var _fought := {}
 var _rng: SimRng
 
 
+## Where every rival's read starts, and drifts back to: 50, moved by the regime.
+var baseline := START
+
+
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 67 + 29)
+	baseline = START + REGIME_START[sim.government.regime()]
 	for rival in sim.rivals.list:
-		rival.credibility = START
-		_year_start[rival.id] = START
+		rival.credibility = baseline
+		_year_start[rival.id] = baseline
 
 
 ## Moves one rival's read of the Admiral, and half as far for every other rival.
@@ -141,7 +149,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	var in_year := day % Economy.YEAR
 	if day > 0 and in_year == 0:
 		for rival in sim.rivals.list:
-			rival.credibility += (START - rival.credibility) * DRIFT
+			rival.credibility += (baseline - rival.credibility) * DRIFT
 			_year_start[rival.id] = rival.credibility
 	if day > 0 and (in_year == 0 or Readiness.QUARTER_DAYS.has(in_year)):
 		_stops_counted.clear()
@@ -360,7 +368,7 @@ func judge(sim: Simulation, review: Review) -> void:
 		return
 	var moved := 0.0
 	for rival in sim.rivals.list:
-		moved += rival.credibility - _year_start.get(rival.id, START)
+		moved += rival.credibility - _year_start.get(rival.id, baseline)
 	moved /= sim.rivals.list.size()
 	var points := clampf(moved * REVIEW_RATE, -REVIEW_MOST, REVIEW_MOST)
 	if absf(points) < 1.0:

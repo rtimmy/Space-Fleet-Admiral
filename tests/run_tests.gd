@@ -126,6 +126,7 @@ func _initialize() -> void:
 	_test_raiders_go_by_watch()
 	_test_credibility()
 	_test_red_lines()
+	_test_regime_credibility()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5162,3 +5163,29 @@ func _feeling(sim: Simulation, faction: Councillor.Faction) -> float:
 	for member: Councillor in members:
 		total += member.relationship
 	return total
+
+
+# The Admiral's regime sets where every rival's read of the Admiral's resolve starts.
+func _test_regime_credibility() -> void:
+	var republic := Simulation.new(42, "Middle")
+	_check(republic.government.regime() == Government.Regime.REPUBLIC and republic.government.alignment == 0.0,
+			"a sector starts as a Republic unless told otherwise")
+	_check(republic.rivals.list.all(func(r: Rival) -> bool: return r.credibility == 50.0), "where rivals start at 50")
+	var expected := [60.0, 55.0, 50.0, 45.0, 40.0]
+	for regime in Government.Regime.size():
+		var sim := Simulation.new(42, "Middle", true, false, regime)
+		_check(sim.government.regime() == regime, "%s starts as itself" % Government.REGIME_NAMES[regime])
+		_check(sim.rivals.list.all(func(r: Rival) -> bool: return r.credibility == expected[regime]),
+				"a %s starts every rival at %d" % [Government.REGIME_NAMES[regime], expected[regime]])
+		_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+				return e.text.contains(Government.REGIME_NAMES[regime])), "and says so in the log")
+		if regime == Government.Regime.CONCORD:
+			var rival := sim.rivals.list[0]
+			rival.credibility = 90.0
+			sim.credibility.run_day(sim, Economy.YEAR)
+			_check_near(rival.credibility, 85.0, "memories fade back toward the regime's starting point")
+	var gov := republic.government
+	for pair: Array in [[-100.0, 0], [-60.0, 0], [-59.0, 1], [-20.0, 1], [-19.0, 2], [19.0, 2], [20.0, 3], [59.0, 3],
+			[60.0, 4], [100.0, 4]]:
+		gov.alignment = pair[0]
+		_check(gov.regime() == pair[1], "alignment %d is a %s" % [pair[0], Government.REGIME_NAMES[pair[1]]])

@@ -29,6 +29,7 @@ var _threats := ThreatScreen.new()
 @onready var _clock: Label = %Clock
 @onready var _auto_pause: CheckBox = %AutoPause
 @onready var _era: OptionButton = %Era
+var _regime := OptionButton.new()
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
@@ -61,6 +62,18 @@ func _ready() -> void:
 		_era.add_item(era_name)
 	_era.select(Era.NAMES.find("Middle"))
 	_era.item_selected.connect(func(_index: int) -> void: new_sector())
+	var regime_label := Label.new()
+	regime_label.theme_type_variation = "Dim"
+	regime_label.text = "Government"
+	regime_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_era.add_sibling(regime_label)
+	regime_label.add_sibling(_regime)
+	for name in Government.REGIME_NAMES:
+		_regime.add_item(name)
+	_regime.select(Government.Regime.REPUBLIC)
+	_regime.tooltip_text = ("Where the state starts, from Force to Diplomacy. Rivals take a warlike state's threats "
+			+ "more seriously and a peaceable one's less: their read of your resolve starts higher or lower.")
+	_regime.item_selected.connect(func(_index: int) -> void: new_sector())
 	%NewSector.pressed.connect(new_sector)
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
 	var coverage := CheckBox.new()
@@ -183,7 +196,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func new_sector() -> void:
 	# Include a seed that has been typed but not confirmed with Enter.
 	_seed.apply()
-	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected))
+	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
+			_regime.selected as Government.Regime)
 	_maps.show_sim(sim)
 	for list: Control in [%Ships, %Colonies]:
 		for card in list.get_children():
