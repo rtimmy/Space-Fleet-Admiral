@@ -18,6 +18,9 @@ extends SceneTree
 ## patrol: like dutiful, but each free frigate patrols two or three nearby colonies that no
 ##   other frigate covers, rather than standing guard at one.
 ## greedy: settles anything, anywhere, and builds only colony ships.
+##
+## The bots that follow mandates (dutiful, hunter, group, alone and patrol) also give in to an
+## ultimatum when they are outgunned, and refuse it otherwise. The rest let it lapse.
 
 const YEARS := 20
 const HUNTERS := 3
@@ -176,7 +179,9 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("peace votes %d, passed %d, made %d, colonies ceded %d" % [sim.war.peace_votes.size(),
 			sim.war.peace_votes.filter(func(v: Array) -> bool: return v[4]).size(), peaces.size(),
 			peaces.filter(func(t: Diplomacy.Treaty) -> bool: return t.ceded >= 0).size()])
-	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return ["H", "P", "D"][u.demand]))])
+	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return ["H", "P", "D"][u.demand] + ("+" if u.answer == Rivals.Answer.GIVE_IN else "")))])
+	rivals.append("promises broken %d" % sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("BROKEN PROMISE")).size())
 	print("         rivals: %s" % "; ".join(rivals))
 	# How well the Director did: intentions named rightly, and levels that matched what the
 	# rival really reached the next year (or too high, or too low).
@@ -226,6 +231,8 @@ func _command(sim: Simulation, style: String) -> void:
 		_carry_envoy(sim, held)
 		_report_breaches(sim)
 		_seek_armistice(sim, style, held)
+		_answer_ultimatums(sim)
+		_keep_promises(sim)
 
 	# Every request to come home for repairs is granted.
 	for ship in sim.ships:
@@ -732,8 +739,33 @@ func _report_breaches(sim: Simulation) -> void:
 			sim.diplomacy.set_aside(treaty)
 
 
+# Gives in to an ultimatum when the rival is thought to have more warships than the fleet has
+# frigates, counting as the staff do for a war estimate: unsure, they plan for the worst.
+func _answer_ultimatums(sim: Simulation) -> void:
+	for ultimatum in sim.rivals.open_ultimatums():
+		var fleet := sim.intel.fleet_estimate(ultimatum.rival, roundi(sim.now))
+		var warships := float(fleet.fleet_high) if fleet.fleet_sure == Intel.Sure.LOW else (fleet.fleet_low + fleet.fleet_high) / 2.0
+		sim.rivals.answer(sim, ultimatum,
+				Rivals.Answer.GIVE_IN if Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
+
+
+# After giving in to a demand to keep away, calls frigates posted near that rival's space home.
+func _keep_promises(sim: Simulation) -> void:
+	for ship in sim.ships:
+		if (ship.role == "frigate" and not ship.gone and not ship.laid_up and ship.unconfirmed_orders() == 0
+				and (_promised_away(sim, ship.ordered_star) or ship.ordered_patrol.any(func(id: int) -> bool:
+					return _promised_away(sim, id)))):
+			sim.order_ship(ship, 0)
+
+
+func _promised_away(sim: Simulation, star: int) -> bool:
+	return star > 0 and sim.rivals.list.any(func(r: Rival) -> bool:
+		return r.pullback_until > sim.now and r.reach[star] <= Rivals.NEAR)
+
+
+# A system the fleet's frigates must keep out of, by treaty or by promise.
 func _demilitarized(sim: Simulation, star: int) -> bool:
-	return sim.diplomacy != null and (sim.diplomacy.demilitarized(star) != null or sim.diplomacy.recognized_theirs(star) != null)
+	return _promised_away(sim, star) or sim.diplomacy != null and (sim.diplomacy.demilitarized(star) != null or sim.diplomacy.recognized_theirs(star) != null)
 
 
 # Asks for an armistice when the war goes badly: the cautious bots as soon as the fleet is
