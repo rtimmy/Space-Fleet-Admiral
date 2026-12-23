@@ -171,6 +171,8 @@ const DISMANTLE_CHANCE := 0.5
 const HAND_OVER_CONFIDENCE := 8.0
 const HAND_OVER_REVIEW := 10.0
 const NO_CHOICE := 0.5
+## What the Industrialists feel at the lost trade, by the colony's stage.
+const HAND_OVER_TRADE: Array[float] = [-2.0, -4.0, -6.0, -8.0]
 
 enum Demand { HAND_OVER, PULL_BACK, DISMANTLE }
 enum Answer { NONE, GIVE_IN, REFUSE }
@@ -1442,7 +1444,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		var share := NO_CHOICE if helpless else 1.0
 		var colony := cede(sim, rival, ultimatum.star)
 		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
-				Councillor.Faction.INDUSTRIALISTS: -2.0})
+				Councillor.Faction.INDUSTRIALISTS: HAND_OVER_TRADE[colony.stage]})
 		gov.lose_confidence(sim, HAND_OVER_CONFIDENCE * share)
 		gov.add_rival_note("Handed %s over to %s%s" % [colony.name, rival.name,
 				", which the fleet could not have beaten" if helpless else ""], -HAND_OVER_REVIEW * share)

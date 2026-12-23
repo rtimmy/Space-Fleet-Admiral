@@ -262,7 +262,8 @@ const CHOICE_TIPS := {
 }
 const ANSWER_TIPS := {
 	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. Costs %d Confidence and %d points at the "
-			+ "review%s; Hawks are furious, Doves relieved. The rival stays content for two years."),
+			+ "review%s; Hawks are furious, Doves relieved, and Industrialists angrier the "
+			+ "bigger the colony. The rival stays content for two years."),
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 	Rivals.Demand.DISMANTLE: ("The shipyard is gone at once, with any ship being built there, and none may be built there "

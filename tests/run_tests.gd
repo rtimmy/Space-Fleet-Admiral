@@ -3535,6 +3535,25 @@ func _test_handing_over_when_helpless() -> void:
 		_check_near(confidence - sim.government.confidence, 4.0 if helpless else 8.0,
 				"handing it over costs %s" % ("half as much" if helpless else "full price"))
 		_check_near(sim.government._rival_notes.back()[1], -5.0 if helpless else -10.0, "at the review too")
+	for stage: Colony.Stage in [Colony.Stage.OUTPOST, Colony.Stage.SETTLEMENT, Colony.Stage.COLONY, Colony.Stage.CORE_WORLD]:
+		var pair := _lone_rival(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		var star := _near_rival(sim, rival, 2)
+		sim.stars[star].outpost = true
+		sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+		sim.economy.colony_at(star).stage = stage
+		sim.rivals._issue_ultimatum(sim, rival, 10)
+		var ultimatum := sim.rivals.open_ultimatum(rival)
+		ultimatum.demand = Rivals.Demand.HAND_OVER
+		ultimatum.star = star
+		sim.rivals.heard_ultimatum(sim, rival, sim.now)
+		var member := sim.government.councillors[0]
+		member.faction = Councillor.Faction.INDUSTRIALISTS
+		member.relationship = 50.0
+		sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
+		_check_near(member.relationship, [48.0, 46.0, 44.0, 42.0][stage],
+				"an Industrialist minds losing a bigger colony more (%s)" % Colony.STAGE_NAMES[stage])
 
 
 func _test_counting_a_fleet() -> void:
