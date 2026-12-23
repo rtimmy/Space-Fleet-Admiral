@@ -93,6 +93,7 @@ func _initialize() -> void:
 	_test_rules_votes()
 	_test_ultimatums()
 	_test_shipyard_ultimatums()
+	_test_handing_over_when_helpless()
 	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
@@ -3504,6 +3505,36 @@ func _test_shipyard_ultimatums() -> void:
 	sim.credibility.heard_ultimatum(sim, rival, star, 1100.0, true)
 	var crossing := sim.credibility.open_crossing(line, rival)
 	_check(crossing != null, "demanding a shipyard behind a red line crosses it")
+
+
+# The council goes easier on handing a colony over when the staff say the fleet cannot win.
+func _test_handing_over_when_helpless() -> void:
+	for helpless: bool in [true, false]:
+		var pair := _lone_rival(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		var star := _near_rival(sim, rival, 2)
+		sim.stars[star].outpost = true
+		sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+		for ship in sim.ships:
+			if ship.role == "frigate":
+				ship.gone = true
+		if not helpless:
+			for i in 12:
+				_add_ship(sim, "frigate")
+		_check((sim.war.staff_outlook(sim, rival, sim.now) == War.Outlook.CANNOT_WIN) == helpless,
+				"the staff say the fleet %s" % ("cannot win" if helpless else "can put up a fight"))
+		sim.rivals._issue_ultimatum(sim, rival, 10)
+		var ultimatum := sim.rivals.open_ultimatum(rival)
+		sim.rivals.heard_ultimatum(sim, rival, sim.now)
+		var tip := MandatesPanel._give_in_tip(sim, ultimatum)
+		_check(tip.contains("Costs %d Confidence and %d points" % ([4, 5] if helpless else [8, 10])), "the card says what it costs")
+		_check(MandatesPanel._outlook_note(sim, ultimatum).contains("cannot win") == helpless, "and what the staff think")
+		var confidence := sim.government.confidence
+		sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
+		_check_near(confidence - sim.government.confidence, 4.0 if helpless else 8.0,
+				"handing it over costs %s" % ("half as much" if helpless else "full price"))
+		_check_near(sim.government._rival_notes.back()[1], -5.0 if helpless else -10.0, "at the review too")
 
 
 func _test_counting_a_fleet() -> void:

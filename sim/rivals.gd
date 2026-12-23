@@ -166,6 +166,12 @@ const SHIPYARD_RAID_CHANCE := 0.5
 ## shipyard this often. One this near its space provokes it, whoever it is.
 const DISMANTLE_CHANCE := 0.5
 
+## Handing a colony over costs this much Confidence and this many points at the review, and
+## half as much of both when the staff say the fleet cannot win.
+const HAND_OVER_CONFIDENCE := 8.0
+const HAND_OVER_REVIEW := 10.0
+const NO_CHOICE := 0.5
+
 enum Demand { HAND_OVER, PULL_BACK, DISMANTLE }
 enum Answer { NONE, GIVE_IN, REFUSE }
 
@@ -1432,11 +1438,14 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		return
 	_drop_moot_demand(sim, ultimatum)
 	if ultimatum.demand == Demand.HAND_OVER:
+		var helpless := fleet_helpless(sim, rival, day)
+		var share := NO_CHOICE if helpless else 1.0
 		var colony := cede(sim, rival, ultimatum.star)
 		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
 				Councillor.Faction.INDUSTRIALISTS: -2.0})
-		gov.lose_confidence(sim, 8.0)
-		gov.add_rival_note("Handed %s over to %s" % [colony.name, rival.name], -10.0)
+		gov.lose_confidence(sim, HAND_OVER_CONFIDENCE * share)
+		gov.add_rival_note("Handed %s over to %s%s" % [colony.name, rival.name,
+				", which the fleet could not have beaten" if helpless else ""], -HAND_OVER_REVIEW * share)
 		sim.add_log(day, "You give in to %s and hand over %s. The settlers are taken home." % [
 				rival.name, colony.name], "hos")
 	elif ultimatum.demand == Demand.DISMANTLE:
@@ -1463,6 +1472,12 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	rival.stirred = 0.0
 	rival.set_step(mini(rival.step, Rival.Step.CLAIMS), roundi(day))
 	_recall(sim, rival.shadow, roundi(day))
+
+
+## Whether the staff say the fleet cannot win against a rival: the council then goes easier on
+## handing a colony over.
+func fleet_helpless(sim: Simulation, rival: Rival, day: float) -> bool:
+	return sim.war != null and sim.war.staff_outlook(sim, rival, day) == War.Outlook.CANNOT_WIN
 
 
 ## Hands one of the Admiral's colonies over to a rival: its settlers are taken home.

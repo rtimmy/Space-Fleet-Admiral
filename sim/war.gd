@@ -406,6 +406,14 @@ func request_armistice(sim: Simulation, rival: Rival, day: float) -> Motion:
 	return motion
 
 
+## How the staff think the fleet would fare against a rival now.
+func staff_outlook(sim: Simulation, rival: Rival, day: float) -> Outlook:
+	var motion := Motion.new()
+	motion.rival = rival
+	_estimate(sim, motion, day)
+	return motion.staff_outlook
+
+
 func _estimate(sim: Simulation, motion: Motion, day: float) -> void:
 	motion.raised = day
 	motion.deadline = day + VOTE_DAYS

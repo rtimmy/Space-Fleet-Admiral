@@ -203,8 +203,8 @@ func _show_incidents(sim: Simulation) -> void:
 				roundi(Credibility.LINE_FAILED)], choices)
 	for ultimatum in ultimatums:
 		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
-				ultimatum.text(sim), [
-					["Give in", ANSWER_TIPS[ultimatum.demand], func() -> void:
+				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
+					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
 						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
 					["Refuse", REFUSE_TIP, func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
 				])
@@ -261,8 +261,8 @@ const CHOICE_TIPS := {
 			+ "worse of you, and Doves count it twice at the review."),
 }
 const ANSWER_TIPS := {
-	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. Costs 8 Confidence and 10 points at the "
-			+ "review; Hawks are furious, Doves relieved. The rival stays content for two years."),
+	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. Costs %d Confidence and %d points at the "
+			+ "review%s; Hawks are furious, Doves relieved. The rival stays content for two years."),
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 	Rivals.Demand.DISMANTLE: ("The shipyard is gone at once, with any ship being built there, and none may be built there "
@@ -292,6 +292,25 @@ const ASK_WAR_TIP := ("The staff draft a war estimate and the council votes in 3
 		+ "line, whichever way the vote goes.")
 const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
 		+ "more warship. Silence counts as refusing.")
+
+
+# What the staff think of the fleet's chances, which decides what handing a colony over costs.
+static func _outlook_note(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:
+	if ultimatum.demand != Rivals.Demand.HAND_OVER or sim.war == null:
+		return ""
+	return " Your staff's view of a war: %s." % War.OUTLOOK_NAMES[
+			sim.war.staff_outlook(sim, ultimatum.rival, sim.now)].to_lower()
+
+
+static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:
+	var tip: String = ANSWER_TIPS[ultimatum.demand]
+	if ultimatum.demand != Rivals.Demand.HAND_OVER:
+		return tip
+	var helpless := sim.rivals.fleet_helpless(sim, ultimatum.rival, sim.now)
+	var share := Rivals.NO_CHOICE if helpless else 1.0
+	return tip % [roundi(Rivals.HAND_OVER_CONFIDENCE * share), roundi(Rivals.HAND_OVER_REVIEW * share),
+			", half the usual, since the fleet cannot win" if helpless else
+			" (half that if your staff said the fleet cannot win)"]
 
 
 static func _days_left(sim: Simulation, item: Object) -> String:
