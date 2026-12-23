@@ -110,9 +110,10 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
 	var forward_built := sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
 		return e.text.begins_with("Construction of") and e.text.contains("forward shipyard")).size()
-	rivals.append("shipyards %d (%d open), %d ships built forward" % [sim.economy.shipyards.size(),
+	rivals.append("shipyards %d (%d open), %d ships built forward, %d raids" % [sim.economy.shipyards.size(),
 			sim.economy.shipyards.values().filter(func(y: Economy.Shipyard) -> bool: return y.is_ready(sim.now)).size(),
-			forward_built])
+			forward_built, sim.economy.shipyards.values().reduce(func(n: int, y: Economy.Shipyard) -> int:
+				return n + y.raids, 0)])
 	var drift := sim.government.drift
 	for cause: String in drift.totals:
 		_drift_totals[cause] = _drift_totals.get(cause, 0.0) + drift.totals[cause]

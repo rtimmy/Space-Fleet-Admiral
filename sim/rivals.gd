@@ -157,6 +157,9 @@ const INCURSION_STIR := 0.3
 const INCURSION_DOVES := 3.0
 const INCURSION_CONFIDENCE := 2.0
 
+## A hostile state sending warships to fight goes for a forward shipyard in its reach this often.
+const SHIPYARD_RAID_CHANCE := 0.5
+
 enum Demand { HAND_OVER, PULL_BACK }
 enum Answer { NONE, GIVE_IN, REFUSE }
 
@@ -221,6 +224,7 @@ var incidents: Array[Incident] = []
 var ultimatums: Array[Ultimatum] = []
 var _rng: SimRng
 var _flag_rng: SimRng
+var _yard_rng: SimRng
 # The system each frigate is in a rival's own space, so an incursion counts once a visit.
 var _incursions := {}
 # Missions and treaties the Doves have already objected to the flag under.
@@ -238,6 +242,7 @@ var stops := 0
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	_flag_rng = SimRng.new(sim.seed_value * 53 + 31)
+	_yard_rng = SimRng.new(sim.seed_value * 59 + 37)
 	_place(sim)
 
 
@@ -451,7 +456,7 @@ func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 		top = mini(top, Rival.Step.SHADOWING)
 	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.CLASHES
-	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0:
+	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0 and shipyard_target(sim, rival, day) < 0:
 		top = Rival.Step.HARASSMENT
 	if top >= Rival.Step.HARASSMENT and harass_target(sim, rival) < 0:
 		top = Rival.Step.SHADOWING
@@ -515,6 +520,9 @@ func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) ->
 	var angry := day - rival.refused_day < REFUSED_DAYS
 	if rival.step >= Rival.Step.CLASHES and (angry or _rng.next() < CLASH_CHANCE):
 		target = clash_target(sim, rival, day)
+		var yard := shipyard_target(sim, rival, day)
+		if yard >= 0 and (target < 0 or _yard_rng.next() < SHIPYARD_RAID_CHANCE):
+			target = yard
 		if target >= 0:
 			mission = Rival.Mission.CLASH
 			most = CLASH_SHIPS + int(angry)
@@ -728,6 +736,19 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
 		if (rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+				and not _deterred(sim, rival, star)):
+			best = star
+	return best
+
+
+## The working forward shipyard nearest a hostile state's space and within its reach, or -1.
+func shipyard_target(sim: Simulation, rival: Rival, day: int) -> int:
+	if rival.intention != Rival.Intention.HOSTILE:
+		return -1
+	var best := -1
+	for star: int in sim.economy.shipyards:
+		if (sim.economy.shipyards[star].is_working(day) and rival.reach[star] <= REACH
+				and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
 				and not _deterred(sim, rival, star)):
 			best = star
 	return best
@@ -1101,9 +1122,16 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 	var taken := minf(colony.stock, OUTPOST_TAKE)
 	colony.stock -= taken
 	colony.unrest = minf(100.0, colony.unrest + OUTPOST_UNREST)
+	# Only a hostile state goes for the shipyard as well.
+	var raid := []
+	if detachment.rival.intention == Rival.Intention.HOSTILE and sim.economy.shipyards.has(star):
+		raid = sim.economy.raid_shipyard(sim, star, day)
 	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
-			"ATTACK: %s fired on %s on Day %d%s. The settlers are frightened." % [
-			detachment.what(), colony.name, day, ", and took %.1f materials" % taken if taken > 0.05 else ""], "hos", true)
+			"ATTACK: %s fired on %s on Day %d%s. The settlers are frightened.%s" % [
+			detachment.what(), colony.name, day, ", and took %.1f materials" % taken if taken > 0.05 else "",
+			raid[0] if raid else ""], "hos", true)
+	if raid:
+		report.on_arrival = raid[1]
 	_mark_sighting(report, detachment, star, day)
 	report.effect = Simulation.Effect.RIVAL_ATTACK
 
@@ -1560,7 +1588,8 @@ func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> vo
 	rival.clashed_heard = day
 	rival.raided_heard = day
 	motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
-			"after its warships attacked the outpost at %s" % sim.stars[star].short_name(), roundi(day))
+			"after its warships attacked the %s at %s" % ["shipyard" if rival.intention == Rival.Intention.HOSTILE
+			and sim.economy.shipyards.has(star) else "outpost", sim.stars[star].short_name()], roundi(day))
 
 
 ## A faction moves to change the rules of engagement toward a rival, and the council votes.

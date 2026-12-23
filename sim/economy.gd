@@ -51,6 +51,11 @@ const SHIPYARD_REPAIR_SPEED := 1.0
 const SHIPYARD_INDUSTRIALISTS := 3.0
 const SHIPYARD_DOVES := -2.0
 const SHIPYARD_PROVOKES := 3
+## A raid by a rival's warships stops all work at a shipyard for this many days, and takes this
+## share of the hull off any ship docked there, down to a floor.
+const RAID_CLOSES_DAYS := 90
+const RAID_DAMAGE := 0.3
+const RAID_HULL_FLOOR := 0.1
 ## What a frigate's torpedo salvo costs to replace.
 const SALVO_COST := 0.05
 const MINIMUM_BUDGET := 6.0
@@ -116,6 +121,8 @@ class Construction:
 	var yard := 0
 	## How long it takes to build.
 	var days := 1
+	## Days lost to a raid that headquarters has not heard of. ready_day is what it expects.
+	var unheard := 0
 
 	## Share of the work done, 0 to 1.
 	func progress(now: float) -> float:
@@ -626,6 +633,9 @@ func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 	order.yard = yard
 	order.days = build_days(role) if yard == 0 else ceili(build_days(role) / FORWARD_BUILD_SPEED)
 	order.ready_day = ceili(day) + order.days
+	# Ordered before word came that the shipyard is shut: it waits.
+	if shipyards.has(yard):
+		order.unheard = maxi(0, shipyards[yard].closed_until - ceili(day))
 	construction.append(order)
 	sim.add_log(day, "Construction of %s (%s) has begun at %s. Ready on Day %d." % [order.ship_name,
 			"envoy ship" if role == "envoy" else role,
@@ -795,7 +805,7 @@ func has_yard(star_id: int) -> bool:
 ## Hull points a yard restores to a ship in a day.
 func repair_rate(ship: Ship, star_id := 0) -> float:
 	var speed := (YARD_SPEED[condition] if star_id == 0
-			else SHIPYARD_REPAIR_SPEED if shipyards.has(star_id) and shipyards[star_id].is_ready(_today)
+			else SHIPYARD_REPAIR_SPEED if shipyards.has(star_id) and shipyards[star_id].is_working(_today)
 			else FIELD_YARD_SPEED)
 	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days * REPAIR_TIME_SHARE) * speed
 
@@ -867,11 +877,11 @@ func rearm(sim: Simulation, ship: Ship, star_id: int, day: int) -> void:
 
 func _finish_construction(sim: Simulation, day: int) -> void:
 	for order: Construction in construction.duplicate():
-		if order.ready_day <= day:
+		if order.ready_day + order.unheard <= day:
 			construction.erase(order)
 			var ship := Ship.new(sim.ships.size(), order.ship_name, order.role)
 			ship.ordered_day = order.ready_day - order.days
-			ship.ready_day = order.ready_day
+			ship.ready_day = order.ready_day + order.unheard
 			if order.yard != 0:
 				ship.track.legs[0] = Leg.stay(order.yard, 0.0, 0.0, Leg.FOREVER)
 			sim.ships.append(ship)
@@ -881,7 +891,7 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 					"rep", true)
 	for star: int in shipyards:
 		var yard: Shipyard = shipyards[star]
-		if yard.ready_day == day:
+		if yard.ready_day + yard.unheard == day:
 			_shipyard_opens(sim, yard, day)
 
 
@@ -891,9 +901,19 @@ class Shipyard:
 	var star: int
 	var begun: int
 	var ready_day: int
+	## Days of building lost to a raid that headquarters has not heard of.
+	var unheard := 0
+	## Raided: no work until this day, and the day headquarters knows of.
+	var closed_until := 0
+	var known_closed_until := 0
+	var raids := 0
 
 	func is_ready(day: float) -> bool:
-		return day >= ready_day
+		return day >= ready_day + unheard
+
+	## Built, and not shut by a raid.
+	func is_working(day: float) -> bool:
+		return is_ready(day) and day >= closed_until
 
 
 ## Forward shipyards by system, finished or being built.
@@ -933,14 +953,15 @@ func shipyard_at(star: int, day: float) -> Shipyard:
 ## Ready shipyards as headquarters knows of them: news of the opening comes by courier.
 func known_shipyard(sim: Simulation, star: int) -> Shipyard:
 	var yard: Shipyard = shipyards.get(star)
-	return yard if yard and sim.now >= yard.ready_day + sim.courier_delay(star, 0.0) else null
+	return yard if yard and sim.now >= yard.ready_day + yard.unheard + sim.courier_delay(star, 0.0) else null
 
 
 ## Where a ship of this kind can be built now: Sol, or a forward shipyard headquarters knows is open.
 func can_build_at(sim: Simulation, role: String, star: int) -> bool:
 	if star == 0:
 		return can_build(role)
-	return can_build(role) and FORWARD_ROLES.has(role) and known_shipyard(sim, star) != null
+	var yard := known_shipyard(sim, star)
+	return can_build(role) and FORWARD_ROLES.has(role) and yard != null and sim.now >= yard.known_closed_until
 
 
 func build_at(sim: Simulation, role: String, star: int) -> void:
@@ -969,6 +990,47 @@ func _shipyard_opens(sim: Simulation, yard: Shipyard, day: int) -> void:
 			feelings[Councillor.Faction.DOVES] = SHIPYARD_DOVES
 		if not feelings.is_empty():
 			sim.government.factions_feel(feelings)
+
+
+## A rival's warships raid the shipyard at a system: work stops and ships docked there are
+## damaged. Returns what to add to the report of the attack, and what to do when it arrives.
+func raid_shipyard(sim: Simulation, star: int, day: int) -> Array:
+	var yard: Shipyard = shipyards[star]
+	var closed_until := day + RAID_CLOSES_DAYS
+	var lost := closed_until - maxi(day, yard.closed_until)
+	var finished := yard.is_ready(day)
+	yard.closed_until = closed_until
+	yard.raids += 1
+	if not finished:
+		yard.unheard += lost
+	for order in construction:
+		if order.yard == star:
+			order.unheard += lost
+	var hit: Array[Ship] = []
+	var hulls: Array[float] = []
+	for ship in sim.ships:
+		var state := ship.track.state_at(day)
+		if (not ship.alive or ship.laid_up or state.kind != Leg.Kind.STAY or state.f > 0.0 or state.star != star):
+			continue
+		ship.hull = minf(ship.hull, maxf(Ship.FULL_HULL * RAID_HULL_FLOOR, ship.hull - Ship.FULL_HULL * RAID_DAMAGE))
+		hit.append(ship)
+		hulls.append(ship.hull)
+	var text := " They wrecked the %s: no work there until Day %d." % [
+			"forward shipyard" if finished else "half-built shipyard", closed_until]
+	if not hit.is_empty():
+		text += " Damaged in the yard: %s." % ", ".join(hit.map(func(s: Ship) -> String: return s.name))
+	var heard := func() -> void:
+		yard.known_closed_until = maxi(yard.known_closed_until, closed_until)
+		yard.ready_day += yard.unheard
+		yard.unheard = 0
+		for order in construction:
+			if order.yard == star:
+				order.ready_day += order.unheard
+				order.days += order.unheard
+				order.unheard = 0
+		for i in hit.size():
+			hit[i].known_hull = hulls[i]
+	return [text, heard]
 
 
 func _lose_shipyard(sim: Simulation, star: int) -> void:

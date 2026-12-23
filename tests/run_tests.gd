@@ -132,6 +132,7 @@ func _initialize() -> void:
 	_test_council_seats()
 	_test_hawk_mandates()
 	_test_forward_shipyards()
+	_test_shipyard_raids()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5528,6 +5529,70 @@ func _test_forward_shipyards() -> void:
 	_check(Roster.can_crew(sim, built) and not Roster.is_open(sim, built), "where it can take a captain")
 	eco.cede_colony(sim, colony)
 	_check(not eco.shipyards.has(here), "a shipyard is lost with its colony")
+
+
+# A hostile rival's warships raid a forward shipyard with no frigate on guard.
+func _test_shipyard_raids() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var eco := sim.economy
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	eco.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var yard := Economy.Shipyard.new()
+	yard.star = star
+	yard.ready_day = 50
+	eco.shipyards[star] = yard
+	_check(sim.rivals.shipyard_target(sim, rival, 10) < 0, "a shipyard still being built is not a target")
+	yard.ready_day = 0
+	_check(sim.rivals.shipyard_target(sim, rival, 1) == star, "a hostile rival goes for a working shipyard in reach")
+	rival.intention = Rival.Intention.EXPANSIONIST
+	_check(sim.rivals.shipyard_target(sim, rival, 1) < 0, "others leave it alone")
+	var detachment := _station(rival, star, Rival.Mission.CLASH, 2)
+	sim.rivals._on_station(sim, detachment, 1)
+	_check(yard.raids == 0, "even when they attack the colony")
+	rival.intention = Rival.Intention.HOSTILE
+
+	var order := Economy.Construction.new()
+	order.role = "frigate"
+	order.ship_name = "Forward"
+	order.yard = star
+	order.days = 100
+	order.ready_day = 100
+	eco.construction.append(order)
+	var docked := _add_ship(sim, "freighter")
+	docked.track.legs.assign([Leg.stay(star, 0.0, 0.0, Leg.FOREVER)])
+	var guard := _armed(sim, star)
+	detachment = _station(rival, star, Rival.Mission.CLASH, 2)
+	detachment.raided = false
+	sim.rivals._on_station(sim, detachment, 2)
+	_check(yard.raids == 0 and detachment.fought == 2, "a frigate on guard is fought instead, and the shipyard is safe")
+	_place(guard, 0)
+	docked.hull = Ship.FULL_HULL
+	detachment = _station(rival, star, Rival.Mission.CLASH, 2)
+	detachment.raided = false
+	sim.rivals._on_station(sim, detachment, 3)
+	_check(yard.raids == 1 and yard.is_ready(3) and not yard.is_working(4) and yard.is_working(3 + Economy.RAID_CLOSES_DAYS),
+			"with no guard the raid shuts it for 90 days")
+	_check_near(docked.hull, Ship.FULL_HULL * (1.0 - Economy.RAID_DAMAGE), "and damages ships docked there")
+	_check(sim.rivals.shipyard_target(sim, rival, 4) < 0, "a shut shipyard is no longer a target")
+	_check(order.ready_day == 100 and order.unheard == Economy.RAID_CLOSES_DAYS and yard.known_closed_until == 0
+			and docked.known_hull == Ship.FULL_HULL, "headquarters doesn't know yet")
+	var report: Simulation.Report = null
+	for sent in sim._reports:
+		if sent.text.contains("They wrecked the forward shipyard"):
+			report = sent
+	_check(report != null and report.on_arrival.is_valid(), "word of it goes by courier")
+	report.on_arrival.call()
+	_check(order.ready_day == 190 and order.days == 190 and order.unheard == 0 and yard.known_closed_until == 93
+			and is_equal_approx(docked.known_hull, docked.hull), "and then the dates slip")
+	eco.funds = 40.0
+	_check(not eco.can_build_at(sim, "frigate", star), "nothing can be ordered at a shut shipyard")
+	eco._finish_construction(sim, 189)
+	_check(eco.construction.has(order), "the ship in the yard is late")
+	eco._finish_construction(sim, 190)
+	_check(not eco.construction.has(order), "by the days lost")
 
 
 func _test_regime_rules() -> void:
