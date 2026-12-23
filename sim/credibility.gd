@@ -196,8 +196,8 @@ func refused_ultimatum(sim: Simulation, rival: Rival, day: float) -> void:
 	change(sim, rival, REFUSED, day, "refused its ultimatum")
 
 
-func gave_in(sim: Simulation, rival: Rival, day: float) -> void:
-	change(sim, rival, GAVE_IN, day, "gave in to its ultimatum")
+func gave_in(sim: Simulation, rival: Rival, day: float, why := "gave in to its ultimatum") -> void:
+	change(sim, rival, GAVE_IN, day, why)
 
 
 func armistice_asked(sim: Simulation, rival: Rival, ahead: bool, day: float) -> void:

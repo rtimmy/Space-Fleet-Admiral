@@ -143,7 +143,7 @@ const PEACE_TALKS_YEARLY := 0.1
 const ARMISTICE_TALKS := 1.3
 const CEDE_EDGE := -2
 const PEACE_FEELINGS := {Councillor.Faction.DOVES: 6.0, Councillor.Faction.HAWKS: -4.0}
-const CEDED_FEELINGS := {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.INDUSTRIALISTS: -2.0}
+const CEDED_HAWKS := -6.0
 const CEDED_CONFIDENCE := 6.0
 
 ## A protest the fleet complies with for this long earns a little Trust.
@@ -975,7 +975,8 @@ func _heard_peace(sim: Simulation, treaty: Treaty) -> void:
 	if treaty.ceded >= 0 and sim.economy.colony_at(treaty.ceded):
 		var colony := sim.rivals.cede(sim, rival, treaty.ceded)
 		handed = " %s now belongs to %s; its settlers are coming home." % [colony.name, rival.name]
-		sim.government.factions_feel(CEDED_FEELINGS)
+		sim.government.factions_feel({Councillor.Faction.HAWKS: CEDED_HAWKS,
+				Councillor.Faction.INDUSTRIALISTS: Rivals.HAND_OVER_TRADE[colony.stage]})
 		sim.government.lose_confidence(sim, CEDED_CONFIDENCE)
 		sim.government.add_rival_note("Lost %s to %s in the peace" % [colony.name, rival.name], -10.0)
 	else:

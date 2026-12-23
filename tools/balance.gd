@@ -20,7 +20,8 @@ extends SceneTree
 ## greedy: settles anything, anywhere, and builds only colony ships.
 ##
 ## The bots that follow mandates (dutiful, hunter, group, alone and patrol) also give in to an
-## ultimatum when they are outgunned, and refuse it otherwise. The rest let it lapse.
+## ultimatum when they are outgunned, and refuse it otherwise. The rest let it lapse. They relieve
+## a blockaded colony when they have as many free frigates as there are warships.
 
 const YEARS := 20
 const HUNTERS := 3
@@ -34,6 +35,9 @@ var _drift_totals := {}
 # The hunter's squadron leader while it is called back to Sol, or -1.
 var _recalled := -1
 # Frigates called to Sol for a review of the fleet, or to form a squadron for a drill, by id.
+# Frigates gathered to break a blockade, and where.
+var _relief: Array[Ship] = []
+var _relief_star := -1
 var _reviewing := {}
 var _drilling := {}
 
@@ -56,6 +60,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	_recalled = -1
 	_reviewing.clear()
 	_drilling.clear()
+	_relief.clear()
+	_relief_star = -1
 	var sim := Simulation.new(seed_value, era_name)
 	var eco := sim.economy
 	var line := ""
@@ -180,6 +186,9 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			sim.war.peace_votes.filter(func(v: Array) -> bool: return v[4]).size(), peaces.size(),
 			peaces.filter(func(t: Diplomacy.Treaty) -> bool: return t.ceded >= 0).size()])
 	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return ["H", "P", "D"][u.demand] + ("+" if u.answer == Rivals.Answer.GIVE_IN else "")))])
+	rivals.append("blockades %d (%s)" % [sim.rivals.blockades.list.size(), ",".join(sim.rivals.blockades.list.map(
+			func(b: Blockades.Blockade) -> String: return ("en route" if not b.begun and b.is_active() else "gone" if not b.begun
+					else "on" if b.is_active() else ["", "broken", "taken", "lifted"][b.outcome]) + (" fought" if b.fought else "")))])
 	rivals.append("promises broken %d" % sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
 		return e.text.begins_with("BROKEN PROMISE")).size())
 	print("         rivals: %s" % "; ".join(rivals))
@@ -224,6 +233,7 @@ func _command(sim: Simulation, style: String) -> void:
 		_hold_red_lines(sim)
 	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
 		_review_fleet(sim, held)
+		_relieve(sim, held)
 		_drill(sim, held)
 		_draw_asked_line(sim)
 		_obey(sim, targeted, held)
@@ -747,6 +757,60 @@ func _answer_ultimatums(sim: Simulation) -> void:
 		var warships := float(fleet.fleet_high) if fleet.fleet_sure == Intel.Sure.LOW else (fleet.fleet_low + fleet.fleet_high) / 2.0
 		sim.rivals.answer(sim, ultimatum,
 				Rivals.Answer.GIVE_IN if Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
+
+
+# Sends as many frigates as there are warships to a blockaded colony, in one formation: they
+# gather at Sol, sail together, and come home and part once it is over.
+func _relieve(sim: Simulation, held: Dictionary) -> void:
+	var eco := sim.economy
+	_relief = _relief.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
+	if _relief_star >= 0 and (sim.rivals.blockades.known_at(_relief_star) == null or _relief.is_empty()):
+		for ship in _relief:
+			held[ship.id] = true
+			if ship.ordered_leader >= 0 and eco.can_lay_up(sim, ship):
+				sim.combat.join(sim, ship, null)
+			elif ship.ordered_leader < 0 and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0 and not eco.can_lay_up(sim, ship):
+				sim.order_ship(ship, 0)
+		if _relief.all(func(s: Ship) -> bool: return eco.can_lay_up(sim, s) and s.ordered_leader < 0):
+			_relief.clear()
+			_relief_star = -1
+		return
+	if _relief_star < 0:
+		for blockade in sim.rivals.blockades.list:
+			if not blockade.is_known() or _demilitarized(sim, blockade.star):
+				continue
+			var sailing := sim.freight.trip_days(sim, 0, blockade.star)
+			var free := sim.ships.filter(func(s: Ship) -> bool: return (_free_frigate(sim, s, held)
+					and sim.now + sim.freight.trip_days(sim, sim.last_known(s).state.star, 0) + sim.courier_delay(sim.last_known(s).state.star, 0.0)
+					+ sailing < blockade.falls))
+			if free.size() < blockade.warships:
+				continue
+			var hops := sim.count_hops([0])
+			free.sort_custom(func(a: Ship, b: Ship) -> bool:
+				return hops[sim.last_known(a).state.star] < hops[sim.last_known(b).state.star])
+			_relief.assign(free.slice(0, blockade.warships + 1))
+			_relief_star = blockade.star
+			break
+	if _relief_star < 0:
+		return
+	for ship in _relief:
+		held[ship.id] = true
+	if _relief.any(func(s: Ship) -> bool: return s.ordered_leader >= 0 or s.ordered_star == _relief_star):
+		return
+	var home := _relief.filter(func(s: Ship) -> bool: return eco.can_lay_up(sim, s))
+	for ship in _relief:
+		if not home.has(ship) and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0:
+			sim.order_ship(ship, 0)
+	var target := sim.rivals.blockades.known_at(_relief_star)
+	if home.size() == _relief.size() or home.size() >= target.warships:
+		home.sort_custom(func(a: Ship, b: Ship) -> bool:
+			var first := sim.roster.captain_of(a)
+			var second := sim.roster.captain_of(b)
+			return (first.rank if first else -1) > (second.rank if second else -1))
+		for ship: Ship in home.slice(1):
+			sim.combat.join(sim, ship, home[0])
+		_relief.assign(home)
+		sim.order_ship(home[0], _relief_star)
 
 
 # After giving in to a demand to keep away, calls frigates posted near that rival's space home.

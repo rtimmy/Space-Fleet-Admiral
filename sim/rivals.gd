@@ -244,6 +244,7 @@ var ultimatums: Array[Ultimatum] = []
 var _rng: SimRng
 var _flag_rng: SimRng
 var _yard_rng: SimRng
+var blockades: Blockades
 # The system each frigate is in a rival's own space, so an incursion counts once a visit.
 var _incursions := {}
 # Missions and treaties the Doves have already objected to the flag under.
@@ -262,6 +263,7 @@ func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	_flag_rng = SimRng.new(sim.seed_value * 53 + 31)
 	_yard_rng = SimRng.new(sim.seed_value * 59 + 37)
+	blockades = Blockades.new(sim)
 	_place(sim)
 
 
@@ -357,6 +359,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for rival in list:
 		for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
 			_on_station(sim, detachment, day)
+	blockades.run_day(sim, day)
 	_watch_frigates(sim, day)
 	_detect(sim, day)
 	_follow_up_incidents(sim, day)
@@ -504,6 +507,9 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 		if _rng.next() < chance:
 			_claim(sim, rival, day)
 	var answer := answers_flag(sim, rival, day) and _flag_rng.next() < FLAG_HARASS
+	# Refused a colony it means to have, it goes to take it, and stays until it has.
+	if blockades.of(rival) or blockades.sail(sim, rival, day):
+		return
 	if (rival.step >= Rival.Step.SHADOWING or answer) and rival.shadow.is_home(day):
 		_send_warships(sim, rival, day, answer)
 	elif rival.step < Rival.Step.SHADOWING and not answer:
@@ -1019,6 +1025,8 @@ func _on_station(sim: Simulation, detachment: Rival.Detachment, day: int) -> voi
 				_harass(sim, detachment, star, day)
 			Rival.Mission.CLASH:
 				_clash(sim, detachment, star, day)
+			Rival.Mission.BLOCKADE:
+				blockades.on_station(sim, detachment, star, day)
 			_:
 				_warn_off(sim, detachment, star, day)
 	if not detachment.hulls.is_empty() and not detachment.is_home(day):
@@ -1239,9 +1247,10 @@ func _fleet_fires(sim: Simulation, detachment: Rival.Detachment, star: int, day:
 			return
 
 
-## A fight between the Admiral's frigates and a rival's warships.
+## A fight between the Admiral's frigates and a rival's warships. Warships that open fire only
+## mean to make a point, unless they are there to hold a colony.
 func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship], day: int,
-		cause: Battle.Cause) -> Battle:
+		cause: Battle.Cause, in_earnest := false) -> Battle:
 	var rival := detachment.rival
 	var battle := Battle.new()
 	battle.rival = rival
@@ -1249,8 +1258,8 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	battle.star = sim.stars[detachment.track.state_at(day).star]
 	battle.day = day
 	battle.pursuing = cause != Battle.Cause.THEY_FIRED
-	battle.enemy_nerve = NERVE * rival.trait_of("nerve") * (CLASH_NERVE if cause == Battle.Cause.THEY_FIRED else 1.0)
-	if cause == Battle.Cause.THEY_FIRED:
+	battle.enemy_nerve = NERVE * rival.trait_of("nerve") * (CLASH_NERVE if cause == Battle.Cause.THEY_FIRED and not in_earnest else 1.0)
+	if cause == Battle.Cause.THEY_FIRED and not in_earnest:
 		battle.max_rounds = CLASH_ROUNDS
 	for ship in frigates:
 		battle.add_frigate(ship, sim.roster.captain_of(ship), false, Combat.drill(sim, ship, frigates))
@@ -1427,6 +1436,8 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	var rival := ultimatum.rival
 	var gov := sim.government
 	var day := on if on >= 0.0 else sim.now
+	if given == Answer.REFUSE and ultimatum.demand == Demand.HAND_OVER:
+		blockades.refused(rival, ultimatum.star)
 	if sim.credibility:
 		if given == Answer.REFUSE:
 			sim.credibility.refused_ultimatum(sim, rival, day)

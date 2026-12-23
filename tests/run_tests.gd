@@ -94,6 +94,9 @@ func _initialize() -> void:
 	_test_ultimatums()
 	_test_shipyard_ultimatums()
 	_test_handing_over_when_helpless()
+	_test_blockades_sail()
+	_test_blockade_seizes()
+	_test_blockade_broken()
 	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
@@ -3556,6 +3559,227 @@ func _test_handing_over_when_helpless() -> void:
 				"an Industrialist minds losing a bigger colony more (%s)" % Colony.STAGE_NAMES[stage])
 
 
+# A colony near a rival, refused to it. Returns [sim, rival, star].
+func _refused_colony(intention: Rival.Intention, stage := Colony.Stage.OUTPOST) -> Array:
+	var pair := _lone_rival(intention)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	var colony := sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, -200.0)
+	colony.stage = stage
+	colony.population = Colony.STAGE_POPULATION[stage] + 500.0
+	for ship in sim.ships:
+		if ship.role == "frigate":
+			ship.gone = true
+			ship.alive = false
+	rival.warships = 6
+	rival.step = Rival.Step.CLASHES
+	rival.refused_day = 0.0
+	rival.blockade_star = star
+	return [sim, rival, star]
+
+
+func _hear_until(sim: Simulation, day: float) -> void:
+	sim.now = day
+	sim._deliver_reports()
+
+
+func _test_blockades_sail() -> void:
+	# Whether it means it.
+	var pair := _refused_colony(Rival.Intention.HOSTILE)
+	var rival: Rival = pair[1]
+	rival.credibility = 40.0
+	_check_near(Blockades.chance(rival), 0.75, "a hostile state usually means it")
+	rival.credibility = 50.0
+	_check_near(Blockades.chance(rival), 0.5, "less often against an Admiral it believes")
+	rival.intention = Rival.Intention.EXPANSIONIST
+	_check_near(Blockades.chance(rival), 0.25, "an expansionist more often bluffs")
+	rival.intention = Rival.Intention.OPPORTUNIST
+	_check_near(Blockades.chance(rival), 0.0, "an opportunist never does it")
+	# Refusing rolls for it, only over a colony.
+	for demand: Rivals.Demand in [Rivals.Demand.HAND_OVER, Rivals.Demand.PULL_BACK]:
+		var meant := 0
+		pair = _refused_colony(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		rival = pair[1]
+		for i in 200:
+			rival.credibility = 40.0
+			rival.blockade_star = -1
+			var ultimatum := Rivals.Ultimatum.new()
+			ultimatum.rival = rival
+			ultimatum.demand = demand
+			ultimatum.star = pair[2]
+			ultimatum.heard = 0.0
+			sim.rivals.answer(sim, ultimatum, Rivals.Answer.REFUSE, 0.0)
+			meant += int(rival.blockade_star == pair[2])
+		_check(meant > 125 and meant < 175 if demand == Rivals.Demand.HAND_OVER else meant == 0,
+				"refused, it means it about as often as it should (%d of 200)" % meant)
+	# What keeps it at home.
+	for case: String in ["sails", "weak", "guarded", "red line", "core world", "content", "calm", "too late", "gone"]:
+		pair = _refused_colony(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		rival = pair[1]
+		var star: int = pair[2]
+		var day := 10
+		match case:
+			"weak":
+				rival.warships = 2
+			"guarded":
+				for i in 6:
+					var frigate := _add_ship(sim, "frigate")
+					_place(frigate, star)
+				sim.watch.start(sim)
+			"red line":
+				var line := Credibility.RedLine.new()
+				line.star = star
+				line.known[rival.id] = true
+				sim.credibility.red_lines.append(line)
+				rival.tests_lines = false
+			"core world":
+				sim.economy.colony_at(star).stage = Colony.Stage.CORE_WORLD
+			"content":
+				rival.content_until = 100.0
+			"calm":
+				rival.step = Rival.Step.SHADOWING
+			"too late":
+				day = 400
+			"gone":
+				sim.economy.colonies.clear()
+		_check(sim.rivals.blockades.sail(sim, rival, day) == (case == "sails"), "blockade: %s" % case)
+		if case == "sails":
+			var blockade := sim.rivals.blockades.of(rival)
+			_check(rival.shadow.count == 4 and rival.shadow.mission == Rival.Mission.BLOCKADE and blockade.warships == 4,
+					"it sends four of its six warships")
+			_check(rival.blockade_star == -1 and not sim.rivals.blockades.sail(sim, rival, day), "one blockade at a time")
+	# How long it holds: longer for a bigger colony, and for one farther by courier.
+	for stage: Colony.Stage in [Colony.Stage.OUTPOST, Colony.Stage.SETTLEMENT, Colony.Stage.COLONY]:
+		pair = _refused_colony(Rival.Intention.HOSTILE, stage)
+		pair[0].rivals.blockades.sail(pair[0], pair[1], 10)
+		var held: Blockades.Blockade = pair[0].rivals.blockades.of(pair[1])
+		_check(absf(held.falls - held.begins - [90.0, 120.0, 180.0][stage] - 2.0 * pair[0].courier_delay(pair[2], 0.0)) <= 1.0,
+				"a blockade of a %s lasts as long as it should" % Colony.STAGE_NAMES[stage])
+
+
+# Runs the rivals and the colonies day by day, and lets reports arrive.
+func _run_blockade(sim: Simulation, from: int, until: int) -> void:
+	for day in range(from, until + 1):
+		sim.economy._run_colony(sim, sim.economy.colonies[0], day) if not sim.economy.colonies.is_empty() else null
+		for rival in sim.rivals.list:
+			sim.rivals._on_station(sim, rival.shadow, day)
+		sim.rivals.blockades.run_day(sim, day)
+		_hear_until(sim, day)
+
+
+func _test_blockade_seizes() -> void:
+	for fights: bool in [false, true]:
+		var pair := _refused_colony(Rival.Intention.HOSTILE, Colony.Stage.SETTLEMENT)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		var star: int = pair[2]
+		var colony := sim.economy.colony_at(star)
+		var member := sim.government.councillors[0]
+		member.faction = Councillor.Faction.INDUSTRIALISTS
+		member.relationship = 80.0
+		rival.rules = Rival.Rules.DEFEND
+		_check(sim.rivals.blockades.sail(sim, rival, 10), "it sails")
+		var blockade := sim.rivals.blockades.of(rival)
+		_run_blockade(sim, 10, roundi(blockade.begins) - 1)
+		_check(sim.rivals.blockades.at(star) == null, "nothing is cut off before it arrives")
+		var people := colony.population
+		_run_blockade(sim, roundi(blockade.begins), roundi(blockade.begins) + 1)
+		people = colony.population
+		var unrest := colony.unrest
+		_check(blockade.begun and sim.rivals.blockades.at(star) == blockade, "then the colony is cut off")
+		_check(sim.rivals.blockades.known_at(star) == null, "which headquarters doesn't know yet")
+		var heard := ceili(blockade.begins + sim.courier_delay(star, 0.0)) + 1
+		_run_blockade(sim, roundi(blockade.begins) + 2, heard)
+		_check(sim.rivals.blockades.known_at(star) == blockade, "until the news comes by courier")
+		_check(ColonyCard.trouble(sim, colony).contains("falls on Day %d" % roundi(blockade.falls)), "with the day it will fall")
+		_check_near(member.relationship, 78.0, "the Industrialists mind at once")
+		_check(is_equal_approx(colony.population, people), "it stops growing")
+		_check_near(colony.unrest - unrest, (heard - roundi(blockade.begins) - 1) * 5.0 / 30.0, "and its people grow restless")
+		# A freighter brings nothing in and takes nothing out.
+		var freighter := _ship_of(sim, "freighter")
+		freighter.has_supplies = true
+		freighter.cargo = 0.0
+		colony.stock = 5.0
+		sim.freight.freighter_arrived(sim, freighter, star, sim.now)
+		_check(freighter.has_supplies and freighter.cargo == 0.0 and colony.stock == 5.0, "no freighter gets through")
+		_run_blockade(sim, heard + 1, heard + 65)
+		_check_near(member.relationship, 76.0, "and mind more each month")
+		if fights:
+			var frigate := _add_ship(sim, "frigate")
+			_place(frigate, star)
+			frigate.hull = 1.0
+			_run_blockade(sim, heard + 66, heard + 66)
+			_check(blockade.fought and blockade.is_active(), "one frigate can't drive four warships away")
+			frigate.alive = false
+		var confidence := sim.government.confidence
+		var liked := member.relationship
+		_run_blockade(sim, heard + 67, roundi(blockade.falls))
+		_check(blockade.outcome == Blockades.Outcome.SEIZED and sim.economy.colony_at(star) == colony,
+				"on the last day it falls, and headquarters doesn't know yet")
+		confidence = sim.government.confidence
+		var months := blockade.months
+		_run_blockade(sim, roundi(blockade.falls) + 1, roundi(blockade.falls + sim.courier_delay(star, 0.0)) + 2)
+		_check(sim.economy.colony_at(star) == null and sim.stars[star].rival == rival.id and rival.systems.has(star),
+				"the news hands the colony to the rival")
+		_check_near(confidence - sim.government.confidence, 4.0 if fights else 10.0, "it costs less after a fight")
+		_check_near(sim.government._rival_notes.back()[1], -5.0 if fights else -12.0, "at the review too")
+		_check(blockade.months == months and months == 4, "the Industrialists count four months at most")
+		_check_near(member.relationship, 80.0 - 2.0 - 4.0 - 4.0, "and then the lost settlement")
+		_check(rival.content_until < 0.0, "taking it doesn't make the rival content")
+		_check(sim.rivals.blockades.known_at(star) == null, "the blockade is over")
+
+
+func _test_blockade_broken() -> void:
+	var pair := _refused_colony(Rival.Intention.HOSTILE, Colony.Stage.COLONY)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star: int = pair[2]
+	rival.rules = Rival.Rules.HOLD_FIRE
+	var yard := Economy.Shipyard.new()
+	yard.star = star
+	yard.ready_day = 5
+	sim.economy.shipyards[star] = yard
+	var order := Economy.Construction.new()
+	order.role = "frigate"
+	order.ship_name = "Test"
+	order.yard = star
+	order.days = 1000
+	order.ready_day = 1000
+	sim.economy.construction.append(order)
+	sim.rivals.blockades.sail(sim, rival, 10)
+	var blockade := sim.rivals.blockades.of(rival)
+	_run_blockade(sim, 10, roundi(blockade.begins) + 20)
+	_check(order.unheard == 21 and not yard.is_working(sim.now), "no work is done in the shipyard (%d)" % order.unheard)
+	for i in 9:
+		var frigate := _add_ship(sim, "frigate")
+		_place(frigate, star)
+	var confidence := sim.government.confidence
+	var day := roundi(blockade.begins) + 21
+	_run_blockade(sim, day, day + 60)
+	_check(blockade.outcome == Blockades.Outcome.BROKEN and blockade.fought, "frigates in strength break it, even under Hold fire")
+	_check(rival.step <= Rival.Step.CLAIMS, "and the rival steps down")
+	_run_blockade(sim, day + 61, day + 61 + roundi(sim.courier_delay(star, 0.0)))
+	_check(sim.economy.colony_at(star) != null, "the colony is saved")
+	_check(sim.government._rival_notes.any(func(n: Array) -> bool: return n[1] == 6.0), "the review counts it")
+	_check(sim.government.confidence > confidence or confidence >= 100.0, "and the council is pleased")
+	_check(order.unheard == 0 and order.ready_day > 1000, "headquarters learns the ship is late")
+	# A treaty, ceasefire or armistice calls them home.
+	pair = _refused_colony(Rival.Intention.HOSTILE)
+	sim = pair[0]
+	rival = pair[1]
+	sim.rivals.blockades.sail(sim, rival, 10)
+	blockade = sim.rivals.blockades.of(rival)
+	_run_blockade(sim, 10, roundi(blockade.begins) + 5)
+	sim.rivals.cease_fire(sim, rival, roundi(blockade.begins) + 6)
+	_run_blockade(sim, roundi(blockade.begins) + 6, roundi(blockade.begins) + 7)
+	_check(blockade.outcome == Blockades.Outcome.LIFTED and sim.rivals.blockades.at(pair[2]) == null, "a ceasefire lifts it")
+
+
 func _test_counting_a_fleet() -> void:
 	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
 	var sim: Simulation = pair[0]
@@ -4932,7 +5156,12 @@ func _test_peace() -> void:
 	var peace := sim.diplomacy._draft_treaty(sim, envoy, 760)
 	sim.now = 800.0
 	var confidence := sim.government.confidence
+	var trader := sim.government.councillors[0]
+	trader.faction = Councillor.Faction.INDUSTRIALISTS
+	trader.relationship = 50.0
+	sim.economy.colony_at(near).stage = Colony.Stage.COLONY
 	sim.diplomacy._heard_treaty(sim, peace)
+	_check_near(trader.relationship, 44.0, "the Industrialists mind a bigger colony lost in the peace more")
 	_check(not rival.at_war and rival.war_ended == 800.0 and rival.rules == Rival.Rules.HOLD_FIRE, "a peace ends the war")
 	_check(sim.economy.colony_at(near) == null and sim.stars[near].rival == rival.id, "and hands over the colony")
 	_check(sim.government.confidence < confidence, "which costs the council's confidence")

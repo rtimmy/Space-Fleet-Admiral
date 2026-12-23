@@ -748,18 +748,23 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 	var supplied := colony.supplies > 0.0
 	colony.supplies = maxf(0.0, colony.supplies - 1.0)
 	var support := 1.0 if supplied else STAGE_SELF_RELIANCE[colony.stage]
+	var cut_off := sim.rivals != null and sim.rivals.blockades.at(colony.star.id) != null
 	var far := is_overstretched(colony)
 
 	if support > 0.0:
 		var rate: float = (GROWTH_PER_YEAR * WORLD_GROWTH[colony.body.world] * support * RegimeRules.COLONY_GROWTH[regime]
 				* (0.5 if far else 1.0) * (1.0 - colony.unrest / 100.0))
 		var full := colony.population / (colony.body.capacity * 1e6)
-		colony.population += colony.population * rate * maxf(0.0, 1.0 - full) / YEAR
+		if not cut_off:
+			colony.population += colony.population * rate * maxf(0.0, 1.0 - full) / YEAR
 	else:
 		colony.population = maxf(50.0, colony.population * (1.0 - 0.5 / YEAR))
 
 	var unrest_goal := maxf((40.0 if far else 0.0) + 50.0 * (1.0 - support), RegimeRules.UNREST_FLOOR[regime])
-	colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
+	if cut_off:
+		colony.unrest = minf(100.0, colony.unrest + Blockades.UNREST_PER_DAY)
+	else:
+		colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
 
 	colony.output = (colony.body.output * TIER_VALUE[colony.body.resources] * STAGE_OUTPUT[colony.stage]
 			* support * (1.0 - colony.unrest / 150.0))
@@ -786,6 +791,7 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 		colony.unrest_warning_sent = true
 		_report(sim, colony, day, "Unrest at %s: %s." % [colony.name,
 				"it is too far from any hub to govern well" if is_overstretched(colony)
+				else "the blockade frightens people" if sim.rivals and sim.rivals.blockades.at(colony.star.id)
 				else "people feel abandoned without supplies"], "hos")
 	elif colony.unrest < 10.0:
 		colony.unrest_warning_sent = false
@@ -962,7 +968,8 @@ func can_build_at(sim: Simulation, role: String, star: int) -> bool:
 	if star == 0:
 		return can_build(role)
 	var yard := known_shipyard(sim, star)
-	return can_build(role) and FORWARD_ROLES.has(role) and yard != null and sim.now >= yard.known_closed_until
+	return can_build(role) and FORWARD_ROLES.has(role) and yard != null and sim.now >= yard.known_closed_until \
+			and (sim.rivals == null or sim.rivals.blockades.known_at(star) == null)
 
 
 func build_at(sim: Simulation, role: String, star: int) -> void:

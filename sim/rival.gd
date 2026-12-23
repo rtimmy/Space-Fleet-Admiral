@@ -70,8 +70,8 @@ const TRUST_INCURSION := -10.0
 ## Ships it sends into the Admiral's space.
 enum Kind { SCOUT, WARSHIPS }
 ## What its warships are sent to do.
-enum Mission { SHADOW, HARASS, CLASH }
-const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight"]
+enum Mission { SHADOW, HARASS, CLASH, BLOCKADE }
+const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight", "blockading a colony"]
 
 ## The council's standing rules for the fleet toward this rival. A vote for war sets them to Engage.
 enum Rules { HOLD_FIRE, DEFEND, ENGAGE }
@@ -194,6 +194,8 @@ var harassed_heard := -1000.0
 var clashed_heard := -1000.0
 ## The last day headquarters heard its warships raided one of the Admiral's colonies.
 var raided_heard := -1000.0
+## The last day headquarters heard it had cut a colony off.
+var blockaded_heard := -1000.0
 ## The council has declared war on it, and when; and when the last war ended.
 var at_war := false
 var war_day := -1000.0
@@ -205,6 +207,8 @@ var envoy_killed_heard := -1000.0
 var breach_heard := -1000.0
 ## The day the Admiral refused its last ultimatum, or let it lapse.
 var refused_day := -1000.0
+## The colony it was refused and means to take, or -1: see Blockades.
+var blockade_star := -1
 ## The day it last issued an ultimatum.
 var ultimatum_day := -1000.0
 ## After the Admiral gave in to a demand to pull back: frigates must stay out of systems

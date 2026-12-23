@@ -341,6 +341,11 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	_draw_rival_mark(star, at)
 	if sim.credibility and sim.credibility.line_at(star.id):
 		_circle(at, 14.0, Color(ConsoleTheme.HOSTILE, 0.9), 2.0)
+	var blockade := sim.rivals.blockades.known_at(star.id) if sim.rivals else null
+	if blockade:
+		for i in 4:
+			draw_arc(at, 19.0, i * TAU / 4.0 + 0.2, (i + 1) * TAU / 4.0 - 0.2, 12, Rivals.color(blockade.rival), 3.0, true)
+		_label("Blockaded: falls Day %d" % roundi(blockade.falls), at + Vector2(10, -24), ConsoleTheme.HOSTILE, 11)
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""

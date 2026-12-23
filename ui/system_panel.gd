@@ -219,7 +219,9 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 	else:
 		_shipyard_note.text = "Forward shipyard: open. Builds at %d%% of Sol's speed; repairs at full speed." % roundi(
 				Economy.FORWARD_BUILD_SPEED * 100)
-		if sim.now < yard.known_closed_until:
+		if sim.rivals and sim.rivals.blockades.known_at(star.id):
+			_shipyard_note.text = "Forward shipyard: cut off. No work until the blockade is broken."
+		elif sim.now < yard.known_closed_until:
 			_shipyard_note.text = "Forward shipyard: raided. No work until Day %d. A frigate on guard would protect it." % (
 					yard.known_closed_until)
 		for i in Economy.FORWARD_ROLES.size():
@@ -236,10 +238,14 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 		return
 	var known := colony.last_known(sim.now)
 	_colony_name.text = colony.name
-	var facts: Array[Array] = [
+	var facts: Array[Array] = []
+	var blockade := sim.rivals.blockades.known_at(colony.star.id) if sim.rivals else null
+	if blockade:
+		facts.append(["Blockade", "%s, falls on Day %d" % [blockade.rival.tag, roundi(blockade.falls)]])
+	facts.append_array([
 		["Stage", Colony.STAGE_NAMES[known.stage]],
 		["People", Colony.people_text(known.population)],
-	]
+	])
 	if known.stage < Colony.Stage.COLONY:
 		var ends := roundi(known.day + known.supplies)
 		facts.append(["Supplies", "Until about Day %d" % ends if known.supplies > 0.0 else "None"])

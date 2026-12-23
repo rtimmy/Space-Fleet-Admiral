@@ -340,6 +340,8 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 		reason = "after its warships killed the council's envoy"
 	elif sunk > 0:
 		reason = "after its warships sank %d of the fleet's frigates" % sunk
+	elif rival.blockaded_heard > since:
+		reason = "after its warships blockaded one of our colonies"
 	elif rival.raided_heard > since:
 		reason = "after its warships raided one of our colonies"
 	elif rival.refused_day > since and rival.clashed_heard > since:

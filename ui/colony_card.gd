@@ -16,6 +16,9 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 ## What is wrong at a colony, as far as headquarters knows, or "".
 static func trouble(sim: Simulation, colony: Colony) -> String:
 	var known := colony.last_known(sim.now)
+	var blockade := sim.rivals.blockades.known_at(colony.star.id) if sim.rivals else null
+	if blockade:
+		return "Blockaded by %s: falls on Day %d." % [blockade.rival.name, roundi(blockade.falls)]
 	if known.stage < Colony.Stage.COLONY:
 		if known.supplies <= 0.0:
 			return "Out of supplies."

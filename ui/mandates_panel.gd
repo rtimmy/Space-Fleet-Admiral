@@ -206,7 +206,7 @@ func _show_incidents(sim: Simulation) -> void:
 				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
 					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
 						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
-					["Refuse", REFUSE_TIP, func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
+					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
 				])
 	for incident in open:
 		var choices: Array = []
@@ -294,6 +294,9 @@ const ASK_WAR_TIP := ("The staff draft a war estimate and the council votes in 3
 const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
 		+ "more warship. Silence counts as refusing.")
 
+const REFUSE_COLONY_TIP := (" It may be bluffing, or it may blockade the colony and take it if frigates don't "
+		+ "drive it away in time. Frigates on guard there, or a red line it believes in, may keep it from trying.")
+
 
 # What the staff think of the fleet's chances, which decides what handing a colony over costs.
 static func _outlook_note(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:
@@ -301,6 +304,10 @@ static func _outlook_note(sim: Simulation, ultimatum: Rivals.Ultimatum) -> Strin
 		return ""
 	return " Your staff's view of a war: %s." % War.OUTLOOK_NAMES[
 			sim.war.staff_outlook(sim, ultimatum.rival, sim.now)].to_lower()
+
+
+static func _refuse_tip(ultimatum: Rivals.Ultimatum) -> String:
+	return REFUSE_TIP + (REFUSE_COLONY_TIP if ultimatum.demand == Rivals.Demand.HAND_OVER else "")
 
 
 static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:

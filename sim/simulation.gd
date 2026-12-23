@@ -23,7 +23,7 @@ const STARTING_SHIPS: Array[Array] = [
 ]
 
 enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGHTED, SHIP_LOST, BATTLE,
-		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM, RIVAL_HARASSED, RIVAL_ATTACK, RIVAL_ULTIMATUM }
+		RAIDERS_JOINED, RIVAL_SIGHTED, RIVAL_CLAIM, RIVAL_HARASSED, RIVAL_ATTACK, RIVAL_ULTIMATUM, RIVAL_BLOCKADE }
 
 
 ## A line in the message log.
@@ -1250,6 +1250,11 @@ func _deliver_reports() -> bool:
 				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
 						"raid", report.star)
+			Effect.RIVAL_BLOCKADE:
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				rivals.blockades.heard_start(self, report.rival, report.star, report.arrives)
+				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
+						"blockade", report.star)
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLAIMS, 0, null, report.star)

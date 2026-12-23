@@ -167,6 +167,11 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 	if star_id == 0:
 		sim.economy.receive_materials(sim, ship, day)
 		ship.has_supplies = true
+	elif sim.rivals and sim.rivals.blockades.at(star_id):
+		# Warships cut the colony off: nothing goes down and nothing comes up.
+		if colony:
+			sim.send_report(day + sim.courier_delay(star_id, 0.0), "The blockade of %s turned %s back on Day %d." % [
+					colony.name, ship.name, roundi(day)], "hos", false)
 	elif ship.duty and star_id == ship.duty.from:
 		colony.stock += ship.cargo
 		ship.cargo = 0.0
