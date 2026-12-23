@@ -871,8 +871,8 @@ func _add_hawk_options(sim: Simulation, for_year: int, add: Callable) -> void:
 	var gap := 1 if regime() == Regime.MARTIAL_HEGEMONY else FLEET_REVIEW_GAP
 	if frigates >= 2 and for_year - _last_fleet_review >= gap:
 		var review := Mandate.new(Mandate.Kind.FLEET_REVIEW, -1, maxi(2, ceili(frigates / 2.0)))
-		# Six to nine months out.
-		review.due_day = sim.now + 180.0 + (for_year * 37) % 90
+		# Six to nine months out, or long enough to bring them home.
+		review.due_day = sim.now + maxf(180.0 + (for_year * 37) % 90, _days_to_gather(sim, int(review.goal)) + 30.0)
 		add.call(review, 1.5, review.due_day - sim.now)
 	var last := sim.readiness.latest() if sim.readiness else null
 	if last and _has_unready_frigate(sim, last):
@@ -881,7 +881,9 @@ func _add_hawk_options(sim: Simulation, for_year: int, add: Callable) -> void:
 		var drill := Mandate.new(Mandate.Kind.DRILL, -1, DRILL_DAYS)
 		if frigates >= Combat.SQUADRON_SIZE * Combat.GROUP_SIZE:
 			drill.level = Combat.Level.GROUP
-		add.call(drill, 1.5, DRILL_DAYS + 90.0)
+		# Formations are put together at Sol, so the frigates have to get there first.
+		var gather := _days_to_gather(sim, Combat.SQUADRON_SIZE * (1 if drill.level == Combat.Level.SQUADRON else Combat.GROUP_SIZE))
+		add.call(drill, 1.5, gather + DRILL_DAYS + 30.0)
 	if sim.credibility and sim.rivals and not sim.rivals.list.is_empty():
 		var star := -1
 		var rival: Rival = null
@@ -898,6 +900,18 @@ func _add_hawk_options(sim: Simulation, for_year: int, add: Callable) -> void:
 			line.rival_id = rival.id
 			line.due_day = sim.now + Mandate.RED_LINE_DAYS
 			add.call(line, 2.0, Economy.YEAR * 0.7)
+
+
+# Days to bring the frigates nearest Sol home, as many as asked: the courier out and the trip
+# back, by where headquarters last heard they were. INF if there aren't that many.
+func _days_to_gather(sim: Simulation, count: int) -> float:
+	var days: Array[float] = []
+	for ship in sim.ships:
+		if ship.role == "frigate" and not ship.gone and not ship.laid_up:
+			var at := sim.last_known(ship).state.star
+			days.append(0.0 if at == 0 else _trip_days(sim, sim.stars[at]))
+	days.sort()
+	return days[count - 1] if days.size() >= count else INF
 
 
 func _has_unready_frigate(sim: Simulation, report: Readiness.Report) -> bool:

@@ -5363,6 +5363,14 @@ func _test_hawk_mandates() -> void:
 	short.check(sim, false)
 	_check(short.state == Mandate.State.FAILED, "or failed if too few are")
 	_check(review.describe(sim).contains("Day 200"), "it names the day")
+	_check(gov._days_to_gather(sim, 2) == 0.0, "frigates at Sol need no time to gather")
+	var far := _add_ship(sim, "frigate")
+	var distant: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool:
+		return sim.hops[s.id] >= 4 and sim.hops[s.id] < Simulation.UNREACHABLE)[0]
+	far.track.legs[0] = Leg.stay(distant.id, 0.0, 0.0, Leg.FOREVER)
+	_check(gov._days_to_gather(sim, Mandate.frigates(sim)) == gov._trip_days(sim, distant),
+			"one far away takes the courier out and the trip back")
+	far.gone = true
 
 	# Offered every two years, every year under a Martial Hegemony.
 	gov.mandates.clear()

@@ -426,40 +426,40 @@ func _free_frigate(sim: Simulation, ship: Ship, held: Dictionary) -> bool:
 			and state.kind == Leg.Kind.STAY and state.f <= 0.0)
 
 
-# Calls frigates to Sol in time for a review of the fleet, and keeps them there until it is over.
+# Calls frigates to Sol in time for a review of the fleet, each when its trip home is about to
+# take all the time left, and keeps them there until it is over. Lone frigates and whole
+# formations, hunters included, nearest first; a lead ship brings the rest of its formation.
 func _review_fleet(sim: Simulation, held: Dictionary) -> void:
 	var mandate := _asked(sim, Mandate.Kind.FLEET_REVIEW)
 	if mandate == null:
 		_reviewing.clear()
 		return
-	if sim.now < mandate.due_day - 150.0:
-		return
 	for id: int in _reviewing.keys():
 		if sim.ships[id].gone:
 			_reviewing.erase(id)
-	# Lone frigates and whole formations, hunters included, nearest first; a lead ship brings
-	# the rest of its formation.
 	var hops := sim.count_hops([0])
+	var candidates := sim.ships.filter(func(ship: Ship) -> bool:
+		return (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
+				and ship.ordered_leader < 0 and not _drilling.has(ship.id)
+				and (_reviewing.has(ship.id) or ship.unconfirmed_orders() == 0)))
+	candidates.sort_custom(func(a: Ship, b: Ship) -> bool:
+		return hops[sim.last_known(a).state.star] < hops[sim.last_known(b).state.star])
 	var coming := 0
-	for id: int in _reviewing:
-		coming += Combat.known_squadron(sim, sim.ships[id]).size()
-	while coming < int(mandate.goal):
-		var best: Ship
-		for ship in sim.ships:
-			if (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
-					and ship.unconfirmed_orders() == 0 and ship.ordered_leader < 0 and not _reviewing.has(ship.id)
-					and not _drilling.has(ship.id)
-					and (best == null or hops[sim.last_known(ship).state.star] < hops[sim.last_known(best).state.star])):
-				best = ship
-		if best == null:
+	for ship: Ship in candidates:
+		if coming >= int(mandate.goal):
 			break
-		_reviewing[best.id] = true
-		coming += Combat.known_squadron(sim, best).size()
-		var state := sim.last_known(best).state
-		if best.ordered_hunting or state.star != 0 or state.kind != Leg.Kind.STAY:
-			if best.ordered_hunting:
-				_recalled = best.id
-			_order(sim, best, 0)
+		coming += Combat.known_squadron(sim, ship).size()
+		if _reviewing.has(ship.id):
+			continue
+		var state := sim.last_known(ship).state
+		var trip := 0.0 if state.star == 0 else sim.government._trip_days(sim, sim.stars[state.star])
+		if sim.now < mandate.due_day - trip - 30.0:
+			continue
+		_reviewing[ship.id] = true
+		if ship.ordered_hunting or state.star != 0 or state.kind != Leg.Kind.STAY:
+			if ship.ordered_hunting:
+				_recalled = ship.id
+			_order(sim, ship, 0)
 	for id: int in _reviewing:
 		held[id] = true
 
