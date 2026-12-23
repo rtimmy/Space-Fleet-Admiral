@@ -20,6 +20,8 @@ const FLEET_REVIEW_GAP := 2
 const DRILL_DAYS := 120.0
 ## How near a rival's space a colony must be for the Hawks to want a red line around it.
 const RED_LINE_JUMPS := 3
+## The Hawks stop asking for forward shipyards once there are this many.
+const MOST_SHIPYARDS_ASKED := 2
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
 ## An Admiral in good standing can retire after this many years and name a successor.
@@ -895,6 +897,7 @@ func _add_hawk_options(sim: Simulation, for_year: int, add: Callable) -> void:
 						and (rival == null or other.reach[colony.star.id] < rival.reach[star])):
 					star = colony.star.id
 					rival = other
+		_add_basing_option(sim, add)
 		if rival:
 			var line := Mandate.new(Mandate.Kind.RED_LINE, star)
 			line.rival_id = rival.id
@@ -912,6 +915,29 @@ func _days_to_gather(sim: Simulation, count: int) -> float:
 			days.append(0.0 if at == 0 else _trip_days(sim, sim.stars[at]))
 	days.sort()
 	return days[count - 1] if days.size() >= count else INF
+
+
+# A forward shipyard at the Colony-stage world nearest a rival, if there is none there yet and
+# fewer than two in all: a year to build, the news back, and a year's wait if the building funds
+# can't cover it now.
+func _add_basing_option(sim: Simulation, add: Callable) -> void:
+	var eco := sim.economy
+	if eco.shipyards.size() >= MOST_SHIPYARDS_ASKED:
+		return
+	var best := -1
+	var gap := Simulation.UNREACHABLE
+	for colony in eco.known_colonies(sim.now):
+		var star := colony.star.id
+		if colony.last_known(sim.now).stage < Colony.Stage.COLONY or eco.shipyards.has(star):
+			continue
+		for rival in sim.rivals.list:
+			if rival.reach[star] < gap:
+				gap = rival.reach[star]
+				best = star
+	if best < 0:
+		return
+	var days: float = Economy.SHIPYARD_DAYS + sim.courier_delay(best, 0.0) + (0.0 if eco.funds >= Economy.SHIPYARD_COST else Economy.YEAR)
+	add.call(Mandate.new(Mandate.Kind.BASING, best), 1.5, days)
 
 
 func _has_unready_frigate(sim: Simulation, report: Readiness.Report) -> bool:

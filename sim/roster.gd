@@ -116,8 +116,21 @@ static func is_open(sim: Simulation, ship: Ship) -> bool:
 	return needs_captain(ship) and sim.economy.can_lay_up(sim, ship)
 
 
+## A ship can take a new captain docked at Sol without orders, or docked the same way at a
+## forward shipyard, where the captain goes out with the next courier.
+static func can_crew(sim: Simulation, ship: Ship) -> bool:
+	if is_open(sim, ship):
+		return true
+	if not needs_captain(ship) or not ship.alive or ship.laid_up or ship.ordered_duty != null or ship.ordered_hunting \
+			or ship.ordered_exploring or ship.unconfirmed_orders() > 0:
+		return false
+	var state := ship.track.state_at(sim.now)
+	return (state.kind == Leg.Kind.STAY and state.f == 0.0 and state.star != 0
+			and sim.economy.shipyard_at(state.star, sim.now) != null)
+
+
 func can_assign(sim: Simulation, officer: Officer, ship: Ship) -> bool:
-	if not is_open(sim, ship) or officer.ship == ship.id:
+	if not can_crew(sim, ship) or officer.ship == ship.id:
 		return false
 	return (officer.status == Officer.Status.IDLE
 			or officer.status == Officer.Status.COMMAND and is_open(sim, sim.ships[officer.ship]))
@@ -246,7 +259,7 @@ func auto_assign(sim: Simulation) -> void:
 		var best_officer: Officer
 		var best_ship: Ship
 		for ship in sim.ships:
-			if ship.captain >= 0 or not is_open(sim, ship):
+			if ship.captain >= 0 or not can_crew(sim, ship):
 				continue
 			for officer in idle():
 				if best_officer == null or officer.fit(ship.role, true) > best_officer.fit(best_ship.role, true):

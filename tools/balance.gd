@@ -108,6 +108,11 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 				rival.losses, rival.claims.size(), rival.history.filter(func(e: Array) -> bool: return e[1] < 0).size(),
 				Rival.RULES_NAMES[rival.rules], roundi(rival.trust)] + " cred %d" % roundi(rival.credibility))
 	rivals.append("incidents %d" % sim.rivals.incidents.size())
+	var forward_built := sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("Construction of") and e.text.contains("forward shipyard")).size()
+	rivals.append("shipyards %d (%d open), %d ships built forward" % [sim.economy.shipyards.size(),
+			sim.economy.shipyards.values().filter(func(y: Economy.Shipyard) -> bool: return y.is_ready(sim.now)).size(),
+			forward_built])
 	var drift := sim.government.drift
 	for cause: String in drift.totals:
 		_drift_totals[cause] = _drift_totals.get(cause, 0.0) + drift.totals[cause]
@@ -255,7 +260,12 @@ func _command(sim: Simulation, style: String) -> void:
 			targeted[ship.role + str(dest)] = true
 			_order(sim, ship, dest, body)
 
+	_build_shipyard(sim, style)
 	if eco.construction.size() > 0:
+		return
+	# Saving up for the shipyard the council asked for.
+	if style in ["dutiful", "alone", "hunter", "group", "patrol"] and _asked(sim, Mandate.Kind.BASING) != null \
+			and not eco.shipyards.has(_asked(sim, Mandate.Kind.BASING).star):
 		return
 	if style == "greedy":
 		if eco.can_build("colony"):
@@ -282,9 +292,11 @@ func _command(sim: Simulation, style: String) -> void:
 			_asked(sim, Mandate.Kind.ENVOY_SHIP) != null
 			or style == "dutiful" and sim.government.seats(Councillor.Faction.DOVES) >= 2):
 		want = "envoy"
-	# Leave room in the budget for the new ship's upkeep.
+	# Leave room in the budget for the new ship's upkeep. Frigates are built at a forward
+	# shipyard when one is open.
 	if eco.can_build(want) and eco.upkeep + 2.0 < eco.budget * 0.9:
-		eco.build(sim, want)
+		var yard := _forward_yard(sim) if want == "frigate" else 0
+		eco.build_at(sim, want, yard)
 
 
 # Recruits whoever suits some ship, trains those with nothing to do and fills empty ships.
@@ -510,6 +522,43 @@ func _draw_asked_line(sim: Simulation) -> void:
 		for crossing in sim.credibility.open_crossings():
 			if sim.war.can_ask_for_war(sim, crossing.rival):
 				sim.war.ask_for_war(sim, crossing.rival, "after it crossed the red line at %s" % sim.stars[crossing.star].short_name())
+
+
+# A forward shipyard where the council asks for one, saving up for it if need be; the hunting and
+# patrolling bots also build one at the Colony-stage world nearest a rival once there are five
+# colonies, with money to spare for a frigate after it.
+func _build_shipyard(sim: Simulation, style: String) -> void:
+	var eco := sim.economy
+	var star := -1
+	var asked := _asked(sim, Mandate.Kind.BASING)
+	if asked and style in ["dutiful", "alone", "hunter", "group", "patrol"]:
+		star = asked.star
+	elif (style in ["hunter", "group", "patrol"] and eco.colonies.size() >= 5 and eco.shipyards.is_empty() and sim.rivals
+			and eco.funds >= Economy.SHIPYARD_COST + eco.cost("frigate") and eco.upkeep + 3.0 <= eco.budget * 0.9):
+		var gap := Simulation.UNREACHABLE
+		for colony in eco.colonies:
+			if not eco.can_build_shipyard(sim, colony.star.id):
+				continue
+			for rival in sim.rivals.list:
+				if rival.reach[colony.star.id] < gap:
+					gap = rival.reach[colony.star.id]
+					star = colony.star.id
+	if star > 0 and eco.can_build_shipyard(sim, star):
+		eco.build_shipyard(sim, star)
+
+
+# The open forward shipyard nearest a rival, or Sol.
+func _forward_yard(sim: Simulation) -> int:
+	var best := 0
+	var gap := Simulation.UNREACHABLE
+	for star: int in sim.economy.shipyards:
+		if sim.economy.known_shipyard(sim, star) == null:
+			continue
+		for rival in sim.rivals.list:
+			if rival.reach[star] < gap:
+				gap = rival.reach[star]
+				best = star
+	return best
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:

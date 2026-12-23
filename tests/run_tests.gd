@@ -131,6 +131,7 @@ func _initialize() -> void:
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
+	_test_forward_shipyards()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5475,6 +5476,58 @@ func _test_hawk_mandates() -> void:
 	sim.credibility.withdraw(sim, sim.credibility.line_at(star))
 	late.check(sim, false)
 	_check(late.state == Mandate.State.FAILED, "so does withdrawing it")
+
+
+# A forward shipyard at a Colony-stage world builds some ships there and repairs at full speed.
+func _test_forward_shipyards() -> void:
+	var sim := _with_colonies(1)
+	var eco := sim.economy
+	var colony := eco.colonies[0]
+	var here := colony.star.id
+	eco.funds = 40.0
+	_check(not eco.can_build_shipyard(sim, here), "an outpost can't have a shipyard")
+	colony.population = Colony.STAGE_POPULATION[Colony.Stage.COLONY]
+	sim.advance(colony.news_delay + 30.0, false)
+	eco.funds = 40.0
+	_check(eco.can_build_shipyard(sim, here), "a Colony-stage world can")
+	var upkeep := eco.holding_upkeep(colony)
+	var basing := Mandate.new(Mandate.Kind.BASING, here)
+	basing.start(sim)
+	eco.build_shipyard(sim, here)
+	_check_near(eco.funds, 40.0 - Economy.SHIPYARD_COST, "it costs 12 from the building funds")
+	_check_near(eco.this_year().shipyards, Economy.SHIPYARD_COST, "and the ledger shows it")
+	_check_near(eco.holding_upkeep(colony), upkeep + Economy.SHIPYARD_UPKEEP, "it adds 1 a year to upkeep")
+	_check(not eco.can_build_shipyard(sim, here), "one to a colony")
+	_check(not eco.can_build_at(sim, "frigate", here), "it builds nothing until it is open")
+	var yard: Economy.Shipyard = eco.shipyards[here]
+	_check(yard.ready_day == yard.begun + Economy.SHIPYARD_DAYS, "it takes a year")
+	sim.advance(yard.ready_day - sim.now + 1.0, false)
+	_check(eco.shipyard_at(here, sim.now) != null and eco.known_shipyard(sim, here) == null,
+			"once open, headquarters hears of it by courier")
+	basing.check(sim, false)
+	_check(basing.state == Mandate.State.OPEN, "so the Hawks' mandate waits for the news")
+	sim.advance(sim.courier_delay(here, 0.0) + 2.0, false)
+	basing.check(sim, false)
+	_check(basing.state == Mandate.State.MET, "and is met when it comes")
+	eco.funds = 40.0
+	_check(eco.can_build_at(sim, "frigate", here) and eco.can_build_at(sim, "envoy", here), "it builds frigates and envoy ships")
+	_check(not eco.can_build_at(sim, "colony", here) and not eco.can_build_at(sim, "survey", here),
+			"but not colony or survey ships")
+	var probe := Ship.new(999, "probe", "frigate")
+	_check_near(eco.repair_rate(probe, here),
+			Ship.FULL_HULL / (Economy.SHIP_TYPES["frigate"].days * Economy.REPAIR_TIME_SHARE) * Economy.SHIPYARD_REPAIR_SPEED,
+			"it repairs at Sol's full speed")
+	var ships := sim.ships.size()
+	eco.build_at(sim, "frigate", here)
+	var order: Economy.Construction = eco.construction.back()
+	_check(order.yard == here and order.days == ceili(eco.build_days("frigate") / Economy.FORWARD_BUILD_SPEED),
+			"a frigate takes a third longer there")
+	sim.advance(order.days + 2.0, false)
+	var built: Ship = sim.ships.back()
+	_check(sim.ships.size() == ships + 1 and eco.system_of(built, sim.now) == here, "and is launched at the shipyard")
+	_check(Roster.can_crew(sim, built) and not Roster.is_open(sim, built), "where it can take a captain")
+	eco.cede_colony(sim, colony)
+	_check(not eco.shipyards.has(here), "a shipyard is lost with its colony")
 
 
 func _test_regime_rules() -> void:

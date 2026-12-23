@@ -96,6 +96,12 @@ func _ready() -> void:
 		else:
 			sim.credibility.declare(sim, _selected_star)
 		refresh())
+	_system.shipyard_requested.connect(func() -> void:
+		sim.economy.build_shipyard(sim, _selected_star)
+		refresh())
+	_system.forward_build_requested.connect(func(role: String) -> void:
+		sim.economy.build_at(sim, role, _selected_star)
+		refresh())
 	_home.build_requested.connect(build_ship)
 	_home.council_asked.connect(ask_council)
 	_home.yard_pressed.connect(show_building)

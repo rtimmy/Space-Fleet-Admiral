@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
-	FLEET_REVIEW, READINESS, DRILL, RED_LINE,
+	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -35,6 +35,7 @@ const INFO := {
 	Kind.READINESS: ["Readiness", Councillor.Faction.HAWKS, 1.5],
 	Kind.DRILL: ["Training", Councillor.Faction.HAWKS, 1.5],
 	Kind.RED_LINE: ["Deterrence", Councillor.Faction.HAWKS, 1.5],
+	Kind.BASING: ["Basing", Councillor.Faction.HAWKS, 2.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -155,6 +156,8 @@ func describe(sim: Simulation) -> String:
 			return "Keep the same frigates together as a %s for %d days" % [Combat.LEVEL_NAMES[level], goal]
 		Kind.RED_LINE:
 			return "Draw a red line around %s by Day %d and hold it until the review" % [place, roundi(due_day)]
+		Kind.BASING:
+			return "Build a forward shipyard at %s" % place
 	return "Restore calm at %s" % place
 
 
@@ -185,6 +188,9 @@ func progress_text(sim: Simulation) -> String:
 			return "%d of %d reports" % [in_a_row, READINESS_REPORTS]
 		Kind.RED_LINE:
 			return "The line holds" if drawn else "No line yet"
+		Kind.BASING:
+			var yard: Economy.Shipyard = sim.economy.shipyards.get(star)
+			return "Being built, ready about Day %d" % yard.ready_day if yard else "Not begun"
 	return "Not yet"
 
 
@@ -298,6 +304,8 @@ func _tally(sim: Simulation) -> float:
 			return sim.combat.clans_beaten(0.0, INF)
 		Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG, Kind.DRILL:
 			return days_done
+		Kind.BASING:
+			return 1.0 if economy.known_shipyard(sim, star) else 0.0
 		Kind.CALM:
 			var restless := _colony(sim)
 			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0

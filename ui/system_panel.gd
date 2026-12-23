@@ -10,6 +10,10 @@ signal route_start_picked
 signal patrol_toggled
 ## Draw a red line around the selected colony, or withdraw the one there.
 signal red_line_toggled
+## Begin a forward shipyard at the selected colony.
+signal shipyard_requested
+## Build a ship of this kind at the selected colony's forward shipyard.
+signal forward_build_requested(role: String)
 
 const TYPE_NAMES := {
 	"M": "Red dwarf", "K": "Orange dwarf", "G": "Yellow dwarf", "F": "Yellow-white", "A": "White", "D": "White dwarf",
@@ -53,6 +57,10 @@ var _start_for := Vector2i(-1, -1)
 @onready var _send: Button = %SendButton
 var _patrol := Button.new()
 var _red_line := Button.new()
+var _shipyard := VBoxContainer.new()
+var _shipyard_note := Label.new()
+var _shipyard_build := Button.new()
+var _forward_builds := HBoxContainer.new()
 
 
 func _ready() -> void:
@@ -60,6 +68,21 @@ func _ready() -> void:
 	_red_line.name = "RedLineButton"
 	_red_line.pressed.connect(red_line_toggled.emit)
 	_colony_facts.add_sibling(_red_line)
+	_shipyard.name = "ShipyardBox"
+	_shipyard_note.theme_type_variation = "Value"
+	_shipyard_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shipyard.add_child(_shipyard_note)
+	_shipyard_build.name = "ShipyardButton"
+	_shipyard_build.pressed.connect(shipyard_requested.emit)
+	_shipyard.add_child(_shipyard_build)
+	_forward_builds.name = "ForwardBuilds"
+	for role in Economy.FORWARD_ROLES:
+		var button := Button.new()
+		button.name = "Build_" + role
+		button.pressed.connect(forward_build_requested.emit.bind(role))
+		_forward_builds.add_child(button)
+	_shipyard.add_child(_forward_builds)
+	_red_line.add_sibling(_shipyard)
 	_patrol.name = "PatrolButton"
 	_patrol.pressed.connect(patrol_toggled.emit)
 	_send.add_sibling(_patrol)
@@ -133,6 +156,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_fill(_facts, facts, "Dim", "Value", false)
 	_show_colony(sim, colony)
 	_show_red_line(sim, star, colony)
+	_show_shipyard(sim, star, colony)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
@@ -163,6 +187,40 @@ func _show_red_line(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 				+ "+%d credibility with it if you do, %d and the Hawks' anger if you don't. The Doves dislike it (%d).") % [
 				star.short_name(), roundi(Credibility.ANSWER_DAYS), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED), roundi(Credibility.LINE_DOVES)]
+
+
+# A forward shipyard: begin one at a Colony-stage world, or build ships at one that is open.
+func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
+	var eco := sim.economy
+	var yard: Economy.Shipyard = eco.shipyards.get(star.id)
+	var stage := colony.last_known(sim.now).stage if colony else -1
+	_shipyard.visible = star.id != 0 and colony != null and (yard != null or stage >= Colony.Stage.COLONY)
+	if not _shipyard.visible:
+		return
+	var open := eco.known_shipyard(sim, star.id) != null
+	_shipyard_build.visible = yard == null
+	_forward_builds.visible = open
+	if yard == null:
+		_shipyard_note.text = ("Forward shipyard: none. One costs %d from the building funds, takes a year, and adds %d "
+				+ "a year to upkeep.") % [roundi(Economy.SHIPYARD_COST), roundi(Economy.SHIPYARD_UPKEEP)]
+		_shipyard_build.text = "Build a forward shipyard here"
+		_shipyard_build.disabled = not eco.can_build_shipyard(sim, star.id)
+		_shipyard_build.tooltip_text = ("Builds frigates, freighters and envoy ships here at %d%% of Sol's speed, and "
+				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a captain sent from Sol. "
+				+ "The Industrialists like one at a world with exotic resources; the Doves dislike one within %d jumps of "
+				+ "a rival, which is stirred as by an incursion.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
+				Economy.SHIPYARD_PROVOKES]
+	elif not open:
+		_shipyard_note.text = "Forward shipyard: being built, ready about Day %d." % yard.ready_day
+	else:
+		_shipyard_note.text = "Forward shipyard: open. Builds at %d%% of Sol's speed; repairs at full speed." % roundi(
+				Economy.FORWARD_BUILD_SPEED * 100)
+		for i in Economy.FORWARD_ROLES.size():
+			var role := Economy.FORWARD_ROLES[i]
+			var button: Button = _forward_builds.get_child(i)
+			button.text = "Build %s (%s)" % ["envoy ship" if role == "envoy" else role, String.num(eco.cost(role), 1)]
+			button.disabled = not eco.can_build_at(sim, role, star.id)
+			button.tooltip_text = "Ready in about %d days, here." % ceili(eco.build_days(role) / Economy.FORWARD_BUILD_SPEED)
 
 
 func _show_colony(sim: Simulation, colony: Colony) -> void:

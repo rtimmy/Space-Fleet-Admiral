@@ -47,7 +47,7 @@ func show_year(year: Economy.Year, left: float, unpaid: float, planned := 0.0, o
 	segments.append(["other", year.other])
 	segments.append(["om_left", om_left])
 	segments.append(["personnel", year.personnel])
-	segments.append(["ships", year.total_ships()])
+	segments.append(["ships", year.total_ships() + year.shipyards])
 	segments.append(["planned", minf(planned, left)])
 	segments.append(["left", left - minf(planned, left)])
 	segments = segments.filter(func(s: Array) -> bool: return s[1] > 0.005)

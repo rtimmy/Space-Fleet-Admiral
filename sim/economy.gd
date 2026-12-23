@@ -37,6 +37,20 @@ const REPAIR_TIME_SHARE := 1.0 / 3.0
 const YARD_SPEED: Array[float] = [0.4, 0.55, 0.75, 1.0, 1.0]
 ## How fast a colony's orbital repair yard works, whatever home's condition.
 const FIELD_YARD_SPEED := 0.6
+## A forward shipyard at a Colony-stage world: what it costs (paid from the building funds until
+## MILCON exists), how long it takes, its upkeep, and how fast it builds next to Sol. It builds
+## only these kinds of ship, and repairs at Sol's full speed whatever home's condition.
+const SHIPYARD_COST := 12.0
+const SHIPYARD_DAYS := 365
+const SHIPYARD_UPKEEP := 1.0
+const FORWARD_BUILD_SPEED := 0.75
+const FORWARD_ROLES: Array[String] = ["frigate", "freighter", "envoy"]
+const SHIPYARD_REPAIR_SPEED := 1.0
+## When a shipyard opens: the Industrialists like one at a world with exotic resources, and the
+## Doves dislike one this near a rival's space, where the rival is stirred as by an incursion.
+const SHIPYARD_INDUSTRIALISTS := 3.0
+const SHIPYARD_DOVES := -2.0
+const SHIPYARD_PROVOKES := 3
 ## What a frigate's torpedo salvo costs to replace.
 const SALVO_COST := 0.05
 const MINIMUM_BUDGET := 6.0
@@ -98,6 +112,8 @@ class Construction:
 	var role: String
 	var ship_name: String
 	var ready_day: int
+	## Where it is being built: Sol, or a forward shipyard.
+	var yard := 0
 	## How long it takes to build.
 	var days := 1
 
@@ -199,6 +215,8 @@ class Year:
 	var repairs := 0.0
 	## Bringing laid-up ships back into service.
 	var other := 0.0
+	## Forward shipyards begun.
+	var shipyards := 0.0
 	## The council's threat supplement, split like the budget.
 	var supplement := 0.0
 	## Granted on readiness reports, and the shortfall the council covered.
@@ -235,7 +253,7 @@ class Year:
 
 	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
 	func spent() -> float:
-		return total_upkeep() + personnel + total_ships() + repairs + other
+		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards
 
 
 ## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
@@ -562,10 +580,11 @@ func upkeep_ahead(sim: Simulation) -> float:
 ## What it costs the fleet to hold a colony. Rises with distance from a hub, and
 ## steeply once it is out of reach.
 func holding_upkeep(colony: Colony) -> float:
+	var yard := SHIPYARD_UPKEEP if shipyards.has(colony.star.id) else 0.0
 	if colony.is_hub():
-		return 0.5
+		return 0.5 + yard
 	var jumps := hub_jumps[colony.star.id]
-	return 0.5 + 0.25 * jumps + 0.75 * maxi(0, jumps - REACH)
+	return 0.5 + 0.25 * jumps + 0.75 * maxi(0, jumps - REACH) + yard
 
 
 func is_overstretched(colony: Colony) -> bool:
@@ -594,7 +613,7 @@ func building() -> Array[Construction]:
 	return orders
 
 
-func build(sim: Simulation, role: String, day := -1.0) -> void:
+func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 	if not can_build(role):
 		return
 	if day < 0.0:
@@ -604,11 +623,13 @@ func build(sim: Simulation, role: String, day := -1.0) -> void:
 	var order := Construction.new()
 	order.role = role
 	order.ship_name = _next_name(role)
-	order.days = build_days(role)
+	order.yard = yard
+	order.days = build_days(role) if yard == 0 else ceili(build_days(role) / FORWARD_BUILD_SPEED)
 	order.ready_day = ceili(day) + order.days
 	construction.append(order)
-	sim.add_log(day, "Construction of %s (%s) has begun at Sol. Ready on Day %d."
-			% [order.ship_name, "envoy ship" if role == "envoy" else role, order.ready_day], "cmd")
+	sim.add_log(day, "Construction of %s (%s) has begun at %s. Ready on Day %d." % [order.ship_name,
+			"envoy ship" if role == "envoy" else role,
+			"Sol" if yard == 0 else "the forward shipyard at %s" % sim.stars[yard].short_name(), order.ready_day], "cmd")
 	if role == "envoy" and sim.government:
 		sim.government.factions_feel(ENVOY_SHIP_FEELINGS)
 
@@ -693,6 +714,7 @@ func _next_name(role: String) -> String:
 # ---------- Each day ----------
 
 func run_day(sim: Simulation, day: int) -> void:
+	_today = day
 	for colony in colonies:
 		_run_colony(sim, colony, day)
 	_finish_construction(sim, day)
@@ -772,7 +794,9 @@ func has_yard(star_id: int) -> bool:
 
 ## Hull points a yard restores to a ship in a day.
 func repair_rate(ship: Ship, star_id := 0) -> float:
-	var speed := YARD_SPEED[condition] if star_id == 0 else FIELD_YARD_SPEED
+	var speed := (YARD_SPEED[condition] if star_id == 0
+			else SHIPYARD_REPAIR_SPEED if shipyards.has(star_id) and shipyards[star_id].is_ready(_today)
+			else FIELD_YARD_SPEED)
 	return Ship.FULL_HULL / (SHIP_TYPES[ship.role].days * REPAIR_TIME_SHARE) * speed
 
 
@@ -848,9 +872,113 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 			var ship := Ship.new(sim.ships.size(), order.ship_name, order.role)
 			ship.ordered_day = order.ready_day - order.days
 			ship.ready_day = order.ready_day
+			if order.yard != 0:
+				ship.track.legs[0] = Leg.stay(order.yard, 0.0, 0.0, Leg.FOREVER)
 			sim.ships.append(ship)
-			sim.send_report(day, "%s (%s) is complete and waiting at Sol%s." % [order.ship_name, order.role,
-					" for a supply route" if order.role == "freighter" else ""], "rep", true)
+			var where := "Sol" if order.yard == 0 else "the shipyard at %s" % sim.stars[order.yard].short_name()
+			sim.send_report(day + sim.courier_delay(order.yard, 0.0), "%s (%s) is complete and waiting at %s%s." % [
+					order.ship_name, order.role, where, " for a supply route" if order.role == "freighter" else ""],
+					"rep", true)
+	for star: int in shipyards:
+		var yard: Shipyard = shipyards[star]
+		if yard.ready_day == day:
+			_shipyard_opens(sim, yard, day)
+
+
+# ---------- Forward shipyards ----------
+
+class Shipyard:
+	var star: int
+	var begun: int
+	var ready_day: int
+
+	func is_ready(day: float) -> bool:
+		return day >= ready_day
+
+
+## Forward shipyards by system, finished or being built.
+var shipyards := {}
+# The day being run, for what depends on whether a shipyard is open yet.
+var _today := 0.0
+
+
+## A Colony-stage world without one, if the building funds cover it.
+func can_build_shipyard(sim: Simulation, star: int) -> bool:
+	var colony := colony_at(star)
+	return (star != 0 and colony != null and colony.is_known(sim.now)
+			and colony.last_known(sim.now).stage >= Colony.Stage.COLONY
+			and not shipyards.has(star) and shortfall <= 0.0 and funds >= SHIPYARD_COST)
+
+
+func build_shipyard(sim: Simulation, star: int) -> void:
+	if not can_build_shipyard(sim, star):
+		return
+	funds -= SHIPYARD_COST
+	this_year().shipyards += SHIPYARD_COST
+	var yard := Shipyard.new()
+	yard.star = star
+	yard.begun = ceili(sim.now)
+	yard.ready_day = ceili(sim.now) + SHIPYARD_DAYS
+	shipyards[star] = yard
+	sim.add_log(sim.now, "Work begins on a forward shipyard at %s. Ready about Day %d." % [
+			sim.stars[star].full_name(), yard.ready_day], "cmd")
+
+
+## A finished forward shipyard at a system.
+func shipyard_at(star: int, day: float) -> Shipyard:
+	var yard: Shipyard = shipyards.get(star)
+	return yard if yard and yard.is_ready(day) else null
+
+
+## Ready shipyards as headquarters knows of them: news of the opening comes by courier.
+func known_shipyard(sim: Simulation, star: int) -> Shipyard:
+	var yard: Shipyard = shipyards.get(star)
+	return yard if yard and sim.now >= yard.ready_day + sim.courier_delay(star, 0.0) else null
+
+
+## Where a ship of this kind can be built now: Sol, or a forward shipyard headquarters knows is open.
+func can_build_at(sim: Simulation, role: String, star: int) -> bool:
+	if star == 0:
+		return can_build(role)
+	return can_build(role) and FORWARD_ROLES.has(role) and known_shipyard(sim, star) != null
+
+
+func build_at(sim: Simulation, role: String, star: int) -> void:
+	if star == 0:
+		build(sim, role)
+	elif can_build_at(sim, role, star):
+		build(sim, role, -1.0, star)
+
+
+func _shipyard_opens(sim: Simulation, yard: Shipyard, day: int) -> void:
+	var star := sim.stars[yard.star]
+	sim.send_report(day + sim.courier_delay(yard.star, 0.0), "The forward shipyard at %s is open. (Dated Day %d.)" % [
+			star.full_name(), day], "rep", true)
+	if sim.government:
+		var feelings := {}
+		var colony := colony_at(yard.star)
+		if colony and colony.body.resources == "exotic":
+			feelings[Councillor.Faction.INDUSTRIALISTS] = SHIPYARD_INDUSTRIALISTS
+		var near := false
+		if sim.rivals:
+			for rival in sim.rivals.list:
+				if rival.reach[yard.star] <= SHIPYARD_PROVOKES:
+					near = true
+					rival.stirred += Rivals.INCURSION_STIR
+		if near:
+			feelings[Councillor.Faction.DOVES] = SHIPYARD_DOVES
+		if not feelings.is_empty():
+			sim.government.factions_feel(feelings)
+
+
+func _lose_shipyard(sim: Simulation, star: int) -> void:
+	if not shipyards.has(star):
+		return
+	shipyards.erase(star)
+	for order: Construction in construction.duplicate():
+		if order.yard == star:
+			construction.erase(order)
+	sim.add_log(sim.now, "The forward shipyard at %s is lost with its colony." % sim.stars[star].full_name(), "hos")
 
 
 # Once a year: home's condition moves one step, and the fleet gets a new budget.
@@ -941,6 +1069,7 @@ func cede_colony(sim: Simulation, colony: Colony) -> void:
 			sim.send_duty(ship, null, "%s to end its escort and hold at its next stop" % ship.name)
 		if touches.call(ship.duty):
 			ship.duty = null
+	_lose_shipyard(sim, star)
 	colonies.erase(colony)
 	colony.star.outpost = false
 	colony.star.outpost_known = false
