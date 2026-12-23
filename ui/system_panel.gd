@@ -208,7 +208,7 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 		_shipyard_build.tooltip_text = ("Builds frigates, freighters and envoy ships here at %d%% of Sol's speed, and "
 				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a captain sent from Sol. "
 				+ "The Industrialists like one at a world with exotic resources; the Doves dislike one within %d jumps of "
-				+ "a rival, which is stirred as by an incursion. A hostile rival may raid it if no frigate is on guard.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
+				+ "a rival, which is stirred as by an incursion. A hostile or opportunist rival may raid it if no frigate is on guard.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
 				Economy.SHIPYARD_PROVOKES]
 	elif not open:
 		_shipyard_note.text = "Forward shipyard: being built, ready about Day %d." % yard.ready_day

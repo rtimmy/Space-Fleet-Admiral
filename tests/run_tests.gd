@@ -133,6 +133,7 @@ func _initialize() -> void:
 	_test_hawk_mandates()
 	_test_forward_shipyards()
 	_test_shipyard_raids()
+	_test_opportunist_shipyard_raids()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5593,6 +5594,33 @@ func _test_shipyard_raids() -> void:
 	_check(eco.construction.has(order), "the ship in the yard is late")
 	eco._finish_construction(sim, 190)
 	_check(not eco.construction.has(order), "by the days lost")
+
+
+# An opportunist's do too, but only where it has seen no frigate keep watch.
+func _test_opportunist_shipyard_raids() -> void:
+	var pair := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var eco := sim.economy
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	eco.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var yard := Economy.Shipyard.new()
+	yard.star = star
+	eco.shipyards[star] = yard
+	_check(sim.rivals.shipyard_target(sim, rival, 1) == star, "an opportunist goes for a shipyard with no frigate on guard")
+	var detachment := _station(rival, star, Rival.Mission.CLASH, 2)
+	detachment.raided = false
+	sim.rivals._on_station(sim, detachment, 1)
+	_check(yard.raids == 1 and not yard.is_working(2), "and its raid shuts it")
+	yard.closed_until = 0
+	_armed(sim, star)
+	for day in range(1, 400):
+		sim.watch.record(sim, day)
+	_check(not Rivals.is_unguarded(sim, star) and sim.rivals.shipyard_target(sim, rival, 1) < 0,
+			"but it leaves one alone where it has seen a frigate keep watch")
+	rival.intention = Rival.Intention.HOSTILE
+	_check(sim.rivals.shipyard_target(sim, rival, 1) == star, "which doesn't put off a hostile rival")
 
 
 func _test_regime_rules() -> void:

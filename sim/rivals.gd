@@ -157,7 +157,8 @@ const INCURSION_STIR := 0.3
 const INCURSION_DOVES := 3.0
 const INCURSION_CONFIDENCE := 2.0
 
-## A hostile state sending warships to fight goes for a forward shipyard in its reach this often.
+## A hostile or opportunist state sending warships to fight goes for a forward shipyard it
+## could raid this often.
 const SHIPYARD_RAID_CHANCE := 0.5
 
 enum Demand { HAND_OVER, PULL_BACK }
@@ -741,17 +742,24 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 	return best
 
 
-## The working forward shipyard nearest a hostile state's space and within its reach, or -1.
+## The working forward shipyard nearest its space and within its reach that a rival would raid,
+## or -1. A hostile state goes for any, an opportunist only for one it counts as unguarded.
 func shipyard_target(sim: Simulation, rival: Rival, day: int) -> int:
-	if rival.intention != Rival.Intention.HOSTILE:
+	if not raids_shipyards(rival):
 		return -1
 	var best := -1
 	for star: int in sim.economy.shipyards:
+		if rival.intention == Rival.Intention.OPPORTUNIST and not is_unguarded(sim, star):
+			continue
 		if (sim.economy.shipyards[star].is_working(day) and rival.reach[star] <= REACH
 				and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
 				and not _deterred(sim, rival, star)):
 			best = star
 	return best
+
+
+static func raids_shipyards(rival: Rival) -> bool:
+	return rival.intention in [Rival.Intention.HOSTILE, Rival.Intention.OPPORTUNIST]
 
 
 ## A colony counts as unguarded when a frigate has been there less than this share of the
@@ -1122,9 +1130,9 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 	var taken := minf(colony.stock, OUTPOST_TAKE)
 	colony.stock -= taken
 	colony.unrest = minf(100.0, colony.unrest + OUTPOST_UNREST)
-	# Only a hostile state goes for the shipyard as well.
+	# A hostile state or an opportunist goes for the shipyard as well.
 	var raid := []
-	if detachment.rival.intention == Rival.Intention.HOSTILE and sim.economy.shipyards.has(star):
+	if raids_shipyards(detachment.rival) and sim.economy.shipyards.has(star):
 		raid = sim.economy.raid_shipyard(sim, star, day)
 	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
 			"ATTACK: %s fired on %s on Day %d%s. The settlers are frightened.%s" % [
