@@ -13,6 +13,13 @@ const REGIME_FLOORS: Array[float] = [-100.0, -59.5, -19.5, 19.5, 59.5]
 ## The council keeps all its seats down to this alignment, the Expansionist State's center. Past it a
 ## seat is abolished for each 10 points toward Force, until one remains at the extreme.
 const FULL_COUNCIL := -40.0
+## The Hawks ask for a review of the fleet at most this many years apart; a Martial Hegemony
+## every year.
+const FLEET_REVIEW_GAP := 2
+## How long a drill mandate wants the same frigates kept together.
+const DRILL_DAYS := 120.0
+## How near a rival's space a colony must be for the Hawks to want a red line around it.
+const RED_LINE_JUMPS := 3
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
 ## An Admiral in good standing can retire after this many years and name a successor.
@@ -60,6 +67,7 @@ var _bailouts := 0
 var _last_briefing_year := 0
 # Kinds of mandate settled at the latest review. They get a rest, except living space.
 var _just_settled: Array[Mandate.Kind] = []
+var _last_fleet_review := -100
 ## The council's answers to the Admiral's readiness requests, oldest first.
 var answers: Array[Answer] = []
 ## Things to do with rivals this year, for the review: [text, points, Doves count it twice].
@@ -712,7 +720,8 @@ func _settle_confidence(sim: Simulation, review: Review) -> void:
 	if confidence <= 0.0 or _failing_reviews >= RegimeRules.FAILING_REVIEWS[regime()]:
 		review.verdict = _relieve(sim)
 	elif on_probation() and not was_on_probation:
-		review.verdict = "Admiral %s is on probation. Two failing reviews in a row will end this command." % admiral
+		review.verdict = "Admiral %s is on probation. %s will end this command." % [admiral,
+				"Another failing review" if RegimeRules.FAILING_REVIEWS[regime()] == 1 else "Two failing reviews in a row"]
 	elif was_on_probation and not on_probation():
 		review.verdict = "Probation is over."
 
@@ -794,6 +803,8 @@ func _issue_mandates(sim: Simulation, for_year: int) -> void:
 		var mandate := _pick(options)
 		mandate.start(sim)
 		mandates.append(mandate)
+		if mandate.kind == Mandate.Kind.FLEET_REVIEW:
+			_last_fleet_review = for_year
 
 
 static func _is_about_living_space(mandate: Mandate) -> bool:
@@ -850,7 +861,62 @@ func _options(sim: Simulation, for_year: int) -> Array:
 	if economy.upkeep_ahead(sim) + 4.0 < economy.budget * 0.8:
 		add.call(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 1), 1.5 + raids * 0.5,
 				_days_to_build(sim, "frigate"))
+	_add_hawk_options(sim, for_year, add)
 	return result
+
+
+# A review of the fleet, a readiness standard, a squadron drill and a red line.
+func _add_hawk_options(sim: Simulation, for_year: int, add: Callable) -> void:
+	var frigates := Mandate.frigates(sim)
+	var gap := 1 if regime() == Regime.MARTIAL_HEGEMONY else FLEET_REVIEW_GAP
+	if frigates >= 2 and for_year - _last_fleet_review >= gap:
+		var review := Mandate.new(Mandate.Kind.FLEET_REVIEW, -1, maxi(2, ceili(frigates / 2.0)))
+		# Six to nine months out.
+		review.due_day = sim.now + 180.0 + (for_year * 37) % 90
+		add.call(review, 1.5, review.due_day - sim.now)
+	var last := sim.readiness.latest() if sim.readiness else null
+	if last and _has_unready_frigate(sim, last):
+		add.call(Mandate.new(Mandate.Kind.READINESS), 2.0, Economy.YEAR * 0.6)
+	if frigates >= Combat.SQUADRON_SIZE:
+		var drill := Mandate.new(Mandate.Kind.DRILL, -1, DRILL_DAYS)
+		if frigates >= Combat.SQUADRON_SIZE * Combat.GROUP_SIZE:
+			drill.level = Combat.Level.GROUP
+		add.call(drill, 1.5, DRILL_DAYS + 90.0)
+	if sim.credibility and sim.rivals and not sim.rivals.list.is_empty():
+		var star := -1
+		var rival: Rival = null
+		for colony in sim.economy.known_colonies(sim.now):
+			if not sim.credibility.can_declare(sim, colony.star.id):
+				continue
+			for other in sim.rivals.list:
+				if (other.reach[colony.star.id] <= RED_LINE_JUMPS and (sim.diplomacy == null or sim.diplomacy.treaty_with(other) == null)
+						and (rival == null or other.reach[colony.star.id] < rival.reach[star])):
+					star = colony.star.id
+					rival = other
+		if rival:
+			var line := Mandate.new(Mandate.Kind.RED_LINE, star)
+			line.rival_id = rival.id
+			line.due_day = sim.now + Mandate.RED_LINE_DAYS
+			add.call(line, 2.0, Economy.YEAR * 0.7)
+
+
+func _has_unready_frigate(sim: Simulation, report: Readiness.Report) -> bool:
+	for entry in report.entries:
+		if entry.is_formation():
+			continue
+		var ship := sim.ships[entry.ship]
+		if ship.role == "frigate" and not ship.laid_up and not ship.gone:
+			var rating := entry.reported if entry.reported > 0 else entry.staff_overall()
+			if rating > Mandate.READINESS_RATING and rating != Readiness.IN_YARD:
+				return true
+	return false
+
+
+## An approved readiness report counts toward the readiness mandate, if one was issued before it.
+func report_approved(sim: Simulation, report: Readiness.Report) -> void:
+	for mandate in mandates:
+		if report.day > mandate.issued:
+			mandate.count_report(sim, report)
 
 
 func _add_colony_options(sim: Simulation, raids: int, add: Callable) -> void:

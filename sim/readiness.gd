@@ -721,6 +721,8 @@ func approve(sim: Simulation) -> void:
 		return
 	report.approved = true
 	var day := sim.now
+	if sim.government:
+		sim.government.report_approved(sim, report)
 	for entry in report.entries:
 		var name := entry.name if entry.is_formation() else sim.ships[entry.ship].name
 		var staff := entry.staff_overall()

@@ -30,6 +30,9 @@ var _outcomes := {}
 var _drift_totals := {}
 # The hunter's squadron leader while it is called back to Sol, or -1.
 var _recalled := -1
+# Frigates called to Sol for a review of the fleet, or to form a squadron for a drill, by id.
+var _reviewing := {}
+var _drilling := {}
 
 
 func _init() -> void:
@@ -48,6 +51,8 @@ func _init() -> void:
 
 func _play(seed_value: int, era_name: String, style: String) -> void:
 	_recalled = -1
+	_reviewing.clear()
+	_drilling.clear()
 	var sim := Simulation.new(seed_value, era_name)
 	var eco := sim.economy
 	var line := ""
@@ -207,6 +212,9 @@ func _command(sim: Simulation, style: String) -> void:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
 		_hold_red_lines(sim)
 	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
+		_review_fleet(sim, held)
+		_drill(sim, held)
+		_draw_asked_line(sim)
 		_obey(sim, targeted, held)
 		_watch_rival(sim, held)
 		_carry_envoy(sim, held)
@@ -318,6 +326,9 @@ func _raise_hunters(sim: Simulation, target: int) -> Dictionary:
 	_recalled = -1 if head == null or head.ordered_hunting else head.id
 	if head:
 		held[head.id] = true
+		# Called home for a review of the fleet: it waits at Sol until the review is over.
+		if _reviewing.has(head.id):
+			return held
 	# Frigates at Sol with nothing to do: not ones home for repairs and going back to work.
 	var docked := sim.ships.filter(func(s: Ship) -> bool:
 		return (s.role == "frigate" and not s.gone and s != head and Roster.is_open(sim, s)
@@ -404,6 +415,101 @@ func _hold_red_lines(sim: Simulation) -> void:
 				nearest = star
 	if nearest >= 0 and gap <= Rivals.REACH:
 		cred.declare(sim, nearest)
+
+
+# A free frigate: not hunting, not following, not held, not waiting on orders or repairs.
+func _free_frigate(sim: Simulation, ship: Ship, held: Dictionary) -> bool:
+	var state := sim.last_known(ship).state
+	return (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
+			and ship.unconfirmed_orders() == 0 and not held.has(ship.id) and not ship.ordered_hunting
+			and ship.ordered_leader < 0 and Combat.known_squadron(sim, ship).size() == 1
+			and state.kind == Leg.Kind.STAY and state.f <= 0.0)
+
+
+# Calls frigates to Sol in time for a review of the fleet, and keeps them there until it is over.
+func _review_fleet(sim: Simulation, held: Dictionary) -> void:
+	var mandate := _asked(sim, Mandate.Kind.FLEET_REVIEW)
+	if mandate == null:
+		_reviewing.clear()
+		return
+	if sim.now < mandate.due_day - 150.0:
+		return
+	for id: int in _reviewing.keys():
+		if sim.ships[id].gone:
+			_reviewing.erase(id)
+	# Lone frigates and whole formations, hunters included, nearest first; a lead ship brings
+	# the rest of its formation.
+	var hops := sim.count_hops([0])
+	var coming := 0
+	for id: int in _reviewing:
+		coming += Combat.known_squadron(sim, sim.ships[id]).size()
+	while coming < int(mandate.goal):
+		var best: Ship
+		for ship in sim.ships:
+			if (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
+					and ship.unconfirmed_orders() == 0 and ship.ordered_leader < 0 and not _reviewing.has(ship.id)
+					and not _drilling.has(ship.id)
+					and (best == null or hops[sim.last_known(ship).state.star] < hops[sim.last_known(best).state.star])):
+				best = ship
+		if best == null:
+			break
+		_reviewing[best.id] = true
+		coming += Combat.known_squadron(sim, best).size()
+		var state := sim.last_known(best).state
+		if best.ordered_hunting or state.star != 0 or state.kind != Leg.Kind.STAY:
+			if best.ordered_hunting:
+				_recalled = best.id
+			_order(sim, best, 0)
+	for id: int in _reviewing:
+		held[id] = true
+
+
+# Forms a squadron of three free frigates at Sol when the council wants one drilled and there
+# is none; once formed it goes back to work, and its lead ship takes the others along.
+func _drill(sim: Simulation, held: Dictionary) -> void:
+	var mandate := _asked(sim, Mandate.Kind.DRILL)
+	if mandate == null or mandate.level != Combat.Level.SQUADRON or not mandate.members.is_empty():
+		_drilling.clear()
+		return
+	for id: int in _drilling.keys():
+		if sim.ships[id].gone or sim.ships[id].ordered_leader >= 0 or held.has(id):
+			_drilling.erase(id)
+	var hops := sim.count_hops([0])
+	while _drilling.size() < Combat.SQUADRON_SIZE:
+		var best: Ship
+		for ship in sim.ships:
+			if (not _drilling.has(ship.id) and _free_frigate(sim, ship, held)
+					and (best == null or hops[sim.last_known(ship).state.star] < hops[sim.last_known(best).state.star])):
+				best = ship
+		if best == null:
+			break
+		_drilling[best.id] = true
+		if sim.last_known(best).state.star != 0:
+			_order(sim, best, 0)
+	var docked: Array[Ship] = []
+	for id: int in _drilling:
+		held[id] = true
+		var ship := sim.ships[id]
+		if Roster.is_open(sim, ship) and ship.captain >= 0:
+			docked.append(ship)
+	if docked.size() >= Combat.SQUADRON_SIZE:
+		for ship in docked.slice(1, Combat.SQUADRON_SIZE):
+			sim.combat.join(sim, ship, docked[0])
+		_promote_leaders(sim, docked[0], false)
+		for ship in docked:
+			held.erase(ship.id)
+		_drilling.clear()
+
+
+# Draws the red line the council asked for, and answers any crossing by asking for war.
+func _draw_asked_line(sim: Simulation) -> void:
+	var mandate := _asked(sim, Mandate.Kind.RED_LINE)
+	if mandate and sim.credibility.can_declare(sim, mandate.star):
+		sim.credibility.declare(sim, mandate.star)
+	if sim.credibility:
+		for crossing in sim.credibility.open_crossings():
+			if sim.war.can_ask_for_war(sim, crossing.rival):
+				sim.war.ask_for_war(sim, crossing.rival, "after it crossed the red line at %s" % sim.stars[crossing.star].short_name())
 
 
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:

@@ -6,6 +6,7 @@ extends RefCounted
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
+	FLEET_REVIEW, READINESS, DRILL, RED_LINE,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -30,7 +31,17 @@ const INFO := {
 	Kind.TREATY: ["Diplomacy", Councillor.Faction.DOVES, 2.0],
 	Kind.ENVOY_SHIP: ["Diplomacy", Councillor.Faction.DOVES, 1.0],
 	Kind.SHOW_FLAG: ["Deterrence", Councillor.Faction.HAWKS, 1.0],
+	Kind.FLEET_REVIEW: ["Prestige", Councillor.Faction.HAWKS, 1.0],
+	Kind.READINESS: ["Readiness", Councillor.Faction.HAWKS, 1.5],
+	Kind.DRILL: ["Training", Councillor.Faction.HAWKS, 1.5],
+	Kind.RED_LINE: ["Deterrence", Councillor.Faction.HAWKS, 1.5],
 }
+## Reports in a row that must rate every frigate this well or better for a readiness mandate.
+## Ships in the yard don't count: they are being fixed.
+const READINESS_RATING := 3
+const READINESS_REPORTS := 2
+## Days a red line must be drawn within, for a red-line mandate.
+const RED_LINE_DAYS := 60.0
 
 var kind: Kind
 ## The system it is about, or -1.
@@ -54,6 +65,16 @@ var rival_id := -1
 var peace := false
 ## Days that count toward a mandate measured in days.
 var days_done := 0.0
+## The day of a fleet review, or the last day to draw a red line.
+var due_day := -1.0
+## For a drill mandate: the formation level wanted, and the ships being drilled (empty until
+## a formation is found).
+var level := Combat.Level.SQUADRON
+var members: Array[int] = []
+## For a readiness mandate: approved reports in a row that rated every frigate well enough.
+var in_a_row := 0
+## For a red-line mandate: whether headquarters has seen the line drawn.
+var drawn := false
 
 
 func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
@@ -125,6 +146,15 @@ func describe(sim: Simulation) -> String:
 					sim.rivals.by_id(rival_id).name]
 		Kind.TREATY:
 			return "%s %s" % ["Make peace with" if peace else "Conclude a treaty with", sim.rivals.by_id(rival_id).name]
+		Kind.FLEET_REVIEW:
+			return "Assemble %d frigates at Sol for a review of the fleet on Day %d" % [goal, roundi(due_day)]
+		Kind.READINESS:
+			return "Have every frigate rated C%d or better in %d readiness reports in a row" % [
+					READINESS_RATING, READINESS_REPORTS]
+		Kind.DRILL:
+			return "Keep the same frigates together as a %s for %d days" % [Combat.LEVEL_NAMES[level], goal]
+		Kind.RED_LINE:
+			return "Draw a red line around %s by Day %d and hold it until the review" % [place, roundi(due_day)]
 	return "Restore calm at %s" % place
 
 
@@ -149,6 +179,12 @@ func progress_text(sim: Simulation) -> String:
 					Colony.people_text(done), Colony.people_text(Colony.STAGE_POPULATION[int(goal)])]
 		Kind.CALM:
 			return "Unrest is still high"
+		Kind.DRILL:
+			return "%d of %d days" % [days_done, goal]
+		Kind.READINESS:
+			return "%d of %d reports" % [in_a_row, READINESS_REPORTS]
+		Kind.RED_LINE:
+			return "The line holds" if drawn else "No line yet"
 	return "Not yet"
 
 
@@ -161,6 +197,12 @@ func progress(sim: Simulation) -> float:
 			return clampf((_tally(sim) - baseline) / goal, 0.0, 1.0)
 		Kind.GROW:
 			return clampf(_tally(sim) / Colony.STAGE_POPULATION[int(goal)], 0.0, 1.0)
+		Kind.DRILL:
+			return clampf(days_done / goal, 0.0, 1.0)
+		Kind.READINESS:
+			return float(in_a_row) / READINESS_REPORTS
+		Kind.RED_LINE:
+			return 0.5 if drawn else 0.0
 	return 0.0
 
 
@@ -175,6 +217,37 @@ func check(sim: Simulation, at_deadline: bool) -> void:
 
 
 func _settle(sim: Simulation, at_deadline: bool) -> void:
+	match kind:
+		Kind.FLEET_REVIEW:
+			# Sol sees its own orbit: no courier needed.
+			if sim.now >= due_day:
+				state = State.MET if frigates_at_sol(sim) >= goal else State.FAILED
+			elif at_deadline:
+				state = State.FAILED
+			return
+		Kind.READINESS:
+			if sim.readiness.misreports(issued, sim.now) > 0:
+				state = State.FAILED
+			elif in_a_row >= READINESS_REPORTS:
+				state = State.MET
+			elif at_deadline:
+				state = State.FAILED
+			return
+		Kind.RED_LINE:
+			var cred := sim.credibility
+			var line := cred.line_at(star)
+			if line:
+				drawn = true
+			if drawn and line == null:
+				state = State.FAILED
+			elif not drawn and sim.now > due_day:
+				state = State.FAILED
+			elif cred.crossings.any(func(c: Credibility.Crossing) -> bool:
+					return c.star == star and c.failed and c.heard >= issued):
+				state = State.FAILED
+			elif at_deadline:
+				state = State.MET if drawn else State.FAILED
+			return
 	var done := _tally(sim) - baseline
 	if kind == Kind.SAFE_SHIPPING:
 		if done > goal:
@@ -223,7 +296,7 @@ func _tally(sim: Simulation) -> float:
 			return envoy_ships(sim)
 		Kind.DESTROY_CLAN:
 			return sim.combat.clans_beaten(0.0, INF)
-		Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG:
+		Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG, Kind.DRILL:
 			return days_done
 		Kind.CALM:
 			var restless := _colony(sim)
@@ -247,6 +320,8 @@ func tick(sim: Simulation, days: float) -> void:
 			var rival := sim.rivals.by_id(rival_id)
 			if rival and Intel.watching(sim, rival):
 				days_done += days
+		Kind.DRILL:
+			_tick_drill(sim, days)
 		Kind.SHOW_FLAG:
 			# A frigate in orbit at the claimed system itself.
 			for ship in sim.ships:
@@ -255,6 +330,63 @@ func tick(sim: Simulation, days: float) -> void:
 					if not state.is_jumping() and state.star == star:
 						days_done += days
 						return
+
+
+# Days count while the same frigates are formed together at the level wanted, as headquarters
+# ordered them. The first such formation found is the one drilled. A ship lost drops out; one
+# that leaves the formation, or a formation that breaks up, starts the count again.
+func _tick_drill(sim: Simulation, days: float) -> void:
+	members = members.filter(func(id: int) -> bool: return not sim.ships[id].gone)
+	var units: Array[Combat.Unit] = []
+	for ship in sim.ships:
+		if ship.role == "frigate" and not ship.gone and ship.ordered_leader < 0:
+			for unit in Combat.formation(sim, ship, true).formal_units():
+				if unit.level == level:
+					units.append(unit)
+	if not members.is_empty():
+		for unit in units:
+			var ids := unit.ships.map(func(s: Ship) -> int: return s.id)
+			if members.all(func(id: int) -> bool: return ids.has(id)):
+				days_done += days
+				return
+		# Still together after a loss, but too few to count: the clock waits.
+		var together := false
+		for ship in sim.ships:
+			if ship.role == "frigate" and not ship.gone and ship.ordered_leader < 0:
+				var ids := Combat.known_squadron(sim, ship).map(func(s: Ship) -> int: return s.id)
+				if members.all(func(id: int) -> bool: return ids.has(id)):
+					together = true
+		if together and members.size() < Combat.SQUADRON_SIZE * (1 if level == Combat.Level.SQUADRON else Combat.GROUP_SIZE):
+			return
+		members.clear()
+		days_done = 0.0
+	if not units.is_empty():
+		members.assign(units[0].ships.map(func(s: Ship) -> int: return s.id))
+		days_done += days
+
+
+## Frigates in orbit at Sol, not laid up.
+static func frigates_at_sol(sim: Simulation) -> int:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return s.role == "frigate" and s.alive and not s.laid_up and sim.economy.system_of(s, sim.now) == 0).size()
+
+
+## A readiness mandate counts an approved report: every frigate in service rated well enough,
+## by what the Admiral reported, or the count starts again. A ship in the yard doesn't count.
+func count_report(sim: Simulation, report: Readiness.Report) -> void:
+	if kind != Kind.READINESS or state != State.OPEN:
+		return
+	var good := true
+	for entry in report.entries:
+		if entry.is_formation():
+			continue
+		var ship := sim.ships[entry.ship]
+		if ship.role != "frigate" or ship.laid_up or ship.gone:
+			continue
+		var rating := entry.reported if entry.reported > 0 else entry.staff_overall()
+		if rating != Readiness.IN_YARD and (rating <= 0 or rating > READINESS_RATING):
+			good = false
+	in_a_row = in_a_row + 1 if good else 0
 
 
 func _colony(sim: Simulation) -> Colony:

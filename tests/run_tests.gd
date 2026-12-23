@@ -130,6 +130,7 @@ func _initialize() -> void:
 	_test_regime_drift()
 	_test_regime_rules()
 	_test_council_seats()
+	_test_hawk_mandates()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures else 0)
 
@@ -5338,6 +5339,134 @@ func _test_council_seats() -> void:
 			"seats come back as the state moves away from Force")
 	for faction: Councillor.Faction in Councillor.Faction.values():
 		_check(gov.seats(faction) >= 2, "%ss get seats back" % Councillor.FACTION_NAMES[faction])
+
+
+# A review of the fleet, a readiness standard, a squadron drill and a red line.
+func _test_hawk_mandates() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var gov := sim.government
+	var at_sol := Mandate.frigates_at_sol(sim)
+	_add_ship(sim, "frigate")
+	_add_ship(sim, "frigate")
+	_check(Mandate.frigates_at_sol(sim) == at_sol + 2, "frigates in orbit at Sol are counted")
+	var review := Mandate.new(Mandate.Kind.FLEET_REVIEW, -1, at_sol + 2)
+	review.due_day = 200.0
+	review.start(sim)
+	sim.now = 150.0
+	review.check(sim, false)
+	_check(review.state == Mandate.State.OPEN, "a review of the fleet waits for its day")
+	sim.now = 200.0
+	review.check(sim, false)
+	_check(review.state == Mandate.State.MET, "and is met if enough frigates are at Sol on the day")
+	var short := Mandate.new(Mandate.Kind.FLEET_REVIEW, -1, at_sol + 3)
+	short.due_day = 200.0
+	short.check(sim, false)
+	_check(short.state == Mandate.State.FAILED, "or failed if too few are")
+	_check(review.describe(sim).contains("Day 200"), "it names the day")
+
+	# Offered every two years, every year under a Martial Hegemony.
+	gov.mandates.clear()
+	gov._just_settled.clear()
+	var kinds := func(year: int) -> Array:
+		return gov._options(sim, year).map(func(o: Array) -> Mandate.Kind: return o[0].kind)
+	_check(kinds.call(2).has(Mandate.Kind.FLEET_REVIEW), "the Hawks may ask for a review of the fleet")
+	gov._last_fleet_review = 2
+	_check(not kinds.call(3).has(Mandate.Kind.FLEET_REVIEW), "but not the year after one")
+	gov.alignment = -80.0
+	_check(kinds.call(3).has(Mandate.Kind.FLEET_REVIEW), "unless the state is a Martial Hegemony")
+	gov.alignment = 0.0
+	_check(kinds.call(2).has(Mandate.Kind.DRILL) == (Mandate.frigates(sim) >= Combat.SQUADRON_SIZE),
+			"a drill once there are three frigates")
+
+	# A readiness standard: two reports in a row, as reported.
+	var ready := Mandate.new(Mandate.Kind.READINESS)
+	ready.start(sim)
+	gov.mandates.append(ready)
+	var frigate := _add_ship(sim, "frigate")
+	var report_with := func(rating: int, day: int) -> Readiness.Report:
+		var report := Readiness.Report.new()
+		report.day = day
+		for ship in sim.ships:
+			if ship.role == "frigate":
+				var entry := Readiness.Entry.new()
+				entry.ship = ship.id
+				entry.staff = Readiness.Rating.new()
+				entry.reported = rating if ship == frigate else 1
+				report.entries.append(entry)
+		return report
+	_check(gov._has_unready_frigate(sim, report_with.call(4, 210)), "a frigate rated C4 is a reason to ask")
+	_check(not gov._has_unready_frigate(sim, report_with.call(5, 210)), "one in the yard is not")
+	gov.report_approved(sim, report_with.call(3, 300))
+	ready.check(sim, false)
+	_check(ready.in_a_row == 1 and ready.state == Mandate.State.OPEN, "one report rating every frigate C3 counts")
+	gov.report_approved(sim, report_with.call(4, 390))
+	_check(ready.in_a_row == 0, "a frigate rated C4 starts the count again")
+	gov.report_approved(sim, report_with.call(5, 480))
+	gov.report_approved(sim, report_with.call(2, 570))
+	ready.check(sim, false)
+	_check(ready.state == Mandate.State.MET, "two in a row meet it")
+	var shaded := Mandate.new(Mandate.Kind.READINESS)
+	shaded.start(sim)
+	shaded.in_a_row = 1
+	sim.readiness._misreports.append(sim.now + 1.0)
+	sim.now += 2.0
+	shaded.check(sim, false)
+	_check(shaded.state == Mandate.State.FAILED, "misreporting found out fails it")
+
+	# A drill: the same three frigates formed together.
+	sim = Simulation.new(7, "Middle")
+	var head := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var second := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var third := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var drill := Mandate.new(Mandate.Kind.DRILL, -1, 120.0)
+	drill.tick(sim, 5.0)
+	_check(drill.days_done == 0.0 and drill.members.is_empty(), "no days without a squadron")
+	sim.combat.join(sim, second, head)
+	sim.combat.join(sim, third, head)
+	for i in 4:
+		drill.tick(sim, 5.0)
+	_check(drill.days_done == 20.0 and drill.members.size() == 3, "days count while the squadron holds together")
+	sim.combat.join(sim, third, null)
+	drill.tick(sim, 5.0)
+	_check(drill.days_done == 0.0 and drill.members.is_empty(), "a ship leaving starts the count again")
+	sim.combat.join(sim, third, head)
+	for i in 24:
+		drill.tick(sim, 5.0)
+	drill.check(sim, false)
+	_check(drill.state == Mandate.State.MET, "120 days together meet it")
+	_check(drill.describe(sim).contains("squadron"), "it says what to form")
+
+	# A red line: drawn within 60 days and held.
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	sim = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 2)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	var line := Mandate.new(Mandate.Kind.RED_LINE, star)
+	line.rival_id = rival.id
+	line.due_day = sim.now + Mandate.RED_LINE_DAYS
+	line.start(sim)
+	var late := Mandate.new(Mandate.Kind.RED_LINE, star)
+	late.due_day = line.due_day
+	late.start(sim)
+	sim.now += 30.0
+	line.check(sim, false)
+	_check(line.state == Mandate.State.OPEN and not line.drawn, "there is time to draw the line")
+	var undrawn := Mandate.new(Mandate.Kind.RED_LINE, star)
+	undrawn.due_day = sim.now - 1.0
+	undrawn.check(sim, false)
+	_check(undrawn.state == Mandate.State.FAILED, "a line not drawn in time fails it")
+	sim.credibility.declare(sim, star)
+	line.check(sim, false)
+	_check(line.drawn and line.state == Mandate.State.OPEN, "the line is drawn")
+	line.check(sim, true)
+	_check(line.state == Mandate.State.MET, "and held until the review")
+	late.check(sim, false)
+	sim.credibility.withdraw(sim, sim.credibility.line_at(star))
+	late.check(sim, false)
+	_check(late.state == Mandate.State.FAILED, "so does withdrawing it")
 
 
 func _test_regime_rules() -> void:
