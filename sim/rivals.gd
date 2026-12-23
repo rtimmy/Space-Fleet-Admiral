@@ -29,6 +29,8 @@ const BUILD_PER_YEAR := 0.35
 ## Jumps from its space that count as its border, and as within its reach.
 const NEAR := 2
 const REACH := 3
+## A forward shipyard is worth a longer trip than a colony.
+const SHIPYARD_REACH := 4
 ## How far its scouts go, and how long they look around.
 const PROBE_JUMPS := 5
 const PROBE_STAY: Array[float] = [15.0, 30.0]
@@ -751,7 +753,7 @@ func shipyard_target(sim: Simulation, rival: Rival, day: int) -> int:
 	for star: int in sim.economy.shipyards:
 		if rival.intention == Rival.Intention.OPPORTUNIST and not is_unguarded(sim, star):
 			continue
-		if (sim.economy.shipyards[star].is_working(day) and rival.reach[star] <= REACH
+		if (sim.economy.shipyards[star].is_working(day) and rival.reach[star] <= SHIPYARD_REACH
 				and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
 				and not _deterred(sim, rival, star)):
 			best = star

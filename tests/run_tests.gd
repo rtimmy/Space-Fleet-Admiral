@@ -5548,6 +5548,12 @@ func _test_shipyard_raids() -> void:
 	_check(sim.rivals.shipyard_target(sim, rival, 10) < 0, "a shipyard still being built is not a target")
 	yard.ready_day = 0
 	_check(sim.rivals.shipyard_target(sim, rival, 1) == star, "a hostile rival goes for a working shipyard in reach")
+	var jumps := rival.reach[star]
+	rival.reach[star] = 4
+	_check(sim.rivals.shipyard_target(sim, rival, 1) == star, "as far as 4 jumps from its space")
+	rival.reach[star] = 5
+	_check(sim.rivals.shipyard_target(sim, rival, 1) < 0, "but no farther")
+	rival.reach[star] = jumps
 	rival.intention = Rival.Intention.EXPANSIONIST
 	_check(sim.rivals.shipyard_target(sim, rival, 1) < 0, "others leave it alone")
 	var detachment := _station(rival, star, Rival.Mission.CLASH, 2)
