@@ -176,7 +176,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("peace votes %d, passed %d, made %d, colonies ceded %d" % [sim.war.peace_votes.size(),
 			sim.war.peace_votes.filter(func(v: Array) -> bool: return v[4]).size(), peaces.size(),
 			peaces.filter(func(t: Diplomacy.Treaty) -> bool: return t.ceded >= 0).size()])
-	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return "H" if u.demand == Rivals.Demand.HAND_OVER else "P"))])
+	rivals.append("ultimatums %d (%s)" % [sim.rivals.ultimatums.size(), ",".join(sim.rivals.ultimatums.map(func(u: Rivals.Ultimatum) -> String: return ["H", "P", "D"][u.demand]))])
 	print("         rivals: %s" % "; ".join(rivals))
 	# How well the Director did: intentions named rightly, and levels that matched what the
 	# rival really reached the next year (or too high, or too low).

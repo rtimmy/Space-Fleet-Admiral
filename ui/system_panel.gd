@@ -203,12 +203,16 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 	if yard == null:
 		_shipyard_note.text = ("Forward shipyard: none. One costs %d from the building funds, takes a year, and adds %d "
 				+ "a year to upkeep.") % [roundi(Economy.SHIPYARD_COST), roundi(Economy.SHIPYARD_UPKEEP)]
+		var barred := sim.rivals.shipyard_barred_until(star.id, sim.now) if sim.rivals else -1.0
+		if barred >= 0.0:
+			_shipyard_note.text = "Forward shipyard: none. You promised a rival not to build one here before Day %d." % ceili(barred)
 		_shipyard_build.text = "Build a forward shipyard here"
 		_shipyard_build.disabled = not eco.can_build_shipyard(sim, star.id)
 		_shipyard_build.tooltip_text = ("Builds frigates, freighters and envoy ships here at %d%% of Sol's speed, and "
 				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a captain sent from Sol. "
 				+ "The Industrialists like one at a world with exotic resources; the Doves dislike one within %d jumps of "
-				+ "a rival, which is stirred as by an incursion. A hostile or opportunist rival may raid it if no frigate is on guard.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
+				+ "a rival, which is stirred as by an incursion. A hostile or opportunist rival may raid it if no frigate is on guard, and "
+				+ "a rival that near may demand it be dismantled.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
 				Economy.SHIPYARD_PROVOKES]
 	elif not open:
 		_shipyard_note.text = "Forward shipyard: being built, ready about Day %d." % yard.ready_day

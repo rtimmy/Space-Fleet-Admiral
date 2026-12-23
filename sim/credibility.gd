@@ -220,13 +220,14 @@ func heard_of(sim: Simulation, rival: Rival, kind: Kind, star: int, day: float) 
 				sim.stars[star].full_name()])
 
 
-## Headquarters heard an ultimatum: one that demands a colony behind a red line crosses it.
-func heard_ultimatum(sim: Simulation, rival: Rival, star: int, day: float) -> void:
+## Headquarters heard an ultimatum: one that demands a colony behind a red line, or its shipyard,
+## crosses it.
+func heard_ultimatum(sim: Simulation, rival: Rival, star: int, day: float, shipyard := false) -> void:
 	rival.struck_heard = day
 	var line := line_at(star) if star >= 0 else null
 	if line and open_crossing(line, rival) == null:
-		_cross(sim, line, rival, star, day, "%s demands %s" % [Rivals._capitalized(rival.name),
-				sim.stars[star].full_name()])
+		_cross(sim, line, rival, star, day, "%s demands %s%s" % [Rivals._capitalized(rival.name),
+				"the end of the shipyard at " if shipyard else "", sim.stars[star].full_name()])
 
 
 ## The Admiral asked the council for war on a rival.

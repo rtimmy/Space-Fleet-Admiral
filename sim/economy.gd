@@ -927,7 +927,8 @@ func can_build_shipyard(sim: Simulation, star: int) -> bool:
 	var colony := colony_at(star)
 	return (star != 0 and colony != null and colony.is_known(sim.now)
 			and colony.last_known(sim.now).stage >= Colony.Stage.COLONY
-			and not shipyards.has(star) and shortfall <= 0.0 and funds >= SHIPYARD_COST)
+			and not shipyards.has(star) and shortfall <= 0.0 and funds >= SHIPYARD_COST
+			and (sim.rivals == null or sim.rivals.shipyard_barred_until(star, sim.now) < 0.0))
 
 
 func build_shipyard(sim: Simulation, star: int) -> void:
@@ -1036,11 +1037,24 @@ func raid_shipyard(sim: Simulation, star: int, day: int) -> Array:
 func _lose_shipyard(sim: Simulation, star: int) -> void:
 	if not shipyards.has(star):
 		return
+	_remove_shipyard(sim, star, sim.now)
+	sim.add_log(sim.now, "The forward shipyard at %s is lost with its colony." % sim.stars[star].full_name(), "hos")
+
+
+## The Admiral has a shipyard taken down. Nothing spent on it comes back.
+func dismantle_shipyard(sim: Simulation, star: int, day: float) -> void:
+	if shipyards.has(star):
+		_remove_shipyard(sim, star, day)
+
+
+# Any ship being built there goes with it.
+func _remove_shipyard(sim: Simulation, star: int, day: float) -> void:
 	shipyards.erase(star)
 	for order: Construction in construction.duplicate():
 		if order.yard == star:
 			construction.erase(order)
-	sim.add_log(sim.now, "The forward shipyard at %s is lost with its colony." % sim.stars[star].full_name(), "hos")
+			sim.add_log(day, "%s, being built at %s, is broken up on the slip." % [
+					order.ship_name, sim.stars[star].full_name()], "hos")
 
 
 # Once a year: home's condition moves one step, and the fleet gets a new budget.

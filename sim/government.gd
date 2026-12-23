@@ -530,6 +530,16 @@ func withdraw_for(sim: Simulation, star_id: int, why: String) -> void:
 			member.project = null
 
 
+## The council stops asking for a forward shipyard at a system.
+func withdraw_basing(sim: Simulation, star: int, why: String) -> void:
+	var about := func(m: Mandate) -> bool: return m.kind == Mandate.Kind.BASING and m.star == star
+	for mandate: Mandate in mandates.filter(about):
+		withdraw(sim, mandate, why)
+	for member in councillors:
+		if member.project and about.call(member.project):
+			member.project = null
+
+
 ## The council withdraws a mandate that is no longer the fleet's to meet. It doesn't count.
 func withdraw(sim: Simulation, mandate: Mandate, why: String) -> void:
 	if not mandates.has(mandate) or mandate.state != Mandate.State.OPEN:
@@ -929,6 +939,8 @@ func _add_basing_option(sim: Simulation, add: Callable) -> void:
 	for colony in eco.known_colonies(sim.now):
 		var star := colony.star.id
 		if colony.last_known(sim.now).stage < Colony.Stage.COLONY or eco.shipyards.has(star):
+			continue
+		if sim.rivals.shipyard_barred_until(star, sim.now) >= 0.0:
 			continue
 		for rival in sim.rivals.list:
 			if rival.reach[star] < gap:

@@ -213,6 +213,9 @@ var pullback_from := -1.0
 var pullback_until := -1.0
 ## After the Admiral gave in, it is content for a while and climbs no higher than claims.
 var content_until := -1.0
+## Systems where the Admiral gave in and dismantled a forward shipyard. None may be built there
+## again while the rival is content.
+var no_shipyards: Array[int] = []
 ## Progress toward its next warship.
 var building := 0.0
 ## [day, step] whenever its step changed, and [day, -1 - intention] whenever its intention did.

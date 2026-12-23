@@ -162,16 +162,20 @@ const INCURSION_CONFIDENCE := 2.0
 ## A hostile or opportunist state sending warships to fight goes for a forward shipyard it
 ## could raid this often.
 const SHIPYARD_RAID_CHANCE := 0.5
+## A rival that could demand either a colony or that a shipyard be dismantled picks the
+## shipyard this often. One this near its space provokes it, whoever it is.
+const DISMANTLE_CHANCE := 0.5
 
-enum Demand { HAND_OVER, PULL_BACK }
+enum Demand { HAND_OVER, PULL_BACK, DISMANTLE }
 enum Answer { NONE, GIVE_IN, REFUSE }
 
 
-## A rival at the top of its ladder demands a colony, or that the fleet keep its frigates away.
+## A rival at the top of its ladder demands a colony, that a forward shipyard be dismantled, or
+## that the fleet keep its frigates away.
 class Ultimatum:
 	var rival: Rival
 	var demand := Demand.PULL_BACK
-	## The colony it wants handed over.
+	## The colony it wants handed over, or whose shipyard it wants gone.
 	var star := -1
 	var issued := 0.0
 	## When headquarters received it, or -1 while it is on its way.
@@ -187,6 +191,10 @@ class Ultimatum:
 			var colony := sim.economy.colony_at(star)
 			return "%s demands that you hand over %s, or it will take it." % [
 					Rivals._capitalized(rival.name), colony.name if colony else sim.stars[star].full_name()]
+		if demand == Demand.DISMANTLE:
+			var host := sim.economy.colony_at(star)
+			return "%s demands that you dismantle the forward shipyard at %s and build no other there for two years." % [
+					Rivals._capitalized(rival.name), host.name if host else sim.stars[star].full_name()]
 		return "%s demands that you keep your frigates out of every system within %d jumps of its space for a year." % [
 				Rivals._capitalized(rival.name), Rivals.NEAR]
 
@@ -1338,6 +1346,26 @@ func wanted_colony(sim: Simulation, rival: Rival) -> int:
 	return wanted
 
 
+## The finished forward shipyard nearest a rival's space, near enough to provoke it, or -1.
+func unwelcome_shipyard(sim: Simulation, rival: Rival, day: float) -> int:
+	var best := -1
+	for star: int in sim.economy.shipyards:
+		if (sim.economy.shipyard_at(star, day) and rival.reach[star] <= Economy.SHIPYARD_PROVOKES
+				and (best < 0 or rival.reach[star] < rival.reach[best]) and not _deterred(sim, rival, star)):
+			best = star
+	return best
+
+
+## Whether the Admiral has promised a rival not to build a forward shipyard at a system: until
+## the day given, or -1.
+func shipyard_barred_until(star: int, day: float) -> float:
+	var until := -1.0
+	for rival in list:
+		if rival.no_shipyards.has(star) and day < rival.content_until and not rival.at_war:
+			until = maxf(until, rival.content_until)
+	return until
+
+
 # A red line it believes the Admiral will hold keeps it from striking there.
 func _deterred(sim: Simulation, rival: Rival, star: int) -> bool:
 	return sim.credibility != null and sim.credibility.deters(rival, star)
@@ -1351,6 +1379,10 @@ func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
 	if wanted >= 0:
 		ultimatum.demand = Demand.HAND_OVER
 		ultimatum.star = wanted
+	var yard := unwelcome_shipyard(sim, rival, day)
+	if yard >= 0 and (wanted < 0 or _yard_rng.next() < DISMANTLE_CHANCE):
+		ultimatum.demand = Demand.DISMANTLE
+		ultimatum.star = yard
 	ultimatums.append(ultimatum)
 	rival.ultimatum_day = day
 	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0), "ULTIMATUM: " + ultimatum.text(sim), "hos", true)
@@ -1366,12 +1398,17 @@ func heard_ultimatum(sim: Simulation, rival: Rival, day: float) -> void:
 		return
 	ultimatum.heard = day
 	ultimatum.deadline = day + ANSWER_DAYS
-	# A colony it no longer can be given is a demand to keep away instead.
-	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
+	_drop_moot_demand(sim, ultimatum)
+	if sim.credibility and ultimatum.demand != Demand.PULL_BACK:
+		sim.credibility.heard_ultimatum(sim, rival, ultimatum.star, day, ultimatum.demand == Demand.DISMANTLE)
+
+
+# A colony or a shipyard that is no longer there is a demand to keep away instead.
+func _drop_moot_demand(sim: Simulation, ultimatum: Ultimatum) -> void:
+	if (ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null
+			or ultimatum.demand == Demand.DISMANTLE and not sim.economy.shipyards.has(ultimatum.star)):
 		ultimatum.demand = Demand.PULL_BACK
 		ultimatum.star = -1
-	if sim.credibility and ultimatum.demand == Demand.HAND_OVER:
-		sim.credibility.heard_ultimatum(sim, rival, ultimatum.star, day)
 
 
 ## The Admiral answers an ultimatum, today unless another day is given.
@@ -1393,8 +1430,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		gov.factions_feel({Councillor.Faction.HAWKS: 4.0, Councillor.Faction.DOVES: -4.0})
 		sim.add_log(day, "You refuse the ultimatum from %s." % rival.name, "cmd")
 		return
-	if ultimatum.demand == Demand.HAND_OVER and sim.economy.colony_at(ultimatum.star) == null:
-		ultimatum.demand = Demand.PULL_BACK
+	_drop_moot_demand(sim, ultimatum)
 	if ultimatum.demand == Demand.HAND_OVER:
 		var colony := cede(sim, rival, ultimatum.star)
 		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
@@ -1403,6 +1439,17 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		gov.add_rival_note("Handed %s over to %s" % [colony.name, rival.name], -10.0)
 		sim.add_log(day, "You give in to %s and hand over %s. The settlers are taken home." % [
 				rival.name, colony.name], "hos")
+	elif ultimatum.demand == Demand.DISMANTLE:
+		var place := sim.stars[ultimatum.star].full_name()
+		sim.economy.dismantle_shipyard(sim, ultimatum.star, day)
+		rival.no_shipyards.append(ultimatum.star)
+		gov.withdraw_basing(sim, ultimatum.star, "You promised %s not to build one there." % rival.name)
+		gov.factions_feel({Councillor.Faction.HAWKS: -6.0, Councillor.Faction.DOVES: 3.0,
+				Councillor.Faction.INDUSTRIALISTS: -2.0})
+		gov.lose_confidence(sim, 6.0)
+		gov.add_rival_note("Dismantled the shipyard at %s for %s" % [place, rival.name], -7.0)
+		sim.add_log(day, ("You give in to %s and dismantle the forward shipyard at %s. None may be built there "
+				+ "until Day %d.") % [rival.name, place, roundi(day + CONTENT_DAYS)], "hos")
 	else:
 		rival.pullback_from = day + PULLBACK_GRACE
 		rival.pullback_until = day + PULLBACK_DAYS

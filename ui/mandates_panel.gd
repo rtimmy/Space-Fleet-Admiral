@@ -265,6 +265,9 @@ const ANSWER_TIPS := {
 			+ "review; Hawks are furious, Doves relieved. The rival stays content for two years."),
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
+	Rivals.Demand.DISMANTLE: ("The shipyard is gone at once, with any ship being built there, and none may be built there "
+			+ "for two years. The colony stays yours. Costs 6 Confidence and 7 points at the review; Hawks are angry, "
+			+ "Doves relieved. The rival stays content for two years."),
 }
 const BREACH_REPORT_TIP := ("Put these sightings in the next quarterly report. The council will protest, suspend the "
 		+ "treaty or let it go. The evidence weighs %.1f: a high-confidence sighting counts 1, a moderate one half, a low one "

@@ -92,6 +92,7 @@ func _initialize() -> void:
 	_test_breaking_the_rules()
 	_test_rules_votes()
 	_test_ultimatums()
+	_test_shipyard_ultimatums()
 	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
@@ -3404,6 +3405,105 @@ func _test_ultimatums() -> void:
 	sim.rivals._follow_up_ultimatums(sim, roundi(sim.now + Rivals.PULLBACK_GRACE) + 1)
 	_check(rival.pullback_until < 0.0 and rival.refused_day > 0.0 and frigate.alive,
 			"a frigate still near its space breaks the promise")
+
+
+func _test_shipyard_ultimatums() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var eco := sim.economy
+	var gov := sim.government
+	rival.credibility = 60.0
+	var star := _near_rival(sim, rival, 3)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	var colony := eco.found_colony(sim, sim.stars[star], sim.stars[star].main_body, -500.0)
+	colony.stage = Colony.Stage.COLONY
+	colony._history[0].stage = Colony.Stage.COLONY
+	colony.news_delay = 0.0
+	var yard := Economy.Shipyard.new()
+	yard.star = star
+	yard.ready_day = 50
+	eco.shipyards[star] = yard
+	_check(sim.rivals.unwelcome_shipyard(sim, rival, 10.0) < 0, "a half-built shipyard draws no demand")
+	yard.ready_day = 0
+	_check(sim.rivals.unwelcome_shipyard(sim, rival, 10.0) == star, "a finished one within 3 jumps does")
+	var jumps := rival.reach[star]
+	rival.reach[star] = 4
+	_check(sim.rivals.unwelcome_shipyard(sim, rival, 10.0) < 0, "but not one farther off")
+	rival.reach[star] = jumps
+	_check(sim.rivals.wanted_colony(sim, rival) < 0, "it wants no colony here")
+	sim.rivals._issue_ultimatum(sim, rival, 10)
+	var ultimatum := sim.rivals.open_ultimatum(rival)
+	_check(ultimatum.demand == Rivals.Demand.DISMANTLE and ultimatum.star == star
+			and ultimatum.text(sim).contains("dismantle"), "so it demands the shipyard be dismantled")
+	sim.rivals.heard_ultimatum(sim, rival, 30.0)
+
+	var order := Economy.Construction.new()
+	order.role = "frigate"
+	order.ship_name = "Forward"
+	order.yard = star
+	order.ready_day = 500
+	eco.construction.append(order)
+	var home_order := Economy.Construction.new()
+	home_order.role = "frigate"
+	home_order.ship_name = "Home"
+	home_order.ready_day = 500
+	eco.construction.append(home_order)
+	var basing := Mandate.new(Mandate.Kind.BASING, star)
+	var calm := Mandate.new(Mandate.Kind.CALM, star)
+	gov.mandates.append_array([basing, calm])
+	var confidence := gov.confidence
+	eco.funds = 40.0
+	eco.shortfall = 0.0
+	sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
+	_check(not eco.shipyards.has(star) and eco.colony_at(star) == colony and sim.stars[star].outpost,
+			"giving in takes down the shipyard and keeps the colony")
+	_check(not eco.construction.has(order) and eco.construction.has(home_order), "a ship being built there is lost, others aren't")
+	_check(not gov.mandates.has(basing) and gov.mandates.has(calm), "the council stops asking for a shipyard there, and only that")
+	_check_near(gov.confidence, confidence - 6.0, "it costs 6 Confidence")
+	_check(rival.content_until > sim.now and rival.step <= Rival.Step.CLAIMS, "the rival is content")
+	_check(not eco.can_build_shipyard(sim, star), "none may be built there again")
+	rival.at_war = true
+	_check(eco.can_build_shipyard(sim, star), "unless it comes to war")
+	rival.at_war = false
+	rival.content_until = sim.now
+	_check(eco.can_build_shipyard(sim, star), "or the two years are up")
+
+	# Refusing keeps the shipyard. One gone before the answer is a demand to keep away.
+	eco.shipyards[star] = yard
+	sim.rivals._issue_ultimatum(sim, rival, 100)
+	ultimatum = sim.rivals.open_ultimatum(rival)
+	sim.rivals.heard_ultimatum(sim, rival, 120.0)
+	sim.rivals.answer(sim, ultimatum, Rivals.Answer.REFUSE, 130.0)
+	_check(eco.shipyards.has(star) and rival.refused_day == 130.0, "refusing keeps the shipyard and angers the rival")
+	sim.rivals._issue_ultimatum(sim, rival, 900)
+	ultimatum = sim.rivals.open_ultimatum(rival)
+	eco.shipyards.erase(star)
+	sim.rivals.heard_ultimatum(sim, rival, 920.0)
+	_check(ultimatum.demand == Rivals.Demand.PULL_BACK, "with the shipyard gone it demands the fleet keep away")
+
+	# With both to choose from, it asks for either.
+	ultimatum.answer = Rivals.Answer.REFUSE
+	eco.shipyards[star] = yard
+	rival.intention = Rival.Intention.HOSTILE
+	rival.target_star = star
+	var demands := {}
+	for i in 30:
+		sim.rivals._issue_ultimatum(sim, rival, 1000)
+		ultimatum = sim.rivals.open_ultimatum(rival)
+		demands[ultimatum.demand] = true
+		ultimatum.answer = Rivals.Answer.REFUSE
+	_check(demands.has(Rivals.Demand.HAND_OVER) and demands.has(Rivals.Demand.DISMANTLE) and demands.size() == 2,
+			"a rival that wants the colony too asks for one or the other")
+
+	# A red line covers the shipyard as well.
+	var line := Credibility.RedLine.new()
+	line.star = star
+	sim.credibility.red_lines.append(line)
+	sim.credibility.heard_ultimatum(sim, rival, star, 1100.0, true)
+	var crossing := sim.credibility.open_crossing(line, rival)
+	_check(crossing != null, "demanding a shipyard behind a red line crosses it")
 
 
 func _test_counting_a_fleet() -> void:
