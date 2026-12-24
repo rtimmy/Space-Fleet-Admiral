@@ -23,6 +23,9 @@ const TALKS := 2.0
 const TREATY_HELD := 2.0
 const RECOGNIZED := 2.0
 const WAR_VOTED_DOWN := 2.0
+## How an uprising ended.
+const CRUSHED := -8.0
+const CHARTER := 3.0
 ## Failing a faction's mandate while Confidence holds is read as principled refusal: a Hawk
 ## mandate pulls toward Diplomacy, a Dove mandate toward Force.
 const PUSHBACK := 2.0

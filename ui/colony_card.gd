@@ -26,6 +26,8 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	var blockade := sim.rivals.blockades.known_at(colony.star.id) if sim.rivals else null
 	if blockade:
 		return "Blockaded by %s: falls on Day %d." % [blockade.rival.name, roundi(blockade.falls)]
+	if sim.uprisings and sim.uprisings.known_at(sim, colony.star.id):
+		return "In revolt: nothing leaves its port."
 	if known.stage < Colony.Stage.COLONY:
 		if known.supplies <= 0.0:
 			return "Out of supplies."

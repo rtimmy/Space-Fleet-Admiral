@@ -78,6 +78,10 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 		var envoy := sim.diplomacy.active_envoy()
 		if envoy and envoy.stage == Diplomacy.Stage.WAITING:
 			_add(items, Urgency.SOON, "envoy", "The envoy %s waits for a ship" % envoy.name, [envoy])
+	if sim.uprisings:
+		for uprising in sim.uprisings.known(sim):
+			_add(items, Urgency.URGENT if uprising.choice == Uprisings.Choice.NONE else Urgency.SOON, "uprising",
+					"Uprising at " + uprising.colony.name, [uprising])
 	if sim.separatism:
 		for petition in sim.separatism.waiting(sim):
 			_add(items, Urgency.URGENT, "petition", "Petition from " + petition.colony.name, [petition], petition.deadline)
@@ -95,6 +99,8 @@ static func _colonies(sim: Simulation, items: Array[Item]) -> void:
 		var blockade := sim.rivals.blockades.known_at(colony.star.id) if sim.rivals else null
 		if blockade:
 			_add(items, Urgency.URGENT, "blockade", "Blockade at %s" % colony.name, [colony], blockade.falls)
+			continue
+		if sim.uprisings and sim.uprisings.known_at(sim, colony.star.id):
 			continue
 		# Being out of reach is a lasting cost, not something to see to.
 		var problem := ColonyCard.trouble(sim, colony)

@@ -124,6 +124,12 @@ func _ready() -> void:
 	_mandates.star_picked.connect(open_star)
 	_mandates.incident_decided.connect(decide_incident)
 	_mandates.ultimatum_answered.connect(answer_ultimatum)
+	_mandates.uprising_ordered.connect(func(uprising: Uprisings.Uprising, choice: Uprisings.Choice) -> void:
+		sim.uprisings.choose(sim, uprising, choice)
+		refresh())
+	_mandates.uprising_mandate_refused.connect(func(uprising: Uprisings.Uprising) -> void:
+		sim.uprisings.refuse_mandate(sim, uprising)
+		refresh())
 	_mandates.petition_answered.connect(func(petition: Separatism.Petition, agree: bool) -> void:
 		sim.separatism.reply(sim, petition, agree)
 		refresh())

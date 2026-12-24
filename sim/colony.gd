@@ -55,6 +55,14 @@ var has_say := false
 ## The days it last petitioned, or had a petition settled, and was last attacked.
 var petitioned := -INF
 var attacked := -INF
+## The day its slowdown began, the petitions turned down since it was last content, what the
+## last of them asked for, and the day an uprising here was put down by force.
+var slowed := -INF
+var turned_down := 0
+var last_demand := 0
+var crushed := -INF
+## Days each officer has stood guard here.
+var guards := {}
 ## Headquarters has been warned about supplies since the last delivery.
 var supply_warning_sent := false
 var unrest_warning_sent := false

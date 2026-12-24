@@ -182,7 +182,8 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 			var load_size := sim.economy.full_supplies()
 			colony.supplies = minf(colony.supplies + load_size, load_size * MAX_STORED_LOADS)
 			colony.supply_warning_sent = false
-		var loaded := minf(colony.stock, sim.economy.freighter_capacity() - ship.cargo)
+		# A colony in revolt lets supplies in but nothing out.
+		var loaded := 0.0 if sim.uprisings.at(star_id) else minf(colony.stock, sim.economy.freighter_capacity() - ship.cargo)
 		colony.stock -= loaded
 		ship.cargo += loaded
 		ship.cargo_from = colony.name

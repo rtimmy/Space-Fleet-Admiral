@@ -131,6 +131,7 @@ var diplomacy: Diplomacy
 var credibility: Credibility
 ## What the colonies think of Sol. Null when there is no economy.
 var separatism: Separatism
+var uprisings: Uprisings
 ## Headlines from the capital. Null when there is no economy.
 var news: News
 ## Where the state started on the Force/Diplomacy axis: a Government.Regime.
@@ -187,6 +188,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		diplomacy = Diplomacy.new(self)
 		credibility = Credibility.new(self)
 		separatism = Separatism.new()
+		uprisings = Uprisings.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		watch.start(self)
@@ -218,7 +220,7 @@ func vary_luck(luck: int) -> void:
 func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
-			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news]:
+			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -265,6 +267,7 @@ func tick() -> bool:
 			diplomacy.run_day(self, day)
 			credibility.run_day(self, day)
 			separatism.run_day(self, day)
+			uprisings.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target

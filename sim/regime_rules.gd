@@ -22,6 +22,8 @@ const PROBATION: Array[float] = [30.0, 25.0, 25.0, 25.0, 25.0]
 ## A Martial Hegemony's colonies are never quiet: their unrest stays at least this high, which
 ## cuts what they earn and how fast they grow.
 const UNREST_FLOOR: Array[float] = [20.0, 0.0, 0.0, 0.0, 0.0]
+## How a colony feels about the state itself: added to where its loyalty settles.
+const LOYALTY: Array[float] = [-10.0, -5.0, 0.0, 3.0, 3.0]
 ## After a vote for war fails, the Hawks wait this long before moving again against that rival.
 const FAILED_MOTION_GAP := 730.0
 ## In an Expansionist State a treaty costs political capital: Confidence and Hawk goodwill.
@@ -48,7 +50,7 @@ const PERKS: Array[String] = [
 ]
 const CONSTRAINTS: Array[String] = [
 	("The Doves never ask for contact; only peace talks are open. Probation starts below 30 Confidence, and one "
-			+ "failing review on probation ends a command. Colonies are never quiet: unrest stays at 20 or more."),
+			+ "failing review on probation ends a command. Colonies are never quiet: unrest stays at 20 or more, and they are less loyal."),
 	"Each treaty costs 4 Confidence and Hawk goodwill.",
 	"",
 	"A war on a rival that hasn't struck in the past year needs 5 votes, not a majority.",

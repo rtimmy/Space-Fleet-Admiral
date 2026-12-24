@@ -14,7 +14,8 @@ const GAP := 4.0
 const STALE := 40.0
 ## Days before another headline of the same kind, except for the kinds that are always news.
 const SAME_KIND := 60.0
-const ALWAYS := ["ship_lost", "battle_loss", "war", "peace", "armistice", "treaty", "outpost", "grown", "removed"]
+const ALWAYS := ["ship_lost", "battle_loss", "war", "peace", "armistice", "treaty", "outpost", "grown", "removed",
+	"uprising", "crushed", "charter", "calmed"]
 ## Every headline is plain this near the center, and none is at the ends.
 const ALL_PLAIN := 10.0
 const NONE_PLAIN := 70.0
@@ -70,6 +71,31 @@ const HEADLINES := {
 		["Idlers at {place} betray the state's trust."],
 		["Work slows at {place}."],
 		["Workers at {place} down tools. Unions at home send their support."],
+	],
+	"uprising": [
+		["Rebels seize the port at {place}. They will answer for it."],
+		["Separatists take the port at {place}."],
+		["{place} rises for self-rule. Crowds in the capital ask the council to listen."],
+	],
+	"crushed": [
+		["Order is restored at {place}. Citizens give thanks to the fleet."],
+		["The fleet retakes {place} by force. Many are dead."],
+		["The dead of {place} are named in the square. Protesters call it a massacre."],
+	],
+	"charter": [
+		["The state grants {place} new duties."],
+		["{place} wins a charter and will govern itself."],
+		["{place} governs itself! Its flag flies beside ours in the capital."],
+	],
+	"calmed": [
+		["The people of {place} return to their duty."],
+		["The uprising at {place} is over."],
+		["The port at {place} is open. Its people ask not to be forgotten again."],
+	],
+	"refused_fire": [
+		[],
+		["The {ship} refuses to fire on {place}."],
+		["The {ship} would not fire on {place}. Flowers are left at the fleet's gates."],
 	],
 	"found": [
 		["The state recovers its own: the fate of {place} is known."],

@@ -158,6 +158,9 @@ func _initialize() -> void:
 	_test_news()
 	_test_loyalty()
 	await _test_petition_card()
+	_test_uprising()
+	_test_uprising_endings()
+	await _test_uprising_card()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -5091,6 +5094,240 @@ func _test_petition_card() -> void:
 	_check(answers == [[sim.separatism.petitions[0], true]] and sim.separatism.petitions[0].answer == Separatism.Answer.AGREE,
 			"and passes them on")
 	_check(sim.separatism.waiting(sim).is_empty(), "an answered petition no longer waits")
+	main.queue_free()
+	await process_frame
+
+
+# A colony in revolt that headquarters has heard of, and the uprising.
+func _revolt(demand: Separatism.Demand, regime := Government.Regime.REPUBLIC) -> Array:
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	sim.government.alignment = [-80.0, -40.0, 0.0, 40.0, 80.0][regime]
+	colony.last_demand = demand
+	colony.loyalty = 28.0
+	colony.slowdown = true
+	colony.supplies = 100.0
+	var uprising := sim.uprisings.rise(sim, colony, 0)
+	_live(sim, colony, 60)
+	return [sim, colony, uprising]
+
+
+# Puts a fit frigate in orbit at a system, for good.
+func _new_guard(sim: Simulation, star: int, captain := -1) -> Ship:
+	var ship := Ship.new(sim.ships.size(), "Test %d" % sim.ships.size(), "frigate")
+	ship.track.legs.assign([Leg.stay(star, 0.0, 0.0, Leg.FOREVER)])
+	ship.captain = captain
+	sim.ships.append(ship)
+	return ship
+
+
+func _test_uprising() -> void:
+	# Turned down twice, a distant colony slows down and then rises.
+	var pair := _loyal_colony(Economy.REACH + 1)
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	var refused := 0
+	while sim.uprisings.list.is_empty() and sim.now < 4000.0:
+		_live(sim, colony, 10)
+		for petition in sim.separatism.waiting(sim):
+			sim.separatism.reply(sim, petition, false)
+			refused += 1
+	_check(sim.uprisings.list.size() == 1 and refused == 2, "a second refusal brings an uprising (%d, Day %d)" % [refused, sim.now])
+	var uprising: Uprisings.Uprising = sim.uprisings.list[0]
+	_check(sim.uprisings.known(sim).is_empty() and sim.government.mandates.all(func(m: Mandate) -> bool:
+		return m.kind != Mandate.Kind.UPRISING), "nobody at Sol knows yet")
+	while sim.now < uprising.heard + 1.0:
+		_live(sim, colony, 10)
+	_check(sim.uprisings.known(sim) == [uprising] and uprising.mandate != null and sim.government.mandates.has(uprising.mandate),
+			"with the news comes a mandate")
+	_check(ColonyCard.trouble(sim, colony).begins_with("In revolt"), "its card says so")
+	# One uprising at a time.
+	var other := Colony.new(sim.stars[1], colony.body, 0.0, 50.0, 0.0)
+	other.slowdown = true
+	other.turned_down = 3
+	other.loyalty = 5.0
+	other.unrest = 80.0
+	sim.uprisings.consider(sim, other, roundi(sim.now))
+	_check(sim.uprisings.list.size() == 1, "one uprising at a time")
+	# Supplies go in and nothing comes out.
+	var freighter := Ship.new(sim.ships.size(), "Hauler", "freighter")
+	freighter.has_supplies = true
+	colony.stock = 5.0
+	colony.supplies = 0.0
+	sim.freight.freighter_arrived(sim, freighter, colony.star.id, sim.now)
+	_check(freighter.cargo == 0.0 and colony.stock == 5.0 and colony.supplies > 0.0, "supplies go in and nothing comes out")
+
+	# Each state words it its own way, and the Hawks press for it only where the council gives orders.
+	var texts := ["You will pacify", "You are to restore order at", "End the uprising at", "Please settle the dispute at",
+			"We ask that you carry an offer to"]
+	for regime in 5:
+		var parts := _revolt(Separatism.Demand.SAY, regime as Government.Regime)
+		var mandate: Mandate = parts[2].mandate
+		_check(CouncilVoice.ask(parts[0], mandate).begins_with(texts[regime]), CouncilVoice.ask(parts[0], mandate))
+		_check(Uprisings.can_refuse(parts[2]) == (regime < 2), "only an order can be refused")
+		if regime == 0:
+			parts[0].government.alignment = 80.0
+			_check(mandate.describe(parts[0]).begins_with("Pacify"), "a mandate keeps its wording")
+			parts[0].uprisings.refuse_mandate(parts[0], parts[2])
+			_check(mandate.state == Mandate.State.FAILED and parts[2].is_active() and not Uprisings.can_refuse(parts[2]),
+					"refused, the mandate fails and the uprising goes on")
+
+
+func _test_uprising_endings() -> void:
+	# A promise kept, and other colonies take note.
+	var parts := _revolt(Separatism.Demand.PROTECTION)
+	var sim: Simulation = parts[0]
+	var colony: Colony = parts[1]
+	var uprising: Uprisings.Uprising = parts[2]
+	sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE)
+	_live(sim, colony, 100)
+	_check(uprising.is_active(), "a promise alone ends nothing")
+	_new_guard(sim, colony.star.id)
+	_live(sim, colony, 70)
+	_check(uprising.outcome == Uprisings.Outcome.PROMISE and colony.unrest <= 40.0, "a frigate on guard does")
+	_check(uprising.mandate.state == Mandate.State.OPEN, "the council hasn't heard yet")
+	_live(sim, colony, 60)
+	_check(uprising.mandate.state == Mandate.State.MET and sim.uprisings.known(sim).is_empty(), "then the mandate is met")
+
+	# Left alone, it only grows more bitter, frigates or not.
+	parts = _revolt(Separatism.Demand.SAY)
+	_new_guard(parts[0], parts[1].star.id)
+	var loyal_before: float = parts[1].loyalty
+	_live(parts[0], parts[1], 360)
+	_check(parts[2].is_active() and parts[1].loyalty < loyal_before - 8.0, "time favors the rebels")
+	# A ship sent from Sol the moment a charter is offered carries it.
+	parts[0].uprisings.choose(parts[0], parts[2], Uprisings.Choice.CHARTER)
+	var sent := _ship_of(parts[0], "frigate")
+	parts[0].order_ship(sent, parts[1].star.id)
+	_live(parts[0], parts[1], 250)
+	_check(parts[0].log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("%s has brought the offer" % sent.name)),
+			"a ship that leaves at once carries the offer")
+
+	# Asked for more than supplies or a guard, it wants to govern itself.
+	parts = _revolt(Separatism.Demand.QUOTA)
+	sim = parts[0]
+	colony = parts[1]
+	uprising = parts[2]
+	sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE)
+	_check(uprising.choice == Uprisings.Choice.NONE, "that can't be promised")
+	sim.uprisings.choose(sim, uprising, Uprisings.Choice.CHARTER)
+	var here := _new_guard(sim, colony.star.id)
+	_live(sim, colony, 60)
+	_check(uprising.talks_end == INF, "a ship already there carries no offer")
+	uprising.aboard[here.id] = true
+	_live(sim, colony, 10)
+	_check(uprising.talks_end < INF, "one from Sol does")
+	colony.loyalty = 100.0
+	var tries := 0
+	while uprising.is_active() and tries < 10:
+		tries += 1
+		_live(sim, colony, 40)
+		if uprising.is_active():
+			_check(uprising.choice == Uprisings.Choice.CHARTER, "the refusal isn't known before the courier comes")
+			_live(sim, colony, 60)
+			_check(uprising.choice == Uprisings.Choice.NONE, "then it can be offered again")
+			sim.uprisings.choose(sim, uprising, Uprisings.Choice.CHARTER)
+			uprising.aboard[here.id] = true
+	_check(uprising.outcome == Uprisings.Outcome.CHARTER and colony.has_say and colony.quota == 0.5, "a charter ends it for good")
+	var alignment_before := sim.government.drift.pending()
+	_live(sim, colony, 60)
+	_check(sim.government.drift.pending() > alignment_before, "and moves the state toward Diplomacy")
+	_check(Uprisings.charter_chance(25.0, true) > Uprisings.charter_chance(25.0, false)
+			and Uprisings.charter_chance(25.0, false) > Uprisings.charter_chance(0.0, false), "loyalty and an envoy ship help")
+
+	# A closed port: a loyal colony gives in, a disloyal one hardens.
+	for loyal: bool in [true, false]:
+		parts = _revolt(Separatism.Demand.SAY)
+		sim = parts[0]
+		colony = parts[1]
+		uprising = parts[2]
+		for i in 3 if loyal else 1:
+			_new_guard(sim, colony.star.id)
+		sim.uprisings.choose(sim, uprising, Uprisings.Choice.PRESSURE)
+		_live(sim, colony, 40)
+		_check(uprising.days == 0, "the order takes time to arrive")
+		var ended := false
+		for i in 40:
+			colony.loyalty = 100.0 if loyal else 0.0
+			_live(sim, colony, 10)
+			ended = not uprising.is_active()
+			if ended or not loyal and i > 12:
+				break
+		_check(ended == loyal, "a closed port moves only a colony with some loyalty left")
+
+	# Force: captains may refuse, and it is held against Sol everywhere.
+	parts = _revolt(Separatism.Demand.SAY)
+	sim = parts[0]
+	colony = parts[1]
+	uprising = parts[2]
+	var second: StarSystem
+	for star in sim.stars:
+		if sim.hops[star.id] == 1 and star != colony.star and star.main_body and star.rival < 0:
+			second = star
+	var elsewhere := sim.economy.found_colony(sim, second, second.main_body, sim.now)
+	sim.uprisings.choose(sim, uprising, Uprisings.Choice.FORCE)
+	_live(sim, colony, 60)
+	_check(uprising.is_active(), "force needs a frigate there")
+	var people := colony.population
+	while uprising.is_active() and sim.now < 1000.0:
+		_new_guard(sim, colony.star.id)
+		_live(sim, colony, 10)
+	_check(uprising.outcome == Uprisings.Outcome.CRUSHED and colony.population < people * 0.95 and colony.loyalty <= 10.0, "then it is over at a price")
+	var before := elsewhere.loyalty
+	var doves := func() -> float: return sim.government.councillors.filter(
+			func(c: Councillor) -> bool: return c.faction == Councillor.Faction.DOVES)[0].relationship
+	var liked: float = doves.call()
+	_live(sim, colony, 50)
+	_check(doves.call() < liked, "the Doves turn on the Admiral when they hear")
+	elsewhere.supplies = 100.0
+	_live(sim, colony, 60)
+	_check(elsewhere.loyalty < before - 8.0, "and other colonies when they do (%.0f, was %.0f)" % [elsewhere.loyalty, before])
+	colony.slowdown = true
+	colony.slowed = 0.0
+	colony.turned_down = 2
+	colony.unrest = 90.0
+	sim.uprisings.consider(sim, colony, roundi(sim.now))
+	_check(sim.uprisings.list.size() == 1, "crushed, it stays quiet for a year")
+
+	# A captain who refused is not asked again, whatever the orders in between.
+	parts = _revolt(Separatism.Demand.SAY)
+	sim = parts[0]
+	uprising = parts[2]
+	var balker := _new_guard(sim, uprising.star)
+	uprising.asked[-1 - balker.id] = true
+	for choice in [Uprisings.Choice.FORCE, Uprisings.Choice.PRESSURE, Uprisings.Choice.FORCE]:
+		sim.uprisings.choose(sim, uprising, choice)
+	_live(sim, parts[1], 100)
+	_check(uprising.is_active() and uprising.asked.size() == 1, "a refusal stands")
+
+	var captain := Officer.new()
+	var plain := Uprisings.refuse_chance(captain, colony)
+	captain.traits.append(Officer.Trait.HUMANITARIAN)
+	var humane := Uprisings.refuse_chance(captain, colony)
+	colony.guards[captain] = 200
+	_check(plain < humane and humane < Uprisings.refuse_chance(captain, colony), "a humanitarian who guarded them refuses most")
+	# A colony lost to a rival takes its uprising with it.
+	parts = _revolt(Separatism.Demand.SAY)
+	parts[0].economy.cede_colony(parts[0], parts[1])
+	parts[0].advance(1.0, false)
+	_check(parts[2].outcome == Uprisings.Outcome.LOST and parts[0].uprisings.known(parts[0]).is_empty(), "a lost colony's uprising is over")
+
+
+func _test_uprising_card() -> void:
+	var parts := _revolt(Separatism.Demand.SUPPLIES, Government.Regime.MARTIAL_HEGEMONY)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = parts[0]
+	var panel: MandatesPanel = main._mandates
+	panel.show_mandates(parts[0])
+	var labels := func() -> Array:
+		return panel._incidents.get_child(0).find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Refuse the order"], "every choice is on the card: %s" % [labels.call()])
+	(panel._incidents.get_child(0).find_children("*", "Button", true, false)[3] as Button).pressed.emit()
+	panel.show_mandates(parts[0])
+	_check(parts[2].choice == Uprisings.Choice.FORCE and not labels.call().has("Use force"), "a choice is passed on, and leaves the card")
 	main.queue_free()
 	await process_frame
 

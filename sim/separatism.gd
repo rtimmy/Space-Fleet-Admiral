@@ -18,6 +18,10 @@ const CUT_OFF := -25.0
 ## it has a say in the council.
 const GIVES_MORE := -10.0
 const LOW_QUOTA := 10.0
+## A colony in revolt loses all loyalty in time, and one put down by force takes no comfort from
+## a frigate on guard for five years.
+const IN_REVOLT := -100.0
+const BITTER_DAYS := 1825.0
 const HAS_SAY := 15.0
 
 ## What an attack answered in time, or not, and a blockade broken by the fleet do at once.
@@ -107,9 +111,14 @@ func run_day(sim: Simulation, day: int) -> void:
 # ---------- What moves loyalty ----------
 
 func _step(sim: Simulation, colony: Colony, day: int) -> void:
-	var guarded := not Combat.defenders(sim, colony.star.id, day).is_empty()
+	var defenders := Combat.defenders(sim, colony.star.id, day)
+	var guarded := not defenders.is_empty()
+	for ship in defenders:
+		var captain := sim.roster.captain_of(ship)
+		if captain:
+			colony.guards[captain] = colony.guards.get(captain, 0) + STEP_DAYS
 	var causes := _causes(sim, colony, guarded)
-	var goal := SETTLES
+	var goal := SETTLES + RegimeRules.LOYALTY[sim.government.regime()]
 	colony.complaints.clear()
 	for cause: Array in causes:
 		goal += cause[1]
@@ -119,7 +128,7 @@ func _step(sim: Simulation, colony: Colony, day: int) -> void:
 	for petition in petitions:
 		if petition.colony == colony and petition.delivered and not petition.settled and guarded:
 			petition.days_guarded += STEP_DAYS
-	if colony.stage < Colony.Stage.SETTLEMENT:
+	if colony.stage < Colony.Stage.SETTLEMENT or sim.uprisings.at(colony.star.id):
 		return
 	var waiting := open_petition(colony)
 	if (waiting == null and colony.loyalty < PETITION_LOYALTY and colony.unrest >= PETITION_UNREST
@@ -130,15 +139,22 @@ func _step(sim: Simulation, colony: Colony, day: int) -> void:
 			return
 	if colony.slowdown and colony.loyalty >= LOYAL:
 		colony.slowdown = false
+		colony.turned_down = 0
 		sim.economy.tell(sim, colony, day, "Work is back to normal at %s." % colony.name, "rep")
 	elif not colony.slowdown and waiting == null and colony.loyalty < DISLOYAL:
 		_slow_down(sim, colony, day)
+	if waiting == null:
+		sim.uprisings.consider(sim, colony, day)
 
 
 # What bears on a colony's loyalty: [the complaint, how far it moves where loyalty settles].
 func _causes(sim: Simulation, colony: Colony, guarded: bool) -> Array:
 	var causes := []
-	if guarded:
+	# While it is in revolt, time only hardens it.
+	if sim.uprisings.at(colony.star.id):
+		return [["in revolt", IN_REVOLT]]
+	# People who were fired on don't see a frigate as protection.
+	if guarded and sim.now >= colony.crushed + BITTER_DAYS:
 		causes.append(["", GUARDED])
 	if colony.supplies <= 0.0 and Economy.STAGE_SELF_RELIANCE[colony.stage] < 1.0:
 		causes.append(["no supplies", NO_SUPPLIES * (1.0 - Economy.STAGE_SELF_RELIANCE[colony.stage])])
@@ -280,6 +296,8 @@ func _granted(sim: Simulation, petition: Petition, day: int) -> void:
 func _turned_down(sim: Simulation, petition: Petition, cost: float, day: int) -> void:
 	_settle(sim, petition, day)
 	move(petition.colony, cost)
+	petition.colony.turned_down += 1
+	petition.colony.last_demand = petition.demand
 	if petition.colony.loyalty < LOYAL and not petition.colony.slowdown:
 		_slow_down(sim, petition.colony, day)
 
@@ -294,6 +312,7 @@ func _settle(sim: Simulation, petition: Petition, day: int) -> void:
 
 func _slow_down(sim: Simulation, colony: Colony, day: int) -> void:
 	colony.slowdown = true
+	colony.slowed = day
 	sim.economy.tell(sim, colony, day, "%s is shipping half of what it should. Its governor gives no reason." % colony.name, "hos")
 	sim.economy.tell(sim, colony, day + REASON_AFTER,
 			"SLOWDOWN at %s: its people are working slowly on purpose, and smuggling goods away." % colony.name, "hos", "slowdown")

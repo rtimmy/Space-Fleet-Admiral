@@ -189,6 +189,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("blockades %d (%s)" % [sim.rivals.blockades.list.size(), ",".join(sim.rivals.blockades.list.map(
 			func(b: Blockades.Blockade) -> String: return ("en route" if not b.begun and b.is_active() else "gone" if not b.begun
 					else "on" if b.is_active() else ["", "broken", "taken", "lifted"][b.outcome]) + (" fought" if b.fought else "")))])
+	rivals.append("uprisings %d (%s)" % [sim.uprisings.list.size(), ",".join(sim.uprisings.list.map(
+			func(u: Uprisings.Uprising) -> String: return Uprisings.Outcome.keys()[u.outcome]))])
 	var asked := sim.separatism.petitions
 	rivals.append("petitions %d (%s), granted %d, promises missed %d, slowdowns %d, loyalty %s" % [asked.size(),
 			",".join(asked.map(func(p: Separatism.Petition) -> String: return ["S", "P", "Q", "V"][p.demand])),
@@ -238,6 +240,9 @@ func _command(sim: Simulation, style: String) -> void:
 	for petition in sim.separatism.waiting(sim):
 		# Those that never send a frigate where it is asked for don't promise one.
 		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
+	for uprising in sim.uprisings.known(sim):
+		if uprising.choice == Uprisings.Choice.NONE:
+			sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE if Uprisings.can_promise(uprising) else Uprisings.Choice.CHARTER)
 	var held := {}
 	if style in ["hunter", "group"]:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
@@ -609,6 +614,8 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
 	for promise in sim.separatism.promises(sim):
 		if promise.demand == Separatism.Demand.PROTECTION:
 			jobs.append([Mandate.new(Mandate.Kind.GUARD, promise.star), "frigate"])
+	for uprising in sim.uprisings.known(sim):
+		jobs.append([Mandate.new(Mandate.Kind.GUARD, uprising.star), "frigate"])
 	for pair: Array in jobs:
 		var mandate: Mandate = pair[0]
 		if targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):

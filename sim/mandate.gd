@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
-	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING,
+	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -36,6 +36,7 @@ const INFO := {
 	Kind.DRILL: ["Training", Councillor.Faction.HAWKS, 1.5],
 	Kind.RED_LINE: ["Deterrence", Councillor.Faction.HAWKS, 1.5],
 	Kind.BASING: ["Basing", Councillor.Faction.HAWKS, 2.0],
+	Kind.UPRISING: ["Stability", Councillor.Faction.DOVES, 2.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -43,6 +44,11 @@ const READINESS_RATING := 3
 const READINESS_REPORTS := 2
 ## Days a red line must be drawn within, for a red-line mandate.
 const RED_LINE_DAYS := 60.0
+## What the council wants done about an uprising, in each tone.
+const UPRISING_TEXT: Array[String] = [
+	"Pacify %s", "Restore order at %s and reopen the port", "End the uprising at %s", "Settle the dispute at %s",
+	"Carry an offer to %s and hear its people",
+]
 
 var kind: Kind
 ## The system it is about, or -1.
@@ -76,6 +82,8 @@ var members: Array[int] = []
 var in_a_row := 0
 ## For a red-line mandate: whether headquarters has seen the line drawn.
 var drawn := false
+## For an uprising: how the council put it when it gave the mandate.
+var tone := CouncilVoice.Tone.PLAIN
 
 
 func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
@@ -89,6 +97,9 @@ func type_name() -> String:
 
 
 func sponsor() -> Councillor.Faction:
+	# A state that gives orders wants an uprising put down; one that asks wants it settled.
+	if kind == Kind.UPRISING and tone <= CouncilVoice.Tone.ORDER:
+		return Councillor.Faction.HAWKS
 	return INFO[kind][1]
 
 
@@ -103,6 +114,8 @@ func is_same_as(other: Mandate) -> bool:
 ## Notes the starting point, so that only what happens from now on counts.
 func start(sim: Simulation) -> void:
 	issued = sim.now
+	if kind == Kind.UPRISING:
+		tone = CouncilVoice.tone(sim.government.alignment)
 	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER, Kind.DESTROY_CLAN]:
 		baseline = _tally(sim)
 
@@ -158,6 +171,8 @@ func describe(sim: Simulation) -> String:
 			return "Draw a red line around %s by Day %d and hold it until the review" % [place, roundi(due_day)]
 		Kind.BASING:
 			return "Build a forward shipyard at %s" % place
+		Kind.UPRISING:
+			return UPRISING_TEXT[tone] % place
 	return "Restore calm at %s" % place
 
 
@@ -182,6 +197,8 @@ func progress_text(sim: Simulation) -> String:
 					Colony.people_text(done), Colony.people_text(Colony.STAGE_POPULATION[int(goal)])]
 		Kind.CALM:
 			return "Unrest is still high"
+		Kind.UPRISING:
+			return "The port is shut"
 		Kind.DRILL:
 			return "%d of %d days" % [days_done, goal]
 		Kind.READINESS:
@@ -306,6 +323,8 @@ func _tally(sim: Simulation) -> float:
 			return days_done
 		Kind.BASING:
 			return 1.0 if economy.known_shipyard(sim, star) else 0.0
+		Kind.UPRISING:
+			return float(sim.economy.colony_at(star) != null and sim.uprisings.known_at(sim, star) == null)
 		Kind.CALM:
 			var restless := _colony(sim)
 			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0

@@ -12,6 +12,9 @@ signal threats_requested
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral answered an ultimatum.
+## The Admiral picks how to deal with an uprising, or refuses the council's order to end it.
+signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
+signal uprising_mandate_refused(uprising: Uprisings.Uprising)
 ## The Admiral agrees to or refuses what a colony asks for.
 signal petition_answered(petition: Separatism.Petition, agree: bool)
 signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
@@ -28,6 +31,13 @@ signal breach_reported(treaty: Diplomacy.Treaty)
 signal breach_set_aside(treaty: Diplomacy.Treaty)
 
 const EMBLEM := 64
+const UPRISING_CHOICES := {
+	Uprisings.Choice.PROMISE: ["Promise it", "Give it what it asked for. It gives back the port once supplies arrive, or a frigate has stood guard for 60 days. Other colonies learn that this works, and may petition at once."],
+	Uprisings.Choice.CHARTER: ["Offer a charter", "An envoy ship or a frigate carries the offer from Sol, and talks take 30 days. The more loyal the colony, the likelier it accepts; an envoy ship helps. It then governs itself and sends home half of what it makes, for good. The Hawks object."],
+	Uprisings.Choice.PRESSURE: ["Close the port", "Frigates in orbit let nothing through. After 60 days it gives in or hardens: the more loyal it is, and the more frigates, the likelier it gives in. Its grievance remains."],
+	Uprisings.Choice.FORCE: ["Use force", "The first frigate there whose captain will fire takes the port. It ends at once, and about one person in seven dies. Its loyalty collapses, every other colony's falls by 12, the Doves turn on you and the state moves toward Force."],
+}
+const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
 	"A promise: a frigate must stand guard there for 60 days within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20. Keeping one there after that helps more.",
@@ -217,13 +227,16 @@ func _show_incidents(sim: Simulation) -> void:
 	var truces: Array = sim.war.armistices.filter(func(a: War.Armistice) -> bool: return a.is_pending()) if sim.war else []
 	var crossed: Array = sim.credibility.open_crossings() if sim.credibility else []
 	var petitions: Array = sim.separatism.waiting(sim) if sim.separatism else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + petitions + ultimatums + open
+	var uprisings: Array = sim.uprisings.known(sim) if sim.uprisings else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + uprisings + petitions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
 		if it is Diplomacy.Treaty:
 			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
 					it.heard_as(Diplomacy.Heard.PENDING).size()]
+		if it is Uprisings.Uprising:
+			return "%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it))]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
@@ -302,8 +315,22 @@ func _show_incidents(sim: Simulation) -> void:
 				+ "half that with every other rival, and the Hawks and the council think less of you.") % [
 				_capitalized(crossing.rival.name), sim.stars[crossing.star].full_name(), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED)], choices)
+	for uprising: Uprisings.Uprising in uprisings:
+		var choices: Array = []
+		for choice: Uprisings.Choice in UPRISING_CHOICES:
+			if choice != uprising.choice and (choice != Uprisings.Choice.PROMISE or Uprisings.can_promise(uprising)):
+				choices.append([UPRISING_CHOICES[choice][0], UPRISING_CHOICES[choice][1],
+						func() -> void: uprising_ordered.emit(uprising, choice)])
+		if Uprisings.can_refuse(uprising):
+			choices.append(["Refuse the order", REFUSE_ORDER_TIP, func() -> void: uprising_mandate_refused.emit(uprising)])
+		_add_card(null, "UPRISING AT %s" % uprising.colony.name.to_upper(), _days_left(sim, uprising),
+				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
+				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
+				"Disloyal": "disloyal to Sol"}[Separatism.word(uprising.colony.last_known(sim.now).loyalty)],
+				Uprisings.orders_text(uprising)], choices)
 	for petition: Separatism.Petition in petitions:
-		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition), petition.text(), [
+		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition),
+				petition.text() + (" It is already working slowly. Turned down again, it may rise." if petition.colony.last_known(sim.now).slowdown else ""), [
 				["Promise it" if petition.is_promise() else "Agree", PETITION_TIPS[petition.demand],
 						func() -> void: petition_answered.emit(petition, true)],
 				["Refuse", PETITION_REFUSE_TIP, func() -> void: petition_answered.emit(petition, false)],
@@ -448,6 +475,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 				"Waiting at Sol for a ship"
 	if item is Diplomacy.Treaty:
 		return "Next report Day %d" % Readiness.next_report_day(ceili(sim.now))
+	if item is Uprisings.Uprising:
+		return "Since Day %d" % roundi(item.began)
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:
