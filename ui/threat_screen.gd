@@ -8,6 +8,7 @@ signal closed
 
 const LEVEL_COLORS: Array[Color] = [ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
 		ConsoleTheme.HOSTILE]
+const EMBLEM := 64
 const SHADE_TIP := ("Raise or lower the level the council sees by one step. The Director's own rating stays on "
 		+ "record.\nRaised: found out at the next review half the time if the rival climbs no higher than the "
 		+ "Director's level predicts. Industrialists count it twice.\nLowered: found out whenever the rival climbs "
@@ -92,9 +93,14 @@ func show_assessment(sim: Simulation) -> void:
 func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 14)
+	card.add_child(sides)
+	sides.add_child(Emblem.new(estimate.rival, EMBLEM))
 	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 4)
-	card.add_child(rows)
+	sides.add_child(rows)
 
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)

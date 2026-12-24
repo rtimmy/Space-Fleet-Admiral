@@ -25,6 +25,8 @@ signal envoy_dissent
 signal breach_reported(treaty: Diplomacy.Treaty)
 signal breach_set_aside(treaty: Diplomacy.Treaty)
 
+const EMBLEM := 64
+
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
 var _list := VBoxContainer.new()
@@ -175,7 +177,7 @@ func _show_incidents(sim: Simulation) -> void:
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
-			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, waiting[i])
+			(_incidents.get_child(i).get_meta("due") as Label).text = _days_left(sim, waiting[i])
 		return
 	_shown_incidents = key
 	if waiting.any(func(item: Object) -> bool: return not _waiting.has(item)):
@@ -252,7 +254,7 @@ func _show_incidents(sim: Simulation) -> void:
 					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
 						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
 					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
-				])
+				], ConsoleTheme.HOSTILE, ultimatum.rival)
 	for incident in open:
 		var choices: Array = []
 		for choice: Rivals.Choice in [Rivals.Choice.STAND_BY, Rivals.Choice.REPRIMAND, Rivals.Choice.RELIEVE,
@@ -263,7 +265,9 @@ func _show_incidents(sim: Simulation) -> void:
 				incident.text(), choices)
 
 
-func _add_card(heading: String, due: String, body: String, choices: Array, color := ConsoleTheme.HOSTILE) -> void:
+# With a rival, its emblem stands beside the heading.
+func _add_card(heading: String, due: String, body: String, choices: Array, color := ConsoleTheme.HOSTILE,
+		sender: Rival = null) -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	var rows := VBoxContainer.new()
@@ -273,11 +277,24 @@ func _add_card(heading: String, due: String, body: String, choices: Array, color
 	title.theme_type_variation = "Heading"
 	title.text = heading
 	title.add_theme_color_override("font_color", color)
-	rows.add_child(title)
 	var left := Label.new()
 	left.theme_type_variation = "Note"
 	left.text = due
-	rows.add_child(left)
+	card.set_meta("due", left)
+	var titles := rows
+	if sender:
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 10)
+		rows.add_child(top)
+		top.add_child(Emblem.new(sender, EMBLEM))
+		titles = VBoxContainer.new()
+		titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_child(titles)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		left.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	titles.add_child(title)
+	titles.add_child(left)
 	var text := Label.new()
 	text.theme_type_variation = "Value"
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

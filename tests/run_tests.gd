@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_test_colony_life()
 	_test_colony_names()
 	_test_portraits()
+	_test_emblems()
 	_test_luck()
 	await _test_barren_site()
 	await _test_random_start()
@@ -6388,6 +6389,33 @@ func _test_portraits() -> void:
 	sim.roster._enlist(sim.roster._new_officer(Officer.Skill.TACTICS))
 	Portrait.face_of(sim, sim.roster.officers[-1])
 	_check(Portrait.face_of(sim, officer) == before, "a person keeps their face as they age and others join")
+
+
+func _test_emblems() -> void:
+	for state in Rivals.NAMES:
+		_check(ResourceLoader.exists(Emblem.path_for(state[1])), "%s has an emblem" % state[0])
+	var sim := Simulation.new(1977, "Middle")
+	var rival := sim.rivals.list[0]
+	var emblem := Emblem.new(rival, 64)
+	_check(emblem.texture != null and emblem.self_modulate == Rivals.color(rival), "an emblem has its rival's map color")
+	emblem.free()
+	# The days left still count down on a card whose heading sits beside an emblem.
+	var ultimatum := Rivals.Ultimatum.new()
+	ultimatum.rival = rival
+	ultimatum.star = rival.home
+	ultimatum.demand = Rivals.Demand.PULL_BACK
+	ultimatum.heard = 0.0
+	ultimatum.deadline = 90.0
+	sim.rivals.ultimatums.append(ultimatum)
+	var panel := MandatesPanel.new()
+	panel._show_incidents(sim)
+	var due: Label = panel._incidents.get_child(0).get_meta("due")
+	var before := due.text
+	sim.now += 10.0
+	panel._show_incidents(sim)
+	_check(due.text != before and is_same(due, panel._incidents.get_child(0).get_meta("due")),
+			"an ultimatum's days left count down (%s, then %s)" % [before, due.text])
+	panel.free()
 
 
 func _test_council_seats() -> void:
