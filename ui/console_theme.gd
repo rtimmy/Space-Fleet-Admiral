@@ -34,16 +34,19 @@ const ELECTROLIZE: FontFile = preload("res://fonts/Electrolize-Regular.ttf")
 const WORKBENCH: FontFile = preload("res://fonts/Workbench.ttf")
 
 ## The typefaces the player can choose from. The choice is saved by number, so add new ones at the end.
-enum Face { PLEX, VT323, ELECTROLIZE, MIXED, WORKBENCH_VT323, ELECTROLIZE_WORKBENCH }
+enum Face { PLEX, VT323, ELECTROLIZE, MIXED, WORKBENCH_VT323, ELECTROLIZE_WORKBENCH, WORKBENCH_TITLES }
 
 const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize", "Electrolize + VT323",
-		"Workbench + VT323", "Electrolize + Workbench"]
+		"Workbench + VT323", "Electrolize + Workbench",
+		"Workbench titles"]
 ## VT323 is drawn small for its size, so it is enlarged by this much to match the others.
 const VT323_SCALE := 1.25
 ## Workbench is cut by fine scanlines, which need a little more room.
 const WORKBENCH_SCALE := 1.1
 ## Blocky letters are hard to read at the maps' small sizes, so labels there grow by this.
 const BLOCKY_MAP_EXTRA := 3
+## Its scanlines only show well when large, so titles and the date in it grow by this.
+const WORKBENCH_TITLE_EXTRA := 5
 
 ## For running text and headings.
 static var sans: Font = PLEX_SANS
@@ -51,6 +54,11 @@ static var sans_bold: Font = _heavier(PLEX_SANS, Face.PLEX)
 ## For figures that line up in columns, and labels on the maps.
 static var mono: Font = PLEX_MONO
 static var mono_bold: Font = PLEX_MONO_BOLD
+## For titles, and for the date and the grade.
+static var title: Font = sans_bold
+static var clock: Font = mono
+## Added to the size of titles and the date.
+static var title_extra := 0
 ## Added to the size of every map label.
 static var map_extra := 0
 
@@ -133,7 +141,16 @@ static func use_face(face: Face) -> void:
 			sans = _with_fallback(ELECTROLIZE)
 			mono = _enlarged(WORKBENCH, WORKBENCH_SCALE)
 			mono_bold = _heavier(mono, face)
+		Face.WORKBENCH_TITLES:
+			# As MIXED, with Workbench where it is large enough to show its scanlines.
+			sans = _with_fallback(ELECTROLIZE)
+			mono = _enlarged(VT323, VT323_SCALE)
+			mono_bold = _heavier(mono, face)
 	sans_bold = _heavier(sans, face)
+	var titles := face == Face.WORKBENCH_TITLES
+	title = _with_fallback(WORKBENCH) if titles else sans_bold
+	clock = title if titles else mono
+	title_extra = WORKBENCH_TITLE_EXTRA if titles else 0
 
 
 static func _heavier(font: Font, face: Face) -> Font:
@@ -183,12 +200,12 @@ static func build() -> Theme:
 	theme.set_color("font_color", "Label", INK)
 	theme.set_color("default_color", "RichTextLabel", INK)
 	_label(theme, "Heading", chrome, 12, sans_bold)
-	_label(theme, "Title", chrome, 15, sans_bold)
+	_label(theme, "Title", chrome, 15 + title_extra, title)
 	_label(theme, "SystemName", INK, 16, sans_bold)
 	_label(theme, "Note", DIM, 12, sans)
 	_label(theme, "Dim", DIM, 13, sans)
 	_label(theme, "Value", INK, 13, sans)
-	_label(theme, "Clock", Color.WHITE, 16, mono)
+	_label(theme, "Clock", Color.WHITE, 16 + title_extra, clock)
 	_label(theme, "Data", INK, 13, mono)
 	_label(theme, "DataBold", INK, 13, mono_bold)
 	_label(theme, "ShipName", FRIENDLY, 14, sans_bold)

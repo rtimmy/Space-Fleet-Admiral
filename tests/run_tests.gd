@@ -4821,8 +4821,13 @@ func _test_faces() -> void:
 			for other in ConsoleTheme.sans.fallbacks:
 				known = known or other.has_char(mark.unicode_at(0))
 			_check(known, "%s can show %s" % [its_name, mark])
+			known = ConsoleTheme.title.has_char(mark.unicode_at(0))
+			for other in (ConsoleTheme.title as FontFile).fallbacks if ConsoleTheme.title is FontFile else ConsoleTheme.sans.fallbacks + [ConsoleTheme.sans]:
+				known = known or other.has_char(mark.unicode_at(0))
+			_check(known, "titles in %s can show %s" % [its_name, mark])
 		var digits := func(text: String) -> float: return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x
 		_check(is_equal_approx(digits.call("1111"), digits.call("8080")), "%s lines up figures in columns" % its_name)
+		_check(is_equal_approx(ConsoleTheme.clock.get_string_size("1111").x, ConsoleTheme.clock.get_string_size("8080").x), "the date keeps still in %s" % its_name)
 	ConsoleTheme.use_face(ConsoleTheme.Face.PLEX)
 
 
