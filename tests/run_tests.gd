@@ -118,6 +118,7 @@ func _initialize() -> void:
 	await _test_search()
 	_test_lit_side()
 	await _test_panel_width()
+	_test_faces()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4561,6 +4562,25 @@ func _test_panel_width() -> void:
 	_check(panel.get_combined_minimum_size().x <= width, "without widening the panel")
 	main.queue_free()
 	await process_frame
+
+
+# Every typeface can show the marks the console uses, at about the same size.
+func _test_faces() -> void:
+	var line := "Upkeep takes 80% of the O&M money."
+	var plex := ConsoleTheme.PLEX_SANS.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 100)
+	for face: ConsoleTheme.Face in ConsoleTheme.Face.values():
+		ConsoleTheme.use_face(face)
+		var its_name := ConsoleTheme.FACE_NAMES[face]
+		var size := ConsoleTheme.sans.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 100)
+		_check(absf(size.x / plex.x - 1.0) < 0.1 and absf(size.y / plex.y - 1.0) < 0.1, "%s is about as large as Plex: %s" % [its_name, size / plex])
+		for mark in "→·–…“”’−×":
+			var known := ConsoleTheme.sans.has_char(mark.unicode_at(0))
+			for other in ConsoleTheme.sans.fallbacks:
+				known = known or other.has_char(mark.unicode_at(0))
+			_check(known, "%s can show %s" % [its_name, mark])
+		var digits := func(text: String) -> float: return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x
+		_check(is_equal_approx(digits.call("1111"), digits.call("8080")), "%s lines up figures in columns" % its_name)
+	ConsoleTheme.use_face(ConsoleTheme.Face.PLEX)
 
 
 func _test_other_lists() -> void:

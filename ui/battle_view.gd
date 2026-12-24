@@ -326,4 +326,4 @@ func _draw_explosion(at: Vector2, age: float, color: Color) -> void:
 
 
 func _write(text: String, at: Vector2, color: Color) -> void:
-	draw_string(ConsoleTheme.MONO, at - Vector2(90, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 180, 11, color)
+	draw_string(ConsoleTheme.mono, at - Vector2(90, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 180, 11, color)

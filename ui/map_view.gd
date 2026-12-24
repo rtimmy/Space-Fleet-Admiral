@@ -197,7 +197,7 @@ func _diamond(at: Vector2, radius: float, color: Color) -> void:
 
 
 func _text(text: String, at: Vector2, color: Color, font_size: int) -> void:
-	draw_string(ConsoleTheme.MONO, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(ConsoleTheme.mono, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
 # Like _text, but keeps the text on screen and moves it down if it would cover an
@@ -215,4 +215,4 @@ func _label(text: String, at: Vector2, color: Color, font_size: int) -> void:
 
 
 func _text_width(text: String, font_size: int) -> float:
-	return ConsoleTheme.MONO.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x

@@ -25,10 +25,25 @@ const STAR_COLORS := {
 }
 const STAR_SIZES := {"M": 2.2, "K": 2.8, "G": 3.3, "F": 3.7, "A": 4.2, "D": 1.7}
 
-const MONO: FontFile = preload("res://fonts/IBMPlexMono-Regular.ttf")
-const MONO_BOLD: FontFile = preload("res://fonts/IBMPlexMono-SemiBold.ttf")
-const SANS: FontFile = preload("res://fonts/IBMPlexSans.ttf")
+const PLEX_MONO: FontFile = preload("res://fonts/IBMPlexMono-Regular.ttf")
+const PLEX_MONO_BOLD: FontFile = preload("res://fonts/IBMPlexMono-SemiBold.ttf")
+const PLEX_SANS: FontFile = preload("res://fonts/IBMPlexSans.ttf")
+const VT323: FontFile = preload("res://fonts/VT323-Regular.ttf")
+const ELECTROLIZE: FontFile = preload("res://fonts/Electrolize-Regular.ttf")
 
+## The typefaces the player can choose from.
+enum Face { PLEX, VT323, ELECTROLIZE }
+
+const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize"]
+## VT323 is drawn small for its size, so it is enlarged by this much to match the others.
+const VT323_SCALE := 1.25
+
+## For running text and headings.
+static var sans: Font = PLEX_SANS
+static var sans_bold: Font = _heavier(PLEX_SANS, Face.PLEX)
+## For figures that line up in columns, and labels on the maps.
+static var mono: Font = PLEX_MONO
+static var mono_bold: Font = PLEX_MONO_BOLD
 
 static var _glow: GradientTexture2D
 
@@ -49,32 +64,81 @@ static func glow() -> Texture2D:
 	return _glow
 
 
-static func sans_bold() -> Font:
-	var font := FontVariation.new()
-	font.base_font = SANS
-	font.variation_opentype = {"wght": 600}
-	return font
+## Changes the typeface. Build the theme again afterward.
+static func use_face(face: Face) -> void:
+	mono = PLEX_MONO
+	mono_bold = PLEX_MONO_BOLD
+	match face:
+		Face.PLEX:
+			sans = PLEX_SANS
+		Face.VT323:
+			sans = _enlarged(VT323, VT323_SCALE)
+			mono = sans
+			mono_bold = _heavier(sans, face)
+		Face.ELECTROLIZE:
+			# Its figures differ in width, so columns of them stay in Plex Mono.
+			sans = _with_fallback(ELECTROLIZE)
+	sans_bold = _heavier(sans, face)
+
+
+static func _heavier(font: Font, face: Face) -> Font:
+	var heavier := FontVariation.new()
+	heavier.base_font = font
+	if face == Face.PLEX:
+		heavier.variation_opentype = {"wght": 600}
+	else:
+		# These come in one weight only.
+		heavier.variation_embolden = 0.4
+	return heavier
+
+
+# Arrows and other marks a font lacks come from Plex.
+static func _with_fallback(font: FontFile) -> FontFile:
+	var copy: FontFile = font.duplicate()
+	copy.fallbacks = [PLEX_SANS]
+	return copy
+
+
+# The same font, drawn larger at every size. A font file says how many of its units make up
+# its size, so a lower number there makes everything larger, spacing included.
+static func _enlarged(font: FontFile, scale: float) -> FontFile:
+	var data := font.data
+	for i in data[4] * 256 + data[5]:
+		var entry := 12 + i * 16
+		if data.slice(entry, entry + 4).get_string_from_ascii() == "head":
+			var at := (data[entry + 8] << 24) + (data[entry + 9] << 16) + (data[entry + 10] << 8) + data[entry + 11] + 18
+			var units := roundi((data[at] * 256 + data[at + 1]) / scale)
+			data[at] = units >> 8
+			data[at + 1] = units & 255
+	# A new font rather than a copy, which would keep the sizes already worked out.
+	var larger := FontFile.new()
+	larger.data = data
+	larger.antialiasing = font.antialiasing
+	larger.hinting = font.hinting
+	larger.subpixel_positioning = font.subpixel_positioning
+	larger.fallbacks = [PLEX_SANS]
+	return larger
 
 
 static func build() -> Theme:
 	var theme := Theme.new()
-	theme.default_font = SANS
+	theme.default_font = sans
 	theme.default_font_size = 14
 
 	theme.set_color("font_color", "Label", INK)
 	theme.set_color("default_color", "RichTextLabel", INK)
-	_label(theme, "Heading", CHROME, 12, sans_bold())
-	_label(theme, "Title", CHROME, 15, sans_bold())
-	_label(theme, "SystemName", INK, 16, sans_bold())
-	_label(theme, "Note", DIM, 12, SANS)
-	_label(theme, "Dim", DIM, 13, SANS)
-	_label(theme, "Value", INK, 13, SANS)
-	_label(theme, "Clock", Color.WHITE, 16, MONO)
-	_label(theme, "Data", INK, 13, MONO)
-	_label(theme, "DataBold", INK, 13, MONO_BOLD)
-	_label(theme, "ShipName", FRIENDLY, 14, sans_bold())
-	_label(theme, "SystemEntry", INK, 14, sans_bold())
-	_label(theme, "Age", STALE, 12, MONO)
+	_label(theme, "Heading", CHROME, 12, sans_bold)
+	_label(theme, "Title", CHROME, 15, sans_bold)
+	_label(theme, "SystemName", INK, 16, sans_bold)
+	_label(theme, "Note", DIM, 12, sans)
+	_label(theme, "Dim", DIM, 13, sans)
+	_label(theme, "Value", INK, 13, sans)
+	_label(theme, "Clock", Color.WHITE, 16, mono)
+	_label(theme, "Data", INK, 13, mono)
+	_label(theme, "DataBold", INK, 13, mono_bold)
+	_label(theme, "ShipName", FRIENDLY, 14, sans_bold)
+	_label(theme, "SystemEntry", INK, 14, sans_bold)
+	_label(theme, "Age", STALE, 12, mono)
 
 	var normal := _box(Color("0c1c2c"), LINE, 4, 10, 5)
 	var hover := _box(Color("0c1c2c"), CHROME, 4, 10, 5)

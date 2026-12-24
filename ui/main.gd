@@ -49,7 +49,7 @@ var _search := SearchBox.new()
 
 
 func _enter_tree() -> void:
-	theme = ConsoleTheme.build()
+	_choose_face(_saved_face())
 
 
 func _ready() -> void:
@@ -184,7 +184,31 @@ func _ready() -> void:
 	find.tooltip_text = "Find a ship, officer, colony or star by name (F)"
 	find.pressed.connect(func() -> void: _search.open(sim))
 	%NewSector.add_sibling(find)
+	var faces := OptionButton.new()
+	faces.name = "Faces"
+	for face_name in ConsoleTheme.FACE_NAMES:
+		faces.add_item(face_name)
+	faces.select(_saved_face())
+	faces.tooltip_text = "The typeface used everywhere. Kept between sessions."
+	faces.item_selected.connect(func(index: int) -> void:
+		var file := ConfigFile.new()
+		file.load(GroupedList.SETTINGS)
+		file.set_value("display", "face", index)
+		file.save(GroupedList.SETTINGS)
+		_choose_face(index as ConsoleTheme.Face))
+	find.get_parent().add_child(faces)
 	new_sector()
+
+
+func _choose_face(face: ConsoleTheme.Face) -> void:
+	ConsoleTheme.use_face(face)
+	theme = ConsoleTheme.build()
+
+
+static func _saved_face() -> ConsoleTheme.Face:
+	var file := ConfigFile.new()
+	file.load(GroupedList.SETTINGS)
+	return clampi(int(file.get_value("display", "face", 0)), 0, ConsoleTheme.FACE_NAMES.size() - 1) as ConsoleTheme.Face
 
 
 func _process(delta: float) -> void:

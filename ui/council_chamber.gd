@@ -47,7 +47,7 @@ func _draw() -> void:
 
 
 func _write(text: String, at: Vector2, color: Color, font_size: int) -> void:
-	draw_string(ConsoleTheme.MONO_BOLD, at - Vector2(20, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 40, font_size, color)
+	draw_string(ConsoleTheme.mono_bold, at - Vector2(20, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 40, font_size, color)
 
 
 func _get_tooltip(at: Vector2) -> String:
