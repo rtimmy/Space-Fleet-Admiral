@@ -15,6 +15,8 @@ signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral picks how to deal with an uprising, or refuses the council's order to end it.
 signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
 signal uprising_mandate_refused(uprising: Uprisings.Uprising)
+## The Admiral tells the council that an uprising is a small dispute.
+signal uprising_played_down(uprising: Uprisings.Uprising)
 ## The Admiral recognizes a colony that broke away, or refuses to.
 signal declaration_answered(declaration: Independence.Declaration, recognize: bool)
 ## The Admiral agrees to or refuses what a colony asks for.
@@ -43,6 +45,7 @@ static var UPRISING_CHOICES := {
 }
 const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy can offer it a treaty. The Doves approve, the Hawks object, and the state moves toward Diplomacy."
 const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
+const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the papers print nothing, so you have time to settle it. The council may find out each quarter, and is sure to if you use force or the colony leaves. That counts as a misreport, and the public thinks less of you."
 const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
@@ -243,7 +246,7 @@ func _show_incidents(sim: Simulation) -> void:
 			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
 					it.heard_as(Diplomacy.Heard.PENDING).size()]
 		if it is Uprisings.Uprising:
-			return "%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it))]
+			return "%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it)), int(Uprisings.can_play_down(it))]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
@@ -328,6 +331,8 @@ func _show_incidents(sim: Simulation) -> void:
 			if choice != uprising.choice and (choice != Uprisings.Choice.PROMISE or Uprisings.can_promise(uprising)):
 				choices.append([UPRISING_CHOICES[choice][0], UPRISING_CHOICES[choice][1],
 						func() -> void: uprising_ordered.emit(uprising, choice)])
+		if Uprisings.can_play_down(uprising):
+			choices.append(["Play it down", PLAY_DOWN_TIP, func() -> void: uprising_played_down.emit(uprising)])
 		if Uprisings.can_refuse(uprising):
 			choices.append(["Refuse the order", REFUSE_ORDER_TIP, func() -> void: uprising_mandate_refused.emit(uprising)])
 		_add_card(null, "UPRISING AT %s" % uprising.colony.name.to_upper(), _days_left(sim, uprising),
@@ -372,6 +377,10 @@ static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> Stri
 	if uprising.warning_heard:
 		text = " It says it will declare independence after about Day %d. A frigate in orbit would hold it back." % roundi(
 				uprising.warned + Independence.NOTICE_DAYS)
+	if Uprisings.can_play_down(uprising):
+		text += " The council hears of it on Day %d." % ceili(uprising.heard + Uprisings.BRIEF_DAYS)
+	elif uprising.played_down and not uprising.briefed:
+		text += " The council thinks it is a small dispute."
 	var suitor := sim.independence.known_suitor(sim, uprising.colony)
 	return text + (" %s is courting it." % _capitalized(suitor.name) if suitor else "")
 

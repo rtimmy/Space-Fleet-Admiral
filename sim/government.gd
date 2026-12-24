@@ -146,12 +146,17 @@ func title() -> String:
 
 ## A seat changes hands toward a faction: from Doves to Hawks or Hawks to Doves, or from the
 ## Industrialists when that faction is down to one seat. Every faction keeps at least one.
-func move_seat(sim: Simulation, toward: Councillor.Faction) -> void:
+## A seat won by the Industrialists comes from the larger of the others. Returns who takes the
+## seat, or null if none could change hands.
+func move_seat(sim: Simulation, toward: Councillor.Faction) -> Councillor:
 	var away := Councillor.Faction.DOVES if toward == Councillor.Faction.HAWKS else Councillor.Faction.HAWKS
-	if seats(away) <= 1:
+	if toward == Councillor.Faction.INDUSTRIALISTS:
+		if seats(Councillor.Faction.DOVES) > seats(away):
+			away = Councillor.Faction.DOVES
+	elif seats(away) <= 1:
 		away = Councillor.Faction.INDUSTRIALISTS
 	if seats(away) <= 1:
-		return
+		return null
 	var leaving: Councillor
 	for member in councillors:
 		if member.faction == away and (leaving == null or member.relationship < leaving.relationship):
@@ -164,6 +169,7 @@ func move_seat(sim: Simulation, toward: Councillor.Faction) -> void:
 	councillors[councillors.find(leaving)] = member
 	sim.add_log(sim.now, "%s (%s) loses a seat on the council; %s takes it for the %ss." % [leaving.name,
 			Councillor.FACTION_NAMES[away], member.name, Councillor.FACTION_NAMES[toward]], "cmd")
+	return member
 
 
 ## How many seats the council has at an alignment.

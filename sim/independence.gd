@@ -166,6 +166,7 @@ func _leave(sim: Simulation, uprising: Uprisings.Uprising, suitor: Rival) -> voi
 	# It may have been lost some other way while the news was on its way.
 	if not uprising.is_active() or not sim.economy.colonies.has(colony):
 		return
+	sim.uprisings.come_out(sim, uprising, "%s has left Sol after a revolt of %d days." % [colony.name, roundi(sim.now - uprising.began)], false)
 	var day := sim.now
 	var gov := sim.government
 	uprising.outcome = Uprisings.Outcome.INDEPENDENT

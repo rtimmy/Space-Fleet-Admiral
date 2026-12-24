@@ -192,6 +192,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("uprisings %d (%s)" % [sim.uprisings.list.size(), ",".join(sim.uprisings.list.map(
 			func(u: Uprisings.Uprising) -> String: return Uprisings.Outcome.keys()[u.outcome]))])
 	rivals.append("independent %d joined %d courted %d" % [sim.independence.declarations.size(), sim.independence.joined, sim.independence.courtships.size()])
+	rivals.append("opinion %d/%d elections %s" % [roundi(sim.opinion.support), roundi(sim.opinion.appetite),
+			"".join(sim.opinion.elections.map(func(e: Opinion.Election) -> String: return "-" if e.winner < 0 else "HDI"[e.winner]))])
 	var asked := sim.separatism.petitions
 	rivals.append("petitions %d (%s), granted %d, promises missed %d, slowdowns %d, loyalty %s" % [asked.size(),
 			",".join(asked.map(func(p: Separatism.Petition) -> String: return ["S", "P", "Q", "V"][p.demand])),

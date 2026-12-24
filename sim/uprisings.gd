@@ -48,6 +48,12 @@ const REFUSES_TRAITS := {
 const KNOWS_THEM_DAYS := 180
 const REFUSES_FRIENDS := 0.25
 
+## The council and the papers hear of an uprising this long after the Admiral, who may play it down
+## until then: no mandate, no headline and time to talk. It comes out with this chance each quarter,
+## by regime, and for certain if force is used there, or if the colony leaves.
+const BRIEF_DAYS := 10.0
+const COMES_OUT: Array[float] = [0.1, 0.15, 0.25, 0.3, 0.35]
+
 ## Days on the spot the council allows for when it sets a date.
 const DAYS_THERE := 120.0
 
@@ -88,6 +94,9 @@ class Uprising:
 	var outcome := Outcome.NONE
 	var ended_heard := INF
 	var mandate: Mandate
+	## The council knows of it; or the Admiral told the council it was a small dispute.
+	var briefed := false
+	var played_down := false
 	## The day it warned that it would leave, and whether headquarters has heard.
 	var warned := INF
 	var warning_heard := false
@@ -107,10 +116,13 @@ var list: Array[Uprising] = []
 ## Loyalty that other colonies will lose when word reaches them: [day, colony, amount].
 var _shocks: Array = []
 var _rng: SimRng
+## Its own stream, so that playing an uprising down changes nothing else.
+var _council_rng: SimRng
 
 
 func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 71 + 41)
+	_council_rng = SimRng.new(sim.seed_value * 83 + 53)
 
 
 func at(star: int) -> Uprising:
@@ -153,9 +165,52 @@ func rise(sim: Simulation, colony: Colony, day: int) -> Uprising:
 	colony.unrest = 100.0
 	_tell(sim, uprising, day, "UPRISING at %s: its people have taken the port. Nothing leaves it until they are heard. They want %s." % [
 			colony.name, demand_text(uprising)], "hos", func() -> void:
-		sim.news.post(sim, "uprising", null, uprising.star)
-		uprising.mandate = sim.government.add_mandate(sim, Mandate.Kind.UPRISING, uprising.star, -1, "The council answers the uprising", DAYS_THERE))
+		uprising.heard = sim.now)
 	return uprising
+
+
+# The council and the papers learn of an uprising, and the council says what it wants.
+func _brief(sim: Simulation, uprising: Uprising) -> void:
+	uprising.briefed = true
+	uprising.news += 1
+	sim.news.post(sim, "uprising", null, uprising.star)
+	uprising.mandate = sim.government.add_mandate(sim, Mandate.Kind.UPRISING, uprising.star, -1, "The council answers the uprising", DAYS_THERE)
+
+
+## Whether the Admiral can still tell the council that it is a small dispute.
+static func can_play_down(uprising: Uprising) -> bool:
+	return not uprising.briefed and not uprising.played_down
+
+
+func play_down(sim: Simulation, uprising: Uprising) -> void:
+	if not can_play_down(uprising):
+		return
+	uprising.played_down = true
+	sim.add_log(sim.now, "You tell the council there is a small dispute over the port at %s." % uprising.colony.name, "cmd")
+
+
+## The council finds out how bad it was. While it goes on, the council then gives its mandate.
+func come_out(sim: Simulation, uprising: Uprising, how: String, goes_on := true) -> void:
+	if not uprising.played_down or uprising.briefed:
+		return
+	sim.readiness.misled(sim, sim.now, "%s You had told the council it was a small dispute." % how)
+	sim.opinion.move(sim, Opinion.LIED, 0.0, "played down an uprising")
+	if goes_on:
+		_brief(sim, uprising)
+	uprising.briefed = true
+
+
+# The council's side of an uprising that headquarters knows of.
+func _tell_council(sim: Simulation, uprising: Uprising, day: int) -> void:
+	if uprising.briefed:
+		return
+	if not uprising.played_down:
+		if day >= uprising.heard + BRIEF_DAYS:
+			_brief(sim, uprising)
+	elif (day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR)) \
+			and _council_rng.next() < COMES_OUT[sim.government.regime()]:
+		come_out(sim, uprising, "Travelers from %s say its people have held the port for %d days." % [
+				uprising.colony.name, roundi(sim.now - uprising.began)])
 
 
 static func demand_text(uprising: Uprising) -> String:
@@ -213,6 +268,8 @@ func run_day(sim: Simulation, day: int) -> void:
 		if day >= shock[0]:
 			sim.separatism.move(shock[1], shock[2])
 	_shocks = _shocks.filter(func(s: Array) -> bool: return day < s[0])
+	for uprising in known(sim):
+		_tell_council(sim, uprising, day)
 	for uprising in list:
 		if uprising.is_active():
 			_run(sim, uprising, day)
@@ -385,7 +442,9 @@ func _use_force(sim: Simulation, uprising: Uprising, day: int) -> void:
 			return
 		_tell(sim, uprising, day, "REFUSED: %s of %s will not fire on the people of %s. Another ship must do it, or you must find another way." % [
 				captain.name if captain else "the first officer", ship.name, uprising.colony.name], "hos",
-				func() -> void: sim.news.post(sim, "refused_fire", null, uprising.star, {"ship": ship.name}))
+				func() -> void:
+			come_out(sim, uprising, "A captain at %s refused to fire on its people." % uprising.colony.name)
+			sim.news.post(sim, "refused_fire", null, uprising.star, {"ship": ship.name}))
 
 
 func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
@@ -420,7 +479,11 @@ func _end(sim: Simulation, uprising: Uprising, outcome: Outcome, day: int, text:
 	uprising.colony.record(day)
 	uprising.ended_heard = day + sim.courier_delay(uprising.star, 0.0)
 	_tell(sim, uprising, day, text, "hos" if outcome == Outcome.CRUSHED else "rep", func() -> void:
-		sim.news.post(sim, headline, null, uprising.star)
+		if outcome == Outcome.CRUSHED:
+			come_out(sim, uprising, "The fleet fired on %s." % uprising.colony.name, false)
+		# What nobody heard of can't be over.
+		if uprising.briefed or headline == "charter":
+			sim.news.post(sim, headline, null, uprising.star)
 		if then.is_valid():
 			then.call())
 

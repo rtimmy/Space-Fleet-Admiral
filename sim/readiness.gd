@@ -1062,6 +1062,11 @@ func _ship_news(sim: Simulation, ship: Ship, day: float, what_happened: String) 
 		_found_out(sim, day, "%s %s, and %s." % [ship.name, what_happened, found[0].what])
 
 
+## The council finds out that the Admiral misled it about something outside a readiness report.
+func misled(sim: Simulation, day: float, text: String) -> void:
+	_found_out(sim, day, text)
+
+
 func _found_out(sim: Simulation, day: float, text: String) -> void:
 	_misreports.append(day)
 	for member in sim.government.councillors:

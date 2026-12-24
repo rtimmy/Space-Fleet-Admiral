@@ -164,6 +164,9 @@ func _initialize() -> void:
 	_test_independence()
 	_test_courting()
 	await _test_declaration_card()
+	_test_play_down()
+	_test_opinion()
+	_test_elections()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -5141,10 +5144,10 @@ func _test_uprising() -> void:
 	var uprising: Uprisings.Uprising = sim.uprisings.list[0]
 	_check(sim.uprisings.known(sim).is_empty() and sim.government.mandates.all(func(m: Mandate) -> bool:
 		return m.kind != Mandate.Kind.UPRISING), "nobody at Sol knows yet")
-	while sim.now < uprising.heard + 1.0:
+	while sim.now < uprising.heard + Uprisings.BRIEF_DAYS + 1.0:
 		_live(sim, colony, 10)
 	_check(sim.uprisings.known(sim) == [uprising] and uprising.mandate != null and sim.government.mandates.has(uprising.mandate),
-			"with the news comes a mandate")
+			"soon after the news comes a mandate")
 	_check(ColonyCard.trouble(sim, colony).begins_with("In revolt"), "its card says so")
 	# One uprising at a time.
 	var other := Colony.new(sim.stars[1], colony.body, 0.0, 50.0, 0.0)
@@ -5499,6 +5502,165 @@ func _test_declaration_card() -> void:
 	_check(sim.independence.declarations[0].recognized and panel._incidents.get_child_count() == 0 or sim.independence.open().is_empty(), "and passes on the answer")
 	main.queue_free()
 	await process_frame
+
+
+func _test_play_down() -> void:
+	# The Admiral hears first, and has a few days.
+	for played: bool in [true, false]:
+		for way: Uprisings.Choice in [Uprisings.Choice.PROMISE, Uprisings.Choice.FORCE, Uprisings.Choice.LET_GO]:
+			var pair := _loyal_colony()
+			var sim: Simulation = pair[0]
+			var colony: Colony = pair[1]
+			colony.last_demand = Separatism.Demand.PROTECTION
+			colony.loyalty = 28.0
+			colony.supplies = 100.0
+			var uprising := sim.uprisings.rise(sim, colony, 0)
+			while sim.uprisings.known(sim).is_empty():
+				sim.advance(1.0, false)
+			_check(uprising.mandate == null and Uprisings.can_play_down(uprising), "the council doesn't know yet")
+			sim.uprisings._council_rng = SimRng.new(1)
+			var points := sim.readiness.misreports(-1.0, INF)
+			if played:
+				sim.uprisings.play_down(sim, uprising)
+			# Quarters pass only after it is settled.
+			sim.advance(Uprisings.BRIEF_DAYS + 1.0, false)
+			_check((uprising.mandate == null) == played and not Uprisings.can_play_down(uprising), "played down, there is no mandate")
+			sim.uprisings.choose(sim, uprising, way)
+			for i in 3 if way != Uprisings.Choice.LET_GO else 0:
+				_new_guard(sim, uprising.star)
+			while sim.now < 700.0 and sim.uprisings.known(sim).has(uprising):
+				# Nobody talks, so only what the Admiral does gives it away.
+				if played and not uprising.briefed and roundi(sim.now) % 5 == 0:
+					sim.uprisings._council_rng = _quiet_rng()
+				colony.supplies = 100.0
+				sim.advance(1.0, false)
+			_check(not uprising.is_active(), "it is settled")
+			var found := sim.readiness.misreports(-1.0, INF) - points
+			_check(found == int(played and way != Uprisings.Choice.PROMISE), "force or losing it gives the lie away (%s, %s, %d)" % [played, way, found])
+
+	# Otherwise it comes out in time, and then the council gives its mandate.
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	colony.last_demand = Separatism.Demand.SAY
+	colony.loyalty = 28.0
+	var uprising := sim.uprisings.rise(sim, colony, 0)
+	_new_guard(sim, uprising.star)
+	_live(sim, colony, 50)
+	sim.uprisings.play_down(sim, uprising)
+	var support := sim.opinion.support
+	while not uprising.briefed and sim.now < 9000.0:
+		support = sim.opinion.support
+		colony.supplies = 100.0
+		sim.advance(1.0, false)
+	_check(uprising.mandate != null and sim.readiness.misreports(-1.0, INF) == 1 and sim.opinion.support < support, "in the end it comes out")
+	sim.uprisings.come_out(sim, uprising, "Again.")
+	_check(sim.readiness.misreports(-1.0, INF) == 1, "only once")
+	_check(Uprisings.COMES_OUT[0] < Uprisings.COMES_OUT[4], "a free press digs harder")
+
+
+# Luck whose next number is high, so that nothing with a small chance happens.
+func _quiet_rng() -> SimRng:
+	for i in range(1, 500):
+		if SimRng.new(i).next() > 0.9:
+			return SimRng.new(i)
+	return null
+
+
+func _test_opinion() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var opinion := sim.opinion
+	opinion.heard(sim, "attack")
+	_check(opinion.support < 50.0 and opinion.appetite > 50.0, "an attack angers the public")
+	var first := opinion.appetite - 50.0
+	opinion.heard(sim, "attack")
+	_check(opinion.appetite - 50.0 - first < first / 2.0, "the same news again counts for less")
+	for kind: String in Opinion.NEWS:
+		_check(News.HEADLINES.has(kind), "%s is news" % kind)
+	# It never sticks at either end.
+	for i in 10:
+		opinion.move(sim, -5.0, 5.0, "test")
+	_check(opinion.support > 10.0 and opinion.appetite < 90.0, "the ends are hard to reach (%.0f, %.0f)" % [opinion.support, opinion.appetite])
+	# The state hides bad news from the public, not good.
+	var drops: Array[float] = []
+	for alignment: float in [-100.0, 0.0]:
+		sim.government.alignment = alignment
+		opinion.support = 50.0
+		opinion.move(sim, -10.0, 0.0, "test")
+		drops.append(50.0 - opinion.support)
+	_check(drops[0] == 5.0 and drops[1] == 10.0, "under a Hegemony half of it gets through")
+	# Votes on war and peace.
+	sim = Simulation.new(1977, "Middle")
+	opinion = sim.opinion
+	var rival := sim.rivals.list[0]
+	var member := sim.government.councillors[0]
+	opinion.appetite = 50.0
+	_check(opinion.war_lean(sim) == 0.0, "in the middle the public says nothing")
+	var peace := sim.war.peace_lean(sim, rival, member, 0.0)
+	opinion.appetite = 80.0
+	_check(sim.war.peace_lean(sim, rival, member, 0.0) < peace, "an angry public is against peace")
+	var nudges: Array[float] = []
+	for regime in 5:
+		sim.government.alignment = Government.REGIME_ALIGNMENTS[regime]
+		nudges.append(opinion.war_lean(sim))
+	_check(nudges[0] < nudges[2] and nudges[2] < nudges[4], "the public counts for most in a Concord")
+	# It drifts back, lower when home is badly off, and long wars tire it.
+	sim = Simulation.new(1977, "Middle")
+	opinion = sim.opinion
+	sim.rivals.list.clear()
+	for start: float in [0.0, 100.0]:
+		opinion.support = start
+		opinion.appetite = start
+		for i in 80:
+			opinion.run_day(sim, (i + 1) * 10 + 1460 * 10 + 5 - 5)
+		_check(absf(opinion.appetite - 50.0) < absf(start - 50.0) - 10.0, "it drifts back from %d" % start)
+	sim.economy.condition = Economy.Condition.CRISIS
+	opinion.support = 35.0
+	opinion.run_day(sim, 10)
+	_check(opinion.support == 35.0, "in a crisis support settles low")
+	# Polls are near the truth, except the state's own.
+	opinion.support = 20.0
+	opinion._take_poll()
+	_check(absf(opinion.poll[0] - 20.0) <= Opinion.POLL_ERROR and opinion.published(sim) == opinion.poll[0], "a poll is about right")
+	sim.government.alignment = -80.0
+	_check(opinion.published(sim) >= 80.0, "the state's figure flatters")
+
+
+func _test_elections() -> void:
+	for regime in 5:
+		var sim := Simulation.new(1977, "Middle", true, false, regime)
+		_check(Opinion.holds_elections(sim) == (regime >= Government.Regime.REPUBLIC), "who holds elections")
+	for case: Array in [[80.0, Economy.Condition.STABLE, 0], [20.0, Economy.Condition.STABLE, 1], [50.0, Economy.Condition.CRISIS, 2],
+			[52.0, Economy.Condition.STABLE, -1]]:
+		var sim := Simulation.new(1977, "Middle")
+		sim.opinion.appetite = case[0]
+		sim.opinion.support = 90.0
+		sim.economy.condition = case[1]
+		var before := [0, 1, 2].map(func(f: int) -> int: return sim.government.seats(f as Councillor.Faction))
+		sim.opinion._elect(sim, 1460)
+		var after := [0, 1, 2].map(func(f: int) -> int: return sim.government.seats(f as Councillor.Faction))
+		_check(sim.opinion.elections[0].winner == case[2], "the voters choose %d" % case[2])
+		for f in 3:
+			_check(after[f] >= 1, "every faction keeps a seat")
+		if case[2] >= 0:
+			_check(after[case[2]] == before[case[2]] + 1 and sim.government.councillors.size() == 7, "one seat moves")
+			_check(sim.government.councillors.any(func(c: Councillor) -> bool: return c.relationship == 66.0), "a popular Admiral has a friend in it")
+		else:
+			_check(after == before, "or none")
+	# Four years on, by themselves, and a council can't be emptied of a faction.
+	var sim := Simulation.new(1977, "Middle")
+	_check(Opinion.next_election(sim) == 4, "the first is at the end of Year 4")
+	for i in 6:
+		sim.opinion.appetite = 100.0
+		sim.opinion._elect(sim, 1460)
+	_check(sim.government.seats(Councillor.Faction.DOVES) == 1 and sim.government.seats(Councillor.Faction.HAWKS) == 5, "the others keep one each")
+	var tired := sim.opinion.leans(sim)
+	_check(tired[0] == 50.0 - 3.0 * Opinion.PER_SEAT and tired[1] > -50.0, "voters tire of a faction with many seats")
+	sim = Simulation.new(1977, "Middle")
+	for i in 74:
+		sim.government.confidence = 80.0
+		sim.advance(20.0, false)
+	_check(sim.opinion.elections.size() == 1 and sim.opinion.elections[0].year == 4 or not Opinion.holds_elections(sim), "held on time")
 
 
 func _contrast(a: Color, b: Color) -> float:

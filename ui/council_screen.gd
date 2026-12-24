@@ -133,6 +133,8 @@ func show_council(sim: Simulation) -> void:
 		_report.add_child(_label(CouncilVoice.briefing(government), "Value"))
 	_show_confidence(government)
 	if government.ending == "":
+		_show_opinion(sim)
+	if government.ending == "":
 		_show_retirement(sim)
 	if government.ending == "":
 		_report.add_child(_heading("YOUR MANDATES"))
@@ -219,6 +221,27 @@ func _show_confidence(government: Government) -> void:
 	if RegimeRules.CONSTRAINTS[regime] != "":
 		terms += " " + RegimeRules.CONSTRAINTS[regime]
 	_report.add_child(_label("Under %s: %s" % [government.government_name(), terms], "Note"))
+
+
+# What the last poll said, or what the state says it did.
+func _show_opinion(sim: Simulation) -> void:
+	var opinion := sim.opinion
+	var shown := opinion.published(sim)
+	if Opinion.is_official(sim):
+		_report.add_child(_heading("THE PUBLIC"))
+		_report.add_child(_label("Citizens who support the fleet: %d%%. (The state's own figure.)" % roundi(shown), "Value"))
+		return
+	var moved := roundi(opinion.poll[0]) - roundi(opinion.last_poll[0])
+	_report.add_child(_heading("THE PUBLIC"))
+	var line := _label("Support %d%s: %s. Appetite for a fight %d: %s." % [roundi(shown),
+			"" if moved == 0 else " (%s%d)" % ["up " if moved > 0 else "down ", absi(moved)],
+			Opinion.word(Opinion.SUPPORT_WORDS, shown), roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])], "Value")
+	line.tooltip_text = ("From the latest poll, which can be off by %d. News moves both, and they drift back toward 50. The appetite "
+			+ "for a fight sways votes on war and peace, and elections. New councillors like an Admiral the public supports.") % roundi(Opinion.POLL_ERROR)
+	line.mouse_filter = Control.MOUSE_FILTER_STOP
+	_report.add_child(line)
+	_report.add_child(_label("The next election is at the end of Year %d." % Opinion.next_election(sim) if Opinion.holds_elections(sim)
+			else "There are no elections.", "Note"))
 
 
 func _show_retirement(sim: Simulation) -> void:

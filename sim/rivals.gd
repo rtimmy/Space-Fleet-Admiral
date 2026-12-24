@@ -1648,6 +1648,7 @@ func _expose(sim: Simulation, incident: Incident, day: int) -> void:
 	gov.factions_feel({Councillor.Faction.HAWKS: -3.0, Councillor.Faction.INDUSTRIALISTS: -3.0,
 			Councillor.Faction.DOVES: -6.0})
 	gov.lose_confidence(sim, 5.0)
+	sim.opinion.move(sim, Opinion.LIED, 0.0, "cover-up")
 	gov.add_rival_note("Reported the attack on %s's ships at %s as a raider fight" % [
 			incident.rival.name, incident.battle.star.short_name()], -6.0, true)
 	sim.send_report(day, "EXPOSED: %s has published its own account of the attack at %s. The council now knows "

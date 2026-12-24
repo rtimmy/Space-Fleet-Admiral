@@ -3,7 +3,7 @@ extends RefCounted
 ## Headlines from the capital about what has happened, once word of it has reached Sol. The more
 ## the state leans to Force, the more of them the state writes: it praises, and passes over bad
 ## news. The more it leans to Diplomacy, the more openly they question and argue. Reports to the
-## Admiral are never slanted, and headlines change nothing in the game.
+## Admiral are never slanted. The news moves public opinion; how it is worded does not.
 
 enum Voice { OFFICIAL, PLAIN, OPEN }
 
@@ -208,6 +208,7 @@ func _init(sim: Simulation) -> void:
 
 ## Something has just become known at Sol. Star is where, or -1.
 func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words := {}, battle: Battle = null) -> void:
+	sim.opinion.heard(sim, kind)
 	var item := Item.new()
 	item.kind = kind
 	item.words = words.duplicate()

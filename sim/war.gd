@@ -289,6 +289,7 @@ func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -
 	if day - rival.clashed_heard > Rivals.QUIET_FOR_DEFEND:
 		result += QUIET_WEARINESS
 	result += (day - rival.war_day) / Economy.YEAR * YEAR_WEARINESS
+	result -= sim.opinion.war_lean(sim)
 	result -= sunk_heard(rival, day - Economy.YEAR, day) * VICTORY_RESOLVE
 	if rival.intention == Rival.Intention.HOSTILE or day - rival.refused_day <= Economy.YEAR:
 		result -= DEMAND_RESOLVE
@@ -465,6 +466,7 @@ func lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> fl
 		result += (estimate.level - Intel.Level.MODERATE) * THREAT_LEAN
 	result += OUTLOOK_WEIGHT[motion.outlook]
 	result += (sim.government.confidence - 50.0) / 50.0 * CONFIDENCE_LEAN
+	result += sim.opinion.war_lean(sim)
 	if motion.dissent:
 		result -= DISSENT_TRUSTED if Government.backs_request(member) else DISSENT_OTHERS
 	return result
@@ -537,6 +539,7 @@ func armistice_lean(sim: Simulation, motion: Motion, member: Councillor, day: fl
 	if member.faction == Councillor.Faction.INDUSTRIALISTS and day - rival.harassed_heard <= Economy.YEAR:
 		result += ARMISTICE_SHIPPING
 	result -= OUTLOOK_WEIGHT[motion.outlook] * ARMISTICE_OUTLOOK
+	result -= sim.opinion.war_lean(sim)
 	if Government.backs_request(member):
 		result += ARMISTICE_TRUSTED
 	return result
