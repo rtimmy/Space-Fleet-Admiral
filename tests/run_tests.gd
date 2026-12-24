@@ -119,6 +119,7 @@ func _initialize() -> void:
 	_test_lit_side()
 	await _test_panel_width()
 	_test_faces()
+	_test_known_position_is_steady()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -221,8 +222,12 @@ func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 			for i in sim.ships.size():
 				var known := sim.last_known(sim.ships[i])
 				var expected: Dictionary = run.positions[samples][i]
-				_check_near([known.time, _state(known.state)], [expected.time, expected.state],
-						"%s ship %d known position on day %d" % [label, i, n / ticks])
+				# The prototype looked back in half-day steps, so its report could be that much older.
+				var about := "%s ship %d known position on day %d" % [label, i, n / ticks]
+				_check(known.time > expected.time - 0.001 and known.time < expected.time + 0.5,
+						"%s: day %s, prototype day %s" % [about, known.time, expected.time])
+				_check_near(_state(sim.ships[i].track.state_at(expected.time)), expected.state, about + ", prototype's day")
+				_check_near(_state(known.state), _state(sim.ships[i].track.state_at(known.time)), about + ", state")
 			samples += 1
 
 	for i in run.ships.size():
@@ -370,7 +375,7 @@ func _test_ship_sides() -> void:
 	_check(inbound.star == 5 and inbound.gate_to == route[-2], "arrives from the previous star")
 
 
-# Finding the last report quickly must give the same answer as checking every step.
+# Finding the last report directly must give the same answer as searching for it.
 func _test_last_known_shortcut() -> void:
 	for era_name in Era.NAMES:
 		var sim := Simulation.new(99, era_name)
@@ -383,7 +388,11 @@ func _test_last_known_shortcut() -> void:
 				var time := sim.now
 				while time > 0.0 and time + sim.report_delay(ship.track.state_at(time)) > sim.now + 1e-6:
 					time -= 0.5
-				same = same and absf(sim.last_known(ship).time - maxf(time, 0.0)) < 1e-6
+				# Then finely through the half day after it.
+				var later := minf(time + 0.5, sim.now)
+				while later > time and later + sim.report_delay(ship.track.state_at(later)) > sim.now + 1e-6:
+					later -= 0.005
+				same = same and absf(sim.last_known(ship).time - maxf(maxf(time, later), 0.0)) < 0.006
 		_check(same, era_name + ": last known position")
 
 
@@ -4581,6 +4590,50 @@ func _test_faces() -> void:
 		var digits := func(text: String) -> float: return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x
 		_check(is_equal_approx(digits.call("1111"), digits.call("8080")), "%s lines up figures in columns" % its_name)
 	ConsoleTheme.use_face(ConsoleTheme.Face.PLEX)
+
+
+# A ship's last reported position moves along its track and never back, out from Sol or home. When
+# news from the next system takes longer to arrive, it waits at the end of the jump.
+func _test_known_position_is_steady() -> void:
+	var sim := Simulation.new(1977, "Middle", true, false)
+	var ship := sim.ships[0]
+	var far: int = sim.stars.filter(func(s: StarSystem) -> bool: return sim.hops[s.id] == 3)[0].id
+	var out := sim.find_route(0, far)
+	var home := out.duplicate()
+	home.reverse()
+	ship.track.legs.clear()
+	var day := 0.0
+	for route: Array in [out, home]:
+		ship.track.legs.append(Leg.stay(route[0], 0.0, day, day + 20.0))
+		day += 20.0
+		for i in range(1, route.size()):
+			ship.track.legs.append(Leg.cross(route[i - 1], 0.0 if i == 1 else 1.0, 1.0, day, day + 20.0))
+			ship.track.legs.append(Leg.jump(route[i - 1], route[i], day + 20.0, day + 27.0))
+			day += 27.0
+		ship.track.legs.append(Leg.cross(route[-1], 1.0, 0.0, day, day + 20.0))
+		day += 20.0
+	ship.track.legs.append(Leg.stay(0, 0.0, day, Leg.FOREVER))
+	var before := 0.0
+	var steady := true
+	var newest := true
+	var waited := 0.0
+	var step := 0.07
+	sim.now = 0.0
+	while sim.now < day + 100.0:
+		sim._known_cache.clear()
+		var known := sim.last_known(ship)
+		steady = steady and known.time >= before - 2.0 * Simulation.JUST_BEFORE
+		if known.state.is_jumping() and known.state.progress > 0.999:
+			waited += step
+		# Nothing later than this has reached headquarters yet.
+		for later: float in [0.01, 0.2, 0.5]:
+			var time := known.time + later
+			newest = newest and (time > sim.now or time + sim.report_delay(ship.track.state_at(time)) > sim.now + 1e-6)
+		before = known.time
+		sim.now += step
+	_check(steady, "a ship's reported position never goes back")
+	_check(newest, "and is the newest that has arrived")
+	_check(waited > 3.0, "it waits at the end of a jump away from Sol (%.1f days)" % waited)
 
 
 func _test_other_lists() -> void:

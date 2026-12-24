@@ -15,6 +15,8 @@ const REPEAT_CONTACT_DAYS := 45
 const RAIDER_PLAN_DAYS := 4000.0
 const STARTING_RAIDERS := 2
 const MAX_LOG := 1000
+## In days.
+const JUST_BEFORE := 1e-4
 ## The share of its hull a survey ship loses in a mishap.
 const MISHAP_DAMAGE := 0.6
 
@@ -518,15 +520,15 @@ func last_known(ship: Ship) -> KnownPosition:
 	if _known_cache.has(ship.id):
 		return _known_cache[ship.id]
 	var known := KnownPosition.new()
-	# Reports are checked in half-day steps back from now. Start at the right one.
-	var time := now - 0.5 * floorf((now - _latest_reported_time(ship.track)) / 0.5)
-	while time >= 0.0:
-		var state := ship.track.state_at(time)
-		if time + report_delay(state) <= now + 1e-6:
+	# News from the next leg of a trip may not have arrived when the last of this one has. The
+	# ship was then last heard of just before it began that leg.
+	var latest := _latest_reported_time(ship.track)
+	for time: float in [latest, latest - JUST_BEFORE]:
+		var state := ship.track.state_at(maxf(time, 0.0))
+		if time >= 0.0 and time + report_delay(state) <= now + 1e-6:
 			known.time = time
 			known.state = state
 			break
-		time -= 0.5
 	if known.state == null:
 		known.time = 0.0
 		known.state = ship.track.state_at(0.0)
