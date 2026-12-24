@@ -13,6 +13,7 @@ func _run() -> void:
 	# Otherwise nothing is drawn while the screen is unchanged, and _save() waits forever.
 	OS.low_processor_usage_mode = false
 	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
 	root.add_child(main)
 	await _frames(5)
 	await _save("0_briefing")

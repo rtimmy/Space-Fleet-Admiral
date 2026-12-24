@@ -23,6 +23,8 @@ func _initialize() -> void:
 	_test_red_dwarfs_are_quicker()
 	_test_colony_life()
 	_test_colony_names()
+	_test_luck()
+	await _test_random_start()
 	_test_choose_world()
 	_test_raids_and_frigates()
 	_test_supply_routes()
@@ -420,6 +422,59 @@ func _ship_of(sim: Simulation, role: String) -> Ship:
 
 
 # A supplied colony grows and its freighter brings materials home; news lags behind.
+# Two games on one seed share their sector and people, but not their luck.
+func _test_luck() -> void:
+	var games: Array[Simulation] = []
+	for luck: int in [0, 0, 12345]:
+		games.append(Simulation.new(1977, "Middle"))
+		if luck:
+			games[-1].vary_luck(luck)
+	var start := func(sim: Simulation) -> Array:
+		return [sim.stars.map(func(s: StarSystem) -> Array: return [s.full_name(), s.x, s.world, s.resources, s.rival]),
+				sim.rivals.list.map(func(r: Rival) -> Array: return [r.name, r.home, r.intention, r.values]),
+				sim.roster.officers.map(func(o: Officer) -> Array: return [o.name, o.skills]),
+				sim.government.councillors.map(func(c: Councillor) -> Array: return [c.name, c.faction]),
+				sim.raiders.map(func(r: Raider) -> int: return r.track.legs[0].star)]
+	_check(start.call(games[0]) == start.call(games[2]), "a seed gives the same sector and people whatever the luck")
+	var rolls := func(sim: Simulation) -> Array:
+		return sim.luck_streams().map(func(r: SimRng) -> float: return r.next())
+	var sources := 0
+	for file in DirAccess.get_files_at("res://sim"):
+		if file.ends_with(".gd"):
+			for line in FileAccess.get_file_as_string("res://sim/" + file).split("\n"):
+				sources += int(line.begins_with("var ") and line.strip_edges().ends_with(": SimRng"))
+	_check(games[2].luck_streams().size() == sources and sources > 10, "every source of luck is varied (%d)" % sources)
+	for sim in games:
+		for ship: Ship in [sim.ships[0], sim.ships[1]]:
+			sim.set_exploring(ship, true)
+		sim.advance(1500.0, false)
+	var story := func(sim: Simulation) -> Array:
+		return sim.log_entries.map(func(e: Simulation.LogEntry) -> String: return e.text)
+	_check(story.call(games[0]) == story.call(games[1]), "without varying it, a game repeats exactly")
+	_check(story.call(games[0]) != story.call(games[2]), "with other luck, the same orders turn out differently")
+	var first: Array = rolls.call(games[0])
+	var other: Array = rolls.call(games[2])
+	_check(range(first.size()).all(func(i: int) -> bool: return first[i] != other[i]), "in every part of the game")
+
+
+# The game opens on a random sector, and typing a seed plays that one.
+func _test_random_start() -> void:
+	var seeds := {}
+	for i in 3:
+		var main: Control = load("res://ui/main.tscn").instantiate()
+		root.add_child(main)
+		await process_frame
+		seeds[main.sim.seed_value] = true
+		if i == 2:
+			main.get_node("%Seed").get_line_edit().text = "42"
+			main.new_sector()
+			_check(main.sim.seed_value == 42, "a typed seed is used")
+			_check(main.sim.stars[1].name == Simulation.new(42, "Middle").stars[1].name, "and gives its sector")
+		main.queue_free()
+		await process_frame
+	_check(seeds.size() > 1, "the game opens on a different sector each time")
+
+
 # An outpost with only a catalog number is named when it becomes a settlement, and headquarters
 # uses the name everywhere once it hears. A world with a Rush-era name keeps it.
 func _test_colony_names() -> void:
@@ -4415,6 +4470,7 @@ func _test_attention() -> void:
 # The keys work whatever was clicked last, and leave typing and open screens alone.
 func _test_shortcuts() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
 	root.add_child(main)
 	await process_frame
 	var press := func(code: Key, shift := false) -> void:
@@ -4530,6 +4586,7 @@ func _test_log() -> void:
 # Anything headquarters knows of can be found by part of its name.
 func _test_search() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
 	root.add_child(main)
 	await process_frame
 	main.get_node("%CouncilScreen").close()
@@ -4596,6 +4653,7 @@ func _test_lit_side() -> void:
 # An open forward shipyard's buttons fit the system panel.
 func _test_panel_width() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
 	root.add_child(main)
 	await process_frame
 	var sim: Simulation = main.sim

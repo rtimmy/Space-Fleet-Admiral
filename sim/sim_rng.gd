@@ -12,6 +12,11 @@ func _init(seed_value: int) -> void:
 	_state = seed_value & MASK
 
 
+## Moves to another sequence.
+func vary(luck: int) -> void:
+	_state = (_state ^ luck) & MASK
+
+
 ## Next number in [0, 1).
 func next() -> float:
 	_state = (_state + 0x6D2B79F5) & MASK

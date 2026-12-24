@@ -32,6 +32,8 @@ var _threats := ThreatScreen.new()
 var _regime := OptionButton.new()
 var _attention := AttentionPanel.new()
 var _search := SearchBox.new()
+## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
+var repeatable := false
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
@@ -46,6 +48,10 @@ var _search := SearchBox.new()
 @onready var _battle: BattleScreen = %BattleScreen
 @onready var _council: CouncilScreen = %CouncilScreen
 @onready var _log: LogPanel = %LogPanel
+
+
+## Seeds picked at random stay short enough to note down.
+const MOST_SEED := 99999
 
 
 func _enter_tree() -> void:
@@ -197,6 +203,12 @@ func _ready() -> void:
 		file.save(GroupedList.SETTINGS)
 		_choose_face(index as ConsoleTheme.Face))
 	find.get_parent().add_child(faces)
+	_seed.tooltip_text = ("Decides the stars, rivals, officers and council. Type one to play that sector again: "
+			+ "accidents and battles will turn out differently.")
+	_seed.get_line_edit().tooltip_text = _seed.tooltip_text
+	if not repeatable:
+		# As if typed: new_sector() reads what the box shows, which lags behind its value.
+		_seed.get_line_edit().text = str(randi_range(1, MOST_SEED))
 	new_sector()
 
 
@@ -287,6 +299,8 @@ func new_sector() -> void:
 	_seed.apply()
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
 			_regime.selected as Government.Regime)
+	if not repeatable:
+		sim.vary_luck(randi())
 	_maps.show_sim(sim)
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()

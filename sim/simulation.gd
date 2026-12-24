@@ -195,6 +195,31 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		add_log(0.0, "Rival states: %s. Their ships and intentions are unknown." % "; ".join(held), "cmd")
 
 
+## Gives a new game its own luck. The seed has already set the sector, the rivals, the officers and
+## the council; from here on accidents, battles and raiders' routes differ. Without this, the same
+## seed and orders always give the same result, as tests need.
+func vary_luck(luck: int) -> void:
+	for stream in luck_streams():
+		stream.vary(luck)
+	# Raiders' routes are planned years ahead.
+	for raider in raiders:
+		var start := raider.track.legs[0].star
+		raider.track.legs.clear()
+		_wander(raider, start, -1, 0.0, RAIDER_PLAN_DAYS, _patrol_rng)
+
+
+## Every source of random numbers used while the game runs.
+func luck_streams() -> Array[SimRng]:
+	var streams: Array[SimRng] = []
+	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
+			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch]:
+		if part:
+			for property in part.get_property_list():
+				if property["class_name"] == &"SimRng":
+					streams.append(part.get(property.name))
+	return streams
+
+
 # ---------- Commands and questions from the interface ----------
 
 ## Moves time forward. With stop_on_reports, stops early and returns true when an
