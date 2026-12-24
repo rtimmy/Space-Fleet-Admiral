@@ -6538,6 +6538,10 @@ func _test_rooms() -> void:
 		_check(sim.government.regime() == regime and screen._room.texture == CouncilScreen.ROOMS[regime],
 				"the council of the %s meets in its own room" % Government.REGIME_NAMES[regime])
 		var path: String = Emblem.path_for(Government.REGIME_NAMES[regime].replace(" ", "_"))
+		var tone: Color = screen._room.material.get_shader_parameter("middle")
+		_check((tone.r > tone.b) == (regime == Government.Regime.MARTIAL_HEGEMONY)
+				and (regime != Government.Regime.REPUBLIC or tone == CouncilScreen.ROOM_TONES["middle"][1]),
+				"lit red under a Hegemony, and the plain blue under a Republic")
 		_check(screen._emblem.texture != null and screen._emblem.texture.resource_path == path, "under its own emblem")
 		screen.free()
 

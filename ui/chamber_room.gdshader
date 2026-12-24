@@ -1,6 +1,7 @@
 shader_type canvas_item;
-// A gray painting of a council chamber in the portraits' navy to pale blue, kept dim enough to
-// sit behind the council's panel. The floor is dimmed further.
+// A gray painting of a council chamber in three tones, kept dim enough to sit behind the
+// council's panel. The floor is dimmed further. The council screen sets the tones: the portraits'
+// navy to pale blue in the center, shifting with the state's alignment.
 
 uniform float strength = 0.62;
 uniform vec3 shadow = vec3(0.012, 0.035, 0.065);

@@ -88,15 +88,16 @@ static func glow() -> Texture2D:
 ## Shifts the chrome to suit the state's place between Force (-100) and Diplomacy (100). Build the
 ## theme again afterward.
 static func use_alignment(alignment: float) -> void:
-	chrome = _shifted(CHROME_COLORS, alignment)
-	line = _shifted(LINE_COLORS, alignment)
-	panel = _shifted(PANEL_COLORS, alignment)
-	log_panel = _shifted(LOG_COLORS, alignment)
-	header = _shifted(HEADER_COLORS, alignment)
-	field = _shifted(FIELD_COLORS, alignment)
+	chrome = shifted(CHROME_COLORS, alignment)
+	line = shifted(LINE_COLORS, alignment)
+	panel = shifted(PANEL_COLORS, alignment)
+	log_panel = shifted(LOG_COLORS, alignment)
+	header = shifted(HEADER_COLORS, alignment)
+	field = shifted(FIELD_COLORS, alignment)
 
 
-static func _shifted(colors: Array[Color], alignment: float) -> Color:
+## The color at this alignment, given those at full Force, in the center and at full Diplomacy.
+static func shifted(colors: Array[Color], alignment: float) -> Color:
 	return colors[1].lerp(colors[0 if alignment < 0.0 else 2], minf(absf(alignment) / 100.0, 1.0))
 
 
