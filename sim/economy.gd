@@ -837,7 +837,7 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 
 
 ## Sends news from a colony to headquarters. The kind of headline it makes, if any, is in the
-## papers once the report arrives, unless the Admiral is keeping an uprising there quiet.
+## news once the report arrives, unless the Admiral is keeping an uprising there quiet.
 func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
 	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
 	if news:

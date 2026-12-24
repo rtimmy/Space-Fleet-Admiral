@@ -56,7 +56,7 @@ const COATTAILS := 0.4
 const MOST_BUDGET := 0.06
 const BUDGET_SPAN := 30.0
 
-## Polls come out each quarter, off by up to this much. A Martial Hegemony prints its own.
+## Polls come out each quarter, off by up to this much. A Martial Hegemony publishes its own.
 const POLL_ERROR := 3.0
 const OFFICIAL_FLOOR := 80.0
 
@@ -255,7 +255,7 @@ func _ask(truth: float) -> float:
 	return clampf(truth + (_rng.next() * 2.0 - 1.0) * POLL_ERROR, 0.0, 100.0)
 
 
-## Whether the state prints figures of its own instead of a poll.
+## Whether the state publishes figures of its own instead of a poll.
 static func is_official(sim: Simulation) -> bool:
 	return sim.government.regime() == Government.Regime.MARTIAL_HEGEMONY
 

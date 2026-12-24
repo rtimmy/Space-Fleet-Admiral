@@ -49,7 +49,7 @@ const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy
 const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
 static var DEFEND_TIP := "The Hawks approve and the Doves object. If the public supports the fleet, at 50 or more, support rises by %d. If not, it sounds like an excuse and support falls by %d." % [
 		roundi(Opinion.DEFEND_SUPPORT), roundi(Opinion.DEFEND_SUPPORT)]
-const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the papers print nothing, so you have time to settle it. The council may find out each quarter, and is sure to if you use force or the colony leaves. That counts as a misreport, and the public thinks less of you."
+const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the news media report nothing, so you have time to settle it. The council may find out each quarter, and is sure to if you use force or the colony leaves. That counts as a misreport, and the public thinks less of you."
 const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
@@ -378,7 +378,7 @@ func _show_incidents(sim: Simulation) -> void:
 				incident.text(), choices)
 	for statement: Opinion.Statement in statements:
 		_add_card(null, "A WORD TO THE PUBLIC", _days_left(sim, statement),
-				"%s. The papers ask what you have to say." % _capitalized(statement.what), [
+				"%s. Journalists ask what you have to say." % _capitalized(statement.what), [
 				["Take responsibility", "Support rises by about %d and the Doves approve, but it costs %d Confidence." % [
 						roundi(Opinion.BLAME_SUPPORT), roundi(sim.opinion.blame_cost(sim))],
 						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME)],
@@ -539,7 +539,7 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 	if item is Separatism.Petition:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Opinion.Statement:
-		return "The papers lose interest in %d day%s" % [days, plural]
+		return "The news media lose interest in %d day%s" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]

@@ -48,7 +48,7 @@ const REFUSES_TRAITS := {
 const KNOWS_THEM_DAYS := 180
 const REFUSES_FRIENDS := 0.25
 
-## The council and the papers hear of an uprising this long after the Admiral, who may play it down
+## The council and the news media hear of an uprising this long after the Admiral, who may play it down
 ## until then: no mandate, no headline and time to talk. It comes out with this chance each quarter,
 ## by regime, and for certain if force is used there, or if the colony leaves.
 const BRIEF_DAYS := 10.0
@@ -169,7 +169,7 @@ func rise(sim: Simulation, colony: Colony, day: int) -> Uprising:
 	return uprising
 
 
-# The council and the papers learn of an uprising, and the council says what it wants.
+# The council and the news media learn of an uprising, and the council says what it wants.
 func _brief(sim: Simulation, uprising: Uprising) -> void:
 	uprising.briefed = true
 	uprising.news += 1

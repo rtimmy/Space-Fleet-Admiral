@@ -4909,14 +4909,14 @@ func _test_news() -> void:
 		sim.news.post(sim, "ultimatum", rival)
 		sim.news.post(sim, "ultimatum", rival)
 		sim.advance(1.0, false)
-		_check(headlines.call(sim).is_empty(), "the papers take a day or two")
+		_check(headlines.call(sim).is_empty(), "the news media take a day or two")
 		sim.advance(30.0, false)
 		var texts: Array = headlines.call(sim).map(func(e: Simulation.LogEntry) -> String: return e.text)
 		var count := func(part: String) -> int: return texts.filter(func(t: String) -> bool: return t.contains(part)).size()
 		var official: bool = regime == Government.Regime.MARTIAL_HEGEMONY
 		_check(count.call("raiders") == (0 if official else 1), "only an open press mentions a raid")
 		_check(count.call("To arms!" if official else "march against it") == 1, "war is told each side's way")
-		_check(count.call("does not bow" if official else "ultimatum") == 1, "the same news isn't printed twice")
+		_check(count.call("does not bow" if official else "ultimatum") == 1, "the same news isn't reported twice")
 		var times: Array = headlines.call(sim).map(func(e: Simulation.LogEntry) -> float: return e.time)
 		for i in times.size() - 1:
 			_check(times[i] - times[i + 1] >= News.GAP, "headlines are spaced out")
@@ -4925,7 +4925,7 @@ func _test_news() -> void:
 	var battle := Battle.new()
 	quiet.news.post(quiet, "battle_won", null, 3, {}, battle)
 	quiet.advance(10.0, false)
-	_check(headlines.call(quiet).is_empty(), "a battle nobody has watched stays out of the papers")
+	_check(headlines.call(quiet).is_empty(), "a battle nobody has watched stays out of the news")
 	battle.seen = true
 	quiet.advance(1.0, false)
 	_check(headlines.call(quiet).size() == 1, "and is in them once it has been")
@@ -5562,7 +5562,7 @@ func _test_play_down() -> void:
 	_check(Uprisings.COMES_OUT[0] < Uprisings.COMES_OUT[4], "a free press digs harder")
 
 
-# While an uprising is played down, nothing from that colony makes the papers.
+# While an uprising is played down, nothing from that colony makes the news.
 func _test_kept_quiet() -> void:
 	for played: bool in [true, false]:
 		var pair := _loyal_colony()
@@ -5583,7 +5583,7 @@ func _test_kept_quiet() -> void:
 		sim.advance(sim.courier_delay(colony.star.id, 0.0) + 2.0, false)
 		for change: Array in sim.opinion.changes.slice(support):
 			printed.append(change[1])
-		_check(printed.has("slowdown") != played, "played down, the papers print nothing (%s)" % played)
+		_check(printed.has("slowdown") != played, "played down, the news media report nothing (%s)" % played)
 
 
 # Luck whose next number is high, so that nothing with a small chance happens.
@@ -5717,7 +5717,7 @@ func _test_statements() -> void:
 	opinion.expect_statement(sim, "battle_loss", {"ship": "Wren", "place": "Cairn"}, battle)
 	_check(opinion.open_statements().is_empty(), "nothing before the battle is watched")
 	battle.seen = true
-	_check(opinion.open_statements().size() == 1, "then the papers ask")
+	_check(opinion.open_statements().size() == 1, "then journalists ask")
 	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "statement"), "it is on the list of what needs you")
 
 	var main: Control = load("res://ui/main.tscn").instantiate()

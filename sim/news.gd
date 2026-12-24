@@ -7,7 +7,7 @@ extends RefCounted
 
 enum Voice { OFFICIAL, PLAIN, OPEN }
 
-## Papers come out this long after the news, at most one headline in GAP days, and what has waited
+## Headlines come out this long after the news, at most one headline in GAP days, and what has waited
 ## STALE days is no longer news.
 const PRINTED_AFTER := 2.0
 const GAP := 4.0
@@ -195,7 +195,7 @@ const HEADLINES := {
 }
 
 
-## News waiting to be printed.
+## News waiting to become a headline.
 class Item:
 	var kind: String
 	var words: Dictionary
@@ -260,7 +260,7 @@ func heard(sim: Simulation, report: Simulation.Report) -> void:
 			post(sim, "ultimatum", report.rival)
 
 
-## Prints the next headline that is due, if the last wasn't too recent.
+## Puts out the next headline that is due, if the last wasn't too recent.
 func print_due(sim: Simulation) -> void:
 	if _waiting.is_empty() or sim.now < _last + GAP:
 		return
