@@ -8,6 +8,7 @@ const OUTCOME_COLORS := {
 }
 
 var mandate: Mandate
+var _gauge := Gauge.new()
 
 
 func _init() -> void:
@@ -17,6 +18,9 @@ func _init() -> void:
 	_note.visible = false
 	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_gauge.custom_minimum_size.y = 6
+	_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_child(_gauge)
 
 
 func show_mandate(sim: Simulation, shown: Mandate) -> void:
@@ -30,6 +34,10 @@ func show_mandate(sim: Simulation, shown: Mandate) -> void:
 		_kind.remove_theme_color_override("font_color")
 	else:
 		_kind.add_theme_color_override("font_color", OUTCOME_COLORS[mandate.state])
+	_gauge.visible = open and mandate.is_counted()
+	if _gauge.visible:
+		_gauge.parts = mandate.steps()
+		_gauge.show_value(mandate.progress(sim))
 	var has_place := mandate.star >= 0
 	focus_mode = Control.FOCUS_ALL if has_place else Control.FOCUS_NONE
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if has_place else Control.CURSOR_ARROW

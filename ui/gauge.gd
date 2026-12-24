@@ -18,6 +18,8 @@ var parts := 1
 ## A stretch picked out along the bar, from here to the end, or -1.
 var stretch := -1.0
 var stretch_color := ConsoleTheme.FRIENDLY
+## Limits marked along the bar.
+var limits: Array[float] = []
 
 
 func _init() -> void:
@@ -50,6 +52,9 @@ func _draw() -> void:
 		draw_rect(Rect2(start, 0.0, end - start, size.y).grow(-0.5), ConsoleTheme.LINE, false, 1.0)
 	if stretch >= 0.0:
 		draw_rect(Rect2(stretch * size.x, 0.0, (1.0 - stretch) * size.x, size.y).grow(-0.5), stretch_color, false, 1.0)
+	for limit in limits:
+		draw_rect(Rect2(limit * size.x - 1.5, 0.0, 3.0, size.y), ConsoleTheme.BACKGROUND)
+		draw_rect(Rect2(limit * size.x - 0.5, 0.0, 1.0, size.y), ConsoleTheme.INK)
 	if from > 0.0:
 		draw_rect(Rect2(from * size.x - 0.5, 0.0, 1.0, size.y), ConsoleTheme.DIM)
 	if before >= 0.0:

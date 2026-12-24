@@ -170,6 +170,7 @@ func _initialize() -> void:
 	await _test_request_buttons()
 	_test_campaign()
 	await _test_election_shown()
+	await _test_bars()
 	_test_opinion()
 	_test_elections()
 	await _test_statements()
@@ -5891,6 +5892,8 @@ func _test_election_shown() -> void:
 	sim.uprisings.play_down(sim, uprising)
 	panel.show_mandates(sim)
 	_check(texts.call(panel._incidents).contains("KEPT FROM THE COUNCIL: 15% chance each month"), "then the odds stand out")
+	var odds := panel._incidents.find_child("Odds", true, false) as Gauge
+	_check(odds and is_equal_approx(odds.value, sim.uprisings.talk_chance(sim, uprising)), "and as a bar")
 	_check(texts.call(panel._incidents).contains("people may talk in %d d" % Uprisings.next_talk(uprising, sim.now)), "with the days left")
 	for day in 70:
 		var next := Uprisings.next_talk(uprising, uprising.heard + day)
@@ -5920,9 +5923,9 @@ func _test_election_shown() -> void:
 	var campaign := Opinion.Campaign.new()
 	campaign.deadline = 1460.0
 	sim.now = 1370.0
-	_check(is_zero_approx(MandatesPanel._campaign_gone(sim, campaign)), "a campaign's bar starts empty")
+	_check(is_zero_approx(MandatesPanel._gone(sim, campaign)), "a campaign's bar starts empty")
 	sim.now = 1460.0
-	_check(is_equal_approx(MandatesPanel._campaign_gone(sim, campaign), 1.0), "and is full on election day")
+	_check(is_equal_approx(MandatesPanel._gone(sim, campaign), 1.0), "and is full on election day")
 	sim.now = 0.0
 	sim.opinion.appetite = 90.0
 	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
@@ -5943,6 +5946,96 @@ func _test_election_shown() -> void:
 	screen.show_council(sim)
 	_check(not texts.call(screen).contains("ELECTION RESULT"), "for that year only")
 	screen.queue_free()
+	await process_frame
+
+
+# Bars on the colony panel, the budget and the mandates.
+func _test_bars() -> void:
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	colony.supplies = sim.economy.full_supplies() * 0.5
+	colony.unrest = 30.0
+	colony.loyalty = 30.0
+	colony._history.clear()
+	colony.record(sim.now)
+	main.select_star(colony.star.id)
+	main.refresh()
+	var grid: GridContainer = main.get_node("%ColonyFacts")
+	var row := func(title: String) -> Control:
+		for i in range(0, grid.get_child_count(), 2):
+			if grid.get_child(i).visible and grid.get_child(i).text == title:
+				return grid.get_child(i + 1)
+		return null
+	_check(is_equal_approx(row.call("Supplies").get_child(1).value, 0.5), "supplies show as part of a full store")
+	_check(is_equal_approx(row.call("Mood").get_child(1).value, 0.7) and row.call("Mood").get_child(1).fill == ConsoleTheme.HOSTILE, "an angry colony's bar is red")
+	_check(is_equal_approx(row.call("Loyalty").get_child(1).value, 0.3) and row.call("Loyalty").get_child(1).fill == ConsoleTheme.STALE, "a wavering one's is amber")
+	_check(row.call("Freight").get_child(0).state == StatusMark.State.MISSING and row.call("Guard").get_child(0).state == StatusMark.State.WANTED,
+			"rings show a missing freighter and guard")
+	_check(not row.call("Stage").get_child(1).visible and row.call("Stage").get_child(0).state == StatusMark.State.NONE, "plain facts have neither")
+	var home: HomePanel = main._home
+	home._show_shares(0.8, 1.6)
+	_check(home._now.fill == ConsoleTheme.CHROME and home._next.fill == ConsoleTheme.HOSTILE and home._next_share.text == "160%", "upkeep beyond the money is red")
+	_check(home._now.limits == home._next.limits and home._next.value > home._next.limits[0] and home._now.value < home._now.limits[0],
+			"and runs past the line")
+	main.queue_free()
+	# A sector with rivals, for the mandates about them and the threat assessment.
+	sim = Simulation.new(1977, "Middle")
+	var a_rival: Rival = sim.rivals.list[0]
+	_check(ThreatScreen._sureness("Wary · low confidence") == ["Wary", 0] and ThreatScreen._sureness("Unknown") == ["Unknown", -1],
+			"the staff's confidence is read off an estimate")
+	var estimate := Intel.Estimate.new()
+	estimate.rival = a_rival
+	estimate.fleet_low = 2
+	estimate.fleet_high = 5
+	var threats := ThreatScreen.new()
+	root.add_child(threats)
+	threats._sim = sim
+	var rival_card := threats._rival_card(estimate, false)
+	threats.add_child(rival_card)
+	var fleet: Pips = rival_card.find_child("Fleet", true, false)
+	var ours: Pips = rival_card.find_child("Ours", true, false)
+	_check(fleet.count == 5 and fleet.lit == 2 and fleet.maybe == 5 and fleet.cell == ours.cell and ours.lit == Mandate.frigates(sim),
+			"its fleet and ours are drawn to one scale")
+	threats.queue_free()
+	var officer: Officer = sim.roster.serving()[0]
+	var person := OfficerCard.new()
+	root.add_child(person)
+	person.show_officer(sim, officer)
+	_check(person._strip.visible and person._strip._skills == officer.skills and not person._strip.full, "a compact officer card shows every skill")
+	person.selected = true
+	person.show_officer(sim, officer)
+	_check(person._strip.visible and person._strip.full and not person._status.visible, "and spells them out when selected")
+	person.queue_free()
+	var chips := AreaChips.new()
+	var its_rating := Readiness.Rating.new()
+	its_rating.areas = PackedInt32Array([1, 0, 3, 4])
+	chips.show_rating(its_rating)
+	_check(chips.tooltip_text.count("\n") == 2 and chips.tooltip_text.contains("Equipment: 3, partly ready"), "areas that don't apply are left out")
+	chips.free()
+	var card := MandateCard.new()
+	root.add_child(card)
+	for kind: Mandate.Kind in Mandate.Kind.values():
+		var mandate := Mandate.new(kind)
+		mandate.kind = kind
+		mandate.goal = 3.0
+		if not mandate.is_counted():
+			continue
+		mandate.star = colony.star.id
+		if kind in [Mandate.Kind.WATCH, Mandate.Kind.SHOW_FLAG]:
+			mandate.rival_id = a_rival.id
+		if kind == Mandate.Kind.GROW:
+			mandate.goal = Colony.Stage.COLONY
+		card.show_mandate(sim, mandate)
+		_check(card._gauge.visible and card._gauge.parts >= 1 and mandate.progress(sim) >= 0.0, "a counted mandate has a bar")
+		mandate.state = Mandate.State.MET
+		card.show_mandate(sim, mandate)
+		_check(not card._gauge.visible, "until it is settled")
+	card.queue_free()
 	await process_frame
 
 
@@ -7713,7 +7806,7 @@ func _test_council_votes() -> void:
 	screen.show_council(sim)
 	for i in sim.government.councillors.size():
 		var voted: Array[Node] = screen._members.get_child(i).find_children("Voted", "Label", true, false)
-		_check(voted.size() == 1 and voted[0].text == "Voted " + Review.GRADES[review.votes[i]], "councillor %d's row shows their vote" % i)
+		_check(voted.size() == 1 and voted[0].text == Review.GRADES[review.votes[i]], "councillor %d's row shows their vote" % i)
 	screen.free()
 
 

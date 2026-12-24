@@ -21,6 +21,7 @@ const FACE_SELECTED := 76
 
 var _face := Portrait.new(FACE)
 var _band := Label.new()
+var _strip := SkillStrip.new()
 var _recruit := Button.new()
 var _train := MenuButton.new()
 var _promote := Button.new()
@@ -43,6 +44,8 @@ func _init() -> void:
 	_band.theme_type_variation = "Note"
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name.get_parent().add_child(_band)
+	_rows.add_child(_strip)
+	_rows.move_child(_strip, 1)
 	_recruit.text = "Recruit"
 	_recruit.pressed.connect(recruit_pressed.emit)
 	_train.flat = false
@@ -60,6 +63,8 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 	_face.show_person(sim, officer)
 	_show_person(officer)
 	_kind.text = "age %d" % officer.age
+	_strip.full = false
+	_status.visible = false
 	_band.visible = false
 	_note.visible = false
 	for button: Button in [_train, _promote, _remove]:
@@ -73,6 +78,7 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	_face.resize_to(FACE_SELECTED if selected else FACE)
 	_show_person(officer)
 	_kind.text = Officer.RANK_SHORT[officer.rank]
+	_strip.full = selected
 	_band.visible = true
 	_band.text = Councillor.BAND_NAMES[officer.band()]
 	_band.add_theme_color_override("font_color", BAND_COLORS[officer.band()])
@@ -88,32 +94,41 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 		# There isn't room for the usual relationship beside the rank, so only others are shown.
 		_band.visible = _band.text != Councillor.BAND_NAMES[2]
 		tooltip_text += "\nRelationship: " + _band.text
-		tooltip_text += "\n" + _status.text
-		_show_compact(true, brief(sim, officer), "", "Restless" if officer.restless else "")
+		tooltip_text += "\n" + _skills_text(officer)
+		_show_compact(true, _doing(sim, officer), "", "Restless" if officer.restless else "")
+		_strip.visible = true
 		return
 	_show_compact(false)
+	_status.visible = false
 	_show_actions(sim, officer)
 
 
-# Their best skill, and what they are doing.
 ## What an officer is best at and is doing.
 static func brief(sim: Simulation, officer: Officer) -> String:
 	var best: int = officer.skills.max()
-	var line := "%s %d · " % [Officer.SKILL_NAMES[officer.skills.find(best)], best]
+	var doing := _doing(sim, officer)
+	return "%s %d · %s" % [Officer.SKILL_NAMES[officer.skills.find(best)], best, doing.left(1).to_lower() + doing.substr(1)]
+
+
+static func _doing(sim: Simulation, officer: Officer) -> String:
 	match officer.status:
 		Officer.Status.COMMAND:
-			return line + "commands " + sim.ships[officer.ship].name
+			return "Commands " + sim.ships[officer.ship].name
 		Officer.Status.TRAINING:
-			return line + "on a course to Day %d" % officer.back_from_course
-	return line + "idle for %d days" % roundi(sim.now - officer.idle_since)
+			return "On a course to Day %d" % officer.back_from_course
+	return "Idle for %d days" % roundi(sim.now - officer.idle_since)
+
+
+static func _skills_text(officer: Officer) -> String:
+	var skills: Array[String] = []
+	for i in officer.skills.size():
+		skills.append("%s %d" % [Officer.SKILL_NAMES[i], officer.skills[i]])
+	return ", ".join(skills)
 
 
 func _show_person(officer: Officer) -> void:
 	_name.text = officer.name
-	var skills: Array[String] = []
-	for i in officer.skills.size():
-		skills.append("%s %d" % [Officer.SKILL_NAMES[i].left(4), officer.skills[i]])
-	_status.text = "  ".join(skills)
+	_strip.show_skills(officer)
 	var traits: Array[String] = []
 	for i in officer.traits_known:
 		traits.append(Officer.TRAIT_NAMES[officer.traits[i]])

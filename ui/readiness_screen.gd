@@ -206,14 +206,18 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control
 	rating.tooltip_text = "Your staff's rating, from what headquarters knows"
 	rating.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(rating)
-	var detail := entry.staff.text() if not entry.staff.in_yard else ""
+	var detail := ""
+	if not entry.staff.in_yard and staff != Readiness.UNKNOWN:
+		var chips := AreaChips.new()
+		chips.show_rating(entry.staff)
+		row.add_child(chips)
 	if entry.staff_overall() == Readiness.UNKNOWN:
 		detail = "Not heard from in %d days" % entry.age
 	elif entry.is_stale():
-		detail += "  · %d days old" % entry.age
+		detail = "%d days old" % entry.age
 	var areas := _label(detail, "Note")
 	areas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	areas.custom_minimum_size.x = 140
+	areas.custom_minimum_size.x = 100 if row.get_child(-1) is AreaChips else 220
 	areas.tooltip_text = "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"
 	areas.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(areas)
@@ -255,7 +259,7 @@ func _column_headings(draft: bool) -> Control:
 	row.add_theme_constant_override("separation", 12)
 	var columns := [["Element", 210, ""], ["Type", 80, ""],
 			["Staff's rating", 210, "Your staff's rating, from what headquarters knows"],
-			["By area", 140, "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"],
+			["By area", 220, "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"],
 			["Commander's rating", 150, "How the ship's captain, or the formation's leader, rates it"],
 			["Your report" if draft else "Reported", 120, "What you tell the council"]]
 	for column in columns:

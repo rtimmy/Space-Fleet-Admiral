@@ -211,6 +211,22 @@ func progress_text(sim: Simulation) -> String:
 	return "Not yet"
 
 
+## Whether it is done bit by bit, so that a bar can show how far along it is.
+func is_counted() -> bool:
+	return kind in [Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG,
+			Kind.GROW, Kind.DRILL, Kind.READINESS]
+
+
+## How many separate things it asks for, or 1 if it is measured in days, materials or people.
+func steps() -> int:
+	match kind:
+		Kind.SURVEY_COUNT, Kind.FRIGATES:
+			return maxi(1, roundi(goal))
+		Kind.READINESS:
+			return READINESS_REPORTS
+	return 1
+
+
 ## From 0 to 1.
 func progress(sim: Simulation) -> float:
 	if state == State.MET:

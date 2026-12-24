@@ -349,6 +349,10 @@ func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 	var band := _label(Councillor.BAND_NAMES[member.band()], "Note")
 	band.autowrap_mode = TextServer.AUTOWRAP_OFF
 	band.add_theme_color_override("font_color", BAND_COLORS[member.band()])
+	var liking := Pips.new(Councillor.BAND_NAMES.size(), Vector2(10, 7))
+	liking.name = "Liking"
+	liking.show_count(member.band() + 1, BAND_COLORS[member.band()])
+	top.add_child(liking)
 	top.add_child(band)
 	var under := HBoxContainer.new()
 	lines.add_child(under)
@@ -364,10 +368,19 @@ func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 		fresh.add_theme_color_override("font_color", ConsoleTheme.FRIENDLY)
 		under.add_child(fresh)
 	elif vote >= 0:
-		var voted := _label("Voted " + Review.GRADES[vote], "Note")
+		var cast := _label("Voted", "Note")
+		cast.autowrap_mode = TextServer.AUTOWRAP_OFF
+		under.add_child(cast)
+		var voted := _label(Review.GRADES[vote], "DataBold")
 		voted.name = "Voted"
 		voted.autowrap_mode = TextServer.AUTOWRAP_OFF
-		voted.add_theme_color_override("font_color", GRADE_COLORS[vote])
+		var badge := StyleBoxFlat.new()
+		badge.bg_color = GRADE_COLORS[vote]
+		badge.set_corner_radius_all(3)
+		badge.content_margin_left = 7
+		badge.content_margin_right = 7
+		voted.add_theme_stylebox_override("normal", badge)
+		voted.add_theme_color_override("font_color", ConsoleTheme.BACKGROUND)
 		under.add_child(voted)
 	var brief := Button.new()
 	brief.text = "Brief"

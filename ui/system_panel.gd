@@ -257,19 +257,84 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 	])
 	if known.stage < Colony.Stage.COLONY:
 		var ends := roundi(known.day + known.supplies)
-		facts.append(["Supplies", "Until about Day %d" % ends if known.supplies > 0.0 else "None"])
+		var full := sim.economy.full_supplies()
+		var left := maxf(0.0, known.day + known.supplies - sim.now) / full
+		facts.append(["Supplies", "To Day %d" % ends if known.supplies > 0.0 else "None",
+				_level(left, [0.25], ConsoleTheme.HOSTILE if left <= 0.0 else ConsoleTheme.STALE if left < 0.25 else ConsoleTheme.CHROME),
+				"About %d%% of a full store, if nothing has come since the last report. The line marks where they run low." % roundi(left * 100.0)])
 	else:
 		facts.append(["Supplies", "Supports itself"])
 	if known.stage >= Colony.Stage.COLONY:
 		facts.append(["Repairs", "Orbital repair yard"])
-	facts.append(["Yields", "%.1f a year" % known.output])
-	facts.append(["Waiting", "%.1f to ship" % known.stock])
-	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
-	facts.append(["Loyalty", Separatism.word(known.loyalty) + (" (%s)" % ", ".join(known.complaints) if not known.complaints.is_empty() else "")])
-	facts.append(["Freight", ColonyCard.supply(sim, colony).trim_prefix("Supplied by ")])
-	facts.append(["Guard", ColonyCard.guard(sim, colony.star.id).trim_prefix("Guarded by ")])
+	facts.append(["Yields", "%.1f a year, %.1f waiting to ship" % [known.output, known.stock]])
+	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry",
+			_level(1.0 - known.unrest / 100.0, [0.75], ConsoleTheme.CHROME if known.unrest < 10.0 else ConsoleTheme.STALE
+					if known.unrest < 25.0 else ConsoleTheme.HOSTILE),
+			"Unrest is %d of 100. Left of the line the people are angry." % roundi(known.unrest)])
+	facts.append(["Loyalty", Separatism.word(known.loyalty),
+			_level(known.loyalty / 100.0, [Separatism.DISLOYAL / 100.0, Separatism.LOYAL / 100.0], ConsoleTheme.HOSTILE
+					if known.loyalty < Separatism.DISLOYAL else ConsoleTheme.STALE if known.loyalty < Separatism.LOYAL else ConsoleTheme.CHROME),
+			"Loyalty to Sol is %d of 100. Left of the first line they are disloyal, and right of the second loyal." % roundi(known.loyalty)])
+	if not known.complaints.is_empty():
+		facts.append(["Complaints", ", ".join(known.complaints)])
+	var serving := sim.freight.freighters_serving(sim, colony.star.id).size()
+	var wanted := sim.freight.freighters_wanted(sim, colony)
+	facts.append(["Freight", ColonyCard.supply(sim, colony).trim_prefix("Supplied by "), {}, "",
+			StatusMark.State.PARTLY if serving > 0 and serving < wanted else StatusMark.State.PRESENT if serving > 0
+			else StatusMark.State.MISSING if wanted > 0 else StatusMark.State.NONE])
+	var guard := ColonyCard.guard(sim, colony.star.id)
+	facts.append(["Guard", guard.trim_prefix("Guarded by "), {}, "",
+			StatusMark.State.PRESENT if guard.begins_with("Guarded by") else StatusMark.State.WANTED
+			if guard == "No frigate on guard" else StatusMark.State.PARTLY])
 	facts.append(["News", "%d days old" % roundi(sim.now - known.day)])
-	_fill(_colony_facts, facts, "Dim", "Value", false)
+	_fill_marked(_colony_facts, facts)
+
+
+static func _level(share: float, limits: Array[float], color: Color) -> Dictionary:
+	return {"share": share, "limits": limits, "color": color}
+
+
+# Rows of a name and a value, where a value may come with a bar (from _level), a tooltip and a mark.
+static func _fill_marked(grid: GridContainer, rows: Array[Array]) -> void:
+	while grid.get_child_count() < rows.size() * 2:
+		var title := Label.new()
+		title.theme_type_variation = "Dim"
+		title.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		grid.add_child(title)
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 8)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_child(StatusMark.new())
+		var bar := Gauge.new()
+		bar.custom_minimum_size.x = 76
+		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cell.add_child(bar)
+		var value := Label.new()
+		value.theme_type_variation = "Value"
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cell.add_child(value)
+		grid.add_child(cell)
+	for i in floori(grid.get_child_count() / 2.0):
+		var title: Label = grid.get_child(i * 2)
+		var cell: Control = grid.get_child(i * 2 + 1)
+		title.visible = i < rows.size()
+		cell.visible = title.visible
+		if not title.visible:
+			continue
+		var row := rows[i]
+		title.text = row[0]
+		(cell.get_child(2) as Label).text = row[1]
+		var level: Dictionary = row[2] if row.size() > 2 else {}
+		var bar: Gauge = cell.get_child(1)
+		bar.visible = not level.is_empty()
+		if bar.visible:
+			bar.fill = level.color
+			bar.limits.assign(level.limits)
+			bar.show_value(level.share)
+		cell.tooltip_text = row[3] if row.size() > 3 else ""
+		(cell.get_child(0) as StatusMark).state = row[4] if row.size() > 4 else StatusMark.State.NONE
 
 
 static func _reach(sim: Simulation, star: StarSystem) -> String:

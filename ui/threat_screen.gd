@@ -116,6 +116,9 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	var level := ReadinessScreen._label(Intel.LEVEL_NAMES[estimate.level], "Value")
 	level.autowrap_mode = TextServer.AUTOWRAP_OFF
 	level.add_theme_color_override("font_color", LEVEL_COLORS[estimate.level])
+	var steps := Pips.new(Intel.LEVEL_NAMES.size(), Vector2(16, 9))
+	steps.show_count(estimate.level + 1, LEVEL_COLORS[estimate.level])
+	top.add_child(steps)
 	level.custom_minimum_size.x = 96
 	top.add_child(level)
 	if draft:
@@ -142,10 +145,11 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	grid.add_theme_constant_override("v_separation", 3)
 	rows.add_child(grid)
 	var facts: Array[Array] = [
-		["Fleet", estimate.fleet_text()],
+		["Fleet", estimate.fleet_text(), false, _fleet(estimate)],
+		["Our frigates", "%d in service now" % Mandate.frigates(_sim), false, _ours(estimate)],
 		["Intention", estimate.intention_text()],
-		["Trust in us", estimate.trust_text()],
-		["Our resolve", estimate.resolve_text()],
+		["Trust in us", estimate.trust_text(), false, _scale(estimate.trust_band, Rival.TRUST_WORDS.size())],
+		["Our resolve", estimate.resolve_text(), false, _scale(estimate.resolve_band, Credibility.WORDS.size())],
 		["Values", estimate.values_text()],
 	]
 	for i in estimate.activity.size():
@@ -161,10 +165,67 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 		key.custom_minimum_size.x = 110
 		key.autowrap_mode = TextServer.AUTOWRAP_OFF
 		grid.add_child(key)
-		var value := ReadinessScreen._label(fact[1], "Value")
+		var words := _sureness(fact[1])
+		var value := ReadinessScreen._label(words[0], "Value")
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		value.custom_minimum_size.x = 600
-		if fact.size() > 2:
+		if fact.size() > 2 and fact[2]:
 			value.add_theme_color_override("font_color", ConsoleTheme.DIM)
-		grid.add_child(value)
+		if fact.size() < 4 and words[1] < 0:
+			value.custom_minimum_size.x = 600
+			grid.add_child(value)
+			continue
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		line.custom_minimum_size.x = 600
+		if fact.size() > 3:
+			line.add_child(fact[3])
+		line.add_child(value)
+		if words[1] >= 0:
+			value.size_flags_horizontal = Control.SIZE_FILL
+			value.custom_minimum_size.x = 230 if fact.size() < 4 else maxf(170.0, 230.0 - (fact[3] as Control).custom_minimum_size.x - 10.0)
+			line.tooltip_text = "The staff have %s confidence in this" % Intel.SURE_NAMES[words[1]]
+			var sure := ReadinessScreen._label("Confidence", "Note")
+			sure.autowrap_mode = TextServer.AUTOWRAP_OFF
+			line.add_child(sure)
+			var dots := Pips.new(Intel.SURE_NAMES.size(), Vector2(7, 7))
+			dots.name = "Sure"
+			dots.show_count(words[1] + 1)
+			line.add_child(dots)
+		grid.add_child(line)
 	return card
+
+
+# The words of an estimate, and how sure the staff are of it, or -1.
+static func _sureness(text: String) -> Array:
+	for i in Intel.SURE_NAMES.size():
+		var ending := " · %s confidence" % Intel.SURE_NAMES[i]
+		if text.ends_with(ending):
+			return [text.trim_suffix(ending), i]
+	return [text, -1]
+
+
+static func _scale(band: int, steps: int) -> Pips:
+	var pips := Pips.new(steps, Vector2(16, 9))
+	pips.show_count(band + 1)
+	return pips
+
+
+# Its warships and our frigates are drawn at the same size, one square each, so they can be compared.
+func _cell(estimate: Intel.Estimate) -> Vector2:
+	var most := maxi(1, maxi(estimate.fleet_high, Mandate.frigates(_sim)))
+	return Vector2(clampf(260.0 / most - Pips.GAP, 2.0, 12.0), 11.0)
+
+
+func _fleet(estimate: Intel.Estimate) -> Pips:
+	var pips := Pips.new(estimate.fleet_high, _cell(estimate))
+	pips.name = "Fleet"
+	pips.show_count(estimate.fleet_low, Rivals.color(estimate.rival), estimate.fleet_high)
+	return pips
+
+
+func _ours(estimate: Intel.Estimate) -> Pips:
+	var ours := Mandate.frigates(_sim)
+	var pips := Pips.new(ours, _cell(estimate))
+	pips.name = "Ours"
+	pips.show_count(ours, ConsoleTheme.FRIENDLY)
+	return pips

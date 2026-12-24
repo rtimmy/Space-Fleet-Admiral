@@ -269,7 +269,7 @@ func _show_incidents(sim: Simulation) -> void:
 			var card := _incidents.get_child(i)
 			(card.get_meta("due") as Label).text = _days_left(sim, waiting[i])
 			if card.has_meta("gauge"):
-				(card.get_meta("gauge") as Gauge).show_value(_campaign_gone(sim, waiting[i]))
+				(card.get_meta("gauge") as Gauge).show_value(_gone(sim, waiting[i]))
 		return
 	_shown_incidents = key
 	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.has(item))
@@ -359,6 +359,15 @@ func _show_incidents(sim: Simulation) -> void:
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
 				"Disloyal": "disloyal to Sol"}[Separatism.word(uprising.colony.last_known(sim.now).loyalty)],
 				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices, ConsoleTheme.HOSTILE, _secret_note(sim, uprising))
+		if Uprisings.can_own_up(uprising):
+			_add_wait(sim, uprising, ConsoleTheme.STALE)
+			var odds := Gauge.new()
+			odds.name = "Odds"
+			odds.fill = ConsoleTheme.STALE
+			odds.show_value(sim.uprisings.talk_chance(sim, uprising))
+			odds.tooltip_text = "The chance each month, out of 100%"
+			var alert := _incidents.get_child(-1).find_child("Warning", true, false)
+			alert.add_sibling(odds)
 	for declaration: Independence.Declaration in declared:
 		_add_card(declaration.state, "INDEPENDENCE: %s" % declaration.state.name.trim_prefix("the ").to_upper(), _days_left(sim, declaration),
 				"%s was a colony of Sol. It asks you to recognize %s." % [
@@ -400,13 +409,7 @@ func _show_incidents(sim: Simulation) -> void:
 	for campaign: Opinion.Campaign in campaigns:
 		_add_card(null, "ELECTION CAMPAIGN", _days_left(sim, campaign),
 				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY)
-		var card := _incidents.get_child(-1)
-		var gauge := Gauge.new()
-		gauge.fill = ConsoleTheme.FRIENDLY
-		gauge.show_value(_campaign_gone(sim, campaign))
-		card.set_meta("gauge", gauge)
-		card.get_child(0).add_child(gauge)
-		card.get_child(0).move_child(gauge, 1)
+		_add_wait(sim, campaign, ConsoleTheme.FRIENDLY)
 
 
 # How likely an uprising the council doesn't know of is to come out.
@@ -556,9 +559,23 @@ static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String
 			" (half that if your staff said the fleet cannot win)"]
 
 
-# How much of the campaign is over, from 0 to 1.
-static func _campaign_gone(sim: Simulation, campaign: Opinion.Campaign) -> float:
-	return 1.0 - (campaign.deadline - sim.now) / Opinion.CAMPAIGN_DAYS
+# Puts a bar on the newest card that fills as its day comes nearer.
+func _add_wait(sim: Simulation, item: Object, color: Color) -> void:
+	var card := _incidents.get_child(-1)
+	var gauge := Gauge.new()
+	gauge.custom_minimum_size.y = 6
+	gauge.fill = color
+	gauge.show_value(_gone(sim, item))
+	card.set_meta("gauge", gauge)
+	card.get_child(0).add_child(gauge)
+	card.get_child(0).move_child(gauge, 1)
+
+
+# How much of a campaign, or of the month before people may talk of an uprising, is over: from 0 to 1.
+static func _gone(sim: Simulation, item: Object) -> float:
+	if item is Uprisings.Uprising:
+		return 1.0 - float(Uprisings.next_talk(item, sim.now)) / Uprisings.TALK_DAYS
+	return 1.0 - (item.deadline - sim.now) / Opinion.CAMPAIGN_DAYS
 
 
 static func _days_left(sim: Simulation, item: Object) -> String:
