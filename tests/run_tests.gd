@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_test_red_dwarfs_are_quicker()
 	_test_colony_life()
 	_test_colony_names()
+	_test_portraits()
 	_test_luck()
 	await _test_barren_site()
 	await _test_random_start()
@@ -6363,6 +6364,32 @@ func _test_regime_drift() -> void:
 
 # What each regime gives the Admiral and holds against them.
 # Seats are abolished as the state moves toward Martial Hegemony, and restored as it moves back.
+func _test_portraits() -> void:
+	for first in Government.FIRST_NAMES:
+		_check(Portrait.SUITS.has(first) and Portrait.faces_for(first).size() >= 3, "%s has at least three faces to draw on" % first)
+	for face: String in Portrait.AGES:
+		_check(ResourceLoader.exists(Portrait.FOLDER + face + ".jpg"), "the portrait %s exists" % face)
+	var sim := Simulation.new(1977, "Middle")
+	var twin := Simulation.new(1977, "Middle")
+	# Opening the officers first or the council first makes no difference.
+	Portrait.face_of(sim, sim.roster.officers[0])
+	Portrait.face_of(twin, twin.government.councillors[-1])
+	var seen := {}
+	for i in sim.government.councillors.size():
+		var member := sim.government.councillors[i]
+		var face := Portrait.face_of(sim, member)
+		_check(face in Portrait.faces_for(member.name.get_slice(" ", 0)), "%s's face suits the name" % member.name)
+		_check(face == Portrait.face_of(twin, twin.government.councillors[i]), "the same game gives the same faces")
+		_check(not seen.has(face), "no two councillors share a face")
+		seen[face] = true
+	var officer := sim.roster.officers[0]
+	var before := Portrait.face_of(sim, officer)
+	officer.age += 20
+	sim.roster._enlist(sim.roster._new_officer(Officer.Skill.TACTICS))
+	Portrait.face_of(sim, sim.roster.officers[-1])
+	_check(Portrait.face_of(sim, officer) == before, "a person keeps their face as they age and others join")
+
+
 func _test_council_seats() -> void:
 	_check(Government.seats_for(0.0) == 7 and Government.seats_for(-40.0) == 7, "a full council down to -40")
 	_check(Government.seats_for(-60.0) == 5 and Government.seats_for(-80.0) == 3

@@ -16,6 +16,10 @@ const COURSES: Array[Officer.Skill] = [
 	Officer.Skill.TACTICS, Officer.Skill.LOGISTICS, Officer.Skill.EXPLORATION, Officer.Skill.LEADERSHIP,
 ]
 
+const FACE := 44
+const FACE_SELECTED := 76
+
+var _face := Portrait.new(FACE)
 var _band := Label.new()
 var _recruit := Button.new()
 var _train := MenuButton.new()
@@ -25,6 +29,14 @@ var _remove := Button.new()
 
 func _init() -> void:
 	super()
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 10)
+	sides.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	remove_child(_rows)
+	add_child(sides)
+	sides.add_child(_face)
+	sides.add_child(_rows)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.theme_type_variation = "SystemEntry"
 	_age.theme_type_variation = "Note"
 	_kind.clip_text = true
@@ -45,6 +57,7 @@ func _init() -> void:
 
 
 func show_candidate(sim: Simulation, officer: Officer) -> void:
+	_face.show_person(sim, officer)
 	_show_person(officer)
 	_kind.text = "age %d" % officer.age
 	_band.visible = false
@@ -56,6 +69,8 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 
 
 func show_officer(sim: Simulation, officer: Officer) -> void:
+	_face.show_person(sim, officer)
+	_face.resize_to(FACE_SELECTED if selected else FACE)
 	_show_person(officer)
 	_kind.text = Officer.RANK_SHORT[officer.rank]
 	_band.visible = true
@@ -70,6 +85,9 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
 	if not selected:
+		# There isn't room for the usual relationship beside the rank, so only others are shown.
+		_band.visible = _band.text != Councillor.BAND_NAMES[2]
+		tooltip_text += "\nRelationship: " + _band.text
 		tooltip_text += "\n" + _status.text
 		_show_compact(true, brief(sim, officer), "", "Restless" if officer.restless else "")
 		return

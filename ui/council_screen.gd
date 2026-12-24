@@ -13,6 +13,7 @@ signal armistice_requested(rival: Rival)
 const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
 ]
+const FACE := 52
 const BAND_COLORS: Array[Color] = [
 	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
 ]
@@ -205,6 +206,10 @@ func _member_row(sim: Simulation, member: Councillor) -> Control:
 	card.tooltip_text = "%s %s" % [Councillor.FACTION_AIMS[member.faction], Councillor.TRAIT_EFFECTS[member.character]]
 	var row := HBoxContainer.new()
 	card.add_child(row)
+	row.add_theme_constant_override("separation", 10)
+	var face := Portrait.new(FACE)
+	face.show_person(sim, member)
+	row.add_child(face)
 	var lines := VBoxContainer.new()
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lines.add_theme_constant_override("separation", 1)
