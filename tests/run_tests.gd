@@ -154,6 +154,7 @@ func _initialize() -> void:
 	_test_regime_credibility()
 	_test_regime_drift()
 	await _test_chrome_shift()
+	await _test_council_voice()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -4826,6 +4827,47 @@ func _test_chrome_shift() -> void:
 	main.new_sector()
 	_check(main.theme.get_color("font_color", "Title") == ConsoleTheme.CHROME, "a new sector starts afresh")
 	main.queue_free()
+	await process_frame
+
+
+# The council's tone runs from commands to requests. What it wants stays the same.
+func _test_council_voice() -> void:
+	var sim := Simulation.new(1977, "Middle", true, false)
+	var gov := sim.government
+	var mandate := Mandate.new(Mandate.Kind.SURVEY_COUNT, -1, 3.0)
+	for pair in [[-100.0, "You will survey 3 more systems"], [-49.0, "You are to survey 3 more systems"],
+			[0.0, "Survey 3 more systems"], [10.0, "Please survey 3 more systems"], [100.0, "We ask that you survey 3 more systems"]]:
+		gov.alignment = pair[0]
+		_check(CouncilVoice.ask(sim, mandate) == pair[1], "at %d: %s" % [pair[0], CouncilVoice.ask(sim, mandate)])
+	gov.alignment = -15.0
+	_check(gov.regime() == Government.Regime.REPUBLIC and CouncilVoice.tone(-15.0) == CouncilVoice.Tone.ORDER,
+			"the tone hardens before the government changes")
+	for tone in CouncilVoice.Tone.size():
+		var alignment := CouncilVoice.FLOORS[tone]
+		gov.alignment = alignment
+		var plain := tone == CouncilVoice.Tone.PLAIN
+		_check((CouncilVoice.closing(alignment) == "") == plain, "only a plain council says nothing more")
+		_check(CouncilVoice.briefing(gov).contains(gov.admiral) and CouncilVoice.briefing(gov).contains(gov.government_name())
+				and CouncilVoice.briefing(gov).contains("vote"), "every briefing names the Admiral and state, and says there is a vote")
+		for grade in Review.GRADES.size():
+			_check((CouncilVoice.remark(alignment, grade) == "") == plain, "and after a review")
+	gov.alignment = -90.0
+	gov.add_mandate(sim, Mandate.Kind.ENVOY_SHIP, 0, -1, "The council answers")
+	sim.advance(1.0, false)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("mandate: You will have an envoy ship in service.")),
+			"a new mandate is worded so in the log")
+	var card := MandateCard.new()
+	root.add_child(card)
+	card.show_mandate(sim, gov.mandates.back())
+	_check(card._status.text == "You will have an envoy ship in service", "and on its card")
+	gov.mandates.back().state = Mandate.State.MET
+	card.show_mandate(sim, gov.mandates.back())
+	_check(card._status.text == "Have an envoy ship in service", "but plainly once it is settled")
+	card.queue_free()
+	while gov.reviews.is_empty():
+		sim.advance(5.0, false)
+	var review: Review = gov.reviews.back()
+	_check((review.verdict == "") != (review.remark == ""), "a hard council remarks on a review unless it has a verdict")
 	await process_frame
 
 

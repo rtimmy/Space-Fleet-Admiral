@@ -23,7 +23,7 @@ func show_mandate(sim: Simulation, shown: Mandate) -> void:
 	mandate = shown
 	var open := mandate.state == Mandate.State.OPEN
 	_name.text = mandate.type_name().to_upper()
-	_status.text = mandate.describe(sim)
+	_status.text = CouncilVoice.ask(sim, mandate) if open else mandate.describe(sim)
 	_kind.text = mandate.progress_text(sim)
 	if open:
 		_kind.text += " · end of Year %d" % mandate.deadline_year

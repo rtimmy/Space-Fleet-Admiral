@@ -503,7 +503,7 @@ func add_threat_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id
 	mandate.deadline_year = _year(sim)
 	mandate.start(sim)
 	mandates.append(mandate)
-	sim.send_report(sim.now, "The Hawks answer the threat assessment with a new mandate: %s." % mandate.describe(sim),
+	sim.send_report(sim.now, "The Hawks answer the threat assessment with a new mandate: %s." % CouncilVoice.ask(sim, mandate),
 			"rep", false)
 
 
@@ -515,7 +515,7 @@ func add_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id: int, 
 	mandate.deadline_year = _deadline(sim, _year(sim), _trip_days(sim, sim.stars[star]) + days_there)
 	mandate.start(sim)
 	mandates.append(mandate)
-	sim.send_report(sim.now, "%s with a new mandate: %s." % [why, mandate.describe(sim)], "rep", false)
+	sim.send_report(sim.now, "%s with a new mandate: %s." % [why, CouncilVoice.ask(sim, mandate)], "rep", false)
 	return mandate
 
 
@@ -606,6 +606,8 @@ func _review(sim: Simulation, day: int) -> void:
 	_settle_confidence(sim, review)
 	if ending == "":
 		drift.apply(sim, review, day)
+		if review.verdict == "":
+			review.remark = CouncilVoice.remark(alignment, review.grade)
 
 	if ending == "":
 		var kept := mandates.size()
@@ -617,7 +619,7 @@ func _review(sim: Simulation, day: int) -> void:
 	reviews.append(review)
 	var text := "Review of Year %d: grade %s. Confidence %d → %d." % [review.year,
 			Review.GRADES[review.grade], roundi(review.confidence_before), roundi(review.confidence_after)]
-	sim.send_report(day, (text + " " + review.verdict).strip_edges(),
+	sim.send_report(day, (text + " " + review.verdict + review.remark).strip_edges(),
 			"hos" if review.is_failing() else "rep", true)
 
 

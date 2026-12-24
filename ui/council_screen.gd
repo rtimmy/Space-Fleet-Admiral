@@ -130,9 +130,7 @@ func show_council(sim: Simulation) -> void:
 	if review:
 		_show_review(sim, review)
 	else:
-		_report.add_child(_label(("%s %s, the council of %s answers for a growing home world and you answer to "
-				+ "the council. It sets your mandates, reviews you at the end of each year and votes on your grade.")
-				% [government.title(), government.admiral, government.government_name()], "Value"))
+		_report.add_child(_label(CouncilVoice.briefing(government), "Value"))
 	_show_confidence(government)
 	if government.ending == "":
 		_show_retirement(sim)
@@ -144,6 +142,9 @@ func show_council(sim: Simulation) -> void:
 			card.show_mandate(sim, mandate)
 			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card.focus_mode = Control.FOCUS_NONE
+		var closing := CouncilVoice.closing(government.alignment)
+		if closing and not government.mandates.is_empty():
+			_report.add_child(_label(closing, "Note"))
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
@@ -177,8 +178,8 @@ func _show_review(sim: Simulation, review: Review) -> void:
 	grade.add_theme_color_override("font_color", GRADE_COLORS[review.grade])
 	row.add_child(grade)
 	var text := "Confidence %d → %d" % [roundi(review.confidence_before), roundi(review.confidence_after)]
-	if review.verdict and sim.government.ending == "":
-		text += "\n" + review.verdict
+	if review.verdict + review.remark and sim.government.ending == "":
+		text += "\n" + review.verdict + review.remark
 	var summary := _label(text, "Value")
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER

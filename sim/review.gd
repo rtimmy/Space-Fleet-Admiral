@@ -46,6 +46,8 @@ var confidence_after: float
 var issued: Array[Mandate] = []
 ## What it means for the Admiral, or "".
 var verdict := ""
+## A word from the council in the tone of the day, when there is no verdict, or "".
+var remark := ""
 
 
 func add_note(text: String, points: float) -> void:
