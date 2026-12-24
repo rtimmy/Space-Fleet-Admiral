@@ -521,14 +521,16 @@ func enact(sim: Simulation, enacted: Array[int], asked: Array[int]) -> void:
 
 ## Sets a share of next year's request, keeping the total at 100: the difference is taken
 ## from or given to the other shares, Procurement first, then Personnel, then O&M.
-func set_request(priority: Priority, share: int) -> void:
-	share = clampi(roundi(share / float(SPLIT_STEP)) * SPLIT_STEP, 0, 100)
+## O&M is never set, or drawn on, below the floor.
+func set_request(priority: Priority, share: int, floor := 0) -> void:
+	share = roundi(share / float(SPLIT_STEP)) * SPLIT_STEP
+	share = clampi(share, floor, 100) if priority == Priority.OM else clampi(share, 0, 100 - floor)
 	var change := share - request[priority]
 	request[priority] = share
 	for other in [Priority.PROCUREMENT, Priority.PERSONNEL, Priority.OM]:
 		if other == priority or change == 0:
 			continue
-		var take := clampi(change, request[other] - 100, request[other])
+		var take := clampi(change, request[other] - 100, maxi(0, request[other] - (floor if other == Priority.OM else 0)))
 		request[other] -= take
 		change -= take
 

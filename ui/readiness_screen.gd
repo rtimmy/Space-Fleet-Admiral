@@ -405,6 +405,9 @@ func _show_request() -> void:
 	var economy := sim.economy
 	var government := sim.government
 	var draft := not report.approved
+	if draft and economy.request[Economy.Priority.OM] < government.om_floor(sim):
+		# Last year's share may no longer cover upkeep. The rest comes out of the others.
+		economy.set_request(Economy.Priority.OM, government.om_floor(sim), government.om_floor(sim))
 	var answer: Government.Answer = government.forecast_answer(sim, report.day) if draft else report.answer
 	var floor := answer.floor
 	if draft:
@@ -496,6 +499,8 @@ func _dial(priority: int, share: int, floor: int, draft: bool) -> Control:
 		down.text = "−"
 		down.custom_minimum_size.x = 28
 		down.disabled = share <= (floor if priority == Economy.Priority.OM else 0)
+		if down.disabled and priority == Economy.Priority.OM:
+			down.tooltip_text = "O&M can't go below %d%%, which upkeep needs." % floor
 		down.pressed.connect(func() -> void: _set_share(priority, share - Economy.SPLIT_STEP))
 		row.add_child(down)
 	var value := _label("%d%%" % share, "Value")
@@ -506,19 +511,16 @@ func _dial(priority: int, share: int, floor: int, draft: bool) -> Control:
 		var up := Button.new()
 		up.text = "+"
 		up.custom_minimum_size.x = 28
-		up.disabled = share >= 100
+		up.disabled = share >= (100 if priority == Economy.Priority.OM else 100 - floor)
+		if up.disabled and floor > 0:
+			up.tooltip_text = "O&M needs %d%% for upkeep, so there is no more to give." % floor
 		up.pressed.connect(func() -> void: _set_share(priority, share + Economy.SPLIT_STEP))
 		row.add_child(up)
 	return row
 
 
 func _set_share(priority: int, share: int) -> void:
-	var economy := _sim.economy
-	var before := economy.request.duplicate()
-	economy.set_request(priority as Economy.Priority, share)
-	# Never below the O&M floor: undo a change that would take O&M under it.
-	if economy.request[Economy.Priority.OM] < _sim.government.om_floor(_sim):
-		economy.request = before
+	_sim.economy.set_request(priority as Economy.Priority, share, _sim.government.om_floor(_sim))
 	_show_request()
 
 
