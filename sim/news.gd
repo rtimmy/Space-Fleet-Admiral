@@ -1,0 +1,237 @@
+class_name News
+extends RefCounted
+## Headlines from the capital about what has happened, once word of it has reached Sol. The more
+## the state leans to Force, the more of them the state writes: it praises, and passes over bad
+## news. The more it leans to Diplomacy, the more openly they question and argue. Reports to the
+## Admiral are never slanted, and headlines change nothing in the game.
+
+enum Voice { OFFICIAL, PLAIN, OPEN }
+
+## Papers come out this long after the news, at most one headline in GAP days, and what has waited
+## STALE days is no longer news.
+const PRINTED_AFTER := 2.0
+const GAP := 4.0
+const STALE := 40.0
+## Days before another headline of the same kind, except for the kinds that are always news.
+const SAME_KIND := 60.0
+const ALWAYS := ["ship_lost", "battle_loss", "war", "peace", "armistice", "treaty", "outpost", "grown", "removed"]
+## Every headline is plain this near the center, and none is at the ends.
+const ALL_PLAIN := 10.0
+const NONE_PLAIN := 70.0
+
+## For each kind of news, the headlines in each voice. An empty list is silence.
+const HEADLINES := {
+	"ship_lost": [
+		["The crew of the {ship} gave their lives for the state."],
+		["The {ship} is lost at {place}."],
+		["Families of the {ship}'s crew ask the council how the ship was lost.", "Vigil held for the {ship}. Its families want answers."],
+	],
+	"battle_loss": [
+		["Heroes of the {ship} fell facing the enemy at {place}."],
+		["The {ship} is lost in battle at {place}."],
+		["Families of the {ship}'s crew ask what the fleet was doing at {place}.", "After {place}, protesters ask how many more ships will be lost."],
+	],
+	"battle_won": [
+		["Glorious victory at {place}! Crowds cheer the fleet.", "The fleet triumphs at {place}. The capital is lit in celebration."],
+		["The fleet wins a battle at {place}."],
+		["Relief after the battle at {place}, and questions about its cost.", "The fleet wins at {place}. Councillors debate what comes next."],
+	],
+	"battle_drawn": [
+		[],
+		["The fleet breaks off a battle at {place}."],
+		["The fleet falls back at {place}. Critics ask whether it was ready."],
+	],
+	"raid": [
+		[],
+		["Raiders rob a freighter at {place}.", "Cargo lost to raiders at {place}."],
+		["Merchants protest after raiders strike at {place}."],
+	],
+	"outpost": [
+		["The flag flies over {place}. The state grows."],
+		["Settlers land at {place}."],
+		["Settlers land at {place}. Hundreds more apply to follow.", "First messages home from {place}: “It's quiet here.”"],
+	],
+	"grown": [
+		["{place} prospers under the state's protection."],
+		["{place} has grown."],
+		["{place} has grown, and its people ask for a louder voice in the capital."],
+	],
+	"unrest": [
+		[],
+		["Unrest reported at {place}."],
+		["Marchers in the capital stand with the people of {place}."],
+	],
+	"found": [
+		["The state recovers its own: the fate of {place} is known."],
+		["Survey ship learns what became of {place}."],
+		["Descendants of {place}'s settlers gather to hear what became of them."],
+	],
+	"home_worse": [
+		["The council thanks citizens for their thrift."],
+		["Conditions at home worsen: {home}."],
+		["Protest over conditions at home. Speakers ask why the fleet is paid first."],
+	],
+	"home_better": [
+		["Plenty at home, thanks to the council's wise rule."],
+		["Conditions at home improve: {home}."],
+		["Conditions at home improve. Unions say it was overdue."],
+	],
+	"claim": [
+		["{Rival} grasps at {place}. The state will not forget.", "{Rival} plants its flag at {place}. How long will we be patient?", "Maps in the capital still show {place} as open space, whatever {rival} says."],
+		["{Rival} claims {place}.", "{place} is now claimed by {rival}."],
+		["{Rival} claims {place}. Scholars debate whose sky it is.", "{Rival} claims {place}. Should we be talking to them?", "{place} goes to {rival}. Few in the capital had heard of it until today."],
+	],
+	"harassed": [
+		["{Rival} insults the flag. Rallies demand an answer.", "{Rival} preys on honest merchants. Patience wears thin."],
+		["{Rival} stops one of our freighters."],
+		["{Rival} stops a freighter. Some call for talks, others for escorts.", "Freighter crews tell of being stopped by {rival}."],
+	],
+	"attack": [
+		["Cowardly attack on {place}! Citizens rally to the flag."],
+		["{Rival} attacks {place}."],
+		["Settlers at {place} describe the attack. Crowds call for their safety, and for calm."],
+	],
+	"blockade": [
+		["{Rival} dares to bar the way to {place}. The state will prevail."],
+		["{Rival} blockades {place}."],
+		["Families cut off from {place} plead with the council to act."],
+	],
+	"ultimatum": [
+		["The state does not bow to threats, crowds in the capital declare."],
+		["{Rival} sends an ultimatum."],
+		["{Rival} sends an ultimatum. The debate over an answer fills the squares."],
+	],
+	"war": [
+		["To arms! The state marches against {rival}."],
+		["The council declares war on {rival}."],
+		["War with {rival}. Thousands march against it in the capital."],
+	],
+	"war_refused": [
+		["The council stays its hand against {rival}, for now."],
+		["The council votes down war with {rival}."],
+		["No war with {rival}. Crowds outside the council sing until morning."],
+	],
+	"armistice": [
+		["The guns fall silent. The state has held firm against {rival}."],
+		["Armistice with {rival}."],
+		["Armistice with {rival}. Strangers embrace in the streets."],
+	],
+	"peace": [
+		["The state grants peace to {rival}."],
+		["Peace with {rival}."],
+		["Peace with {rival}! Bells ring, and the names of the lost are read aloud."],
+	],
+	"treaty": [
+		["{Rival} accepts the state's terms."],
+		["Treaty signed with {rival}."],
+		["Treaty signed with {rival}. Students plan the first exchange."],
+	],
+	"violation": [
+		["{Rival} invents a grievance over the treaty."],
+		["{Rival} says the fleet broke the treaty."],
+		["Did the fleet break its word to {rival}? The council faces hard questions."],
+	],
+	"removed": [
+		["The council appoints a new head of the fleet."],
+		["{admiral} is removed from command."],
+		["{admiral} is out. Some cheer, others say the council shares the blame."],
+	],
+}
+
+
+## News waiting to be printed.
+class Item:
+	var kind: String
+	var words: Dictionary
+	var due: float
+	## A battle's result stays quiet until the player has had a chance to watch it.
+	var battle: Battle
+
+
+var _waiting: Array[Item] = []
+var _printed := {}
+var _last := -INF
+# The last headline of each kind, before its words are filled in.
+var _last_line := {}
+var _rng: SimRng
+
+
+func _init(sim: Simulation) -> void:
+	_rng = SimRng.new(sim.seed_value * 53 + 29)
+
+
+## Something has just become known at Sol. Star is where, or -1.
+func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words := {}, battle: Battle = null) -> void:
+	var item := Item.new()
+	item.kind = kind
+	item.words = words.duplicate()
+	if rival:
+		item.words.rival = rival.name
+		item.words.Rival = rival.name.left(1).to_upper() + rival.name.substr(1)
+	if star >= 0:
+		item.words.place = sim.stars[star].short_name()
+	item.due = sim.now + PRINTED_AFTER
+	item.battle = battle
+	_waiting.append(item)
+
+
+## Turns a report that has just come in into news, if it is any.
+func heard(sim: Simulation, report: Simulation.Report) -> void:
+	match report.effect:
+		Simulation.Effect.SHIP_LOST:
+			post(sim, "ship_lost", null, report.star, {"ship": report.ship.name})
+		Simulation.Effect.OUTPOST_KNOWN:
+			post(sim, "outpost", null, report.star)
+		Simulation.Effect.BATTLE:
+			var battle := report.battle
+			var lost := battle.ours(true)
+			var kind := "battle_won" if battle.is_won() else "battle_drawn"
+			if not lost.is_empty():
+				post(sim, "battle_loss", null, battle.star.id, {"ship": lost[0].name}, battle)
+			else:
+				post(sim, kind, null, battle.star.id, {}, battle)
+		Simulation.Effect.RIVAL_CLAIM:
+			post(sim, "claim", report.rival, report.star)
+		Simulation.Effect.RIVAL_HARASSED:
+			post(sim, "harassed", report.rival)
+		Simulation.Effect.RIVAL_ATTACK:
+			post(sim, "attack", report.rival, report.star)
+		Simulation.Effect.RIVAL_BLOCKADE:
+			post(sim, "blockade", report.rival, report.star)
+		Simulation.Effect.RIVAL_ULTIMATUM:
+			post(sim, "ultimatum", report.rival)
+
+
+## Prints the next headline that is due, if the last wasn't too recent.
+func print_due(sim: Simulation) -> void:
+	if _waiting.is_empty() or sim.now < _last + GAP:
+		return
+	_waiting = _waiting.filter(func(i: Item) -> bool: return sim.now < i.due + STALE)
+	for item in _waiting:
+		if sim.now < item.due or (item.battle and not item.battle.seen):
+			continue
+		_waiting.erase(item)
+		var lines := lines_for(item.kind, voice(sim.government.alignment, _rng.next()))
+		if lines.is_empty() or (item.kind not in ALWAYS and sim.now < _printed.get(item.kind, -INF) + SAME_KIND):
+			return
+		_printed[item.kind] = sim.now
+		_last = sim.now
+		# Not the same words twice running.
+		if lines.size() > 1:
+			lines = lines.filter(func(l: String) -> bool: return l != _last_line.get(item.kind, ""))
+		var line: String = lines[_rng.index(lines.size())]
+		_last_line[item.kind] = line
+		sim.add_log(sim.now, "NEWS: " + line.format(item.words), "news")
+		return
+
+
+## Whose voice a headline has: the farther from the center, the less often it is plain. Roll is
+## from 0 to 1.
+static func voice(alignment: float, roll: float) -> Voice:
+	if roll >= inverse_lerp(ALL_PLAIN, NONE_PLAIN, absf(alignment)):
+		return Voice.PLAIN
+	return Voice.OFFICIAL if alignment < 0.0 else Voice.OPEN
+
+
+static func lines_for(kind: String, its_voice: Voice) -> Array:
+	return HEADLINES[kind][its_voice]

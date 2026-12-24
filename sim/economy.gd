@@ -809,7 +809,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 			colony.chosen_heard = day + sim.courier_delay(colony.star.id, 0.0)
 			named = " Its people have named it %s." % colony.chosen_name
 		_report(sim, colony, day, "%s has grown into a %s.%s" % [
-				colony.name, Colony.STAGE_NAMES[colony.stage].to_lower(), named], "rep")
+				colony.name, Colony.STAGE_NAMES[colony.stage].to_lower(), named], "rep", "grown")
 		if colony.stage == Colony.Stage.COLONY:
 			_update_hubs(sim)
 	_send_warnings(sim, colony, day)
@@ -827,13 +827,16 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 		_report(sim, colony, day, "Unrest at %s: %s." % [colony.name,
 				"it is too far from any hub to govern well" if is_overstretched(colony)
 				else "the blockade frightens people" if sim.rivals and sim.rivals.blockades.at(colony.star.id)
-				else "people feel abandoned without supplies"], "hos")
+				else "people feel abandoned without supplies"], "hos", "unrest")
 	elif colony.unrest < 10.0:
 		colony.unrest_warning_sent = false
 
 
-func _report(sim: Simulation, colony: Colony, day: float, text: String, type: String) -> void:
-	sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
+# The kind of news it makes, if any, is in the papers once the report arrives.
+func _report(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
+	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
+	if news:
+		report.on_arrival = func() -> void: sim.news.post(sim, news, null, colony.star.id)
 
 
 ## Sol has the fleet's yard. Colonies that have reached the Colony stage have an orbital
@@ -1141,6 +1144,9 @@ func _start_year(sim: Simulation, day: int) -> void:
 	if have < wanted:
 		text += " The colonies need about %d freighters and the fleet has %d." % [wanted, have]
 	sim.send_report(day, text, "hos" if condition < before or shortfall > 0.0 else "rep", true)
+	if condition != before:
+		sim.news.post(sim, "home_worse" if condition < before else "home_better", null, -1,
+				{"home": CONDITION_NAMES[condition].to_lower()})
 
 
 func _describe_change(before: Condition) -> String:
@@ -1295,6 +1301,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 					% ["the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo, ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
 					else "It had no frigate to protect it."], "hos", true)
+			report.on_arrival = func() -> void: sim.news.post(sim, "raid", null, place.star)
 			report.effect = Simulation.Effect.RAIDER_SIGHTED
 			report.raider = raider
 			report.star = place.star

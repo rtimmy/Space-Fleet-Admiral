@@ -948,9 +948,11 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		sim.war.end_armistice(rival, sim.now, "The %s with %s took its place." % ["peace" if treaty.peace else "treaty", rival.name])
 	if treaty.peace:
 		sim.government.drift.shift(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
+		sim.news.post(sim, "peace", rival)
 		_heard_peace(sim, treaty)
 		return
 	sim.government.drift.shift(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
+	sim.news.post(sim, "treaty", rival)
 	if not treaty.recognized.is_empty():
 		sim.government.drift.shift(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)
 	rival.rules = Rival.Rules.HOLD_FIRE
@@ -1121,6 +1123,7 @@ func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String, t
 			what, warning], "hos", true)
 	_then(report, func() -> void:
 		treaty.violations_heard.append(sim.now)
+		sim.news.post(sim, "violation", treaty.rival)
 		sim.government.drift.shift(RegimeDrift.VIOLATION, sim.now, "violated the treaty with %s" % treaty.rival.name)
 		sim.government.factions_feel({Councillor.Faction.DOVES: -VIOLATION_COST})
 		sim.government.lose_confidence(sim, VIOLATION_CONFIDENCE)

@@ -32,7 +32,7 @@ enum Effect { NONE, SURVEY_KNOWN, OUTPOST_KNOWN, ORDER_ACKNOWLEDGED, RAIDER_SIGH
 class LogEntry:
 	var time: float
 	var text: String
-	## "cmd", "rep" or "hos".
+	## "cmd", "rep", "hos" or "news".
 	var type: String
 	## The battle it is about, or null.
 	var battle: Battle
@@ -129,6 +129,8 @@ var intel: Intel
 var war: War
 var diplomacy: Diplomacy
 var credibility: Credibility
+## Headlines from the capital. Null when there is no economy.
+var news: News
 ## Where the state started on the Force/Diplomacy axis: a Government.Regime.
 var starting_regime := Government.Regime.REPUBLIC
 ## Where raiders and rivals have seen the Admiral's frigates lately.
@@ -182,6 +184,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		war = War.new(self)
 		diplomacy = Diplomacy.new(self)
 		credibility = Credibility.new(self)
+		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
@@ -212,7 +215,7 @@ func vary_luck(luck: int) -> void:
 func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
-			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch]:
+			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -1231,6 +1234,8 @@ func _deliver_reports() -> bool:
 		match report.effect:
 			Effect.SURVEY_KNOWN:
 				if not stars[report.star].survey_known:
+					if news and stars[report.star].claim:
+						news.post(self, "found", null, report.star)
 					stars[report.star].survey_known = true
 					stars[report.star].survey_known_day = report.arrives
 			Effect.OUTPOST_KNOWN:
@@ -1321,6 +1326,10 @@ func _deliver_reports() -> bool:
 		add_log(report.arrives, report.text, report.type)
 		log_entries[0].battle = report.battle
 		important = important or report.pauses
+		if news:
+			news.heard(self, report)
+	if news:
+		news.print_due(self)
 	return important
 
 

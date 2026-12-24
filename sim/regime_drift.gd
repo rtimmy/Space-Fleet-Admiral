@@ -131,10 +131,10 @@ func _warn(sim: Simulation, amount: float, day: int) -> void:
 	var regime := gov.regime()
 	if amount < 0.0 and regime > 0:
 		if gov.alignment - Government.REGIME_FLOORS[regime] <= WARNING_WITHIN:
-			sim.send_report(day, FORCE_HEADLINES[crossings.size() % FORCE_HEADLINES.size()], "cmd", false)
+			sim.send_report(day, FORCE_HEADLINES[crossings.size() % FORCE_HEADLINES.size()], "news", false)
 	elif amount > 0.0 and regime < Government.Regime.CONCORD:
 		if Government.REGIME_FLOORS[regime + 1] - gov.alignment <= WARNING_WITHIN:
-			sim.send_report(day, DIPLOMACY_HEADLINES[crossings.size() % DIPLOMACY_HEADLINES.size()], "cmd", false)
+			sim.send_report(day, DIPLOMACY_HEADLINES[crossings.size() % DIPLOMACY_HEADLINES.size()], "news", false)
 
 
 func _cross(sim: Simulation, before: int, after: int, day: int) -> void:

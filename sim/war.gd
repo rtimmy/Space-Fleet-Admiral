@@ -499,8 +499,10 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		text += ", over your dissent" if motion.passed else ", as you advised"
 	if not motion.passed:
 		sim.government.drift.voted_down(rival, day)
+		sim.news.post(sim, "war_refused", rival)
 	if motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
+		sim.news.post(sim, "war", rival)
 		var inquiry := RegimeRules.INQUIRY_CONFIDENCE[gov.regime()]
 		if inquiry > 0.0:
 			var provoked := RegimeRules.provoked(rival, day)
@@ -638,6 +640,7 @@ func _heard_armistice(sim: Simulation, armistice: Armistice) -> void:
 	rival.rules = Rival.Rules.DEFEND
 	rival.rules_day = roundi(sim.now)
 	sim.government.drift.shift(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
+	sim.news.post(sim, "armistice", rival)
 	sim.add_log(sim.now, "COUNCIL: the war with %s ends in an armistice. %s" % [rival.name,
 			Rival.RULES_TIPS[Rival.Rules.DEFEND]], "cmd")
 

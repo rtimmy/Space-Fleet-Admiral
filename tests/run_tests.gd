@@ -155,6 +155,7 @@ func _initialize() -> void:
 	_test_regime_drift()
 	await _test_chrome_shift()
 	await _test_council_voice()
+	_test_news()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -4654,6 +4655,7 @@ func _test_log() -> void:
 	_check(topics_of.call("CLAIM: %s claims %s." % [rival.name, star.full_name()]) == [LogPanel.Topic.RIVALS], "a claim is about a rival")
 	_check(topics_of.call("Construction of Ceres (freighter) has begun at Sol.") == [LogPanel.Topic.FLEET], "building is about the fleet")
 	_check(topics_of.call("Bastion: supplies are low.") == [LogPanel.Topic.COLONIES], "supplies are about a colony")
+	_check(topics_of.call("NEWS: %s claims %s." % [rival.name, star.full_name()], "news") == [LogPanel.Topic.NEWS], "a headline is only news")
 	panel.choose(LogPanel.Topic.RIVALS)
 	_check(panel._text.get_parsed_text().contains("CLAIM") and not panel._text.get_parsed_text().contains("Mandate"), "a filter hides the rest")
 	_check(panel._buttons[0].text == "All" and not panel._buttons[0].button_pressed, "with nothing new")
@@ -4869,6 +4871,67 @@ func _test_council_voice() -> void:
 	var review: Review = gov.reviews.back()
 	_check((review.verdict == "") != (review.remark == ""), "a hard council remarks on a review unless it has a verdict")
 	await process_frame
+
+
+# Headlines come from real events, after word of them, in a voice that suits the state.
+func _test_news() -> void:
+	var words := {"ship": "Wren", "place": "Bastion", "rival": "the X", "Rival": "The X", "admiral": "Varga", "home": "strained"}
+	for kind: String in News.HEADLINES:
+		for voice: News.Voice in News.Voice.values():
+			for line: String in News.lines_for(kind, voice):
+				_check(not line.format(words).contains("{"), "%s: every word is filled in: %s" % [kind, line])
+		_check(not News.lines_for(kind, News.Voice.PLAIN).is_empty() and not News.lines_for(kind, News.Voice.OPEN).is_empty(),
+				"%s: only an official voice is silent" % kind)
+	_check(News.voice(-5.0, 0.0) == News.Voice.PLAIN and News.voice(-80.0, 0.99) == News.Voice.OFFICIAL
+			and News.voice(80.0, 0.99) == News.Voice.OPEN, "plain in the center, slanted at the ends")
+	_check(News.voice(-40.0, 0.4) == News.Voice.OFFICIAL and News.voice(-40.0, 0.6) == News.Voice.PLAIN, "and a mix between")
+	var headlines := func(sim: Simulation) -> Array:
+		return sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.type == "news")
+	for regime in [Government.Regime.MARTIAL_HEGEMONY, Government.Regime.CONCORD]:
+		var sim := Simulation.new(1977, "Middle", true, false, regime)
+		var rival: Rival = sim.rivals.list[0]
+		sim.news.post(sim, "raid", null, 3)
+		sim.news.post(sim, "war", rival)
+		sim.news.post(sim, "ultimatum", rival)
+		sim.news.post(sim, "ultimatum", rival)
+		sim.advance(1.0, false)
+		_check(headlines.call(sim).is_empty(), "the papers take a day or two")
+		sim.advance(30.0, false)
+		var texts: Array = headlines.call(sim).map(func(e: Simulation.LogEntry) -> String: return e.text)
+		var count := func(part: String) -> int: return texts.filter(func(t: String) -> bool: return t.contains(part)).size()
+		var official: bool = regime == Government.Regime.MARTIAL_HEGEMONY
+		_check(count.call("raiders") == (0 if official else 1), "only an open press mentions a raid")
+		_check(count.call("To arms!" if official else "march against it") == 1, "war is told each side's way")
+		_check(count.call("does not bow" if official else "ultimatum") == 1, "the same news isn't printed twice")
+		var times: Array = headlines.call(sim).map(func(e: Simulation.LogEntry) -> float: return e.time)
+		for i in times.size() - 1:
+			_check(times[i] - times[i + 1] >= News.GAP, "headlines are spaced out")
+	# A battle's result isn't given away before it has been watched.
+	var quiet := Simulation.new(1977, "Middle")
+	var battle := Battle.new()
+	quiet.news.post(quiet, "battle_won", null, 3, {}, battle)
+	quiet.advance(10.0, false)
+	_check(headlines.call(quiet).is_empty(), "a battle nobody has watched stays out of the papers")
+	battle.seen = true
+	quiet.advance(1.0, false)
+	_check(headlines.call(quiet).size() == 1, "and is in them once it has been")
+	for i in 4:
+		quiet.news.post(quiet, "outpost", null, 3)
+	quiet.government.alignment = 80.0
+	quiet.advance(40.0, false)
+	var said: Array = headlines.call(quiet).map(func(e: Simulation.LogEntry) -> String: return e.text)
+	_check(said.size() == 5 and range(3).all(func(i: int) -> bool: return said[i] != said[i + 1]), "never the same words twice running")
+	# Headlines change nothing else.
+	var with := Simulation.new(7, "Middle")
+	var without := Simulation.new(7, "Middle")
+	without.news._last = INF
+	with.advance(1500.0, false)
+	without.advance(1500.0, false)
+	var plain := func(sim: Simulation) -> Array:
+		return sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.type != "news").map(
+				func(e: Simulation.LogEntry) -> String: return e.text).slice(0, 100)
+	_check(plain.call(with) == plain.call(without) and headlines.call(with).size() > headlines.call(without).size(),
+			"the game goes the same with and without them")
 
 
 func _contrast(a: Color, b: Color) -> float:

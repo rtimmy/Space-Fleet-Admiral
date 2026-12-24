@@ -749,6 +749,7 @@ func _relieve(sim: Simulation) -> String:
 		ending = ("The council has removed %d Admirals in a row. It abolishes the office and hands the fleet "
 				+ "to someone else.") % MAX_REMOVALS
 		return text + " " + ending
+	sim.news.post(sim, "removed", null, -1, {"admiral": title() + " " + admiral})
 	admiral = _new_name()
 	admiral_since = _year(sim)
 	confidence = SUCCESSOR_CONFIDENCE

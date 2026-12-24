@@ -6,9 +6,9 @@ extends PanelContainer
 ## An entry or a name in it was clicked: go to a ship, star or battle, or a screen.
 signal picked(target: Variant)
 
-enum Topic { ALL, BATTLES, RIVALS, COUNCIL, COLONIES, FLEET }
+enum Topic { ALL, BATTLES, RIVALS, COUNCIL, COLONIES, FLEET, NEWS }
 
-const TOPIC_NAMES: Array[String] = ["All", "Battles", "Rivals", "Council", "Colonies", "Fleet"]
+const TOPIC_NAMES: Array[String] = ["All", "Battles", "Rivals", "Council", "Colonies", "Fleet", "News"]
 const TOPIC_TIPS: Array[String] = [
 	"Every entry",
 	"Battles, raids, blockades and enemies sighted",
@@ -16,15 +16,16 @@ const TOPIC_TIPS: Array[String] = [
 	"Mandates, reviews, votes, money and reports to the council",
 	"Outposts and colonies, their supplies and their shipyards",
 	"Your ships: orders, arrivals, building and repairs",
+	"Headlines from the capital. They take the government's side, or argue with it; your reports don't",
 ]
 ## An entry can be about several of these. What is about none of them is about the fleet.
 const WORDS := {
 	Topic.BATTLES: "^(BATTLE|CONTACT|RAID|ATTACK|HARASSED|IDENTIFIED|INCIDENT|BLOCKADE|COLONY LOST)|raider|blockade|warned off|faced down",
 	Topic.RIVALS: "^(CLAIM|INTEL|INCURSION|PROTEST|EXPOSED)|treaty|armistice|red line|ultimatum|ceasefire|envoy(?! ship)|threat assessment",
-	Topic.COUNCIL: "council|mandate|commit|readiness|threat assessment|hawks|doves|budget|upkeep|^NEWS|^THE STATE|^Under |^Review of|becomes Admiral",
+	Topic.COUNCIL: "council|mandate|commit|readiness|threat assessment|hawks|doves|budget|upkeep|^THE STATE|^Under |^Review of|becomes Admiral",
 	Topic.COLONIES: "colony(?! ship|\\))|colonies|outpost|settlers|supplies|shipyard|materials",
 }
-const COLORS := {"cmd": "6f8db0", "rep": "cfe6ff", "hos": "ff4d4d"}
+const COLORS := {"cmd": "6f8db0", "rep": "cfe6ff", "hos": "ff4d4d", "news": "c9b8e0"}
 ## How many entries are shown at once.
 const MOST_LINES := 300
 
@@ -110,7 +111,7 @@ func show_log(sim: Simulation) -> void:
 		kept[entry] = line
 		is_new = is_new and entry != _newest
 		if topic != Topic.ALL and not line.topics.has(topic):
-			hidden += int(is_new)
+			hidden += int(is_new and not line.topics.has(Topic.NEWS))
 		elif shown.size() < MOST_LINES:
 			shown.append(line.text)
 	# Forget the entries the log has dropped.
@@ -185,6 +186,8 @@ func _is_gone(link: String) -> bool:
 
 
 func _topics(text: String, found: Array[RegExMatch]) -> Dictionary:
+	if text.begins_with("NEWS:"):
+		return {Topic.NEWS: true}
 	var topics := {}
 	for key: Topic in _patterns:
 		if _patterns[key].search(text):
