@@ -3,12 +3,12 @@ extends GroupedList
 ## The colonies, as last reported.
 
 enum Group { TROUBLE, STAGE, NONE }
-enum Sort { NEAREST, PEOPLE, UNREST, YIELD }
+enum Sort { NEAREST, PEOPLE, UNREST, YIELD, LOYALTY }
 
 
 func _init() -> void:
 	super("colonies", ["By condition", "By stage", "No groups"],
-			["Nearest Sol", "Most people", "Most unrest", "Highest yield"])
+			["Nearest Sol", "Most people", "Most unrest", "Highest yield", "Least loyal"])
 
 
 ## Shows the colonies headquarters knows of, and returns how many there are.
@@ -47,4 +47,6 @@ func _order_of(sim: Simulation, colony: Colony) -> Array:
 			return [-known.unrest] + near
 		Sort.YIELD:
 			return [-known.output] + near
+		Sort.LOYALTY:
+			return [known.loyalty] + near
 	return near

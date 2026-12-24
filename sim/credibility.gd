@@ -243,6 +243,8 @@ func _follow_up_grievances(sim: Simulation, day: int) -> void:
 		if rival.flag_day >= grievance.heard or not _frigates_at(sim, grievance.star, day).is_empty():
 			grievance.answered = true
 			grievance.settled = true
+			if grievance.kind == Kind.RAID:
+				sim.separatism.attack_settled(sim, grievance.star, true)
 			continue
 		if day < grievance.heard + ANSWER_DAYS:
 			continue
@@ -255,6 +257,8 @@ func _follow_up_grievances(sim: Simulation, day: int) -> void:
 				change(sim, rival, cost, day, "let a stopped freighter go unanswered")
 		else:
 			change(sim, rival, ATTACK_UNANSWERED, day, "let an attack go unanswered")
+			if grievance.kind == Kind.RAID:
+				sim.separatism.attack_settled(sim, grievance.star, false)
 	grievances = grievances.filter(func(g: Grievance) -> bool: return not g.settled)
 
 

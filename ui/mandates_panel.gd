@@ -12,6 +12,8 @@ signal threats_requested
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral answered an ultimatum.
+## The Admiral agrees to or refuses what a colony asks for.
+signal petition_answered(petition: Separatism.Petition, agree: bool)
 signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
 ## The Admiral shaded a war estimate, entered or withdrew a dissent, or sent it to the vote.
 signal war_shaded(motion: War.Motion, change: int)
@@ -26,6 +28,13 @@ signal breach_reported(treaty: Diplomacy.Treaty)
 signal breach_set_aside(treaty: Diplomacy.Treaty)
 
 const EMBLEM := 64
+const PETITION_TIPS: Array[String] = [
+	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
+	"A promise: a frigate must stand guard there for 60 days within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20. Keeping one there after that helps more.",
+	"It sends home 30% less from now on, and its loyalty rises by 15. The Industrialists think less of you.",
+	"It speaks in the council from now on, and its loyalty rises by 15. The Hawks think less of you.",
+]
+const PETITION_REFUSE_TIP := "Its loyalty falls by 10, and it may work slowly. Leaving it unanswered costs 15."
 ## Kept clear at the bottom of the map, for the zoom buttons.
 const CLEAR_BELOW := 56.0
 
@@ -207,7 +216,8 @@ func _show_incidents(sim: Simulation) -> void:
 			if sim.diplomacy else []
 	var truces: Array = sim.war.armistices.filter(func(a: War.Armistice) -> bool: return a.is_pending()) if sim.war else []
 	var crossed: Array = sim.credibility.open_crossings() if sim.credibility else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + ultimatums + open
+	var petitions: Array = sim.separatism.waiting(sim) if sim.separatism else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + petitions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -292,6 +302,12 @@ func _show_incidents(sim: Simulation) -> void:
 				+ "half that with every other rival, and the Hawks and the council think less of you.") % [
 				_capitalized(crossing.rival.name), sim.stars[crossing.star].full_name(), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED)], choices)
+	for petition: Separatism.Petition in petitions:
+		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition), petition.text(), [
+				["Promise it" if petition.is_promise() else "Agree", PETITION_TIPS[petition.demand],
+						func() -> void: petition_answered.emit(petition, true)],
+				["Refuse", PETITION_REFUSE_TIP, func() -> void: petition_answered.emit(petition, false)],
+			], ConsoleTheme.FRIENDLY)
 	for ultimatum in ultimatums:
 		_add_card(ultimatum.rival, "ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
@@ -309,7 +325,7 @@ func _show_incidents(sim: Simulation) -> void:
 				incident.text(), choices)
 
 
-# The emblem of the rival it is about stands beside the heading.
+# The emblem of the rival it is about, if any, stands beside the heading.
 func _add_card(rival: Rival, heading: String, due: String, body: String, choices: Array,
 		color := ConsoleTheme.HOSTILE) -> void:
 	var card := PanelContainer.new()
@@ -328,7 +344,8 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	rows.add_child(top)
-	top.add_child(Emblem.of_rival(rival, EMBLEM))
+	if rival:
+		top.add_child(Emblem.of_rival(rival, EMBLEM))
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -439,6 +456,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "A frigate must reach the border within %d day%s, or the request lapses" % [days, plural]
 	if item is Credibility.Crossing:
 		return "Answer within %d day%s, or the line is broken" % [days, plural]
+	if item is Separatism.Petition:
+		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]

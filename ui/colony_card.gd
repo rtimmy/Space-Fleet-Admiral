@@ -31,6 +31,8 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 			return "Out of supplies."
 		if known.supplies < sim.economy.full_supplies() * 0.25:
 			return "Supplies are running low."
+	if known.slowdown:
+		return "Shipping half of what it should."
 	if known.unrest >= 25.0:
 		return "Unrest is high."
 	if sim.economy.is_overstretched(colony):

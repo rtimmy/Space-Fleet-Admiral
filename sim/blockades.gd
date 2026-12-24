@@ -207,12 +207,15 @@ func run_day(sim: Simulation, day: int) -> void:
 			if blockade.begun:
 				_report_end(sim, blockade, day)
 			if blockade.outcome == Outcome.BROKEN:
+				if blockade.begun:
+					sim.separatism.blockade_broken(sim, blockade.star)
 				blockade.rival.set_step(mini(blockade.rival.step, Rival.Step.CLAIMS), day)
 		elif blockade.begun and day >= blockade.falls:
 			_end(blockade, Outcome.SEIZED, day)
 			_report_end(sim, blockade, day)
 		elif blockade.begun:
 			_stop_work(sim, blockade.star, day)
+			colony.attacked = day
 
 
 static func _end(blockade: Blockade, outcome: Outcome, day: int) -> void:

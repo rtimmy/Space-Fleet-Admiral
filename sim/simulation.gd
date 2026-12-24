@@ -129,6 +129,8 @@ var intel: Intel
 var war: War
 var diplomacy: Diplomacy
 var credibility: Credibility
+## What the colonies think of Sol. Null when there is no economy.
+var separatism: Separatism
 ## Headlines from the capital. Null when there is no economy.
 var news: News
 ## Where the state started on the Force/Diplomacy axis: a Government.Regime.
@@ -184,6 +186,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		war = War.new(self)
 		diplomacy = Diplomacy.new(self)
 		credibility = Credibility.new(self)
+		separatism = Separatism.new()
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		watch.start(self)
@@ -261,6 +264,7 @@ func tick() -> bool:
 			war.run_day(self, day)
 			diplomacy.run_day(self, day)
 			credibility.run_day(self, day)
+			separatism.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
 	now = target

@@ -23,6 +23,11 @@ class Snapshot:
 	var output: float
 	## 0 is calm, 100 is revolt.
 	var unrest: float
+	## What its people think of Sol, from 0 to 100, and what they complain of. See Separatism.
+	var loyalty: float
+	var complaints: Array[String] = []
+	## It is working slowly.
+	var slowdown: bool
 
 
 var star: StarSystem
@@ -41,6 +46,15 @@ var supplies := 0.0
 var stock := 0.0
 var output := 0.0
 var unrest := 0.0
+var loyalty := Separatism.SETTLES
+var complaints: Array[String] = []
+var slowdown := false
+## The share of what it makes that it sends home, and whether the council gave it a say.
+var quota := 1.0
+var has_say := false
+## The days it last petitioned, or had a petition settled, and was last attacked.
+var petitioned := -INF
+var attacked := -INF
 ## Headquarters has been warned about supplies since the last delivery.
 var supply_warning_sent := false
 var unrest_warning_sent := false
@@ -80,6 +94,9 @@ func record(day: float) -> void:
 	entry.stock = stock
 	entry.output = output
 	entry.unrest = unrest
+	entry.loyalty = loyalty
+	entry.complaints = complaints.duplicate()
+	entry.slowdown = slowdown
 	_history.append(entry)
 	if _history.size() > 200:
 		_history.pop_front()

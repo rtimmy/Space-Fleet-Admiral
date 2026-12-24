@@ -189,6 +189,13 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	rivals.append("blockades %d (%s)" % [sim.rivals.blockades.list.size(), ",".join(sim.rivals.blockades.list.map(
 			func(b: Blockades.Blockade) -> String: return ("en route" if not b.begun and b.is_active() else "gone" if not b.begun
 					else "on" if b.is_active() else ["", "broken", "taken", "lifted"][b.outcome]) + (" fought" if b.fought else "")))])
+	var asked := sim.separatism.petitions
+	rivals.append("petitions %d (%s), granted %d, promises missed %d, slowdowns %d, loyalty %s" % [asked.size(),
+			",".join(asked.map(func(p: Separatism.Petition) -> String: return ["S", "P", "Q", "V"][p.demand])),
+			asked.filter(func(p: Separatism.Petition) -> bool: return p.settled and p.answer == Separatism.Answer.AGREE).size(),
+			sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.text.contains("you promised.")).size(),
+			sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("SLOWDOWN")).size(),
+			sim.economy.colonies.map(func(c: Colony) -> int: return roundi(c.loyalty))])
 	rivals.append("promises broken %d" % sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
 		return e.text.begins_with("BROKEN PROMISE")).size())
 	print("         rivals: %s" % "; ".join(rivals))
@@ -227,6 +234,10 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive and ship.ordered_star >= 0:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
+	var obeys := style in ["dutiful", "alone", "hunter", "group", "patrol"]
+	for petition in sim.separatism.waiting(sim):
+		# Those that never send a frigate where it is asked for don't promise one.
+		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
 	var held := {}
 	if style in ["hunter", "group"]:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
@@ -589,17 +600,25 @@ func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 # Sends ships where the council wants them, if any are free.
 # Leaves alone the hunting squadron and the frigates held for it.
 func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
+	# [mandate, role], and a colony that was promised a frigate counts as a mandate to guard it.
+	var jobs := []
 	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"], [Mandate.Kind.SHOW_FLAG, "frigate"],
 			[Mandate.Kind.SURVEY_STAR, "survey"]]:
-		var mandate := _asked(sim, pair[0])
-		if mandate == null or targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):
+		if _asked(sim, pair[0]) != null:
+			jobs.append([_asked(sim, pair[0]), pair[1]])
+	for promise in sim.separatism.promises(sim):
+		if promise.demand == Separatism.Demand.PROTECTION:
+			jobs.append([Mandate.new(Mandate.Kind.GUARD, promise.star), "frigate"])
+	for pair: Array in jobs:
+		var mandate: Mandate = pair[0]
+		if targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):
 			continue
 		for ship in sim.ships:
 			var state := sim.last_known(ship).state
 			if (ship.role == pair[1] and not ship.laid_up and ship.unconfirmed_orders() == 0 and not held.has(ship.id)
 					and not ship.ordered_hunting and ship.ordered_leader < 0 and ship.ordered_patrol.is_empty()
 					and state.kind == Leg.Kind.STAY and state.f <= 0.0 and state.star != mandate.star
-					and (ship.role == "survey" or pair[0] in [Mandate.Kind.FRONTIER, Mandate.Kind.SHOW_FLAG]
+					and (ship.role == "survey" or mandate.kind in [Mandate.Kind.FRONTIER, Mandate.Kind.SHOW_FLAG]
 						or sim.economy.colony_at(state.star) == null)):
 				targeted[pair[1] + str(mandate.star)] = true
 				_order(sim, ship, mandate.star)

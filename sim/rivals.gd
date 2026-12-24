@@ -1156,6 +1156,7 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 	var taken := minf(colony.stock, OUTPOST_TAKE)
 	colony.stock -= taken
 	colony.unrest = minf(100.0, colony.unrest + OUTPOST_UNREST)
+	colony.attacked = day
 	# A hostile state or an opportunist goes for the shipyard as well.
 	var raid := []
 	if raids_shipyards(detachment.rival) and sim.economy.shipyards.has(star):

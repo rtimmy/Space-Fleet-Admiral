@@ -156,6 +156,8 @@ func _initialize() -> void:
 	await _test_chrome_shift()
 	await _test_council_voice()
 	_test_news()
+	_test_loyalty()
+	await _test_petition_card()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -4932,6 +4934,165 @@ func _test_news() -> void:
 				func(e: Simulation.LogEntry) -> String: return e.text).slice(0, 100)
 	_check(plain.call(with) == plain.call(without) and headlines.call(with).size() > headlines.call(without).size(),
 			"the game goes the same with and without them")
+
+
+# A sector with one supplied settlement next to Sol, and no raiders or rivals to disturb it.
+func _loyal_colony(jumps := 1) -> Array:
+	var sim := Simulation.new(1977, "Middle")
+	sim.raiders.clear()
+	sim.rivals.list.clear()
+	for star in sim.stars:
+		if sim.hops[star.id] == jumps and star.main_body and star.rival < 0:
+			star.outpost = true
+			star.outpost_known = true
+			var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+			colony.stage = Colony.Stage.SETTLEMENT
+			colony.population = 3000.0
+			colony.news_delay = 0.0
+			return [sim, colony]
+	return []
+
+
+# Advances with the colony kept in supplies, or kept without.
+func _live(sim: Simulation, colony: Colony, days: int, supplied := true) -> void:
+	for i in days / 10:
+		colony.supplies = 100.0 if supplied else 0.0
+		sim.advance(10.0, false)
+
+
+func _test_loyalty() -> void:
+	# A well-supplied colony within reach never petitions.
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	_live(sim, colony, 2000)
+	_check(sim.separatism.petitions.is_empty() and is_equal_approx(colony.loyalty, 60.0), "looked after, a colony stays loyal")
+	# One left without supplies loses loyalty over years, and asks for them.
+	pair = _loyal_colony()
+	sim = pair[0]
+	colony = pair[1]
+	_live(sim, colony, 360, false)
+	_check(colony.loyalty < 52.0 and colony.loyalty > 48.0, "loyalty falls about 10 a year (%.0f)" % colony.loyalty)
+	_check(colony.unrest > 25.0 and ", ".join(colony.complaints) == "no supplies", "unrest is quicker, and it says why")
+	while sim.separatism.waiting(sim).is_empty() and sim.now < 2000.0:
+		_live(sim, colony, 10, false)
+	var petition: Separatism.Petition = sim.separatism.waiting(sim).front()
+	_check(petition != null and petition.demand == Separatism.Demand.SUPPLIES, "a colony without supplies asks for them")
+	_check(sim.now >= petition.sent + sim.courier_delay(petition.star, 0.0), "the petition comes by courier")
+	# Promised and delivered.
+	var before := colony.loyalty
+	sim.separatism.reply(sim, petition, true)
+	_check(sim.separatism.promises(sim) == [petition], "the promise is remembered")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "promise"), "and on the list of what needs you")
+	_live(sim, colony, 60)
+	_check(petition.settled and colony.loyalty > before + 10.0 and not colony.slowdown, "supplies keep the promise")
+	_live(sim, colony, 60)
+	_check(sim.separatism.promises(sim).is_empty(), "and headquarters hears of it")
+
+	# Turned down, ignored, or promised and let down: each colony works slowly, by how much it was hurt.
+	var loyalties := []
+	for way in ["refuse", "ignore", "break"]:
+		pair = _loyal_colony()
+		sim = pair[0]
+		colony = pair[1]
+		colony.loyalty = 39.0
+		colony.unrest = 50.0
+		_live(sim, colony, 70, false)
+		petition = sim.separatism.waiting(sim).front()
+		_check(petition != null, "%s: it petitions" % way)
+		if way != "ignore":
+			sim.separatism.reply(sim, petition, way == "break")
+		before = colony.loyalty
+		var normal := colony.output
+		while not colony.slowdown and sim.now < 1500.0:
+			_live(sim, colony, 10, false)
+		_check(petition.settled and colony.slowdown, "%s: it slows down" % way)
+		loyalties.append(before - colony.loyalty)
+		_live(sim, colony, 10, false)
+		_check(colony.output < normal * 0.6, "%s: half as much is sent" % way)
+		var told := func(text: String) -> bool: return sim.log_entries.any(
+				func(e: Simulation.LogEntry) -> bool: return e.text.contains(text))
+		_live(sim, colony, 50, false)
+		_check(told.call("gives no reason") and not told.call("SLOWDOWN at"), "%s: first only that less is shipped" % way)
+		_live(sim, colony, 60, false)
+		_check(told.call("SLOWDOWN at"), "%s: the reason comes later" % way)
+		_check(ColonyCard.trouble(sim, colony) == "Shipping half of what it should." or colony.last_known(sim.now).supplies <= 0.0, "it shows on its card")
+		colony.loyalty = 50.0
+		_live(sim, colony, 10)
+		_check(not colony.slowdown, "%s: won back, it goes back to work" % way)
+	_check(loyalties[0] < loyalties[1] and loyalties[1] < loyalties[2], "a refusal hurts least and a broken promise most %s" % [loyalties])
+
+	# A quota and a say cost goodwill at once, and last.
+	for demand: Separatism.Demand in [Separatism.Demand.QUOTA, Separatism.Demand.SAY]:
+		pair = _loyal_colony()
+		sim = pair[0]
+		colony = pair[1]
+		var faction := Councillor.Faction.INDUSTRIALISTS if demand == Separatism.Demand.QUOTA else Councillor.Faction.HAWKS
+		var likes := func() -> float:
+			return sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == faction)[0].relationship
+		var liked: float = likes.call()
+		colony.loyalty = 35.0
+		sim.separatism._petition(sim, colony, demand, 0)
+		sim.separatism.reply(sim, sim.separatism.petitions[0], true)
+		_check(is_equal_approx(likes.call(), liked - 3.0), "granting it costs goodwill")
+		_live(sim, colony, 60)
+		_check(colony.has_say == (demand == Separatism.Demand.SAY) and (colony.quota < 1.0) == (demand == Separatism.Demand.QUOTA)
+				and colony.loyalty > 45.0, "and the colony has what it asked for")
+
+	# Beyond reach, even a supplied colony turns away over a few years. Each answer leads somewhere else.
+	for agree: bool in [true, false]:
+		pair = _loyal_colony(Economy.REACH + 1)
+		sim = pair[0]
+		colony = pair[1]
+		while sim.separatism.waiting(sim).is_empty() and sim.now < 2000.0:
+			_live(sim, colony, 10)
+		_check(sim.now > 600.0 and sim.now < 1500.0, "a distant colony petitions after two to four years (Day %d)" % sim.now)
+		sim.separatism.reply(sim, sim.separatism.waiting(sim)[0], agree)
+		_live(sim, colony, 1500)
+		_check(colony.slowdown != agree and sim.separatism.petitions.size() == (1 if agree else 2),
+				"heard, it is content; turned down, it works slowly and asks again")
+
+	# A guard makes a distant colony loyal, and it wants one after an attack.
+	pair = _loyal_colony()
+	sim = pair[0]
+	colony = pair[1]
+	_check(sim.separatism._causes(sim, colony, true).any(func(c: Array) -> bool: return c[1] == Separatism.GUARDED), "a guard counts")
+	colony.attacked = 100.0
+	_check(sim.separatism._demand(sim, colony, false, 200) == Separatism.Demand.PROTECTION, "attacked, it asks for a frigate")
+	_check(sim.separatism._demand(sim, colony, true, 200) != Separatism.Demand.PROTECTION, "but not with one there")
+	before = colony.loyalty
+	sim.separatism.attack_settled(sim, colony.star.id, false)
+	_check(colony.loyalty == before + Separatism.ATTACK_UNANSWERED, "an unanswered attack is held against Sol")
+	# A colony that is lost takes its petition with it.
+	sim.separatism._petition(sim, colony, Separatism.Demand.SAY, 0)
+	sim.economy.cede_colony(sim, colony)
+	sim.advance(1.0, false)
+	_check(sim.separatism.petitions[0].settled and sim.separatism.waiting(sim).is_empty(), "a lost colony's petition is dropped")
+
+
+func _test_petition_card() -> void:
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	sim.separatism._petition(sim, colony, Separatism.Demand.PROTECTION, 0)
+	sim.advance(60.0, false)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	var panel: MandatesPanel = main._mandates
+	panel.show_mandates(sim)
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "petition"), "a petition is on the list of what needs you")
+	var answers := []
+	panel.petition_answered.connect(func(p: Separatism.Petition, agree: bool) -> void: answers.append([p, agree]))
+	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	_check(buttons.size() == 2 and buttons[0].text == "Promise it", "a petition's card has two answers")
+	buttons[0].pressed.emit()
+	_check(answers == [[sim.separatism.petitions[0], true]] and sim.separatism.petitions[0].answer == Separatism.Answer.AGREE,
+			"and passes them on")
+	_check(sim.separatism.waiting(sim).is_empty(), "an answered petition no longer waits")
+	main.queue_free()
+	await process_frame
 
 
 func _contrast(a: Color, b: Color) -> float:

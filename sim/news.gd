@@ -61,6 +61,16 @@ const HEADLINES := {
 		["Unrest reported at {place}."],
 		["Marchers in the capital stand with the people of {place}."],
 	],
+	"petition": [
+		[],
+		["{place} petitions the council."],
+		["{place} petitions the council. Students in the capital take up its cause."],
+	],
+	"slowdown": [
+		["Idlers at {place} betray the state's trust."],
+		["Work slows at {place}."],
+		["Workers at {place} down tools. Unions at home send their support."],
+	],
 	"found": [
 		["The state recovers its own: the fate of {place} is known."],
 		["Survey ship learns what became of {place}."],

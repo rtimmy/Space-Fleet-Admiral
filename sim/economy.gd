@@ -797,7 +797,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 		colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
 
 	colony.output = (colony.body.output * TIER_VALUE[colony.body.resources] * STAGE_OUTPUT[colony.stage]
-			* support * (1.0 - colony.unrest / 150.0))
+			* support * (1.0 - colony.unrest / 150.0) * colony.quota * (Separatism.SLOW_OUTPUT if colony.slowdown else 1.0))
 	colony.stock += colony.output / YEAR
 
 	if (colony.stage < Colony.Stage.CORE_WORLD
@@ -808,7 +808,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 			colony.chosen_name = next_colony_name()
 			colony.chosen_heard = day + sim.courier_delay(colony.star.id, 0.0)
 			named = " Its people have named it %s." % colony.chosen_name
-		_report(sim, colony, day, "%s has grown into a %s.%s" % [
+		tell(sim, colony, day, "%s has grown into a %s.%s" % [
 				colony.name, Colony.STAGE_NAMES[colony.stage].to_lower(), named], "rep", "grown")
 		if colony.stage == Colony.Stage.COLONY:
 			_update_hubs(sim)
@@ -821,10 +821,10 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 	if (not colony.supply_warning_sent and colony.stage < Colony.Stage.COLONY
 			and colony.supplies < _numbers.supplies * 0.25):
 		colony.supply_warning_sent = true
-		_report(sim, colony, day, "%s is running low on supplies." % colony.name, "hos")
+		tell(sim, colony, day, "%s is running low on supplies." % colony.name, "hos")
 	if colony.unrest >= 25.0 and not colony.unrest_warning_sent:
 		colony.unrest_warning_sent = true
-		_report(sim, colony, day, "Unrest at %s: %s." % [colony.name,
+		tell(sim, colony, day, "Unrest at %s: %s." % [colony.name,
 				"it is too far from any hub to govern well" if is_overstretched(colony)
 				else "the blockade frightens people" if sim.rivals and sim.rivals.blockades.at(colony.star.id)
 				else "people feel abandoned without supplies"], "hos", "unrest")
@@ -832,8 +832,9 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 		colony.unrest_warning_sent = false
 
 
-# The kind of news it makes, if any, is in the papers once the report arrives.
-func _report(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
+## Sends news from a colony to headquarters. The kind of headline it makes, if any, is in the
+## papers once the report arrives.
+func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
 	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
 	if news:
 		report.on_arrival = func() -> void: sim.news.post(sim, news, null, colony.star.id)

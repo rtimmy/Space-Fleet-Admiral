@@ -78,6 +78,12 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 		var envoy := sim.diplomacy.active_envoy()
 		if envoy and envoy.stage == Diplomacy.Stage.WAITING:
 			_add(items, Urgency.SOON, "envoy", "The envoy %s waits for a ship" % envoy.name, [envoy])
+	if sim.separatism:
+		for petition in sim.separatism.waiting(sim):
+			_add(items, Urgency.URGENT, "petition", "Petition from " + petition.colony.name, [petition], petition.deadline)
+		for petition in sim.separatism.promises(sim):
+			_add(items, Urgency.SOON, "promise", "You promised %s %s" % [petition.colony.name,
+					Separatism.PROMISES[petition.demand]], [petition.colony], petition.due)
 	if sim.economy.shortfall > 0.0:
 		_add(items, Urgency.URGENT, "shortfall", "Upkeep is %.1f more than you can pay" % sim.economy.shortfall, ["budget"])
 	if sim.readiness and sim.readiness.draft():

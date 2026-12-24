@@ -265,6 +265,7 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 	facts.append(["Yields", "%.1f a year" % known.output])
 	facts.append(["Waiting", "%.1f to ship" % known.stock])
 	facts.append(["Mood", "Calm" if known.unrest < 10.0 else "Restless" if known.unrest < 25.0 else "Angry"])
+	facts.append(["Loyalty", Separatism.word(known.loyalty) + (" (%s)" % ", ".join(known.complaints) if not known.complaints.is_empty() else "")])
 	facts.append(["Freight", ColonyCard.supply(sim, colony).trim_prefix("Supplied by ")])
 	facts.append(["Guard", ColonyCard.guard(sim, colony.star.id).trim_prefix("Guarded by ")])
 	facts.append(["News", "%d days old" % roundi(sim.now - known.day)])
