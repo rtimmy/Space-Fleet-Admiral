@@ -37,6 +37,8 @@ enum Face { PLEX, VT323, ELECTROLIZE, MIXED }
 const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize", "Electrolize + VT323"]
 ## VT323 is drawn small for its size, so it is enlarged by this much to match the others.
 const VT323_SCALE := 1.25
+## Its blocky letters are hard to read at the maps' small sizes, so labels there grow by this.
+const VT323_MAP_EXTRA := 3
 
 ## For running text and headings.
 static var sans: Font = PLEX_SANS
@@ -44,6 +46,8 @@ static var sans_bold: Font = _heavier(PLEX_SANS, Face.PLEX)
 ## For figures that line up in columns, and labels on the maps.
 static var mono: Font = PLEX_MONO
 static var mono_bold: Font = PLEX_MONO_BOLD
+## Added to the size of every map label.
+static var map_extra := 0
 
 static var _glow: GradientTexture2D
 
@@ -66,6 +70,7 @@ static func glow() -> Texture2D:
 
 ## Changes the typeface. Build the theme again afterward.
 static func use_face(face: Face) -> void:
+	map_extra = VT323_MAP_EXTRA if face in [Face.VT323, Face.MIXED] else 0
 	mono = PLEX_MONO
 	mono_bold = PLEX_MONO_BOLD
 	match face:

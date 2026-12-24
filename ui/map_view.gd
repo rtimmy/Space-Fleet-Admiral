@@ -197,13 +197,14 @@ func _diamond(at: Vector2, radius: float, color: Color) -> void:
 
 
 func _text(text: String, at: Vector2, color: Color, font_size: int) -> void:
-	draw_string(ConsoleTheme.mono, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(ConsoleTheme.mono, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size + ConsoleTheme.map_extra, color)
 
 
 # Like _text, but keeps the text on screen and moves it down if it would cover an
 # earlier label. Clear _label_areas before each drawing.
 func _label(text: String, at: Vector2, color: Color, font_size: int) -> void:
-	var area := Rect2(at - Vector2(0, font_size), Vector2(_text_width(text, font_size), font_size + 3))
+	var height := font_size + ConsoleTheme.map_extra
+	var area := Rect2(at - Vector2(0, height), Vector2(_text_width(text, font_size), height + 3))
 	area.position.x = clampf(area.position.x, 4.0, maxf(4.0, size.x - area.size.x - 4.0))
 	for attempt in 8:
 		var blocked := _label_areas.filter(func(other: Rect2) -> bool: return other.intersects(area))
@@ -211,8 +212,8 @@ func _label(text: String, at: Vector2, color: Color, font_size: int) -> void:
 			break
 		area.position.y = blocked.map(func(other: Rect2) -> float: return other.end.y).max() + 0.5
 	_label_areas.append(area)
-	_text(text, area.position + Vector2(0, font_size), color, font_size)
+	_text(text, area.position + Vector2(0, height), color, font_size)
 
 
 func _text_width(text: String, font_size: int) -> float:
-	return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size + ConsoleTheme.map_extra).x
