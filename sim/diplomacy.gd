@@ -62,10 +62,11 @@ const COMPLAINT_COST := 4.0
 const DISSENT_COST := 6.0
 const VIOLATION_CONFIDENCE := 3.0
 const VIOLATION_COST := 4.0
-## After the council hears of a treaty, the fleet has this long to comply. The rival protests
-## at most this often, and renounces a treaty the fleet has broken this many times.
+## After the council hears of a treaty, the fleet has this long to comply on top of the time an
+## order takes to arrive and a frigate to leave. It has as long again after hearing a protest
+## before the rival protests frigates in the zone again. The rival renounces a treaty the fleet
+## has broken this many times.
 const GRACE_DAYS := 30
-const PROTEST_GAP := 30
 const VIOLATIONS_TO_RENOUNCE := 2
 ## Frigates allowed near the rival under a frigate cap, and how near.
 const CAP_JUMPS := 2
@@ -230,6 +231,12 @@ class Treaty:
 	## Days the rival protested a violation by the fleet, and days headquarters heard of them.
 	var protested: Array[float] = []
 	var violations_heard: Array[float] = []
+	## When the treaty starts to bind, or -1 for GRACE_DAYS after it was heard of; until when
+	## the rival waits for the fleet to heed its last protest; and the frigates that were in the
+	## zone when the treaty was heard of and haven't left it yet, which may take their time.
+	var bound_from := -1.0
+	var comply_by := -1.0
+	var leaving: Array[int] = []
 	## The rival's own breaches, and what the fleet saw of them (and thought it saw).
 	var cheats: Array[Cheat] = []
 	var sightings: Array[Sighting] = []
@@ -253,7 +260,14 @@ class Treaty:
 		return sightings.filter(func(it: Sighting) -> bool: return it.heard >= 0.0 and it.state == state)
 
 	func binds(day: float) -> bool:
-		return in_force and heard >= 0.0 and day >= heard + GRACE_DAYS
+		return in_force and heard >= 0.0 and day >= bind_day()
+
+	func bind_day() -> float:
+		return bound_from if bound_from >= 0.0 else heard + GRACE_DAYS
+
+	## Whether a frigate in a system can break the treaty by being there.
+	func watches(star: int) -> bool:
+		return star > 0 and (demilitarized.has(star) or recognized.has(star) or cap >= 0 and rival.reach[star] <= CAP_JUMPS)
 
 	func covers(star: int) -> bool:
 		return in_force and demilitarized.has(star)
@@ -502,7 +516,7 @@ func run_day(sim: Simulation, day: int) -> void:
 		_follow(sim, envoy, day)
 	for treaty in treaties:
 		if treaty.in_force:
-			_credit_treaty(treaty, day)
+			_credit_treaty(sim, treaty, day)
 			_watch_treaty(sim, treaty, day)
 		if treaty.in_force:
 			_cheat(sim, treaty, day)
@@ -925,6 +939,10 @@ func _talks_failed(sim: Simulation, envoy: Envoy) -> void:
 
 func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 	treaty.heard = sim.now
+	treaty.bound_from = ceilf(sim.now + _time_to_comply(sim, treaty))
+	for ship in sim.ships:
+		if ship.role == "frigate" and ship.alive and not ship.laid_up and treaty.watches(sim.economy.system_of(ship, sim.now)):
+			treaty.leaving.append(ship.id)
 	var rival := treaty.rival
 	if sim.war:
 		sim.war.end_armistice(rival, sim.now, "The %s with %s took its place." % ["peace" if treaty.peace else "treaty", rival.name])
@@ -952,7 +970,7 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		sim.government.lose_confidence(sim, RegimeRules.TREATY_CONFIDENCE[regime])
 		cost = " In %s it costs you: the Hawks call it weakness." % sim.government.government_name()
 	sim.send_report(sim.now, ("TREATY: the council ratifies the treaty with %s. From Day %d the fleet is bound by it: %s. "
-			+ "The fleet is to hold fire toward it.%s") % [rival.name, roundi(sim.now) + GRACE_DAYS,
+			+ "Frigates there now have until then to leave. The fleet is to hold fire toward it.%s") % [rival.name, roundi(treaty.bind_day()),
 			"; ".join(treaty.terms(sim)), cost], "rep", true)
 
 
@@ -983,8 +1001,8 @@ func _heard_peace(sim: Simulation, treaty: Treaty) -> void:
 		treaty.ceded = -1
 		sim.government.confidence = minf(100.0, sim.government.confidence + 3.0)
 	sim.send_report(sim.now, ("PEACE: the council ratifies the peace with %s, and the war is over.%s From Day %d the fleet "
-			+ "is bound by it: %s. The fleet is to hold fire toward it.") % [rival.name, handed,
-			roundi(sim.now) + GRACE_DAYS, "; ".join(treaty.terms(sim))], "rep", true)
+			+ "is bound by it: %s. Frigates there now have until then to leave. The fleet is to hold fire toward it.") % [rival.name, handed,
+			roundi(treaty.bind_day()), "; ".join(treaty.terms(sim))], "rep", true)
 
 
 func _settle_contact(sim: Simulation, envoy: Envoy) -> void:
@@ -1008,10 +1026,36 @@ static func _fail(sim: Simulation, mandate: Mandate) -> void:
 
 # ---------- Keeping a treaty ----------
 
-# The rival watches for the fleet breaking the treaty: frigates in a demilitarized system, or
-# more than the cap near its space. It protests, and renounces a treaty broken too often.
+# Days for an order to reach the farthest system the treaty covers and a frigate there to leave
+# it, with GRACE_DAYS to spare. A frigate cap also covers wherever headquarters has frigates near.
+func _time_to_comply(sim: Simulation, treaty: Treaty) -> float:
+	var stars := treaty.demilitarized + treaty.recognized
+	if treaty.cap >= 0:
+		for ship in sim.ships:
+			if ship.role == "frigate" and ship.alive and not ship.laid_up:
+				var star := sim.last_known(ship).state.next_star()
+				if treaty.watches(star):
+					stars.append(star)
+	var longest := 0.0
+	for star in stars:
+		longest = maxf(longest, sim.courier_delay(star, 0.0) + sim.crossing_days(star))
+	return longest + GRACE_DAYS
+
+
+# Whether a frigate that was in the zone when the treaty was heard of is on its way out, or
+# the order to leave is on its way to it.
+func _is_leaving(sim: Simulation, treaty: Treaty, ship: Ship, star: int) -> bool:
+	if not treaty.leaving.has(ship.id):
+		return false
+	if ship.arrival_star >= 0 and ship.arrival_star != star and not treaty.watches(ship.arrival_star):
+		return true
+	var orders := ship.orders + (sim.ships[ship.leader].orders if ship.leader >= 0 else ([] as Array[CourierOrder]))
+	return orders.any(func(order: CourierOrder) -> bool:
+		return not order.applied and (order.is_repair or order.kind() == 1 and order.dest >= 0 and not treaty.watches(order.dest)))
+
+
 # The rival's Trust grows with each year the treaty holds, and each protest the fleet heeds.
-func _credit_treaty(treaty: Treaty, day: int) -> void:
+func _credit_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
 	if not treaty.binds(day):
 		return
 	if treaty.next_held < 0.0:
@@ -1020,24 +1064,36 @@ func _credit_treaty(treaty: Treaty, day: int) -> void:
 		treaty.next_held += Economy.YEAR
 		if treaty.protested.is_empty() or day - treaty.protested.back() > Economy.YEAR:
 			treaty.rival.change_trust(Rival.TRUST_HELD, day)
-	if treaty.complied < treaty.protested.size() and day - treaty.protested.back() >= COMPLY_DAYS:
+	if treaty.complied < treaty.protested.size() and day - treaty.protested.back() >= COMPLY_DAYS \
+			and _breach(sim, treaty, day) == "":
 		treaty.complied = treaty.protested.size()
 		treaty.rival.change_trust(Rival.TRUST_COMPLIED, day)
 
 
+# The rival watches for the fleet breaking the treaty: frigates in a demilitarized system, or
+# more than the cap near its space. It protests, and renounces a treaty broken too often.
+# It protests again only once headquarters has heard the last protest and had time to act on it.
 func _watch_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
-	if not treaty.binds(day):
+	treaty.leaving.assign(treaty.leaving.filter(func(id: int) -> bool:
+		var star := sim.economy.system_of(sim.ships[id], day)
+		return star < 0 or treaty.watches(star)))
+	if not treaty.binds(day) or day < treaty.comply_by:
 		return
+	var what := _breach(sim, treaty, day)
+	if what != "":
+		fleet_violated(sim, treaty, day, what)
+
+
+# How frigates break the treaty by where they are, or "".
+func _breach(sim: Simulation, treaty: Treaty, day: int) -> String:
 	var rival := treaty.rival
-	if not treaty.protested.is_empty() and day - treaty.protested.back() < PROTEST_GAP:
-		return
 	var near := 0
 	var where := ""
 	for ship in sim.ships:
 		if ship.role != "frigate" or not ship.alive or ship.laid_up:
 			continue
 		var star := sim.economy.system_of(ship, day)
-		if star <= 0:
+		if star <= 0 or _is_leaving(sim, treaty, ship, star):
 			continue
 		if treaty.demilitarized.has(star):
 			where = "%s was at %s, which the treaty demilitarized" % [ship.name, sim.stars[star].full_name()]
@@ -1049,17 +1105,20 @@ func _watch_treaty(sim: Simulation, treaty: Treaty, day: int) -> void:
 			near += 1
 	if where == "" and treaty.cap >= 0 and near > treaty.cap:
 		where = "%d frigates were within %d jumps of its space, more than the treaty allows" % [near, CAP_JUMPS]
-	if where != "":
-		fleet_violated(sim, treaty, day, where)
+	return where
 
 
 ## The fleet broke a treaty, and the rival saw it.
 func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String, trust := Rival.TRUST_VIOLATION) -> void:
 	treaty.protested.append(day)
 	treaty.rival.change_trust(trust, day)
-	var report := sim.send_report(day + sim.courier_delay(treaty.rival.home, 0.0),
-			"TREATY VIOLATION: %s protests to the council that on Day %d %s." % [_capitalized(treaty.rival.name), roundi(day),
-			what], "hos", true)
+	var arrives := day + sim.courier_delay(treaty.rival.home, 0.0)
+	treaty.comply_by = arrives + _time_to_comply(sim, treaty)
+	var warning := "" if treaty.protested.size() >= VIOLATIONS_TO_RENOUNCE else \
+			" Put it right by Day %d: another violation ends the treaty." % floori(treaty.comply_by)
+	var report := sim.send_report(arrives,
+			"TREATY VIOLATION: %s protests to the council that on Day %d %s.%s" % [_capitalized(treaty.rival.name), roundi(day),
+			what, warning], "hos", true)
 	_then(report, func() -> void:
 		treaty.violations_heard.append(sim.now)
 		sim.government.drift.shift(RegimeDrift.VIOLATION, sim.now, "violated the treaty with %s" % treaty.rival.name)

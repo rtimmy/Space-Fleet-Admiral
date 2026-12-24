@@ -144,7 +144,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		var treaty := sim.diplomacy.demilitarized(star.id) if sim.diplomacy else null
 		if treaty and treaty.heard >= 0.0:
 			facts.append(["Treaty", "Demilitarized by the treaty with %s: no warships of either side, from Day %d" % [
-					treaty.rival.name, roundi(treaty.heard) + Diplomacy.GRACE_DAYS]])
+					treaty.rival.name, roundi(treaty.bind_day())]])
 		var theirs := sim.diplomacy.recognized_theirs(star.id) if sim.diplomacy else null
 		if theirs and theirs.heard >= 0.0:
 			facts.append(["Treaty", "The council recognizes %s's claim: our warships keep out" % theirs.rival.name])

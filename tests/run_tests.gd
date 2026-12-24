@@ -111,6 +111,8 @@ func _initialize() -> void:
 	_test_envoy_voyage()
 	_test_envoy_attacked()
 	_test_treaty()
+	_test_leaving_the_zone()
+	_test_treaty_watch_card()
 	_test_cheat_chance()
 	_test_breach_seen()
 	_test_breach_decided()
@@ -4253,15 +4255,20 @@ func _test_treaty() -> void:
 	_place(frigate, border)
 	diplomacy.run_day(sim, roundi(treaty.heard) + 1)
 	_check(treaty.protested.is_empty(), "the fleet has time to comply")
-	var day := roundi(treaty.heard) + Diplomacy.GRACE_DAYS + 1
+	var day := roundi(treaty.bind_day()) + 1
 	diplomacy.run_day(sim, day)
 	_check(treaty.protested.size() == 1, "a frigate in a demilitarized system breaks the treaty")
 	diplomacy.run_day(sim, day + 1)
-	_check(treaty.protested.size() == 1, "the rival protests at most once a month")
+	_check(treaty.protested.size() == 1, "the rival waits for its protest to be heeded")
 	_deliver_until(sim, day + 200.0)
 	_check(treaty.violations_heard.size() == 1 and treaty.in_force, "the council hears of it")
-	diplomacy.run_day(sim, day + Diplomacy.PROTEST_GAP + 1)
-	_deliver_until(sim, day + 400.0)
+	_check(treaty.comply_by >= day + sim.courier_delay(rival.home, 0.0) + sim.courier_delay(border, 0.0) + sim.crossing_days(border),
+			"there is time to act on a protest after hearing it")
+	diplomacy.run_day(sim, floori(treaty.comply_by) - 1)
+	_check(treaty.protested.size() == 1, "one long stay isn't a second violation until then")
+	day = ceili(treaty.comply_by)
+	diplomacy.run_day(sim, day)
+	_deliver_until(sim, day + 200.0)
 	_check(not treaty.in_force and rival.rules == Rival.Rules.DEFEND, "broken twice, the rival renounces it")
 	var review := Review.new()
 	diplomacy.judge(sim, review, ceili(treaty.violations_heard.back()))
@@ -4287,7 +4294,45 @@ func _test_treaty() -> void:
 	_check(motion.passed and not held.in_force, "a vote for war ends the treaty")
 
 
-# A rival under a treaty signed and heard on Day 0, binding from Day GRACE_DAYS.
+# The frigate that carried the envoy is at the border when the treaty is signed. Ordered home
+# at once, it leaves without breaking the treaty; left there, it breaks it.
+func _test_leaving_the_zone() -> void:
+	for era: String in ["Early", "Middle", "Late"]:
+		for late: bool in [false, true]:
+			var sim := Simulation.new(7, era)
+			sim.raiders.clear()
+			var rival: Rival = sim.rivals.list[0]
+			var border := Diplomacy.border_system(sim, rival)
+			var treaty := sim.diplomacy._draft_treaty(sim, sim.diplomacy.appoint(sim, rival, border), 0)
+			treaty.cap = 0
+			var frigate := _ship_of(sim, "frigate")
+			for ship in sim.ships:
+				ship.laid_up = ship != frigate
+			_place(frigate, border)
+			sim.diplomacy._heard_treaty(sim, treaty)
+			_check(treaty.bind_day() >= sim.courier_delay(border, 0.0) + sim.crossing_days(border) + Diplomacy.GRACE_DAYS,
+					"%s: the deadline allows for the order and the trip out" % era)
+			# Even an order sent just before the deadline is in time.
+			while late and sim.now < treaty.bind_day() - 5.0:
+				sim.advance(1.0, false)
+			sim.order_ship(frigate, 0)
+			var until := treaty.bind_day() + 500.0
+			while sim.now < until and treaty.leaving.has(frigate.id):
+				sim.advance(1.0, false)
+			_check(not treaty.leaving.has(frigate.id), "%s: the frigate gets out" % era)
+			_check(treaty.protested.is_empty(), "%s: leaving when told breaks nothing" % era)
+			_place(frigate, border)
+			sim.diplomacy._watch_treaty(sim, treaty, maxi(int(sim.now), roundi(treaty.bind_day())) + 1)
+			_check(treaty.protested.size() == 1, "%s: coming back does" % era)
+
+
+# The card for a rival's breaches refreshes without an error, though a treaty has no deadline.
+func _test_treaty_watch_card() -> void:
+	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	_check(MandatesPanel._days_left(made[0], made[2]).begins_with("Next report Day"), "a treaty card gives the next report day")
+
+
+# A rival under a treaty signed and heard on Day 0.
 func _treaty_sim(intention: Rival.Intention) -> Array:
 	var pair := _lone_rival(intention)
 	var sim: Simulation = pair[0]
@@ -4476,16 +4521,16 @@ func _test_trust_moves() -> void:
 	var treaty: Diplomacy.Treaty = made[2]
 	rival.values.assign([Rival.Value.SECURITY, Rival.Value.HEDONISM])
 	rival.trust = 50.0
-	sim.diplomacy._credit_treaty(treaty, roundi(treaty.heard) + Economy.YEAR)
+	sim.diplomacy._credit_treaty(sim, treaty, roundi(treaty.heard) + Economy.YEAR)
 	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_HELD), "a year the treaty holds builds trust")
 	sim.diplomacy.fleet_violated(sim, treaty, 500.0, "for a test")
 	_check(is_equal_approx(rival.trust, 50.0 + Rival.TRUST_HELD + Rival.TRUST_VIOLATION), "a violation it sees costs trust")
 	var after := rival.trust
 	sim.diplomacy.fired_on(sim, rival, 520.0, treaty.demilitarized[0])
 	_check(is_equal_approx(rival.trust, after), "a protest about firing first costs nothing more: the shots already did")
-	sim.diplomacy._credit_treaty(treaty, 520 + Diplomacy.COMPLY_DAYS)
+	sim.diplomacy._credit_treaty(sim, treaty, 520 + Diplomacy.COMPLY_DAYS)
 	_check(is_equal_approx(rival.trust, after + Rival.TRUST_COMPLIED), "complying after its protest earns a little back")
-	sim.diplomacy._credit_treaty(treaty, 521 + Diplomacy.COMPLY_DAYS)
+	sim.diplomacy._credit_treaty(sim, treaty, 521 + Diplomacy.COMPLY_DAYS)
 	_check(is_equal_approx(rival.trust, after + Rival.TRUST_COMPLIED), "once")
 	# The council acting on false sightings costs trust; a suspension over them costs most.
 	made = _treaty_sim(Rival.Intention.EXPANSIONIST)
@@ -4607,7 +4652,7 @@ func _test_recognized_claims() -> void:
 	_check(sim.diplomacy.order_warnings(sim, frigate, targets[1]).any(func(w: String) -> bool: return w.contains("recognizes")),
 			"the order form warns of a recognized claim")
 	_place(frigate, targets[1])
-	sim.diplomacy._watch_treaty(sim, treaty, Diplomacy.GRACE_DAYS + 5)
+	sim.diplomacy._watch_treaty(sim, treaty, roundi(treaty.bind_day()) + 5)
 	_check(treaty.protested.size() == 1, "a frigate in a recognized claim breaks the treaty")
 	_place(frigate, 0)
 	# Claiming ours anyway is a breach headquarters hears of for certain.

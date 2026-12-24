@@ -154,7 +154,7 @@ func _show_incidents(sim: Simulation) -> void:
 					breach_reported.emit.bind(treaty)])
 			choices.append(["Set it aside", BREACH_ASIDE_TIP, breach_set_aside.emit.bind(treaty)])
 		_add_card("TREATY WATCH: %s" % treaty.rival.name.trim_prefix("the ").to_upper(),
-				"Next report Day %d" % Readiness.next_report_day(ceili(sim.now)), body, choices)
+				_days_left(sim, treaty), body, choices)
 	if envoy:
 		var choices: Array = []
 		if envoy.stage == Diplomacy.Stage.WAITING and not envoy.dissent:
@@ -325,6 +325,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 	if item is Diplomacy.Envoy:
 		return "News from Day %d" % roundi(item.news_day) if item.stage != Diplomacy.Stage.WAITING else \
 				"Waiting at Sol for a ship"
+	if item is Diplomacy.Treaty:
+		return "Next report Day %d" % Readiness.next_report_day(ceili(sim.now))
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:
