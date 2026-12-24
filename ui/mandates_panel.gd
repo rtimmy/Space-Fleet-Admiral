@@ -200,7 +200,7 @@ func _show_incidents(sim: Simulation) -> void:
 			choices.append(["Report it to the council", BREACH_REPORT_TIP % Diplomacy.evidence(fresh + pending),
 					breach_reported.emit.bind(treaty)])
 			choices.append(["Set it aside", BREACH_ASIDE_TIP, breach_set_aside.emit.bind(treaty)])
-		_add_card("TREATY WATCH: %s" % treaty.rival.name.trim_prefix("the ").to_upper(),
+		_add_card(treaty.rival, "TREATY WATCH: %s" % treaty.rival.name.trim_prefix("the ").to_upper(),
 				_days_left(sim, treaty), body, choices)
 	if envoy:
 		var choices: Array = []
@@ -211,11 +211,11 @@ func _show_incidents(sim: Simulation) -> void:
 				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
 				"" if envoy.stage == Diplomacy.Stage.WAITING else envoy.news,
 				"\nYou have entered a dissent." if envoy.dissent else ""]
-		_add_card("%s %s" % ["PEACE ENVOY TO" if envoy.peace else "ENVOY TO", envoy.rival.name.trim_prefix("the ").to_upper()],
+		_add_card(envoy.rival, "%s %s" % ["PEACE ENVOY TO" if envoy.peace else "ENVOY TO", envoy.rival.name.trim_prefix("the ").to_upper()],
 				_days_left(sim, envoy), body, choices,
 				ConsoleTheme.FRIENDLY)
 	for truce: War.Armistice in truces:
-		_add_card("FLAG OF TRUCE: %s" % truce.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, truce),
+		_add_card(truce.rival, "FLAG OF TRUCE: %s" % truce.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, truce),
 				"The council approved an armistice with %s. Send any frigate to a system next to its space to carry the request under a flag of truce; %s answers when it gets there." % [
 				truce.rival.name, truce.rival.name], [], ConsoleTheme.FRIENDLY)
 	for motion in motions:
@@ -235,39 +235,39 @@ func _show_incidents(sim: Simulation) -> void:
 			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true)])
 		choices.append(["Send it now", "The council votes at once on the estimate as it stands.",
 				func() -> void: war_sent.emit(motion)])
-		_add_card("%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "WAR MOTION",
+		_add_card(motion.rival, "%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "WAR MOTION",
 				motion.rival.name.trim_prefix("the ").to_upper()], _days_left(sim, motion),
 				motion.text(), choices, ConsoleTheme.FRIENDLY if motion.armistice else ConsoleTheme.HOSTILE)
 	for crossing: Credibility.Crossing in crossed:
 		var choices: Array = []
 		if sim.war.can_ask_for_war(sim, crossing.rival):
 			choices.append(["Ask the council for war", ASK_WAR_TIP, func() -> void: war_requested.emit(crossing)])
-		_add_card("RED LINE CROSSED: %s" % crossing.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, crossing),
+		_add_card(crossing.rival, "RED LINE CROSSED: %s" % crossing.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, crossing),
 				("%s struck at %s, behind your red line. Answer by fighting its warships anywhere, or by asking the "
 				+ "council for war. Answered: +%d credibility with it, and the Hawks approve. Unanswered: %d with it, "
 				+ "half that with every other rival, and the Hawks and the council think less of you.") % [
 				_capitalized(crossing.rival.name), sim.stars[crossing.star].full_name(), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED)], choices)
 	for ultimatum in ultimatums:
-		_add_card("ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
+		_add_card(ultimatum.rival, "ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
 					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
 						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
 					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
-				], ConsoleTheme.HOSTILE, ultimatum.rival)
+				])
 	for incident in open:
 		var choices: Array = []
 		for choice: Rivals.Choice in [Rivals.Choice.STAND_BY, Rivals.Choice.REPRIMAND, Rivals.Choice.RELIEVE,
 				Rivals.Choice.COVER_UP]:
 			choices.append([Rivals.CHOICE_NAMES[choice], CHOICE_TIPS[choice],
 					func() -> void: incident_decided.emit(incident, choice)])
-		_add_card("INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
+		_add_card(incident.rival, "INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
 				incident.text(), choices)
 
 
-# With a rival, its emblem stands beside the heading.
-func _add_card(heading: String, due: String, body: String, choices: Array, color := ConsoleTheme.HOSTILE,
-		sender: Rival = null) -> void:
+# The emblem of the rival it is about stands beside the heading.
+func _add_card(rival: Rival, heading: String, due: String, body: String, choices: Array,
+		color := ConsoleTheme.HOSTILE) -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	var rows := VBoxContainer.new()
@@ -281,18 +281,16 @@ func _add_card(heading: String, due: String, body: String, choices: Array, color
 	left.theme_type_variation = "Note"
 	left.text = due
 	card.set_meta("due", left)
-	var titles := rows
-	if sender:
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", 10)
-		rows.add_child(top)
-		top.add_child(Emblem.new(sender, EMBLEM))
-		titles = VBoxContainer.new()
-		titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		top.add_child(titles)
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		left.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	rows.add_child(top)
+	top.add_child(Emblem.new(rival, EMBLEM))
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(titles)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	titles.add_child(title)
 	titles.add_child(left)
 	var text := Label.new()

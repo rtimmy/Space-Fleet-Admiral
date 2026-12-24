@@ -6415,6 +6415,36 @@ func _test_emblems() -> void:
 	panel._show_incidents(sim)
 	_check(due.text != before and is_same(due, panel._incidents.get_child(0).get_meta("due")),
 			"an ultimatum's days left count down (%s, then %s)" % [before, due.text])
+	# Every other card about a rival carries its emblem too.
+	var motion := War.Motion.new()
+	motion.rival = rival
+	motion.deadline = 60.0
+	sim.war.motions.append(motion)
+	var truce := War.Armistice.new()
+	truce.rival = rival
+	truce.deadline = 60.0
+	sim.war.armistices.append(truce)
+	var crossing := Credibility.Crossing.new()
+	crossing.rival = rival
+	crossing.star = rival.home
+	crossing.deadline = 60.0
+	sim.credibility.crossings.append(crossing)
+	var envoy := Diplomacy.Envoy.new()
+	envoy.rival = rival
+	envoy.border = rival.home
+	sim.diplomacy.envoys.append(envoy)
+	var treaty := Diplomacy.Treaty.new()
+	treaty.rival = rival
+	var sighting := Diplomacy.Sighting.new()
+	sighting.star = rival.home
+	sighting.heard = 0.0
+	treaty.sightings.append(sighting)
+	sim.diplomacy.treaties.append(treaty)
+	panel._show_incidents(sim)
+	var emblems := panel._incidents.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool:
+		return n is Emblem and n.self_modulate == Rivals.color(rival))
+	_check(panel._incidents.get_child_count() == 6 and emblems.size() == 6,
+			"every card about a rival has its emblem (%d of %d)" % [emblems.size(), panel._incidents.get_child_count()])
 	panel.free()
 
 
