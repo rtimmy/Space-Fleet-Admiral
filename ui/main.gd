@@ -245,7 +245,7 @@ func _choose_face(face: ConsoleTheme.Face) -> void:
 static func _saved_face() -> ConsoleTheme.Face:
 	var file := ConfigFile.new()
 	file.load(GroupedList.SETTINGS)
-	return clampi(int(file.get_value("display", "face", ConsoleTheme.Face.MIXED)), 0, ConsoleTheme.FACE_NAMES.size() - 1) as ConsoleTheme.Face
+	return clampi(int(file.get_value("display", "face", ConsoleTheme.Face.WORKBENCH_TITLES)), 0, ConsoleTheme.FACE_NAMES.size() - 1) as ConsoleTheme.Face
 
 
 func _process(delta: float) -> void:
