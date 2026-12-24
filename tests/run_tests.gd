@@ -110,6 +110,8 @@ func _initialize() -> void:
 	_test_war_judged()
 	_test_envoy_voyage()
 	_test_envoy_attacked()
+	_test_ship_list()
+	_test_other_lists()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4232,6 +4234,117 @@ func _test_envoy_attacked() -> void:
 			escaped += 1
 			_check(envoy.escaped and envoy.stage == Diplomacy.Stage.RETURNING, "an envoy who got away waits to go home")
 	_check(killed > 0 and escaped > 0, "an unescorted freighter sometimes gets away")
+
+
+# What the fleet list shows follows what headquarters knows, in the groups and order chosen.
+func _test_ship_list() -> void:
+	var sim := Simulation.new(7, "Middle")
+	sim.ships.clear()
+	var guard := _add_ship(sim, "frigate")
+	var asks := _add_ship(sim, "frigate")
+	var idle := _add_ship(sim, "survey")
+	var away := _add_ship(sim, "survey")
+	var laid := _add_ship(sim, "freighter")
+	var lost := _add_ship(sim, "frigate")
+	var near: int = sim.lanes[0][0]
+	_place(guard, near)
+	guard.ordered_star = near
+	asks.request_known = true
+	asks.known_hull = 4.0
+	_place(asks, near)
+	asks.ordered_star = near
+	away.ordered_star = near
+	laid.laid_up = true
+	lost.gone = true
+	var list := ShipList.new()
+	var make := func(_ship: Ship) -> ShipCard: return ShipCard.new()
+	sim._known_cache.clear()
+	sim.now = 100.0
+	list.show_ships(sim, idle.id, make)
+	_check(list.contents().map(func(g: Array) -> String: return g[0]) == ["Asking for repairs", "Waiting for orders",
+			"Under way", "On station", "Laid up"], "ships are grouped by what they are doing, urgent first: %s" % [list.contents()])
+	_check(list.card_of(lost) == null, "a lost ship has no card")
+	var open: ShipCard = list.card_of(idle)
+	var closed: ShipCard = list.card_of(guard)
+	_check(open._explore.visible and not closed._posture.visible and not closed._age.visible, "only the selected card shows its orders")
+	_check(closed._alert.text == "No captain" and closed._alert.visible, "a short card still says what is wrong")
+	_check(ShipCard.brief(sim, away).begins_with("To "), "and where a ship is bound")
+	list._header("Laid up").pressed.emit()
+	list.show_ships(sim, idle.id, make)
+	_check(not list.card_of(laid).visible and list.card_of(idle).visible, "a folded group hides its cards")
+	list.unfold(laid)
+	list.show_ships(sim, idle.id, make)
+	_check(list.card_of(laid).visible, "and shows them again")
+	list.choose(ShipList.Group.NONE, ShipList.Sort.DAMAGED)
+	list.show_ships(sim, idle.id, make)
+	_check(list.contents().size() == 1 and list.contents()[0][1][0] == asks.name, "the most damaged ship comes first")
+	list.choose(ShipList.Group.LOCATION, ShipList.Sort.NEAREST)
+	list.show_ships(sim, idle.id, make)
+	_check(list.contents()[0][0] == sim.stars[0].short_name() and list.contents()[1][1].size() == 2, "Sol is the first location")
+	list.choose(ShipList.Group.ROLE, ShipList.Sort.NAME)
+	list.show_ships(sim, idle.id, make)
+	_check(list.contents().map(func(g: Array) -> int: return g[1].size()) == [2, 2, 1], "and ships can be grouped by class")
+	list.choose(ShipList.Group.FORMATION, ShipList.Sort.OLDEST_REPORT)
+	asks.ordered_leader = guard.id
+	list.show_ships(sim, idle.id, make)
+	_check(list.contents()[0][1].size() == 2 and list.contents()[1][0] == "Sailing alone", "or by formation")
+	list.free()
+
+
+func _test_other_lists() -> void:
+	var sim := Simulation.new(7, "Middle")
+	sim.now = 50.0
+	var officers := OfficerList.new()
+	sim.roster._find_candidates()
+	var recruit: Officer = sim.roster.candidates[0]
+	sim.roster.recruits_left = 1
+	for ship in sim.ships.duplicate():
+		_add_ship(sim, "frigate")
+	sim.roster.recruit(sim, recruit)
+	_check(recruit.joined == 50.0, "an officer's joining day is kept")
+	for group in OfficerList.Group.size():
+		for sort in OfficerList.Sort.size():
+			officers.choose(group, sort)
+			officers.show_officers(sim)
+			var shown := 0
+			for part: Array in officers.contents():
+				shown += part[1].size()
+			_check(shown == sim.roster.serving().size(), "every officer is listed once")
+	officers.choose(OfficerList.Group.NONE, OfficerList.Sort.SERVICE)
+	officers.show_officers(sim)
+	_check(officers.contents()[0][1].back() == recruit.name, "the newest officer has the shortest service")
+	officers.clear()
+	officers.free()
+	var surveys := SurveyList.new()
+	for star in sim.stars:
+		star.survey_known = star.id % 2 == 1
+	for group in SurveyList.Group.size():
+		for sort in SurveyList.Sort.size():
+			surveys.choose(group, sort)
+			surveys.show_surveys(sim, -1)
+	surveys.choose(SurveyList.Group.HABITABILITY, SurveyList.Sort.NEAREST)
+	surveys.show_surveys(sim, -1)
+	_check(surveys.contents()[0][0] == "Good worlds", "good worlds come first")
+	surveys.free()
+	var colonies := ColonyList.new()
+	var stars := sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.main_body)
+	for i in 3:
+		var colony := sim.economy.found_colony(sim, stars[i], stars[i].main_body, 0.0)
+		colony.population = 1000.0 * (i + 1)
+		colony._history.clear()
+		colony.record(0.0)
+	sim.now = 500.0
+	var make := func(_colony: Colony) -> ColonyCard: return ColonyCard.new()
+	for group in ColonyList.Group.size():
+		for sort in ColonyList.Sort.size():
+			colonies.choose(group, sort)
+			_check(colonies.show_colonies(sim, -1, make) == sim.economy.colonies.size(), "every known colony is listed")
+	colonies.choose(ColonyList.Group.NONE, ColonyList.Sort.PEOPLE)
+	colonies.show_colonies(sim, -1, make)
+	_check(colonies.contents()[0][1][0] == sim.economy.colonies[2].name, "the biggest colony comes first")
+	sim.economy.colonies.remove_at(0)
+	_check(colonies.show_colonies(sim, -1, make) == 2 and colonies._cards.size() == 2, "a colony that is lost leaves the list")
+	colonies.free()
 
 
 func _test_treaty() -> void:

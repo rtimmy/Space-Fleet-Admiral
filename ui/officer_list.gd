@@ -1,26 +1,30 @@
 class_name OfficerList
-extends VBoxContainer
-## The fleet's officers, those waiting first, and this year's candidates.
+extends GroupedList
+## The fleet's officers and this year's candidates.
 
 signal auto_assign_requested
 signal recruited(candidate: Officer)
 signal training_picked(officer: Officer, skill: Officer.Skill)
 signal promoted(officer: Officer)
 signal removed(officer: Officer)
-## Something was selected: redraw.
-signal changed
+
+enum Group { STATUS, LOCATION, RANK, NONE }
+enum Sort { SERVICE, SKILL, UNHAPPIEST, NAME }
+
+const STATUS_TITLES := {Officer.Status.IDLE: [0, "Waiting at Sol"], Officer.Status.TRAINING: [1, "On a course"],
+		Officer.Status.COMMAND: [2, "In command"]}
 
 var _count := Label.new()
 var _auto := Button.new()
-var _officers := VBoxContainer.new()
 var _applying := Label.new()
 var _candidates := VBoxContainer.new()
-var _cards := {}
+var _candidate_cards := {}
 var _selected: Officer
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", 8)
+	super("officers", ["By status", "By location", "By rank", "No groups"],
+			["Longest service", "Most skilled", "Unhappiest", "By name"])
 	_count.theme_type_variation = "Value"
 	_count.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_auto.text = "Auto-assign"
@@ -28,16 +32,16 @@ func _init() -> void:
 	_auto.pressed.connect(auto_assign_requested.emit)
 	_applying.theme_type_variation = "Heading"
 	_applying.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for list: VBoxContainer in [_officers, _candidates]:
-		list.add_theme_constant_override("separation", 8)
-	for row: Control in [_count, _auto, _officers, _applying, _candidates]:
+	_candidates.add_theme_constant_override("separation", 6)
+	for row: Control in [_count, _auto, _applying, _candidates]:
 		add_child(row)
+	move_child(_count, 0)
+	move_child(_auto, 1)
 
 
 func clear() -> void:
-	for officer: Officer in _cards:
-		_cards[officer].queue_free()
-	_cards.clear()
+	super()
+	_drop_candidates([])
 	_selected = null
 
 
@@ -51,43 +55,68 @@ func show_officers(sim: Simulation) -> void:
 		_count.text += " %d ship%s no captain." % [empty, " has" if empty == 1 else "s have"]
 	_auto.disabled = roster.idle().is_empty() or not sim.ships.any(func(s: Ship) -> bool:
 		return s.captain < 0 and Roster.is_open(sim, s))
-	var order := {Officer.Status.IDLE: 0, Officer.Status.TRAINING: 1, Officer.Status.COMMAND: 2}
-	serving.sort_custom(func(a: Officer, b: Officer) -> bool:
-		return [order[a.status], a.id] < [order[b.status], b.id])
 	_applying.text = "CANDIDATES · YOU CAN TAKE %d MORE THIS YEAR" % roster.recruits_left
 	if serving.size() >= roster.capacity(sim):
 		_applying.text = "CANDIDATES · THE FLEET HAS NO ROOM FOR MORE"
-	_drop_others(serving + roster.candidates)
-	for i in serving.size():
-		var card := _card(serving[i], _officers, i)
-		card.selected = serving[i] == _selected
-		card.show_officer(sim, serving[i])
-	for i in roster.candidates.size():
-		_card(roster.candidates[i], _candidates, i).show_candidate(sim, roster.candidates[i])
+	var entries: Array[Entry] = []
+	for officer in serving:
+		if not _cards.has(officer):
+			_add_card(officer, _new_card(officer))
+		var card: OfficerCard = _cards[officer]
+		card.selected = officer == _selected
+		card.show_officer(sim, officer)
+		entries.append(_entry(officer, card, _group_of(sim, officer), _order_of(officer)))
+	_arrange(entries)
+	_drop_candidates(roster.candidates)
+	for candidate in roster.candidates:
+		if not _candidate_cards.has(candidate):
+			_candidate_cards[candidate] = _new_card(candidate)
+			_candidates.add_child(_candidate_cards[candidate])
+		_candidate_cards[candidate].show_candidate(sim, candidate)
 
 
-func _drop_others(shown: Array[Officer]) -> void:
-	for officer: Officer in _cards.keys():
+func _group_of(sim: Simulation, officer: Officer) -> Array:
+	match _group.selected:
+		Group.STATUS:
+			return STATUS_TITLES[officer.status]
+		Group.LOCATION:
+			if officer.status != Officer.Status.COMMAND:
+				return [0, sim.stars[0].short_name()]
+			var state := sim.last_known(sim.ships[officer.ship]).state
+			if state.is_jumping():
+				return [Simulation.UNREACHABLE + 1, "Between systems"]
+			return [sim.hops[state.star], sim.stars[state.star].short_name()]
+		Group.RANK:
+			return [-officer.rank, Officer.RANK_NAMES[officer.rank] + "s"]
+	return [0, ""]
+
+
+func _order_of(officer: Officer) -> Array:
+	match _sort.selected:
+		Sort.SKILL:
+			return [-officer.skills.max(), -officer.skills.reduce(func(sum: int, skill: int) -> int: return sum + skill, 0), officer.id]
+		Sort.UNHAPPIEST:
+			return [officer.relationship, officer.id]
+		Sort.NAME:
+			return [officer.name, officer.id]
+	return [officer.joined, -officer.years_in_command, officer.id]
+
+
+func _drop_candidates(shown: Array) -> void:
+	for officer: Officer in _candidate_cards.keys():
 		if not shown.has(officer):
-			_cards[officer].queue_free()
-			_cards.erase(officer)
+			_candidates.remove_child(_candidate_cards[officer])
+			_candidate_cards[officer].queue_free()
+			_candidate_cards.erase(officer)
 
 
-func _card(officer: Officer, list: VBoxContainer, place: int) -> OfficerCard:
-	var card: OfficerCard = _cards.get(officer)
-	if card == null:
-		card = OfficerCard.new()
-		card.picked.connect(_pick.bind(officer))
-		card.recruit_pressed.connect(recruited.emit.bind(officer))
-		card.training_picked.connect(func(skill: Officer.Skill) -> void: training_picked.emit(officer, skill))
-		card.promote_pressed.connect(promoted.emit.bind(officer))
-		card.removal_pressed.connect(removed.emit.bind(officer))
-		_cards[officer] = card
-		list.add_child(card)
-	elif card.get_parent() != list:
-		card.reparent(list)
-	if card.get_index() != place:
-		list.move_child(card, place)
+func _new_card(officer: Officer) -> OfficerCard:
+	var card := OfficerCard.new()
+	card.picked.connect(_pick.bind(officer))
+	card.recruit_pressed.connect(recruited.emit.bind(officer))
+	card.training_picked.connect(func(skill: Officer.Skill) -> void: training_picked.emit(officer, skill))
+	card.promote_pressed.connect(promoted.emit.bind(officer))
+	card.removal_pressed.connect(removed.emit.bind(officer))
 	return card
 
 

@@ -228,7 +228,7 @@ func recruit(sim: Simulation, candidate: Officer) -> void:
 	candidates.erase(candidate)
 	recruits_left -= 1
 	candidate.idle_since = sim.now
-	_enlist(candidate)
+	_enlist(candidate, sim.now)
 	sim.add_log(sim.now, "%s joins the fleet and awaits a command at Sol." % candidate.titled_name(), "cmd")
 
 
@@ -457,7 +457,7 @@ func _prove_first_officer(sim: Simulation, ship: Ship, t: float) -> void:
 	# Able enough, but not the best there is.
 	officer.skills[Officer.ROLE_SKILLS[ship.role][0]] = 2 + _rng.index(2)
 	officer.feel(10.0)
-	_enlist(officer)
+	_enlist(officer, t)
 	_take_command(officer, ship, t)
 	sim.send_report(t, "%s's first officer has earned the ship. %s takes command."
 			% [ship.name, officer.titled_name()], "rep", true)
@@ -560,7 +560,8 @@ func _end_year(sim: Simulation, day: int) -> void:
 
 # ---------- People ----------
 
-func _enlist(officer: Officer) -> void:
+func _enlist(officer: Officer, day := 0.0) -> void:
+	officer.joined = day
 	officer.id = officers.size()
 	officers.append(officer)
 

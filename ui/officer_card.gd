@@ -68,6 +68,7 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 			ConsoleTheme.STALE if officer.restless else ConsoleTheme.FRIENDLY)
 	tooltip_text = "%s, age %d, %d year%s in command" % [
 			Officer.RANK_NAMES[officer.rank], officer.age, officer.years_in_command, "" if officer.years_in_command == 1 else "s"]
+	tooltip_text += ", joined on Day %d" % roundi(officer.joined) if officer.joined > 0.0 else ", here since before you took command"
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
 	_show_actions(sim, officer)

@@ -13,6 +13,8 @@
 [ext_resource type="Script" path="res://ui/officer_list.gd" id="officers"]
 [ext_resource type="Script" path="res://ui/battle_screen.gd" id="battle"]
 [ext_resource type="Script" path="res://ui/building_list.gd" id="building"]
+[ext_resource type="Script" path="res://ui/ship_list.gd" id="ships"]
+[ext_resource type="Script" path="res://ui/colony_list.gd" id="colonies"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -245,8 +247,8 @@ script = ExtResource("freight")
 
 [node name="Ships" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 unique_name_in_owner = true
-theme_override_constants/separation = 8
 layout_mode = 2
+script = ExtResource("ships")
 
 [node name="Building" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 unique_name_in_owner = true
@@ -258,7 +260,7 @@ script = ExtResource("building")
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
-theme_override_constants/separation = 8
+script = ExtResource("colonies")
 
 [node name="Surveys" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 unique_name_in_owner = true

@@ -1,6 +1,7 @@
 class_name ShipCard
 extends RosterCard
-## One ship in the fleet list, as last reported.
+## One ship in the fleet list, as last reported. Unless it is selected, only its name, what it
+## is doing and anything wrong with it are shown.
 
 ## Lay the ship up, return it to service, or end its supply route.
 signal service_toggled
@@ -35,6 +36,8 @@ const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
 ]
 
+var _brief_age := Label.new()
+var _alert := Label.new()
 var _service := Button.new()
 var _escort := OptionButton.new()
 var _explore := Button.new()
@@ -65,6 +68,15 @@ var _listed_captains := ""
 func _init() -> void:
 	super()
 	mouse_exited.connect(func() -> void: _name.self_modulate = Color.WHITE)
+	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_brief_age.theme_type_variation = "Age"
+	_brief_age.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name.get_parent().add_child(_brief_age)
+	_alert.theme_type_variation = "Note"
+	_alert.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+	_alert.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_child(_alert)
 	_service.pressed.connect(service_toggled.emit)
 	_escort.fit_to_longest_item = false
 	_escort.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -136,12 +148,16 @@ func _get_tooltip(at: Vector2) -> String:
 
 
 func show_ship(sim: Simulation, ship: Ship) -> void:
-	visible = not ship.gone
-	if not visible:
-		return
 	_name.text = ship.name
 	_kind.text = "colony ship" if ship.role == "colony" else ship.role
 	modulate.a = 0.6 if ship.laid_up and not selected else 1.0
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if selected else TextServer.AUTOWRAP_OFF
+	_status.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if selected else TextServer.OVERRUN_TRIM_ELLIPSIS
+	_brief_age.visible = not selected and not ship.laid_up
+	_alert.visible = false
+	if not selected:
+		_show_brief(sim, ship)
+		return
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
@@ -163,6 +179,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_explore.theme_type_variation = "Danger" if alone and not ship.ordered_exploring else ""
 	_explore.tooltip_text = ("It finishes its current survey, then waits there for orders." if ship.ordered_exploring
 			else "The captain surveys one system after another, nearest first, and comes home when none are left.")
+	_status.visible = true
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
@@ -218,6 +235,59 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
 	_note.visible = not notes.is_empty()
+
+
+func _show_brief(sim: Simulation, ship: Ship) -> void:
+	for row: Control in _rows.get_children():
+		row.visible = row == _status or row == _name.get_parent()
+	_status.text = brief(sim, ship)
+	_brief_age.text = "%d d" % roundi(sim.now - sim.last_known(ship).time)
+	var wrong := alerts(ship)
+	_alert.text = " · ".join(wrong)
+	_alert.visible = not wrong.is_empty()
+
+
+## What a ship is doing and where, in one line.
+static func brief(sim: Simulation, ship: Ship) -> String:
+	var doing := ShipList.status(sim, ship)
+	if doing == ShipList.Status.LAID_UP:
+		return "Laid up at Sol"
+	var state := sim.last_known(ship).state
+	var place := sim.stars[state.next_star()].short_name()
+	if state.is_jumping():
+		place = "%s → %s" % [sim.stars[state.from_star].short_name(), place]
+	var head := sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+	match doing:
+		ShipList.Status.MISSION:
+			var work := ShipList.mission(sim, head)
+			return "%s · %s" % [work if work else "Surveying", place]
+		ShipList.Status.UNDER_WAY:
+			if head.ordered_star >= 0 and head.ordered_star != state.next_star():
+				return "To %s · %s" % [sim.stars[head.ordered_star].short_name(), place]
+			return "Arriving · " + place
+		ShipList.Status.REPAIR:
+			if Roster.is_at_sol(sim, ship):
+				return _repair_note(sim, ship)
+			return "Going for repairs · " + place
+	return "%s · %s" % [ShipList.STATUS_NAMES[doing], place]
+
+
+## What is wrong with a ship, as far as headquarters knows.
+static func alerts(ship: Ship) -> Array[String]:
+	var wrong: Array[String] = []
+	if ship.laid_up:
+		return wrong
+	if Roster.needs_captain(ship) and ship.captain < 0:
+		wrong.append("No captain")
+	if ship.known_hull < Ship.FULL_HULL:
+		wrong.append("Hull %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
+	if ship.known_drive_hit:
+		wrong.append("Drive damaged")
+	if ship.known_pdc_hit:
+		wrong.append("Point defense out")
+	if ship.role == "frigate" and ship.known_salvos <= 0:
+		wrong.append("Out of torpedoes")
+	return wrong
 
 
 func _show_captain(sim: Simulation, ship: Ship) -> void:

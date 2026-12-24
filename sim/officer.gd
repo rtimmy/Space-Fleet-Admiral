@@ -51,6 +51,8 @@ var traits_known := 1
 var rank := Rank.LT_COMMANDER
 var age := 35
 var years_in_command := 0
+## The day they joined the fleet, or 0 for those who were there at the start.
+var joined := 0.0
 ## Battles survived.
 var battles := 0
 var killed := false

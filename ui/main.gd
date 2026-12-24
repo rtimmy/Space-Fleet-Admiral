@@ -19,8 +19,6 @@ var _shown_revision := -1
 var _shown_reviews := 0
 var _told_the_end := false
 var _since_refresh := 0.0
-var _cards: Array[ShipCard] = []
-var _colony_cards: Array[ColonyCard] = []
 var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
@@ -34,6 +32,8 @@ var _regime := OptionButton.new()
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _home: HomePanel = %HomePanel
+@onready var _ships: ShipList = %Ships
+@onready var _colonies: ColonyList = %Colonies
 @onready var _freight: FreightCard = %FreightCard
 @onready var _building: BuildingList = %Building
 @onready var _surveys: SurveyList = %Surveys
@@ -161,10 +161,11 @@ func _ready() -> void:
 	_officers.training_picked.connect(train)
 	_officers.promoted.connect(promote)
 	_officers.removed.connect(remove_officer)
-	_officers.changed.connect(refresh)
+	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
+		list.load_choices()
+		list.changed.connect(refresh)
 	_council.successor_picked.connect(retire)
 	_surveys.star_picked.connect(open_star)
-	_surveys.sort_changed.connect(refresh)
 	new_sector()
 
 
@@ -205,14 +206,8 @@ func new_sector() -> void:
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
 			_regime.selected as Government.Regime)
 	_maps.show_sim(sim)
-	for list: Control in [%Ships, %Colonies]:
-		for card in list.get_children():
-			list.remove_child(card)
-			card.queue_free()
-	_cards.clear()
-	_colony_cards.clear()
-	_surveys.clear()
-	_officers.clear()
+	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
+		list.clear()
 	show_list(List.FLEET)
 	_selected_ship = 0
 	_selected_star = -1
@@ -325,6 +320,14 @@ func set_speed(value: float) -> void:
 func select_ship(id: int) -> void:
 	_selected_ship = id
 	refresh()
+	if id < sim.ships.size():
+		_ships.unfold(sim.ships[id])
+	# The card opens and the last one closes, so it may have moved out of view.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var card := _ships.card_of(sim.ships[id]) if id < sim.ships.size() else null
+	if card and card.is_visible_in_tree():
+		(_ships.find_parent("Scroll") as ScrollContainer).ensure_control_visible(card)
 
 
 func _find_ship(ship: Ship) -> void:
@@ -540,58 +543,42 @@ func _rewrite_log() -> void:
 	_log.scroll_to_line(0)
 
 
-# Ships and colonies are only ever added, so cards line up with the simulation's lists.
+func _new_ship_card(ship: Ship) -> ShipCard:
+	var card := ShipCard.new()
+	card.picked.connect(select_ship.bind(ship.id))
+	card.find_pressed.connect(_find_ship.bind(ship))
+	card.service_toggled.connect(toggle_service.bind(ship))
+	card.escort_picked.connect(set_escort.bind(ship))
+	card.explore_toggled.connect(toggle_exploring.bind(ship))
+	card.captain_picked.connect(assign_captain.bind(ship))
+	card.hunt_toggled.connect(toggle_hunting.bind(ship))
+	card.patrol_pressed.connect(press_patrol.bind(ship))
+	card.patrol_cleared.connect(func() -> void:
+		ship.patrol_draft.clear()
+		refresh())
+	card.repair_pressed.connect(send_home.bind(ship))
+	card.carry_on_pressed.connect(carry_on.bind(ship))
+	card.stance_picked.connect(set_stance.bind(ship))
+	card.engage_toggled.connect(toggle_engage.bind(ship))
+	card.formation_picked.connect(set_formation.bind(ship))
+	card.fleet_named.connect(name_fleet.bind(ship))
+	card.envoy_embarked.connect(func() -> void:
+		sim.diplomacy.embark(sim, ship)
+		refresh())
+	return card
+
+
+func _new_colony_card(colony: Colony) -> ColonyCard:
+	var card := ColonyCard.new()
+	card.picked.connect(open_star.bind(colony.star.id))
+	return card
+
+
 func _show_lists() -> void:
-	while _cards.size() < sim.ships.size():
-		var ship := sim.ships[_cards.size()]
-		var card := ShipCard.new()
-		card.picked.connect(select_ship.bind(ship.id))
-		card.find_pressed.connect(_find_ship.bind(ship))
-		card.service_toggled.connect(toggle_service.bind(ship))
-		card.escort_picked.connect(set_escort.bind(ship))
-		card.explore_toggled.connect(toggle_exploring.bind(ship))
-		card.captain_picked.connect(assign_captain.bind(ship))
-		card.hunt_toggled.connect(toggle_hunting.bind(ship))
-		card.patrol_pressed.connect(press_patrol.bind(ship))
-		card.patrol_cleared.connect(func() -> void:
-			ship.patrol_draft.clear()
-			refresh())
-		card.repair_pressed.connect(send_home.bind(ship))
-		card.carry_on_pressed.connect(carry_on.bind(ship))
-		card.stance_picked.connect(set_stance.bind(ship))
-		card.engage_toggled.connect(toggle_engage.bind(ship))
-		card.formation_picked.connect(set_formation.bind(ship))
-		card.fleet_named.connect(name_fleet.bind(ship))
-		card.envoy_embarked.connect(func() -> void:
-			sim.diplomacy.embark(sim, ship)
-			refresh())
-		%Ships.add_child(card)
-		_cards.append(card)
-	# A colony handed over to a rival leaves the list: start the cards again.
-	if _colony_cards.size() > sim.economy.colonies.size():
-		for card in _colony_cards:
-			%Colonies.remove_child(card)
-			card.queue_free()
-		_colony_cards.clear()
-	while _colony_cards.size() < sim.economy.colonies.size():
-		var card := ColonyCard.new()
-		card.picked.connect(open_star.bind(sim.economy.colonies[_colony_cards.size()].star.id))
-		%Colonies.add_child(card)
-		_colony_cards.append(card)
 	_freight.show_freight(sim)
-	var fleet := 0
-	for i in _cards.size():
-		_cards[i].selected = i == _selected_ship
-		_cards[i].show_ship(sim, sim.ships[i])
-		fleet += int(not sim.ships[i].gone)
-	var known := 0
-	for i in _colony_cards.size():
-		var colony := sim.economy.colonies[i]
-		_colony_cards[i].visible = colony.is_known(sim.now)
-		if _colony_cards[i].visible:
-			_colony_cards[i].selected = colony.star.id == _selected_star
-			_colony_cards[i].show_colony(sim, colony)
-			known += 1
+	_ships.show_ships(sim, _selected_ship, _new_ship_card)
+	var fleet := sim.ships.filter(func(s: Ship) -> bool: return not s.gone).size()
+	var known := _colonies.show_colonies(sim, _selected_star, _new_colony_card)
 	_building.show_building(sim)
 	var building := sim.economy.construction.size()
 	%FleetTab.text = "Fleet (%d + %d)" % [fleet, building] if building else "Fleet (%d)" % fleet

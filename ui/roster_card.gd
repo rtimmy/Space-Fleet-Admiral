@@ -43,6 +43,10 @@ func _init() -> void:
 	_restyle()
 
 
+func title() -> String:
+	return _name.text
+
+
 func _gui_input(event: InputEvent) -> void:
 	var clicked: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	if clicked or event.is_action_pressed("ui_accept"):

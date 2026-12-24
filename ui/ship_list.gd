@@ -1,0 +1,100 @@
+class_name ShipList
+extends GroupedList
+## The fleet, as last reported. Only the selected ship's card shows its orders.
+
+enum Group { STATUS, LOCATION, ROLE, FORMATION, NONE }
+enum Sort { NEAREST, DAMAGED, OLDEST_REPORT, NAME }
+## What a ship is doing, those that want the Admiral's attention first.
+enum Status { ASKING, IDLE, UNDER_WAY, MISSION, ON_STATION, REPAIR, LAID_UP }
+
+const STATUS_NAMES: Array[String] = [
+	"Asking for repairs", "Waiting for orders", "Under way", "On a mission", "On station", "In for repairs", "Laid up",
+]
+const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy"]
+const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships"]
+
+
+func _init() -> void:
+	super("ships", ["By status", "By location", "By class", "By formation", "No groups"],
+			["Nearest Sol", "Most damaged", "Oldest report", "By name"])
+
+
+## Shows the fleet. make builds the card for a ship that has none yet.
+func show_ships(sim: Simulation, selected_ship: int, make: Callable) -> void:
+	var entries: Array[Entry] = []
+	for ship in sim.ships:
+		if ship.gone:
+			continue
+		if not _cards.has(ship):
+			_add_card(ship, make.call(ship))
+		var card: ShipCard = _cards[ship]
+		card.selected = ship.id == selected_ship
+		card.show_ship(sim, ship)
+		entries.append(_entry(ship, card, _group_of(sim, ship), _order_of(sim, ship)))
+	_arrange(entries)
+
+
+func _group_of(sim: Simulation, ship: Ship) -> Array:
+	match _group.selected:
+		Group.STATUS:
+			var doing := status(sim, ship)
+			return [doing, STATUS_NAMES[doing]]
+		Group.LOCATION:
+			var state := sim.last_known(ship).state
+			if state.is_jumping():
+				return [Simulation.UNREACHABLE + 1, "Between systems"]
+			return [sim.hops[state.star], sim.stars[state.star].short_name()]
+		Group.ROLE:
+			var role := ROLES.find(ship.role)
+			return [role, ROLE_TITLES[role]]
+		Group.FORMATION:
+			var members := Combat.known_squadron(sim, ship) if ship.role == "frigate" else ([] as Array[Ship])
+			if members.size() < 2:
+				return [1, "Sailing alone"]
+			var whole := Combat.organize(sim, members, members[0]).whole()
+			return [0, whole.name() if whole.is_formal() else "With " + members[0].name]
+	return [0, ""]
+
+
+func _order_of(sim: Simulation, ship: Ship) -> Array:
+	var near := distance(sim, sim.last_known(ship).state.next_star()) + [ship.id]
+	match _sort.selected:
+		Sort.DAMAGED:
+			return [ship.known_hull - int(ship.known_drive_hit) - int(ship.known_pdc_hit)] + near
+		Sort.OLDEST_REPORT:
+			return [sim.now if ship.laid_up else sim.last_known(ship).time] + near
+		Sort.NAME:
+			return [ship.name, ship.id]
+	return near
+
+
+## What a ship is doing, as far as headquarters knows.
+static func status(sim: Simulation, ship: Ship) -> Status:
+	if ship.laid_up:
+		return Status.LAID_UP
+	if ship.request_known:
+		return Status.ASKING
+	if ship.damage_known or ship.known_needs_repair() and Roster.is_at_sol(sim, ship):
+		return Status.REPAIR
+	var head := sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+	if mission(sim, head) != "":
+		return Status.MISSION
+	var state := sim.last_known(ship).state
+	if state.kind != Leg.Kind.STAY or head.ordered_star >= 0 and state.star != head.ordered_star:
+		return Status.UNDER_WAY
+	if ship.role == "survey" and state.star != 0 and not sim.stars[state.star].survey_known:
+		return Status.MISSION
+	return Status.ON_STATION if ship.role == "frigate" and state.star != 0 else Status.IDLE
+
+
+## The standing work a ship has been given, or "".
+static func mission(sim: Simulation, ship: Ship) -> String:
+	if sim.diplomacy and sim.diplomacy.carrier(sim) == ship:
+		return "Carrying the envoy"
+	if ship.ordered_duty:
+		return "Escorting" if ship.role == "frigate" else "On its route"
+	if ship.ordered_exploring:
+		return "Exploring"
+	if ship.ordered_hunting:
+		return "Hunting"
+	return "" if ship.ordered_patrol.is_empty() else "Patrolling"
