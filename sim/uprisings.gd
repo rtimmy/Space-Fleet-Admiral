@@ -49,10 +49,15 @@ const KNOWS_THEM_DAYS := 180
 const REFUSES_FRIENDS := 0.25
 
 ## The council and the news media hear of an uprising this long after the Admiral, who may play it down
-## until then: no mandate, no headline and time to talk. It comes out with this chance each quarter,
-## by regime, and for certain if force is used there, or if the colony leaves.
+## until then: no mandate, no headline and time to talk. Each month people may talk, with this chance
+## by regime: the first time there are rumors, and the second time it comes out. A frigate there, or on
+## its way, makes talk likelier. It is certain to come out if force is used, or if the colony leaves.
 const BRIEF_DAYS := 10.0
-const COMES_OUT: Array[float] = [0.1, 0.15, 0.25, 0.3, 0.35]
+const TALK_DAYS := 30
+const COMES_OUT: Array[float] = [0.06, 0.09, 0.15, 0.18, 0.21]
+const FRIGATE_TALK := 1.5
+## What telling the council late costs in Confidence. It isn't a misreport.
+const LATE_CONFIDENCE := 2.0
 
 ## Days on the spot the council allows for when it sets a date.
 const DAYS_THERE := 120.0
@@ -97,6 +102,8 @@ class Uprising:
 	## The council knows of it; or the Admiral told the council it was a small dispute.
 	var briefed := false
 	var played_down := false
+	## People have begun to talk about it.
+	var rumored := false
 	## The day it warned that it would leave, and whether headquarters has heard.
 	var warned := INF
 	var warning_heard := false
@@ -207,10 +214,37 @@ func _tell_council(sim: Simulation, uprising: Uprising, day: int) -> void:
 	if not uprising.played_down:
 		if day >= uprising.heard + BRIEF_DAYS:
 			_brief(sim, uprising)
-	elif (day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR)) \
-			and _council_rng.next() < COMES_OUT[sim.government.regime()]:
+	elif day > uprising.heard and (day - ceili(uprising.heard)) % TALK_DAYS == 0 and _council_rng.next() < talk_chance(sim, uprising):
+		if not uprising.rumored:
+			uprising.rumored = true
+			uprising.news += 1
+			sim.send_report(day, "RUMORS: journalists hear that something is wrong at %s%s. Next time the council will know." % [
+					uprising.colony.name, ", and ask why a frigate was sent there" if _frigate_sent(sim, uprising) else ""], "hos", true)
+			return
 		come_out(sim, uprising, "Travelers from %s say its people have held the port for %d days." % [
 				uprising.colony.name, roundi(sim.now - uprising.began)])
+
+
+## The chance each month that people talk about an uprising the Admiral has played down.
+func talk_chance(sim: Simulation, uprising: Uprising) -> float:
+	return COMES_OUT[sim.government.regime()] * (FRIGATE_TALK if _frigate_sent(sim, uprising) else 1.0)
+
+
+static func _frigate_sent(sim: Simulation, uprising: Uprising) -> bool:
+	return sim.ships.any(func(s: Ship) -> bool: return s.role == "frigate" and not s.gone and s.ordered_star == uprising.star)
+
+
+static func can_own_up(uprising: Uprising) -> bool:
+	return uprising.played_down and not uprising.briefed
+
+
+## The Admiral tells the council after all, before it finds out.
+func own_up(sim: Simulation, uprising: Uprising) -> void:
+	if not can_own_up(uprising):
+		return
+	sim.add_log(sim.now, "You tell the council that the dispute at %s is an uprising. It asks why it hears so late." % uprising.colony.name, "cmd")
+	sim.government.lose_confidence(sim, minf(LATE_CONFIDENCE, maxf(0.0, sim.government.confidence - 1.0)))
+	_brief(sim, uprising)
 
 
 static func demand_text(uprising: Uprising) -> String:

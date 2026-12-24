@@ -166,6 +166,9 @@ func _initialize() -> void:
 	await _test_declaration_card()
 	_test_play_down()
 	_test_kept_quiet()
+	_test_rumors()
+	await _test_request_buttons()
+	_test_campaign()
 	_test_opinion()
 	_test_elections()
 	await _test_statements()
@@ -3034,6 +3037,17 @@ func _test_readiness_request() -> void:
 	eco.request = [40, 25, 35]
 	eco.set_request(Economy.Priority.OM, 52)
 	_check(eco.request == [50, 25, 25], "a raise in one share comes out of Procurement first: %s" % [eco.request])
+	# A year when upkeep needs more than last year's share, as when the fleet has grown.
+	eco.request = [40, 25, 35]
+	eco.set_request(Economy.Priority.OM, 60, 60)
+	_check(eco.request == [60, 25, 15], "O&M is raised to the floor: %s" % [eco.request])
+	eco.set_request(Economy.Priority.PERSONNEL, 20, 60)
+	_check(eco.request == [60, 20, 20], "and the rest can still be moved: %s" % [eco.request])
+	eco.set_request(Economy.Priority.PROCUREMENT, 45, 60)
+	_check(eco.request == [60, 0, 40], "but not out of O&M: %s" % [eco.request])
+	eco.set_request(Economy.Priority.OM, 40, 60)
+	_check(eco.request == [60, 0, 40], "which stays at the floor: %s" % [eco.request])
+	eco.request = [50, 25, 25]
 	eco.set_request(Economy.Priority.PROCUREMENT, 75)
 	_check(eco.request == [25, 0, 75] and sum.call(eco.request) == 100, "then out of the others: %s" % [eco.request])
 
@@ -5586,6 +5600,42 @@ func _test_kept_quiet() -> void:
 		_check(printed.has("slowdown") != played, "played down, the news media report nothing (%s)" % played)
 
 
+# People talk first, then the council finds out; or the Admiral owns up in time.
+func _test_rumors() -> void:
+	for owns_up: bool in [true, false]:
+		var pair := _loyal_colony()
+		var sim: Simulation = pair[0]
+		var colony: Colony = pair[1]
+		colony.last_demand = Separatism.Demand.SAY
+		var uprising := sim.uprisings.rise(sim, colony, 0)
+		while sim.uprisings.known(sim).is_empty():
+			sim.advance(1.0, false)
+		_check(not Uprisings.can_own_up(uprising), "nothing to own up to yet")
+		sim.uprisings.play_down(sim, uprising)
+		var calm := sim.uprisings.talk_chance(sim, uprising)
+		_new_guard(sim, uprising.star)
+		sim.ships[-1].ordered_star = uprising.star
+		_check(is_equal_approx(sim.uprisings.talk_chance(sim, uprising), calm * Uprisings.FRIGATE_TALK), "a frigate draws questions")
+		var sure := Uprisings.TALK_DAYS + 1
+		while not uprising.rumored and sim.now < 5000.0:
+			colony.supplies = 100.0
+			sim.advance(1.0, false)
+		_check(not uprising.briefed and uprising.mandate == null and sim.readiness.misreports(-1.0, INF) == 0, "rumors come first")
+		if owns_up:
+			var confidence := sim.government.confidence
+			sim.uprisings.own_up(sim, uprising)
+			sim.uprisings.own_up(sim, uprising)
+			_check(uprising.briefed and uprising.mandate != null and sim.readiness.misreports(-1.0, INF) == 0
+					and is_equal_approx(sim.government.confidence, confidence - Uprisings.LATE_CONFIDENCE), "owning up costs a little, once")
+			sim.advance(sure, false)
+			_check(sim.readiness.misreports(-1.0, INF) == 0, "and then nothing is left to find out")
+		else:
+			while not uprising.briefed and sim.now < 9000.0:
+				colony.supplies = 100.0
+				sim.advance(1.0, false)
+			_check(sim.readiness.misreports(-1.0, INF) == 1 and uprising.mandate != null, "then the truth")
+
+
 # Luck whose next number is high, so that nothing with a small chance happens.
 func _quiet_rng() -> SimRng:
 	for i in range(1, 500):
@@ -5758,6 +5808,59 @@ func _test_public_budget() -> void:
 		sim.advance(1.0, false)
 		_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("Public ")) == (poll != 50.0), "the report says so")
 	_check(is_equal_approx(budgets[2] / budgets[1], 1.06) and is_equal_approx(budgets[0] / budgets[1], 0.94), "by 6% at most")
+
+
+# The buttons of the annual request, in a year when upkeep needs more than last year's share.
+func _test_request_buttons() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	while not (sim.readiness.draft() and sim.now >= Economy.YEAR):
+		sim.advance(1.0, false)
+		if sim.readiness.draft() and sim.now < Economy.YEAR:
+			sim.readiness.approve(sim)
+	sim.economy.upkeep = sim.economy.budget * 0.54
+	sim.economy.request = [40, 25, 35]
+	var screen := ReadinessScreen.new()
+	root.add_child(screen)
+	screen.open(sim, sim.readiness.draft())
+	var press := func(which: int) -> void:
+		var buttons := screen._request.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text in ["+", "−"])
+		_check(not buttons[which].disabled, "button %d can be pressed" % which)
+		buttons[which].pressed.emit()
+	_check(sim.economy.request == [60, 25, 15], "the request starts at what upkeep needs: %s" % [sim.economy.request])
+	press.call(2)
+	_check(sim.economy.request == [60, 20, 20], "less for Personnel is more for Procurement: %s" % [sim.economy.request])
+	press.call(5)
+	_check(sim.economy.request == [60, 15, 25], "and the other way about: %s" % [sim.economy.request])
+	press.call(1)
+	_check(sim.economy.request == [65, 15, 20], "O&M can go up: %s" % [sim.economy.request])
+	screen.queue_free()
+	await process_frame
+
+
+func _test_campaign() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var opinion := sim.opinion
+	_check(opinion.forecast(sim).contains("no faction"), "at first nobody stands out")
+	opinion.heard(sim, "attack")
+	opinion.move(sim, 0.0, 1.0, "claim")
+	opinion.move(sim, 0.0, 2.0, "defended the fleet")
+	opinion.move(sim, 0.0, -9.0, "peace")
+	opinion.poll[1] = 80.0
+	_check(opinion.forecast(sim).ends_with("the Hawks, moved by attacks by a rival and your defense of the fleet."), opinion.forecast(sim))
+	opinion.poll[1] = 20.0
+	_check(opinion.forecast(sim).ends_with("the Doves, moved by peace."), opinion.forecast(sim))
+	for kind: String in Opinion.NEWS:
+		_check(Opinion.NEWS[kind][1] == 0.0 or Opinion.REASONS.has(kind), "voters can say %s moved them" % kind)
+	# The election says the same.
+	opinion.appetite = 90.0
+	opinion._elect(sim, 1)
+	sim.advance(1.0, false)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("ELECTION") and e.text.contains("moved by attacks by a rival")), "the result gives the reasons")
+	sim = Simulation.new(1977, "Middle")
+	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
+	sim.advance(1400.0, false)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("CAMPAIGN")), "a campaign comes first")
 
 
 func _test_elections() -> void:

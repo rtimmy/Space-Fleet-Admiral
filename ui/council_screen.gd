@@ -244,7 +244,7 @@ func _show_opinion(sim: Simulation) -> void:
 	var share := opinion.budget_share(sim) * 100.0
 	if absf(share) >= 0.5:
 		_report.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
-	_report.add_child(_label("The next election is at the end of Year %d." % Opinion.next_election(sim) if Opinion.holds_elections(sim)
+	_report.add_child(_label("The next election is at the end of Year %d. %s" % [Opinion.next_election(sim), opinion.forecast(sim)] if Opinion.holds_elections(sim)
 			else "There are no elections.", "Note"))
 
 

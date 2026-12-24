@@ -40,6 +40,16 @@ const VOTE_WEIGHT: Array[float] = [0.1, 0.2, 0.35, 0.5, 0.75]
 ## far for a seat to move.
 const ELECTION_YEARS := 4
 const SWING := 8.0
+## The campaign opens this long before.
+const CAMPAIGN_DAYS := 90
+## What voters say moved them, by what changed their appetite for a fight.
+const REASONS := {
+	"ship_lost": "crews lost", "battle_loss": "defeat in battle", "battle_won": "victories in battle", "raid": "raids on the colonies",
+	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "a captain who would not fire",
+	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
+	"blockade": "a blockade", "ultimatum": "a rival's ultimatum", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",
+	"violation": "broken treaties", "took responsibility": "your admission of responsibility", "defended the fleet": "your defense of the fleet",
+}
 ## Voters tire of a faction: its lean falls this much for each seat it holds above two, and rises for
 ## each below.
 const PER_SEAT := 3.0
@@ -76,6 +86,8 @@ const RAID_GAP := 365.0
 ## Taking responsibility: support won, what the Doves think, and the Confidence it costs by regime.
 ## The more a state leans on force, the more it takes an admission for weakness. It never ends a command.
 const BLAME_SUPPORT := 5.0
+## An admission cools the appetite for a fight by this much, and defending the fleet warms it.
+const STATEMENT_APPETITE := 3.0
 const BLAME_DOVES := 2.0
 const BLAME_CONFIDENCE: Array[float] = [6.0, 5.0, 4.0, 3.0, 2.0]
 ## Defending the fleet pleases the Hawks and annoys the Doves. The public agrees if it already
@@ -141,6 +153,8 @@ func run_day(sim: Simulation, day: int) -> void:
 		appetite = move_toward(appetite, MIDDLE + _weariness(sim, day), step)
 	if day % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
 		_elect(sim, day)
+	elif (day + CAMPAIGN_DAYS) % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
+		sim.send_report(day, "CAMPAIGN: the voters choose in %d days. %s" % [CAMPAIGN_DAYS, forecast(sim)], "cmd", true)
 	if day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR):
 		_take_poll()
 
@@ -230,12 +244,12 @@ func make_statement(sim: Simulation, statement: Statement, answer: Answer) -> vo
 		Answer.BLAME:
 			sim.government.lose_confidence(sim, blame_cost(sim))
 			sim.government.factions_feel({Councillor.Faction.DOVES: BLAME_DOVES})
-			move(sim, BLAME_SUPPORT, 0.0, "took responsibility")
+			move(sim, BLAME_SUPPORT, -STATEMENT_APPETITE, "took responsibility")
 			sim.add_log(sim.now, "STATEMENT: %s. You take responsibility." % _sentence(statement.what), "cmd")
 			sim.news.post(sim, "took_blame", null, -1, words)
 		Answer.DEFEND:
 			sim.government.factions_feel(DEFEND_FEELINGS)
-			move(sim, DEFEND_SUPPORT if support >= MIDDLE else -DEFEND_SUPPORT, 0.0, "defended the fleet")
+			move(sim, DEFEND_SUPPORT if support >= MIDDLE else -DEFEND_SUPPORT, STATEMENT_APPETITE, "defended the fleet")
 			sim.add_log(sim.now, "STATEMENT: %s. You defend the fleet." % _sentence(statement.what), "cmd")
 			sim.news.post(sim, "defended", null, -1, words)
 
@@ -281,7 +295,8 @@ static func next_election(sim: Simulation) -> int:
 
 
 ## How far the public leans to each faction, in Councillor.Faction order.
-func leans(sim: Simulation) -> Array[float]:
+func leans(sim: Simulation, by_poll := false) -> Array[float]:
+	var wish := (poll[1] if by_poll else appetite) - MIDDLE
 	var loyal := 0.0
 	var restless := 0.0
 	for colony in sim.economy.colonies:
@@ -290,29 +305,62 @@ func leans(sim: Simulation) -> Array[float]:
 				loyal += WORLD_VOTE
 			else:
 				restless += WORLD_VOTE
-	var result: Array[float] = [appetite - MIDDLE, MIDDLE - appetite + minf(restless, MOST_WORLDS),
+	var result: Array[float] = [wish, -wish + minf(restless, MOST_WORLDS),
 			HARD_TIMES[sim.economy.condition] + minf(loyal, MOST_WORLDS)]
 	for faction in result.size():
 		result[faction] -= PER_SEAT * (sim.government.seats(faction as Councillor.Faction) - 2)
 	return result
 
 
+static func _leader(its_leans: Array[float]) -> int:
+	return its_leans.find(its_leans.max())
+
+
+## How the voters lean on the latest poll, and why.
+func forecast(sim: Simulation) -> String:
+	var now := leans(sim, true)
+	var best := _leader(now)
+	if now[best] < SWING:
+		return "On the latest poll no faction stands out, so the council would stay as it is."
+	return "On the latest poll they lean toward the %ss%s." % [Councillor.FACTION_NAMES[best], _because(sim, best)]
+
+
+# What has moved voters toward a faction since the last election: at most two things, the strongest first.
+func _because(sim: Simulation, faction: int) -> String:
+	var reasons: Array[String] = []
+	if faction == Councillor.Faction.INDUSTRIALISTS:
+		if HARD_TIMES[sim.economy.condition] > 0.0:
+			reasons.append("hard times at home")
+		if sim.economy.colonies.any(func(c: Colony) -> bool: return c.stage >= Colony.Stage.COLONY and c.loyalty >= Separatism.LOYAL):
+			reasons.append("the votes of loyal colonies")
+	else:
+		var toward := 1.0 if faction == Councillor.Faction.HAWKS else -1.0
+		var totals := {}
+		var since: float = elections[-1].year * Economy.YEAR if not elections.is_empty() and elections[-1].year * Economy.YEAR < sim.now else -INF
+		for change: Array in changes:
+			if change[0] > since and REASONS.has(change[1]) and change[3] * toward > 0.0:
+				totals[change[1]] = totals.get(change[1], 0.0) + absf(change[3])
+		var kinds := totals.keys()
+		kinds.sort_custom(func(a: String, b: String) -> bool: return totals[a] > totals[b])
+		for kind: String in kinds.slice(0, 2):
+			reasons.append(REASONS[kind])
+	return ", moved by " + " and ".join(reasons) if not reasons.is_empty() else ""
+
+
 func _elect(sim: Simulation, day: int) -> void:
 	var election := Election.new()
 	election.year = day / Economy.YEAR
 	election.leans = leans(sim)
+	var best := _leader(election.leans)
+	var because := _because(sim, best)
 	elections.append(election)
-	var best := 0
-	for i in election.leans.size():
-		if election.leans[i] > election.leans[best]:
-			best = i
-	var text := "ELECTION: the voters leave the council as it is."
+	var text := "ELECTION: no faction stood out, and the voters leave the council as it is."
 	if election.leans[best] >= SWING:
 		var member := sim.government.move_seat(sim, best as Councillor.Faction)
 		if member:
 			election.winner = best
 			member.relationship = clampf(Councillor.NEUTRAL + (support - MIDDLE) * COATTAILS, 0.0, 100.0)
-			text = "ELECTION: the voters turn to the %ss, who gain a seat on the council. Councillor %s was elected %s." % [
-					Councillor.FACTION_NAMES[best], member.name,
+			text = "ELECTION: the voters turn to the %ss%s. They gain a seat on the council. Councillor %s was elected %s." % [
+					Councillor.FACTION_NAMES[best], because, member.name,
 					"on your good name" if support >= 60.0 else "on promises to rein you in" if support < 40.0 else "with little said about you"]
 	sim.send_report(day, text, "cmd", true)

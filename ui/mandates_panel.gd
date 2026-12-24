@@ -17,6 +17,8 @@ signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
 signal uprising_mandate_refused(uprising: Uprisings.Uprising)
 ## The Admiral tells the council that an uprising is a small dispute.
 signal uprising_played_down(uprising: Uprisings.Uprising)
+## The Admiral tells the council about it after all.
+signal uprising_owned_up(uprising: Uprisings.Uprising)
 ## The Admiral speaks to the public about something that went wrong, or keeps silent.
 signal statement_made(statement: Opinion.Statement, answer: Opinion.Answer)
 ## The Admiral recognizes a colony that broke away, or refuses to.
@@ -47,9 +49,10 @@ static var UPRISING_CHOICES := {
 }
 const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy can offer it a treaty. The Doves approve, the Hawks object, and the state moves toward Diplomacy."
 const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
-static var DEFEND_TIP := "The Hawks approve and the Doves object. If the public supports the fleet, at 50 or more, support rises by %d. If not, it sounds like an excuse and support falls by %d." % [
+static var DEFEND_TIP := "The Hawks approve and the Doves object, and voters grow readier for a fight. If the public supports the fleet, at 50 or more, support rises by %d. If not, it sounds like an excuse and support falls by %d." % [
 		roundi(Opinion.DEFEND_SUPPORT), roundi(Opinion.DEFEND_SUPPORT)]
-const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the news media report nothing, so you have time to settle it. The council may find out each quarter, and is sure to if you use force or the colony leaves. That counts as a misreport, and the public thinks less of you."
+const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the news media report nothing, so you have time to settle it. But people talk: first come rumors, then the council finds out. A frigate sent there makes talk likelier, and force or losing the colony gives it away at once. Being found out counts as a misreport, and the public thinks less of you."
+static var OWN_UP_TIP := "Tell the council before it finds out. It costs %d Confidence for telling it late, but isn't a misreport. The council gives its mandate and the news media report it." % roundi(Uprisings.LATE_CONFIDENCE)
 const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
@@ -251,7 +254,8 @@ func _show_incidents(sim: Simulation) -> void:
 			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
 					it.heard_as(Diplomacy.Heard.PENDING).size()]
 		if it is Uprisings.Uprising:
-			return "%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it)), int(Uprisings.can_play_down(it))]
+			return "%d-%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it)), int(Uprisings.can_play_down(it)),
+					roundi(sim.uprisings.talk_chance(sim, it) * 100.0) if Uprisings.can_own_up(it) else -1]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
 		if it is Opinion.Statement:
@@ -340,6 +344,8 @@ func _show_incidents(sim: Simulation) -> void:
 						func() -> void: uprising_ordered.emit(uprising, choice)])
 		if Uprisings.can_play_down(uprising):
 			choices.append(["Play it down", PLAY_DOWN_TIP, func() -> void: uprising_played_down.emit(uprising)])
+		if Uprisings.can_own_up(uprising):
+			choices.append(["Tell the council", OWN_UP_TIP, func() -> void: uprising_owned_up.emit(uprising)])
 		if Uprisings.can_refuse(uprising):
 			choices.append(["Refuse the order", REFUSE_ORDER_TIP, func() -> void: uprising_mandate_refused.emit(uprising)])
 		_add_card(null, "UPRISING AT %s" % uprising.colony.name.to_upper(), _days_left(sim, uprising),
@@ -379,7 +385,7 @@ func _show_incidents(sim: Simulation) -> void:
 	for statement: Opinion.Statement in statements:
 		_add_card(null, "A WORD TO THE PUBLIC", _days_left(sim, statement),
 				"%s. Journalists ask what you have to say." % _capitalized(statement.what), [
-				["Take responsibility", "Support rises by about %d and the Doves approve, but it costs %d Confidence." % [
+				["Take responsibility", "Support rises by about %d, the Doves approve and voters grow less keen on a fight, but it costs %d Confidence." % [
 						roundi(Opinion.BLAME_SUPPORT), roundi(sim.opinion.blame_cost(sim))],
 						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME)],
 				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND)],
@@ -395,8 +401,10 @@ static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> Stri
 				uprising.warned + Independence.NOTICE_DAYS)
 	if Uprisings.can_play_down(uprising):
 		text += " The council hears of it on Day %d." % ceili(uprising.heard + Uprisings.BRIEF_DAYS)
-	elif uprising.played_down and not uprising.briefed:
-		text += " The council thinks it is a small dispute."
+	elif Uprisings.can_own_up(uprising):
+		text += (" Rumors are spreading. Each month there is about a %d%% chance that the council learns the truth." if uprising.rumored
+				else " The council thinks it is a small dispute. Each month there is about a %d%% chance that people talk.") % roundi(
+				sim.uprisings.talk_chance(sim, uprising) * 100.0)
 	var suitor := sim.independence.known_suitor(sim, uprising.colony)
 	return text + (" %s is courting it." % _capitalized(suitor.name) if suitor else "")
 
