@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_test_colony_names()
 	_test_portraits()
 	_test_emblems()
+	_test_rooms()
 	_test_luck()
 	await _test_barren_site()
 	await _test_random_start()
@@ -6482,6 +6483,17 @@ func _test_emblems() -> void:
 	_check(panel._incidents.get_child_count() == 6 and emblems.size() == 6,
 			"every card about a rival has its emblem (%d of %d)" % [emblems.size(), panel._incidents.get_child_count()])
 	panel.free()
+
+
+func _test_rooms() -> void:
+	_check(CouncilScreen.ROOMS.size() == Government.REGIME_NAMES.size(), "every kind of government has a council room")
+	for regime in Government.REGIME_NAMES.size():
+		var sim := Simulation.new(1977, "Middle", true, false, regime)
+		var screen := CouncilScreen.new()
+		screen.show_council(sim)
+		_check(sim.government.regime() == regime and screen._room.texture == CouncilScreen.ROOMS[regime],
+				"the council of the %s meets in its own room" % Government.REGIME_NAMES[regime])
+		screen.free()
 
 
 func _test_council_seats() -> void:

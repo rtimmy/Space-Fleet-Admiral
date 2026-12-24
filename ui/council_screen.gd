@@ -14,10 +14,18 @@ const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
 ]
 const FACE := 52
+## The room behind the panel, by Government.Regime.
+const ROOMS: Array[Texture2D] = [
+	preload("res://art/rooms/martial_hegemony.jpg"), preload("res://art/rooms/expansionist_state.jpg"),
+	preload("res://art/rooms/republic.jpg"), preload("res://art/rooms/commonwealth.jpg"),
+	preload("res://art/rooms/concord.jpg"),
+]
+const ROOM_SHADER := preload("res://ui/chamber_room.gdshader")
 const BAND_COLORS: Array[Color] = [
 	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
 ]
 
+var _room := TextureRect.new()
 var _title := _label("", "Title")
 var _report := VBoxContainer.new()
 var _chamber := CouncilChamber.new()
@@ -28,6 +36,14 @@ var _close := Button.new()
 func _init() -> void:
 	color = Color(ConsoleTheme.BACKGROUND, 0.8)
 	visible = false
+	_room.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_room.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_room.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tint := ShaderMaterial.new()
+	tint.shader = ROOM_SHADER
+	_room.material = tint
+	add_child(_room)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
@@ -73,6 +89,7 @@ func close() -> void:
 
 func show_council(sim: Simulation) -> void:
 	var government := sim.government
+	_room.texture = ROOMS[government.regime()]
 	var review: Review = null if government.reviews.is_empty() else government.reviews.back()
 	for list: Control in [_report, _members]:
 		for child in list.get_children():
