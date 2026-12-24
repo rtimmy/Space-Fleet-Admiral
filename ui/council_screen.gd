@@ -13,6 +13,7 @@ signal armistice_requested(rival: Rival)
 const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
 ]
+const FACTION_COLORS: Array[Color] = [Color("ff8a5c"), Color("7fb2ff"), Color("ffd75e")]
 const FACE := 52
 ## The room behind the panel, by Government.Regime.
 const ROOMS: Array[Texture2D] = [
@@ -28,7 +29,6 @@ const BAND_COLORS: Array[Color] = [
 var _room := TextureRect.new()
 var _title := _label("", "Title")
 var _report := VBoxContainer.new()
-var _chamber := CouncilChamber.new()
 var _members := VBoxContainer.new()
 var _close := Button.new()
 
@@ -71,7 +71,6 @@ func _init() -> void:
 	var council := VBoxContainer.new()
 	council.custom_minimum_size.x = 560
 	columns.add_child(council)
-	council.add_child(_chamber)
 	_members.add_theme_constant_override("separation", 5)
 	council.add_child(_members)
 
@@ -141,12 +140,9 @@ func show_council(sim: Simulation) -> void:
 					ask.pressed.connect(func() -> void: armistice_requested.emit(rival))
 					_report.add_child(ask)
 
-	var votes: Array[int] = []
-	if review:
-		votes = review.votes
-	_chamber.show_council(government.councillors, votes)
 	for i in government.councillors.size():
-		_members.add_child(_member_row(sim, government.councillors[i]))
+		var vote := review.votes[i] if review and i < review.votes.size() else -1
+		_members.add_child(_member_row(sim, government.councillors[i], vote))
 
 
 func _show_review(sim: Simulation, review: Review) -> void:
@@ -217,7 +213,8 @@ func _show_retirement(sim: Simulation) -> void:
 	_report.add_child(button)
 
 
-func _member_row(sim: Simulation, member: Councillor) -> Control:
+# The vote is the grade they gave at the latest review, or -1.
+func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	card.tooltip_text = "%s %s" % [Councillor.FACTION_AIMS[member.faction], Councillor.TRAIT_EFFECTS[member.character]]
@@ -235,7 +232,7 @@ func _member_row(sim: Simulation, member: Councillor) -> Control:
 	lines.add_child(top)
 	var who := _label(member.name, "SystemEntry")
 	who.autowrap_mode = TextServer.AUTOWRAP_OFF
-	who.add_theme_color_override("font_color", CouncilChamber.FACTION_COLORS[member.faction])
+	who.add_theme_color_override("font_color", FACTION_COLORS[member.faction])
 	top.add_child(who)
 	var kind := _label("%s · %s" % [
 			Councillor.FACTION_NAMES[member.faction], Councillor.TRAIT_NAMES[member.character]], "Note")
@@ -245,8 +242,18 @@ func _member_row(sim: Simulation, member: Councillor) -> Control:
 	band.autowrap_mode = TextServer.AUTOWRAP_OFF
 	band.add_theme_color_override("font_color", BAND_COLORS[member.band()])
 	top.add_child(band)
-	lines.add_child(_label("Wants: " + member.project.describe(sim) if member.project
-			else "Has no request of their own", "Note"))
+	var under := HBoxContainer.new()
+	lines.add_child(under)
+	var wants := _label("Wants: " + member.project.describe(sim) if member.project
+			else "Has no request of their own", "Note")
+	wants.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	under.add_child(wants)
+	if vote >= 0:
+		var voted := _label("Voted " + Review.GRADES[vote], "Note")
+		voted.name = "Voted"
+		voted.autowrap_mode = TextServer.AUTOWRAP_OFF
+		voted.add_theme_color_override("font_color", GRADE_COLORS[vote])
+		under.add_child(voted)
 	var brief := Button.new()
 	brief.text = "Brief"
 	brief.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -255,7 +262,7 @@ func _member_row(sim: Simulation, member: Councillor) -> Control:
 			else "Win some goodwill. You can brief one councillor a year.")
 	brief.pressed.connect(func() -> void: brief_requested.emit(member))
 	row.add_child(brief)
-	for child: Control in [row, lines, top, who, kind, band]:
+	for child: Control in [row, lines, top, who, kind, band, under, wants]:
 		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return card
 

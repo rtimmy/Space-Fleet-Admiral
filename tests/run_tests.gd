@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_portraits()
 	_test_emblems()
 	_test_rooms()
+	_test_council_votes()
 	_test_luck()
 	await _test_barren_site()
 	await _test_random_start()
@@ -6494,6 +6495,23 @@ func _test_rooms() -> void:
 		_check(sim.government.regime() == regime and screen._room.texture == CouncilScreen.ROOMS[regime],
 				"the council of the %s meets in its own room" % Government.REGIME_NAMES[regime])
 		screen.free()
+
+
+# After a review, each councillor's row says how they voted.
+func _test_council_votes() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var screen := CouncilScreen.new()
+	screen.show_council(sim)
+	_check(screen._members.find_children("Voted", "Label", true, false).is_empty(), "nobody has voted at the first briefing")
+	var review := Review.new()
+	for i in sim.government.councillors.size():
+		review.votes.append(i % Review.GRADES.size())
+	sim.government.reviews.append(review)
+	screen.show_council(sim)
+	for i in sim.government.councillors.size():
+		var voted: Array[Node] = screen._members.get_child(i).find_children("Voted", "Label", true, false)
+		_check(voted.size() == 1 and voted[0].text == "Voted " + Review.GRADES[review.votes[i]], "councillor %d's row shows their vote" % i)
+	screen.free()
 
 
 func _test_council_seats() -> void:
