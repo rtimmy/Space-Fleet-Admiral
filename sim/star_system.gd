@@ -59,6 +59,15 @@ func known_bodies() -> Array[SystemBody]:
 	return known
 
 
+## The best world in words. A barren one can still be mined from sealed habitats.
+func best_world() -> String:
+	if world != "none":
+		return world
+	if planets > 0:
+		return "barren"
+	return "none" if bodies.is_empty() else "none, only an asteroid belt"
+
+
 func distance_to(other: StarSystem) -> float:
 	var dx := x - other.x
 	var dy := y - other.y

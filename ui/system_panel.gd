@@ -57,6 +57,9 @@ var _start_for := Vector2i(-1, -1)
 @onready var _send: Button = %SendButton
 var _patrol := Button.new()
 var _red_line := Button.new()
+# Chooses the richest place to mine where nothing is livable.
+var _site := Button.new()
+var _site_body: SystemBody
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
 var _shipyard_build := Button.new()
@@ -84,6 +87,10 @@ func _ready() -> void:
 		_forward_builds.add_child(button)
 	_shipyard.add_child(_forward_builds)
 	_red_line.add_sibling(_shipyard)
+	_site.name = "SiteButton"
+	_site.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_site.pressed.connect(func() -> void: body_picked.emit(_site_body))
+	_order_note.add_sibling(_site)
 	_patrol.name = "PatrolButton"
 	_patrol.pressed.connect(patrol_toggled.emit)
 	_send.add_sibling(_patrol)
@@ -107,6 +114,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0
 	_patrol.visible = false
+	_site.visible = false
 	_update_start(sim, star_id, ship)
 	if star_id < 0:
 		return
@@ -122,7 +130,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		["Planets", str(star.planets) if star.survey_known else "Unknown — survey needed"],
 	]
 	if star.survey_known:
-		facts.append(["Best world", star.world])
+		facts.append(["Best world", star.best_world()])
 		facts.append(["Resources", star.resources])
 		if star.find:
 			facts.append(["Found", star.find])
@@ -316,6 +324,32 @@ func _show_body(body: SystemBody) -> void:
 	_fill(_body_facts, facts, "Dim", "Value", false)
 
 
+# The planet or belt that would yield the most materials.
+static func _best_site(star: StarSystem) -> SystemBody:
+	var best := star.bodies[0]
+	for body in star.bodies:
+		if body.output * Economy.TIER_VALUE[body.resources] > best.output * Economy.TIER_VALUE[best.resources]:
+			best = body
+	return best
+
+
+# What a colony ship will do at a star when no world has been chosen for it.
+func _show_landing(star: StarSystem, ship: Ship) -> void:
+	_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
+	if not star.survey_known:
+		_order_note.text = ("%s will settle the most livable world. This system hasn't been surveyed: if nothing is "
+				+ "livable, the ship will wait there for orders.") % ship.name
+	elif star.bodies.is_empty():
+		_order_note.text = "There is nothing here to settle."
+	elif star.world == "none":
+		_site_body = _best_site(star)
+		_order_note.text = ("Nothing here is livable, so %s won't land unless you choose a site. Miners can live in sealed "
+				+ "habitats, but will always need supplies. The site that yields most is %s: %s resources, output %d of 10.") % [
+				ship.name, _site_body.name, _site_body.resources, _site_body.output]
+		_site.text = "Choose %s" % _site_body.name
+		_site.visible = not star.outpost_known and star.rival < 0 and star.rival_claim_known < 0
+
+
 static func _people(body: SystemBody) -> String:
 	if body.capacity <= 0.0:
 		return "Home world, already full"
@@ -464,7 +498,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		return
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
 	if ship.role == "colony" and body == null and star.id != 0:
-		_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
+		_show_landing(star, ship)
 	if ship.ordered_exploring:
 		_order_note.text = "%s is exploring on its own. Sending it here ends that." % ship.name
 	if ship.ordered_duty and ship.role == "freighter":

@@ -1043,7 +1043,7 @@ func _arrive(ship: Ship) -> void:
 			var found := "; found " + star.find if star.find else ""
 			var report := send_report(heard,
 					"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
-					% [ship.name, day, star.full_name(), star.planets, star.world, star.resources, found],
+					% [ship.name, day, star.full_name(), star.planets, star.best_world(), star.resources, found],
 					"rep", true)
 			report.effect = Effect.SURVEY_KNOWN
 			report.star = star.id

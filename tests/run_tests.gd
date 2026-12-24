@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_test_colony_life()
 	_test_colony_names()
 	_test_luck()
+	await _test_barren_site()
 	await _test_random_start()
 	_test_choose_world()
 	_test_raids_and_frigates()
@@ -246,7 +247,9 @@ func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 	_check_near(sim.log_entries.size(), run.log.size(), label + " log length")
 	for i in mini(sim.log_entries.size(), run.log.size()):
 		var entry := sim.log_entries[i]
-		_check_near([entry.time, entry.text, entry.type], run.log[i], "%s log line %d" % [label, i])
+		# The prototype called barren worlds "none".
+		var text := entry.text.replace("best world barren", "best world none").replace("none, only an asteroid belt", "none")
+		_check_near([entry.time, text, entry.type], run.log[i], "%s log line %d" % [label, i])
 
 
 func _legs(track: Track) -> Array:
@@ -422,6 +425,42 @@ func _ship_of(sim: Simulation, role: String) -> Ship:
 
 
 # A supplied colony grows and its freighter brings materials home; news lags behind.
+# Where nothing is livable, the order form offers the richest site, and a ship sent there lands.
+func _test_barren_site() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var ship := _ship_of(sim, "colony")
+	var star: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool:
+		return s.world == "none" and s.planets > 0 and s.resources == "exotic" and s.rival < 0 and sim.hops[s.id] <= 3)[0]
+	var site: Button = main.get_node("%SystemPanel")._site
+	var note: Label = main.get_node("%OrderNote")
+	var send: Button = main.get_node("%SendButton")
+	main.select_ship(ship.id)
+	main.select_star(star.id)
+	_check(not site.visible and note.text.contains("hasn't been surveyed"), "an unsurveyed system gives nothing away")
+	star.survey_known = true
+	main.refresh()
+	var body: SystemBody = main.get_node("%SystemPanel")._site_body
+	var yields := func(b: SystemBody) -> float: return b.output * Economy.TIER_VALUE[b.resources]
+	_check(site.visible and note.text.contains(body.name) and note.text.contains(body.resources), "a site is offered")
+	_check(star.bodies.all(func(b: SystemBody) -> bool: return yields.call(b) <= yields.call(body)), "the one that yields most")
+	_check(star.best_world() == "barren", "its best world is called barren")
+	site.pressed.emit()
+	_check(send.text == "Settle " + body.name and not site.visible, "choosing it readies the order")
+	send.pressed.emit()
+	sim.rivals.list.clear()
+	sim.raiders.clear()
+	sim.advance(400.0, false)
+	_check(sim.economy.colony_at(star.id) != null and sim.economy.colony_at(star.id).body == body, "and the settlers land there")
+	var good: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.world == "good" and s.id != 0)[0]
+	_check(good.best_world() == "good", "a livable world is described as before")
+	main.queue_free()
+	await process_frame
+
+
 # Two games on one seed share their sector and people, but not their luck.
 func _test_luck() -> void:
 	var games: Array[Simulation] = []

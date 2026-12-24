@@ -35,7 +35,7 @@ static func _describe(sim: Simulation, star: StarSystem) -> Array[String]:
 			func(m: SystemMarks.Mark) -> String: return SystemMarks.NAMES[m])
 	parts.assign(names)
 	if parts.is_empty():
-		parts.append("nothing useful")
+		parts.append("no planets" if star.bodies.is_empty() else "barren, common resources")
 	parts[0] = parts[0].capitalize() if not " " in parts[0] else parts[0][0].to_upper() + parts[0].substr(1)
 	if star.outpost_known:
 		parts.append("settled")
