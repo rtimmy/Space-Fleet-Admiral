@@ -466,9 +466,27 @@ func _test_random_start() -> void:
 		await process_frame
 		seeds[main.sim.seed_value] = true
 		if i == 2:
-			main.get_node("%Seed").get_line_edit().text = "42"
+			var button: Button = main.get_node("%NewSector")
+			var box: LineEdit = main.get_node("%Seed").get_line_edit()
+			var before: int = main.sim.seed_value
+			button.pressed.emit()
+			_check(main.sim.seed_value != before and box.text == str(main.sim.seed_value), "New sector picks another map and shows its seed")
+			before = main.sim.seed_value
 			main.new_sector()
-			_check(main.sim.seed_value == 42, "a typed seed is used")
+			_check(main.sim.seed_value == before, "changing the era or government keeps the seed")
+			await process_frame
+			button.pressed.emit()
+			_check(main.sim.seed_value != before, "and New sector then picks another again")
+			main.get_node("%Seed").value = 77
+			await process_frame
+			button.pressed.emit()
+			_check(main.sim.seed_value == 77, "a seed set with the arrows is used")
+			for attempt in 2:
+				# The second time, it is the seed already in play.
+				box.text = "42"
+				box.text_changed.emit("42")
+				button.pressed.emit()
+				_check(main.sim.seed_value == 42, "a typed seed is used, even to play the same map again")
 			_check(main.sim.stars[1].name == Simulation.new(42, "Middle").stars[1].name, "and gives its sector")
 		main.queue_free()
 		await process_frame

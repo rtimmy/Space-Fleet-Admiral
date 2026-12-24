@@ -34,6 +34,8 @@ var _attention := AttentionPanel.new()
 var _search := SearchBox.new()
 ## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
 var repeatable := false
+# The player has entered a seed since the last sector was made.
+var _seed_entered := false
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
@@ -85,7 +87,8 @@ func _ready() -> void:
 	_regime.tooltip_text = ("Where the state starts, from Force to Diplomacy. Rivals take a warlike state's threats "
 			+ "more seriously and a peaceable one's less: their read of your resolve starts higher or lower.")
 	_regime.item_selected.connect(func(_index: int) -> void: new_sector())
-	%NewSector.pressed.connect(new_sector)
+	%NewSector.pressed.connect(_new_map)
+	%NewSector.tooltip_text = "A random sector, or the one for a seed you have typed"
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
 	var coverage := CheckBox.new()
 	coverage.text = "Show coverage"
@@ -203,13 +206,12 @@ func _ready() -> void:
 		file.save(GroupedList.SETTINGS)
 		_choose_face(index as ConsoleTheme.Face))
 	find.get_parent().add_child(faces)
-	_seed.tooltip_text = ("Decides the stars, rivals, officers and council. Type one to play that sector again: "
-			+ "accidents and battles will turn out differently.")
+	_seed.tooltip_text = ("Decides the stars, rivals, officers and council. To play a sector again, type its seed "
+			+ "and press New sector: accidents and battles will turn out differently.")
 	_seed.get_line_edit().tooltip_text = _seed.tooltip_text
-	if not repeatable:
-		# As if typed: new_sector() reads what the box shows, which lags behind its value.
-		_seed.get_line_edit().text = str(randi_range(1, MOST_SEED))
-	new_sector()
+	_seed.get_line_edit().text_changed.connect(func(_text: String) -> void: _seed_entered = true)
+	_seed.value_changed.connect(func(_value: float) -> void: _seed_entered = true)
+	_new_map()
 
 
 func _choose_face(face: ConsoleTheme.Face) -> void:
@@ -293,10 +295,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_maps.leave_system()
 
 
+# Starts a random sector, unless the player has entered a seed.
+func _new_map() -> void:
+	if not repeatable and not _seed_entered:
+		# The text, because new_sector() reads what the box shows, which lags behind its value.
+		_seed.get_line_edit().text = str(randi_range(1, MOST_SEED))
+	new_sector()
+
+
+## Starts the sector whose seed is in the box.
 func new_sector() -> void:
 	_search.close()
 	# Include a seed that has been typed but not confirmed with Enter.
 	_seed.apply()
+	_seed_entered = false
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
 			_regime.selected as Government.Regime)
 	if not repeatable:
