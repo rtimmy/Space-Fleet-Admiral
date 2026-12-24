@@ -12,7 +12,7 @@ const BELIEVED := 50.0
 const BELIEVED_DOUBT := 0.25
 ## The warships it sends: at least and at most this many, keeping this share of its fleet home.
 const LEAST_SHIPS := 2
-const MOST_SHIPS := 4
+const MOST_SHIPS := 3
 const HOME_SHARE := 0.3
 ## Days the fleet has to relieve a colony, by its stage, on top of the courier's time there and back.
 const RELIEF_DAYS: Array[float] = [90.0, 120.0, 180.0]

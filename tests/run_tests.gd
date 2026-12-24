@@ -3650,8 +3650,8 @@ func _test_blockades_sail() -> void:
 		_check(sim.rivals.blockades.sail(sim, rival, day) == (case == "sails"), "blockade: %s" % case)
 		if case == "sails":
 			var blockade := sim.rivals.blockades.of(rival)
-			_check(rival.shadow.count == 4 and rival.shadow.mission == Rival.Mission.BLOCKADE and blockade.warships == 4,
-					"it sends four of its six warships")
+			_check(rival.shadow.count == 3 and rival.shadow.mission == Rival.Mission.BLOCKADE and blockade.warships == 3,
+					"it sends three of its six warships")
 			_check(rival.blockade_star == -1 and not sim.rivals.blockades.sail(sim, rival, day), "one blockade at a time")
 	# How long it holds: longer for a bigger colony, and for one farther by courier.
 	for stage: Colony.Stage in [Colony.Stage.OUTPOST, Colony.Stage.SETTLEMENT, Colony.Stage.COLONY]:
@@ -3714,7 +3714,7 @@ func _test_blockade_seizes() -> void:
 			_place(frigate, star)
 			frigate.hull = 1.0
 			_run_blockade(sim, heard + 66, heard + 66)
-			_check(blockade.fought and blockade.is_active(), "one frigate can't drive four warships away")
+			_check(blockade.fought and blockade.is_active(), "one frigate can't drive three warships away")
 			frigate.alive = false
 		var confidence := sim.government.confidence
 		var liked := member.relationship
