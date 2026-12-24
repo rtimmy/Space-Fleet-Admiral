@@ -130,6 +130,9 @@ func _ready() -> void:
 	_mandates.uprising_mandate_refused.connect(func(uprising: Uprisings.Uprising) -> void:
 		sim.uprisings.refuse_mandate(sim, uprising)
 		refresh())
+	_mandates.declaration_answered.connect(func(declaration: Independence.Declaration, recognize: bool) -> void:
+		sim.independence.answer(sim, declaration, recognize, sim.now)
+		refresh())
 	_mandates.petition_answered.connect(func(petition: Separatism.Petition, agree: bool) -> void:
 		sim.separatism.reply(sim, petition, agree)
 		refresh())

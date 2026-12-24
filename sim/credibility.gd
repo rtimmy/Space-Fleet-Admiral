@@ -121,6 +121,12 @@ func _init(sim: Simulation) -> void:
 		_year_start[rival.id] = baseline
 
 
+## A new state takes its first read of the Admiral.
+func meet(rival: Rival) -> void:
+	rival.credibility = baseline
+	_year_start[rival.id] = baseline
+
+
 ## Where reads start and drift back to follows the regime, and moves when the regime changes.
 func set_baseline(sim: Simulation) -> void:
 	baseline = START + REGIME_START[sim.government.regime()]

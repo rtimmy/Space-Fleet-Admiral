@@ -191,6 +191,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 					else "on" if b.is_active() else ["", "broken", "taken", "lifted"][b.outcome]) + (" fought" if b.fought else "")))])
 	rivals.append("uprisings %d (%s)" % [sim.uprisings.list.size(), ",".join(sim.uprisings.list.map(
 			func(u: Uprisings.Uprising) -> String: return Uprisings.Outcome.keys()[u.outcome]))])
+	rivals.append("independent %d joined %d courted %d" % [sim.independence.declarations.size(), sim.independence.joined, sim.independence.courtships.size()])
 	var asked := sim.separatism.petitions
 	rivals.append("petitions %d (%s), granted %d, promises missed %d, slowdowns %d, loyalty %s" % [asked.size(),
 			",".join(asked.map(func(p: Separatism.Petition) -> String: return ["S", "P", "Q", "V"][p.demand])),
@@ -240,6 +241,8 @@ func _command(sim: Simulation, style: String) -> void:
 	for petition in sim.separatism.waiting(sim):
 		# Those that never send a frigate where it is asked for don't promise one.
 		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
+	for declaration in sim.independence.open():
+		sim.independence.answer(sim, declaration, true, sim.now)
 	for uprising in sim.uprisings.known(sim):
 		if uprising.choice == Uprisings.Choice.NONE:
 			sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE if Uprisings.can_promise(uprising) else Uprisings.Choice.CHARTER)

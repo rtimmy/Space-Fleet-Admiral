@@ -15,6 +15,8 @@ signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral picks how to deal with an uprising, or refuses the council's order to end it.
 signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
 signal uprising_mandate_refused(uprising: Uprisings.Uprising)
+## The Admiral recognizes a colony that broke away, or refuses to.
+signal declaration_answered(declaration: Independence.Declaration, recognize: bool)
 ## The Admiral agrees to or refuses what a colony asks for.
 signal petition_answered(petition: Separatism.Petition, agree: bool)
 signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
@@ -31,12 +33,16 @@ signal breach_reported(treaty: Diplomacy.Treaty)
 signal breach_set_aside(treaty: Diplomacy.Treaty)
 
 const EMBLEM := 64
-const UPRISING_CHOICES := {
+static var UPRISING_CHOICES := {
 	Uprisings.Choice.PROMISE: ["Promise it", "Give it what it asked for. It gives back the port once supplies arrive, or a frigate has stood guard for 60 days. Other colonies learn that this works, and may petition at once."],
 	Uprisings.Choice.CHARTER: ["Offer a charter", "An envoy ship or a frigate carries the offer from Sol, and talks take 30 days. The more loyal the colony, the likelier it accepts; an envoy ship helps. It then governs itself and sends home half of what it makes, for good. The Hawks object."],
 	Uprisings.Choice.PRESSURE: ["Close the port", "Frigates in orbit let nothing through. After 60 days it gives in or hardens: the more loyal it is, and the more frigates, the likelier it gives in. Its grievance remains."],
 	Uprisings.Choice.FORCE: ["Use force", "The first frigate there whose captain will fire takes the port. It ends at once, and about one person in seven dies. Its loyalty collapses, every other colony's falls by 12, the Doves turn on you and the state moves toward Force."],
+	Uprisings.Choice.LET_GO: ["Let it go", "The colony leaves and becomes a state of its own, which you recognize. It costs half the Confidence and review points of losing it against your will: %d and %d. The Hawks object, and it starts out trusting you more." % [
+			roundi(Independence.CONFIDENCE * Independence.LET_GO), roundi(Independence.REVIEW * Independence.LET_GO)]],
 }
+const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy can offer it a treaty. The Doves approve, the Hawks object, and the state moves toward Diplomacy."
+const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
 const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
@@ -228,7 +234,8 @@ func _show_incidents(sim: Simulation) -> void:
 	var crossed: Array = sim.credibility.open_crossings() if sim.credibility else []
 	var petitions: Array = sim.separatism.waiting(sim) if sim.separatism else []
 	var uprisings: Array = sim.uprisings.known(sim) if sim.uprisings else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + uprisings + petitions + ultimatums + open
+	var declared: Array = sim.independence.open() if sim.independence else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + petitions + ultimatums + open
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -327,7 +334,14 @@ func _show_incidents(sim: Simulation) -> void:
 				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
 				"Disloyal": "disloyal to Sol"}[Separatism.word(uprising.colony.last_known(sim.now).loyalty)],
-				Uprisings.orders_text(uprising)], choices)
+				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices)
+	for declaration: Independence.Declaration in declared:
+		_add_card(declaration.state, "INDEPENDENCE: %s" % declaration.state.name.trim_prefix("the ").to_upper(), _days_left(sim, declaration),
+				"%s was a colony of Sol. It asks you to recognize %s." % [
+				sim.stars[declaration.star].short_name(), declaration.state.name], [
+				["Recognize it", RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, true)],
+				["Refuse", NOT_RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, false)],
+			])
 	for petition: Separatism.Petition in petitions:
 		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition),
 				petition.text() + (" It is already working slowly. Turned down again, it may rise." if petition.colony.last_known(sim.now).slowdown else ""), [
@@ -350,6 +364,16 @@ func _show_incidents(sim: Simulation) -> void:
 					func() -> void: incident_decided.emit(incident, choice)])
 		_add_card(incident.rival, "INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
 				incident.text(), choices)
+
+
+# What headquarters has heard about a colony in revolt leaving, and who is courting it.
+static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> String:
+	var text := ""
+	if uprising.warning_heard:
+		text = " It says it will declare independence after about Day %d. A frigate in orbit would hold it back." % roundi(
+				uprising.warned + Independence.NOTICE_DAYS)
+	var suitor := sim.independence.known_suitor(sim, uprising.colony)
+	return text + (" %s is courting it." % _capitalized(suitor.name) if suitor else "")
 
 
 # The emblem of the rival it is about, if any, stands beside the heading.
@@ -485,6 +509,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "A frigate must reach the border within %d day%s, or the request lapses" % [days, plural]
 	if item is Credibility.Crossing:
 		return "Answer within %d day%s, or the line is broken" % [days, plural]
+	if item is Independence.Declaration:
+		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Separatism.Petition:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Rivals.Ultimatum:

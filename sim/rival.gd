@@ -222,6 +222,8 @@ var content_until := -1.0
 var no_shipyards: Array[int] = []
 ## Progress toward its next warship.
 var building := 0.0
+## The day it broke away from Sol, or -INF for a state older than the game.
+var founded := -INF
 ## [day, step] whenever its step changed, and [day, -1 - intention] whenever its intention did.
 var history: Array = []
 

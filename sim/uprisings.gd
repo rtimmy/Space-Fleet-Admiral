@@ -51,14 +51,15 @@ const REFUSES_FRIENDS := 0.25
 ## Days on the spot the council allows for when it sets a date.
 const DAYS_THERE := 120.0
 
-enum Choice { NONE, PROMISE, CHARTER, PRESSURE, FORCE }
-enum Outcome { NONE, PROMISE, CHARTER, GAVE_IN, CRUSHED, LOST }
+enum Choice { NONE, PROMISE, CHARTER, PRESSURE, FORCE, LET_GO }
+enum Outcome { NONE, PROMISE, CHARTER, GAVE_IN, CRUSHED, LOST, INDEPENDENT }
 const ORDERS: Array[String] = [
 	"You have given no orders.",
 	"You promised it %s. It gives back the port once that is there",
 	"You offered a charter. Send an envoy ship or a frigate from Sol to carry the offer",
 	"Frigates in orbit are to close the port until it gives in",
 	"Frigates in orbit are to take the port by force",
+	"You have told it that it may go its own way",
 ]
 
 
@@ -87,6 +88,14 @@ class Uprising:
 	var outcome := Outcome.NONE
 	var ended_heard := INF
 	var mandate: Mandate
+	## The day it warned that it would leave, and whether headquarters has heard.
+	var warned := INF
+	var warning_heard := false
+	## The day it declared independence, and whether the Admiral had let it go.
+	var declared := INF
+	var let_go := false
+	## Frigates have closed its port.
+	var pressed := false
 	## Goes up with each piece of news, so that its card is redrawn.
 	var news := 0
 
@@ -209,6 +218,11 @@ func run_day(sim: Simulation, day: int) -> void:
 			_run(sim, uprising, day)
 
 
+## Another colony hears of something that costs its loyalty, once a courier gets there.
+func shock(sim: Simulation, colony: Colony, amount: float) -> void:
+	_shocks.append([sim.now + sim.courier_delay(colony.star.id, 0.0), colony, amount])
+
+
 func _run(sim: Simulation, uprising: Uprising, day: int) -> void:
 	var colony := uprising.colony
 	if not sim.economy.colonies.has(colony):
@@ -217,6 +231,13 @@ func _run(sim: Simulation, uprising: Uprising, day: int) -> void:
 		return
 	colony.unrest = 100.0
 	sim.rivals.blockades._stop_work(sim, uprising.star, day)
+	# It has left, though Sol hasn't heard: nothing the Admiral sends changes that.
+	if uprising.declared < INF:
+		return
+	sim.independence.consider(sim, uprising,
+			uprising.talks_end < INF and not uprising.turned_away or not _frigates(sim, uprising.star, day).is_empty(), day)
+	if uprising.declared < INF:
+		return
 	if uprising.choice == Choice.CHARTER:
 		if not uprising.turned_away:
 			_carry_charter(sim, uprising, day)
@@ -236,10 +257,13 @@ func _run(sim: Simulation, uprising: Uprising, day: int) -> void:
 			var frigates := _frigates(sim, uprising.star, day)
 			if not frigates.is_empty():
 				uprising.days += 1
+				uprising.pressed = true
 				if uprising.days >= PRESSURE_DAYS:
 					_answer_pressure(sim, uprising, frigates.size(), day)
 		Choice.FORCE:
 			_use_force(sim, uprising, day)
+		Choice.LET_GO:
+			sim.independence.declare(sim, uprising, day, true)
 
 
 # Fit frigates in orbit there.
@@ -380,7 +404,7 @@ func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
 		sim.government.drift.shift(RegimeDrift.CRUSHED, sim.now, "crushed an uprising")
 		for other in sim.economy.colonies:
 			if other != colony:
-				_shocks.append([sim.now + sim.courier_delay(other.star.id, 0.0), other, ELSEWHERE]))
+				shock(sim, other, ELSEWHERE))
 
 
 # ---------- How it ends ----------

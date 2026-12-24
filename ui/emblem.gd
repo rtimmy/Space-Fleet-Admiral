@@ -18,7 +18,8 @@ func _init(side: int) -> void:
 
 static func of_rival(rival: Rival, side: int) -> Emblem:
 	var emblem := Emblem.new(side)
-	emblem.texture = load(path_for(rival.tag))
+	# States that broke away from Sol share one emblem.
+	emblem.texture = load(path_for("free" if rival.founded > -INF else rival.tag))
 	emblem.self_modulate = Rivals.color(rival)
 	return emblem
 

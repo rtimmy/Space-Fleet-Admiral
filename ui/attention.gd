@@ -82,6 +82,9 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 		for uprising in sim.uprisings.known(sim):
 			_add(items, Urgency.URGENT if uprising.choice == Uprisings.Choice.NONE else Urgency.SOON, "uprising",
 					"Uprising at " + uprising.colony.name, [uprising])
+	if sim.independence:
+		for declaration in sim.independence.open():
+			_add(items, Urgency.URGENT, "declaration", "Recognize " + _rival(declaration.state) + "?", [declaration], declaration.deadline)
 	if sim.separatism:
 		for petition in sim.separatism.waiting(sim):
 			_add(items, Urgency.URGENT, "petition", "Petition from " + petition.colony.name, [petition], petition.deadline)

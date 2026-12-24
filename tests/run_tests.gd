@@ -161,6 +161,9 @@ func _initialize() -> void:
 	_test_uprising()
 	_test_uprising_endings()
 	await _test_uprising_card()
+	_test_independence()
+	_test_courting()
+	await _test_declaration_card()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -4944,6 +4947,7 @@ func _loyal_colony(jumps := 1) -> Array:
 	var sim := Simulation.new(1977, "Middle")
 	sim.raiders.clear()
 	sim.rivals.list.clear()
+	sim.intel.dossiers.clear()
 	for star in sim.stars:
 		if sim.hops[star.id] == jumps and star.main_body and star.rival < 0:
 			star.outpost = true
@@ -5324,10 +5328,175 @@ func _test_uprising_card() -> void:
 	panel.show_mandates(parts[0])
 	var labels := func() -> Array:
 		return panel._incidents.get_child(0).find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
-	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Refuse the order"], "every choice is on the card: %s" % [labels.call()])
+	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go", "Refuse the order"], "every choice is on the card: %s" % [labels.call()])
 	(panel._incidents.get_child(0).find_children("*", "Button", true, false)[3] as Button).pressed.emit()
 	panel.show_mandates(parts[0])
 	_check(parts[2].choice == Uprisings.Choice.FORCE and not labels.call().has("Use force"), "a choice is passed on, and leaves the card")
+	main.queue_free()
+	await process_frame
+
+
+# A rival state next to a colony, with no ships of its own about.
+func _suitor(sim: Simulation, colony: Colony, intention: Rival.Intention) -> Rival:
+	for star in sim.stars:
+		star.rival = -1
+		star.rival_claim = -1
+	var rival := Rival.new()
+	rival.id = sim.rivals.list.size()
+	rival.name = "the Vel Compact"
+	rival.tag = "VEL"
+	rival.values.assign([Rival.Value.SECURITY, Rival.Value.TRADITION])
+	rival.intention = intention
+	rival.home = Array(sim.lanes[colony.star.id]).filter(func(id: int) -> bool: return id != 0)[0]
+	rival.systems.append(rival.home)
+	sim.stars[rival.home].rival = rival.id
+	rival.reach = sim.count_hops(rival.systems)
+	rival.scout = sim.rivals._detachment(rival, Rival.Kind.SCOUT)
+	rival.shadow = sim.rivals._detachment(rival, Rival.Kind.WARSHIPS)
+	sim.rivals.list.append(rival)
+	sim.credibility.meet(rival)
+	return rival
+
+
+func _until_it_leaves(sim: Simulation, colony: Colony, most := 2500.0) -> void:
+	while sim.economy.colonies.has(colony) and sim.now < most:
+		_live(sim, colony, 10)
+
+
+func _test_independence() -> void:
+	# Left alone, it warns Sol and then leaves, once Sol hears of it.
+	var parts := _revolt(Separatism.Demand.SAY)
+	var sim: Simulation = parts[0]
+	var colony: Colony = parts[1]
+	var uprising: Uprisings.Uprising = parts[2]
+	for star in sim.stars:
+		star.rival = -1
+		star.rival_claim = -1
+	sim.government.confidence = 80.0
+	var second: StarSystem
+	for star in sim.stars:
+		if sim.hops[star.id] == 1 and star != colony.star and star.main_body:
+			second = star
+	var elsewhere := sim.economy.found_colony(sim, second, second.main_body, sim.now)
+	elsewhere.loyalty = 30.0
+	while uprising.declared == INF and sim.now < 2500.0:
+		_live(sim, colony, 10)
+	_check(uprising.warned < uprising.declared - Independence.NOTICE_DAYS + 1.0 and uprising.warning_heard, "it gives fair warning")
+	_check(uprising.declared > 400.0 and uprising.declared < 1100.0, "it leaves in its second or third year (Day %d)" % uprising.declared)
+	_check(sim.economy.colonies.has(colony) and sim.rivals.list.is_empty() and sim.uprisings.known(sim) == [uprising]
+			and colony.star.outpost, "Sol goes on as before until it hears")
+	var before := sim.government.confidence
+	sim.uprisings.choose(sim, uprising, Uprisings.Choice.FORCE)
+	_new_guard(sim, uprising.star)
+	_until_it_leaves(sim, colony)
+	_check(uprising.outcome == Uprisings.Outcome.INDEPENDENT and uprising.asked.is_empty(), "orders that come too late change nothing")
+	_check(sim.rivals.list.size() == 1 and colony.star.rival == 0 and not colony.star.outpost, "then it is a state")
+	_check(uprising.mandate.state == Mandate.State.FAILED and sim.uprisings.known(sim).is_empty(), "and the mandate has failed")
+	_check(sim.government.confidence < before - 5.0, "the council thinks less of the Admiral")
+	var state := sim.rivals.list[0]
+	_check(state.tag.length() == 3 and state.name.contains(colony.name) and state.warships == 1
+			and state.intention == Rival.Intention.DEFENSIVE and sim.rivals.by_id(state.id) == state, "small and wary: %s" % state.name)
+	var declaration := sim.independence.open()[0]
+	var trust := state.trust
+	sim.independence.answer(sim, declaration, true, sim.now)
+	_check(state.trust > trust and sim.independence.open().is_empty(), "recognized, it trusts more")
+	sim.independence.answer(sim, declaration, false, sim.now)
+	_check(declaration.recognized, "once only")
+	var incursions := sim.rivals.incursions
+	sim.advance(60.0, false)
+	_check(sim.rivals.incursions == incursions, "a frigate there has time to leave")
+	sim.advance(200.0, false)
+	_check(sim.rivals.incursions > incursions, "but not forever")
+	# It plays on as any state does, through assessments and years.
+	for i in 15:
+		sim.government.confidence = 80.0
+		sim.advance(100.0, false)
+	_check(sim.government.ending == "", "the Admiral is still in office")
+	_check(sim.intel.dossier(state).rival == state and sim.intel.latest().estimate_for(state) != null, "intelligence keeps a file on it")
+	_check(elsewhere.loyalty != 30.0, "the others heard")
+
+	# A frigate in orbit holds it back.
+	parts = _revolt(Separatism.Demand.SAY)
+	_new_guard(parts[0], parts[1].star.id)
+	_live(parts[0], parts[1], 1500)
+	_check(parts[2].is_active() and parts[2].declared == INF and parts[1].loyalty == 0.0, "a frigate in orbit holds it back")
+
+	# Left unanswered, a colony that was shelled turns hostile; one that wasn't stays wary.
+	for forced: bool in [true, false]:
+		parts = _revolt(Separatism.Demand.SAY)
+		sim = parts[0]
+		if forced:
+			parts[1].crushed = 0.0
+		_until_it_leaves(sim, parts[1])
+		sim.advance(Independence.ANSWER_DAYS + 5.0, false)
+		_check(sim.independence.declarations[0].answered and not sim.independence.declarations[0].recognized, "silence is a refusal")
+		_check((sim.rivals.list[0].intention == Rival.Intention.HOSTILE) == forced, "how it was treated decides what it becomes")
+
+	# Let go, it leaves at once and costs half as much.
+	parts = _revolt(Separatism.Demand.SAY)
+	sim = parts[0]
+	sim.uprisings.choose(sim, parts[2], Uprisings.Choice.LET_GO)
+	_until_it_leaves(sim, parts[1])
+	_check(sim.now < 220.0 and sim.independence.declarations[0].recognized and sim.independence.open().is_empty(), "let go, it leaves in peace (Day %d)" % sim.now)
+	# Lost to a rival before the news came, it can't leave as well.
+	parts = _revolt(Separatism.Demand.SAY)
+	sim = parts[0]
+	sim.independence.declare(sim, parts[2], roundi(sim.now))
+	sim.economy.cede_colony(sim, parts[1])
+	sim.advance(200.0, false)
+	_check(sim.rivals.list.is_empty() and sim.independence.declarations.is_empty(), "a colony lost first founds no state")
+	# Tags on the map never clash.
+	parts = _revolt(Separatism.Demand.SAY)
+	var tags := {}
+	for i in 12:
+		tags[parts[0].rivals.found_state(parts[0], parts[1], parts[0].independence._rng, "the Free State").tag] = true
+	_check(tags.size() == 12, "every state has its own tag: %s" % [tags.keys()])
+
+
+func _test_courting() -> void:
+	for intention: Rival.Intention in [Rival.Intention.OPPORTUNIST, Rival.Intention.DEFENSIVE]:
+		var parts := _revolt(Separatism.Demand.SAY)
+		var sim: Simulation = parts[0]
+		var colony: Colony = parts[1]
+		var rival := _suitor(sim, colony, intention)
+		rival.values.assign([Rival.Value.SECURITY, Rival.Value.SECURITY])
+		while sim.economy.colonies.has(colony) and sim.now < 2500.0:
+			rival.intention = intention
+			_live(sim, colony, 10)
+			if sim.independence.courtship_of(colony) and sim.independence.courtship_of(colony).found > sim.now:
+				_check(sim.independence.known_suitor(sim, colony) == null, "nobody knows until it is found out")
+		if intention == Rival.Intention.OPPORTUNIST:
+			_check(colony.star.rival == rival.id and sim.independence.joined == 1 and sim.rivals.list.size() == 1, "courted, it joins its suitor")
+			_check(rival.systems.has(colony.star.id) and sim.independence.open().is_empty(), "with nothing to recognize")
+		else:
+			_check(sim.independence.courtships.is_empty() and sim.rivals.list.size() == 2, "a defensive rival courts nobody")
+	# A frigate on guard drives the agents out.
+	var parts := _revolt(Separatism.Demand.SAY)
+	var sim: Simulation = parts[0]
+	var rival := _suitor(sim, parts[1], Rival.Intention.OPPORTUNIST)
+	var courtship := Independence.Courtship.new()
+	courtship.rival = rival
+	courtship.colony = parts[1]
+	sim.independence.courtships.append(courtship)
+	_new_guard(sim, parts[1].star.id)
+	_live(sim, parts[1], 100)
+	_check(courtship.ended, "a frigate drives its agents out")
+
+
+func _test_declaration_card() -> void:
+	var parts := _revolt(Separatism.Demand.SAY)
+	var sim: Simulation = parts[0]
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	_until_it_leaves(sim, parts[1])
+	var panel: MandatesPanel = main._mandates
+	panel.show_mandates(sim)
+	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Recognize it", "Refuse"], "the card asks")
+	(buttons[0] as Button).pressed.emit()
+	_check(sim.independence.declarations[0].recognized and panel._incidents.get_child_count() == 0 or sim.independence.open().is_empty(), "and passes on the answer")
 	main.queue_free()
 	await process_frame
 

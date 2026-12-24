@@ -12,7 +12,7 @@ const NAMES: Array[Array] = [
 	["the Ossian Hegemony", "OSS"], ["the Meridian Concord", "MER"], ["the Corvane League", "COR"],
 	["the Iskander Protectorate", "ISK"], ["the Halden Union", "HAL"],
 ]
-const COLORS: Array[Color] = [Color("b98cff"), Color("ff6fc8"), Color("ff9a4a")]
+const COLORS: Array[Color] = [Color("b98cff"), Color("ff6fc8"), Color("ff9a4a"), Color("d8e06a"), Color("7fd6b0"), Color("e08a8a")]
 const MOST := 3
 ## Jumps from Sol to a rival's home, tried in turn until one fits: a home lies from
 ## this many jumps out to HOME_BAND more. Homes are placed by distance from Sol, not at
@@ -26,6 +26,11 @@ const START_WARSHIPS := 2
 const STRONG := 4
 const MAX_WARSHIPS := 10
 const BUILD_PER_YEAR := 0.35
+## A state that has broken away from Sol starts with one armed ship and builds at half the pace.
+## Frigates may be in its space for this long before it calls that an incursion.
+const YOUNG_WARSHIPS := 1
+const YOUNG_BUILD := 0.5
+const YOUNG_GRACE := 150.0
 ## Jumps from its space that count as its border, and as within its reach.
 const NEAR := 2
 const REACH := 3
@@ -578,9 +583,52 @@ func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) ->
 	_dispatch(sim, detachment, day, target, lerpf(stay[0], stay[1], _rng.next()))
 
 
+## A colony that has left Sol becomes a state with one system. It only wants to be left alone, until
+## it is given reason to think otherwise.
+func found_state(sim: Simulation, colony: Colony, rng: SimRng, name: String) -> Rival:
+	var star := colony.star
+	if star.rival_claim >= 0 and by_id(star.rival_claim):
+		by_id(star.rival_claim).claims.erase(star.id)
+	star.rival_claim = -1
+	star.rival_claim_known = -1
+	var state := Rival.new()
+	state.id = list.size()
+	state.name = name
+	state.tag = _free_tag(colony.name)
+	state.home = star.id
+	state.systems.append(star.id)
+	state.founded = sim.now
+	star.rival = state.id
+	state.intention = Rival.Intention.DEFENSIVE
+	state.values.assign([Rival.Value.SELF_DIRECTION, 1 + rng.index(Rival.Value.size() - 1)])
+	state.warships = YOUNG_WARSHIPS
+	state.start_trust()
+	state.reach = sim.count_hops(state.systems)
+	state.scout = _detachment(state, Rival.Kind.SCOUT)
+	state.shadow = _detachment(state, Rival.Kind.WARSHIPS)
+	list.append(state)
+	if sim.credibility:
+		sim.credibility.meet(state)
+	return state
+
+
+# Three letters for the map that no other state uses.
+func _free_tag(place: String) -> String:
+	var letters := ""
+	for letter in place.to_upper():
+		if letter >= "A" and letter <= "Z":
+			letters += letter
+	letters += "FREE"
+	for last in range(2, letters.length()):
+		var tag := letters.left(2) + letters[last]
+		if not list.any(func(r: Rival) -> bool: return r.tag == tag):
+			return tag
+	return "F%02d" % list.size()
+
+
 func _new_year(sim: Simulation, rival: Rival, day: int) -> void:
 	rival.year_losses = 0
-	rival.building += BUILD_PER_YEAR * rival.trait_of("arms")
+	rival.building += BUILD_PER_YEAR * rival.trait_of("arms") * (YOUNG_BUILD if rival.founded > -INF else 1.0)
 	while rival.building >= 1.0:
 		rival.building -= 1.0
 		rival.warships = mini(MAX_WARSHIPS, rival.warships + 1)
@@ -880,7 +928,9 @@ func _watch_frigates(sim: Simulation, day: int) -> void:
 			if _incursions.get(ship.id, -1) != star:
 				_incursions[ship.id] = star
 				var owner := by_id(system.rival)
-				if not owner.at_war:
+				if day < owner.founded + YOUNG_GRACE:
+					_incursions.erase(ship.id)
+				elif not owner.at_war:
 					_incursion(sim, owner, ship, star, day)
 			continue
 		_incursions.erase(ship.id)

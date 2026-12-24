@@ -122,7 +122,7 @@ func _step(sim: Simulation, colony: Colony, day: int) -> void:
 	colony.complaints.clear()
 	for cause: Array in causes:
 		goal += cause[1]
-		if cause[1] < 0.0:
+		if cause[1] < 0.0 and cause[0] != "":
 			colony.complaints.append(cause[0])
 	colony.loyalty = move_toward(colony.loyalty, clampf(goal, 0.0, 100.0), PER_YEAR * STEP_DAYS / Economy.YEAR)
 	for petition in petitions:
@@ -162,6 +162,9 @@ func _causes(sim: Simulation, colony: Colony, guarded: bool) -> Array:
 		causes.append(["out of reach", OUT_OF_REACH])
 	if sim.rivals.blockades.at(colony.star.id):
 		causes.append(["cut off", CUT_OFF])
+	# What its suitors promise is their secret, until they are found out.
+	if sim.independence.courtship_of(colony):
+		causes.append(["courted by a rival" if sim.independence.known_suitor(sim, colony) else "", Independence.COURTED])
 	if colony.quota < 1.0:
 		causes.append(["", LOW_QUOTA])
 	if colony.has_say:
