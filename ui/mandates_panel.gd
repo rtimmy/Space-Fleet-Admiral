@@ -246,7 +246,8 @@ func _show_incidents(sim: Simulation) -> void:
 	var uprisings: Array = sim.uprisings.known(sim) if sim.uprisings else []
 	var declared: Array = sim.independence.open() if sim.independence else []
 	var statements: Array = sim.opinion.open_statements() if sim.opinion else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + petitions + ultimatums + open + statements
+	var campaigns: Array = [sim.opinion.campaign] if sim.opinion and sim.opinion.campaign else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + petitions + ultimatums + open + statements + campaigns
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -258,6 +259,8 @@ func _show_incidents(sim: Simulation) -> void:
 					roundi(sim.uprisings.talk_chance(sim, it) * 100.0) if Uprisings.can_own_up(it) else -1]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
+		if it is Opinion.Campaign:
+			return "%d-%s" % [it.get_instance_id(), sim.opinion.forecast(sim)]
 		if it is Opinion.Statement:
 			return "%d-%d" % [it.get_instance_id(), roundi(sim.opinion.blame_cost(sim))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
@@ -352,7 +355,7 @@ func _show_incidents(sim: Simulation) -> void:
 				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
 				"Disloyal": "disloyal to Sol"}[Separatism.word(uprising.colony.last_known(sim.now).loyalty)],
-				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices)
+				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices, ConsoleTheme.HOSTILE, _secret_note(sim, uprising))
 	for declaration: Independence.Declaration in declared:
 		_add_card(declaration.state, "INDEPENDENCE: %s" % declaration.state.name.trim_prefix("the ").to_upper(), _days_left(sim, declaration),
 				"%s was a colony of Sol. It asks you to recognize %s." % [
@@ -391,6 +394,18 @@ func _show_incidents(sim: Simulation) -> void:
 				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND)],
 				["Say nothing", "Nothing changes.", func() -> void: statement_made.emit(statement, Opinion.Answer.SILENCE)],
 			], ConsoleTheme.FRIENDLY)
+	for campaign: Opinion.Campaign in campaigns:
+		_add_card(null, "ELECTION CAMPAIGN", _days_left(sim, campaign),
+				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY)
+
+
+# How likely an uprising the council doesn't know of is to come out.
+static func _secret_note(sim: Simulation, uprising: Uprisings.Uprising) -> String:
+	if not Uprisings.can_own_up(uprising):
+		return ""
+	var chance := roundi(sim.uprisings.talk_chance(sim, uprising) * 100.0)
+	return "RUMORS ARE SPREADING: %d%% chance each month that the council learns the truth" % chance if uprising.rumored \
+			else "KEPT FROM THE COUNCIL: %d%% chance each month that people talk" % chance
 
 
 # What headquarters has heard about a colony in revolt leaving, and who is courting it.
@@ -401,17 +416,13 @@ static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> Stri
 				uprising.warned + Independence.NOTICE_DAYS)
 	if Uprisings.can_play_down(uprising):
 		text += " The council hears of it on Day %d." % ceili(uprising.heard + Uprisings.BRIEF_DAYS)
-	elif Uprisings.can_own_up(uprising):
-		text += (" Rumors are spreading. Each month there is about a %d%% chance that the council learns the truth." if uprising.rumored
-				else " The council thinks it is a small dispute. Each month there is about a %d%% chance that people talk.") % roundi(
-				sim.uprisings.talk_chance(sim, uprising) * 100.0)
 	var suitor := sim.independence.known_suitor(sim, uprising.colony)
 	return text + (" %s is courting it." % _capitalized(suitor.name) if suitor else "")
 
 
-# The emblem of the rival it is about, if any, stands beside the heading.
+# The emblem of the rival it is about, if any, stands beside the heading. A warning stands out below the text.
 func _add_card(rival: Rival, heading: String, due: String, body: String, choices: Array,
-		color := ConsoleTheme.HOSTILE) -> void:
+		color := ConsoleTheme.HOSTILE, warning := "") -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	var rows := VBoxContainer.new()
@@ -444,6 +455,15 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 	text.custom_minimum_size.x = 280
 	text.text = body
 	rows.add_child(text)
+	if warning:
+		var alert := Label.new()
+		alert.name = "Warning"
+		alert.theme_type_variation = "Value"
+		alert.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		alert.custom_minimum_size.x = 280
+		alert.text = warning
+		alert.add_theme_color_override("font_color", ConsoleTheme.STALE)
+		rows.add_child(alert)
 	var buttons := GridContainer.new()
 	buttons.columns = 2
 	rows.add_child(buttons)
@@ -533,7 +553,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 	if item is Diplomacy.Treaty:
 		return "Next report Day %d" % Readiness.next_report_day(ceili(sim.now))
 	if item is Uprisings.Uprising:
-		return "Since Day %d" % roundi(item.began)
+		return "Since Day %d" % roundi(item.began) + (" · people may talk in %d d" % Uprisings.next_talk(item, sim.now)
+				if Uprisings.can_own_up(item) else "")
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:
@@ -546,6 +567,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Separatism.Petition:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
+	if item is Opinion.Campaign:
+		return "The voters choose in %d day%s" % [days, plural]
 	if item is Opinion.Statement:
 		return "The news media lose interest in %d day%s" % [days, plural]
 	if item is Rivals.Ultimatum:

@@ -230,6 +230,11 @@ func talk_chance(sim: Simulation, uprising: Uprising) -> float:
 	return COMES_OUT[sim.government.regime()] * (FRIGATE_TALK if _frigate_sent(sim, uprising) else 1.0)
 
 
+## Days until people may next talk about it.
+static func next_talk(uprising: Uprising, now: float) -> int:
+	return TALK_DAYS - posmod(floori(now) - ceili(uprising.heard), TALK_DAYS)
+
+
 static func _frigate_sent(sim: Simulation, uprising: Uprising) -> bool:
 	return sim.ships.any(func(s: Ship) -> bool: return s.role == "frigate" and not s.gone and s.ordered_star == uprising.star)
 

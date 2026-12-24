@@ -169,6 +169,7 @@ func _initialize() -> void:
 	_test_rumors()
 	await _test_request_buttons()
 	_test_campaign()
+	await _test_election_shown()
 	_test_opinion()
 	_test_elections()
 	await _test_statements()
@@ -5861,6 +5862,61 @@ func _test_campaign() -> void:
 	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
 	sim.advance(1400.0, false)
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("CAMPAIGN")), "a campaign comes first")
+
+
+# What the player sees of an uprising kept quiet, a campaign and its result.
+func _test_election_shown() -> void:
+	var texts := func(from: Node) -> String:
+		return "\n".join(from.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
+	var pair := _loyal_colony()
+	var sim: Simulation = pair[0]
+	var colony: Colony = pair[1]
+	colony.last_demand = Separatism.Demand.SAY
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	var panel: MandatesPanel = main._mandates
+	var uprising := sim.uprisings.rise(sim, colony, 0)
+	while sim.uprisings.known(sim).is_empty():
+		sim.advance(1.0, false)
+	panel.show_mandates(sim)
+	_check(not texts.call(panel._incidents).contains("CHANCE") and not texts.call(panel._incidents).contains("% chance"), "no odds before it is played down")
+	sim.uprisings.play_down(sim, uprising)
+	panel.show_mandates(sim)
+	_check(texts.call(panel._incidents).contains("KEPT FROM THE COUNCIL: 15% chance each month"), "then the odds stand out")
+	_check(texts.call(panel._incidents).contains("people may talk in %d d" % Uprisings.next_talk(uprising, sim.now)), "with the days left")
+	for day in 70:
+		var next := Uprisings.next_talk(uprising, uprising.heard + day)
+		_check(next >= 1 and next <= Uprisings.TALK_DAYS, "within a month")
+	main.queue_free()
+	await process_frame
+
+	sim = Simulation.new(1977, "Middle")
+	var screen := CouncilScreen.new()
+	root.add_child(screen)
+	screen.show_council(sim)
+	_check(texts.call(screen).contains("NEXT ELECTION: 1460 DAYS, AT THE END OF YEAR 4"), "the countdown is on the council screen")
+	sim.opinion.appetite = 90.0
+	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
+	_check(sim.opinion.campaign != null and sim.opinion.campaign.deadline == 1460.0, "the campaign has its card")
+	sim.opinion.appetite = 90.0
+	sim.opinion.run_day(sim, 1460)
+	_check(sim.opinion.campaign == null and sim.opinion.elections[-1].member != null, "until the election")
+	var review := Review.new()
+	review.year = 4
+	for member in sim.government.councillors:
+		review.votes.append(Review.PASSING)
+	sim.government.reviews.append(review)
+	screen.show_council(sim)
+	var shown: String = texts.call(screen)
+	_check(shown.contains("ELECTION RESULT") and shown.contains("The voters turn to the Hawks") and shown.count("Newly elected") == 1,
+			"the review shows the result and who is new")
+	review.year = 5
+	screen.show_council(sim)
+	_check(not texts.call(screen).contains("ELECTION RESULT"), "for that year only")
+	screen.queue_free()
+	await process_frame
 
 
 func _test_elections() -> void:

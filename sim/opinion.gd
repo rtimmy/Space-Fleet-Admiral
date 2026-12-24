@@ -122,6 +122,16 @@ class Election:
 	var leans: Array[float] = []
 	## The faction that gained a seat, or -1.
 	var winner := -1
+	## Who took the seat, if anyone.
+	var member: Councillor
+	## The result in words.
+	var text: String
+
+
+## The last weeks before an election.
+class Campaign:
+	extends RefCounted
+	var deadline: float
 
 
 var support := MIDDLE
@@ -131,6 +141,8 @@ var poll: Array[float] = [MIDDLE, MIDDLE]
 var last_poll: Array[float] = [MIDDLE, MIDDLE]
 var elections: Array[Election] = []
 var statements: Array[Statement] = []
+## The campaign under way, or null.
+var campaign: Campaign
 ## What moved it: [day, kind, support, appetite].
 var changes: Array = []
 var _last := {}
@@ -151,9 +163,13 @@ func run_day(sim: Simulation, day: int) -> void:
 		var step := PER_YEAR * STEP_DAYS / Economy.YEAR
 		support = move_toward(support, MIDDLE + HOME[sim.economy.condition], step)
 		appetite = move_toward(appetite, MIDDLE + _weariness(sim, day), step)
+	if campaign and (day >= campaign.deadline or not holds_elections(sim)):
+		campaign = null
 	if day % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
 		_elect(sim, day)
 	elif (day + CAMPAIGN_DAYS) % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
+		campaign = Campaign.new()
+		campaign.deadline = day + CAMPAIGN_DAYS
 		sim.send_report(day, "CAMPAIGN: the voters choose in %d days. %s" % [CAMPAIGN_DAYS, forecast(sim)], "cmd", true)
 	if day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR):
 		_take_poll()
@@ -359,8 +375,10 @@ func _elect(sim: Simulation, day: int) -> void:
 		var member := sim.government.move_seat(sim, best as Councillor.Faction)
 		if member:
 			election.winner = best
+			election.member = member
 			member.relationship = clampf(Councillor.NEUTRAL + (support - MIDDLE) * COATTAILS, 0.0, 100.0)
 			text = "ELECTION: the voters turn to the %ss%s. They gain a seat on the council. Councillor %s was elected %s." % [
 					Councillor.FACTION_NAMES[best], because, member.name,
 					"on your good name" if support >= 60.0 else "on promises to rein you in" if support < 40.0 else "with little said about you"]
+	election.text = text.trim_prefix("ELECTION: ")
 	sim.send_report(day, text, "cmd", true)

@@ -129,11 +129,13 @@ func show_council(sim: Simulation) -> void:
 		_report.add_child(_label(government.ending + " Press New sector to start again.", "Value"))
 	if review:
 		_show_review(sim, review)
+		var election := _latest_election(sim, review)
+		if election:
+			_report.add_child(_heading("ELECTION RESULT"))
+			_report.add_child(_label(election.text.left(1).to_upper() + election.text.substr(1), "Value"))
 	else:
 		_report.add_child(_label(CouncilVoice.briefing(government), "Value"))
 	_show_confidence(government)
-	if government.ending == "":
-		_show_opinion(sim)
 	if government.ending == "":
 		_show_retirement(sim)
 	if government.ending == "":
@@ -169,6 +171,15 @@ func show_council(sim: Simulation) -> void:
 	for i in government.councillors.size():
 		var vote := review.votes[i] if review and i < review.votes.size() else -1
 		_members.add_child(_member_row(sim, government.councillors[i], vote))
+	if government.ending == "":
+		_show_opinion(sim)
+
+
+# The election held at the end of the year reviewed, if there was one.
+static func _latest_election(sim: Simulation, review: Review) -> Opinion.Election:
+	if review == null or sim.opinion.elections.is_empty() or sim.opinion.elections[-1].year != review.year:
+		return null
+	return sim.opinion.elections[-1]
 
 
 func _show_review(sim: Simulation, review: Review) -> void:
@@ -223,16 +234,16 @@ func _show_confidence(government: Government) -> void:
 	_report.add_child(_label("Under %s: %s" % [government.government_name(), terms], "Note"))
 
 
-# What the last poll said, or what the state says it did.
+# Below the councillors: what the last poll said, or what the state says it did.
 func _show_opinion(sim: Simulation) -> void:
 	var opinion := sim.opinion
 	var shown := opinion.published(sim)
 	if Opinion.is_official(sim):
-		_report.add_child(_heading("THE PUBLIC"))
-		_report.add_child(_label("Citizens who support the fleet: %d%%. (The state's own figure.)" % roundi(shown), "Value"))
+		_members.add_child(_heading("THE PUBLIC"))
+		_members.add_child(_label("Citizens who support the fleet: %d%%. (The state's own figure.)" % roundi(shown), "Value"))
 		return
 	var moved := roundi(opinion.poll[0]) - roundi(opinion.last_poll[0])
-	_report.add_child(_heading("THE PUBLIC"))
+	_members.add_child(_heading("THE PUBLIC"))
 	var line := _label("Support %d%s: %s. Appetite for a fight %d: %s." % [roundi(shown),
 			"" if moved == 0 else " (%s%d)" % ["up " if moved > 0 else "down ", absi(moved)],
 			Opinion.word(Opinion.SUPPORT_WORDS, shown), roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])], "Value")
@@ -240,12 +251,18 @@ func _show_opinion(sim: Simulation) -> void:
 			+ "for a fight sways votes on war and peace, and elections. New councillors like an Admiral the public supports, and "
 			+ "where there are elections the budget follows support by up to 6%%.") % roundi(Opinion.POLL_ERROR)
 	line.mouse_filter = Control.MOUSE_FILTER_STOP
-	_report.add_child(line)
+	_members.add_child(line)
 	var share := opinion.budget_share(sim) * 100.0
 	if absf(share) >= 0.5:
-		_report.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
-	_report.add_child(_label("The next election is at the end of Year %d. %s" % [Opinion.next_election(sim), opinion.forecast(sim)] if Opinion.holds_elections(sim)
-			else "There are no elections.", "Note"))
+		_members.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
+	if not Opinion.holds_elections(sim):
+		_members.add_child(_label("There are no elections.", "Note"))
+		return
+	var days := ceili(Opinion.next_election(sim) * Economy.YEAR - sim.now)
+	_members.add_child(_heading("NEXT ELECTION: %d DAYS, AT THE END OF YEAR %d" % [days, Opinion.next_election(sim)]))
+	# Too far off for the polls to say much.
+	if days <= Economy.YEAR:
+		_members.add_child(_label(opinion.forecast(sim), "Value"))
 
 
 func _show_retirement(sim: Simulation) -> void:
@@ -299,7 +316,14 @@ func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 			else "Has no request of their own", "Note")
 	wants.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	under.add_child(wants)
-	if vote >= 0:
+	var election := _latest_election(sim, null if sim.government.reviews.is_empty() else sim.government.reviews.back())
+	if election and election.member == member:
+		# Whoever held the seat before cast its vote.
+		var fresh := _label("Newly elected", "Note")
+		fresh.autowrap_mode = TextServer.AUTOWRAP_OFF
+		fresh.add_theme_color_override("font_color", ConsoleTheme.FRIENDLY)
+		under.add_child(fresh)
+	elif vote >= 0:
 		var voted := _label("Voted " + Review.GRADES[vote], "Note")
 		voted.name = "Voted"
 		voted.autowrap_mode = TextServer.AUTOWRAP_OFF
