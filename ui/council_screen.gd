@@ -15,6 +15,7 @@ const GRADE_COLORS: Array[Color] = [
 ]
 const FACTION_COLORS: Array[Color] = [Color("ff8a5c"), Color("7fb2ff"), Color("ffd75e")]
 const FACE := 52
+const EMBLEM := 48
 ## The room behind the panel, by Government.Regime.
 const ROOMS: Array[Texture2D] = [
 	preload("res://art/rooms/martial_hegemony.jpg"), preload("res://art/rooms/expansionist_state.jpg"),
@@ -27,7 +28,9 @@ const BAND_COLORS: Array[Color] = [
 ]
 
 var _room := TextureRect.new()
+var _emblem := Emblem.new(EMBLEM)
 var _title := _label("", "Title")
+var _state := _label("", "Note")
 var _report := VBoxContainer.new()
 var _members := VBoxContainer.new()
 var _close := Button.new()
@@ -54,10 +57,18 @@ func _init() -> void:
 	frame.add_child(rows)
 
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
 	rows.add_child(top)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_title)
+	top.add_child(_emblem)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	titles.add_theme_constant_override("separation", 2)
+	titles.add_child(_title)
+	titles.add_child(_state)
+	top.add_child(titles)
 	_close.name = "Close"
+	_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_close.theme_type_variation = "Primary"
 	_close.pressed.connect(close)
 	top.add_child(_close)
@@ -89,6 +100,8 @@ func close() -> void:
 func show_council(sim: Simulation) -> void:
 	var government := sim.government
 	_room.texture = ROOMS[government.regime()]
+	_emblem.show_government(government.regime())
+	_state.text = "Council of " + government.government_name()
 	var review: Review = null if government.reviews.is_empty() else government.reviews.back()
 	for list: Control in [_report, _members]:
 		for child in list.get_children():

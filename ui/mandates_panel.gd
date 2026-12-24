@@ -328,7 +328,7 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	rows.add_child(top)
-	top.add_child(Emblem.new(rival, EMBLEM))
+	top.add_child(Emblem.of_rival(rival, EMBLEM))
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER

@@ -6434,7 +6434,7 @@ func _test_emblems() -> void:
 		_check(ResourceLoader.exists(Emblem.path_for(state[1])), "%s has an emblem" % state[0])
 	var sim := Simulation.new(1977, "Middle")
 	var rival := sim.rivals.list[0]
-	var emblem := Emblem.new(rival, 64)
+	var emblem := Emblem.of_rival(rival, 64)
 	_check(emblem.texture != null and emblem.self_modulate == Rivals.color(rival), "an emblem has its rival's map color")
 	emblem.free()
 	# The days left still count down on a card whose heading sits beside an emblem.
@@ -6494,6 +6494,8 @@ func _test_rooms() -> void:
 		screen.show_council(sim)
 		_check(sim.government.regime() == regime and screen._room.texture == CouncilScreen.ROOMS[regime],
 				"the council of the %s meets in its own room" % Government.REGIME_NAMES[regime])
+		var path: String = Emblem.path_for(Government.REGIME_NAMES[regime].replace(" ", "_"))
+		_check(screen._emblem.texture != null and screen._emblem.texture.resource_path == path, "under its own emblem")
 		screen.free()
 
 

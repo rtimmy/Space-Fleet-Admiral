@@ -96,7 +96,7 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	var sides := HBoxContainer.new()
 	sides.add_theme_constant_override("separation", 14)
 	card.add_child(sides)
-	sides.add_child(Emblem.new(estimate.rival, EMBLEM))
+	sides.add_child(Emblem.of_rival(estimate.rival, EMBLEM))
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 4)
