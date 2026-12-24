@@ -5903,6 +5903,27 @@ func _test_election_shown() -> void:
 	root.add_child(screen)
 	screen.show_council(sim)
 	_check(texts.call(screen).contains("NEXT ELECTION: 1460 DAYS, AT THE END OF YEAR 4"), "the countdown is on the council screen")
+	var gauge := func(its_name: String) -> Gauge: return screen._members.find_children(its_name, "Control", true, false).back()
+	_check(gauge.call("Election").filled() == Vector2.ZERO and gauge.call("Election").parts == 4, "with a bar of four years, empty at first")
+	sim.now = 730.0
+	sim.opinion.poll.assign([30.0, 20.0])
+	sim.opinion.last_poll.assign([45.0, 60.0])
+	screen.show_council(sim)
+	_check(is_equal_approx(gauge.call("Election").value, 0.5), "half full halfway")
+	_check(is_equal_approx(gauge.call("Support").filled().y, 0.3) and is_equal_approx(gauge.call("Support").before, 0.45), "support fills to the poll and marks the last one")
+	_check(gauge.call("Appetite").filled().is_equal_approx(Vector2(0.2, 0.5)) and gauge.call("Appetite").fill == CouncilScreen.FACTION_COLORS[Councillor.Faction.DOVES],
+			"a wish for peace fills left of the middle in the Doves' color")
+	sim.opinion.poll[1] = 80.0
+	screen.show_council(sim)
+	_check(gauge.call("Appetite").filled().is_equal_approx(Vector2(0.5, 0.8)) and gauge.call("Appetite").fill == CouncilScreen.FACTION_COLORS[Councillor.Faction.HAWKS],
+			"a wish for a fight fills right of it in the Hawks'")
+	var campaign := Opinion.Campaign.new()
+	campaign.deadline = 1460.0
+	sim.now = 1370.0
+	_check(is_zero_approx(MandatesPanel._campaign_gone(sim, campaign)), "a campaign's bar starts empty")
+	sim.now = 1460.0
+	_check(is_equal_approx(MandatesPanel._campaign_gone(sim, campaign), 1.0), "and is full on election day")
+	sim.now = 0.0
 	sim.opinion.appetite = 90.0
 	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
 	_check(sim.opinion.campaign != null and sim.opinion.campaign.deadline == 1460.0, "the campaign has its card")

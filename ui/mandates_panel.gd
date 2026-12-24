@@ -266,7 +266,10 @@ func _show_incidents(sim: Simulation) -> void:
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
-			(_incidents.get_child(i).get_meta("due") as Label).text = _days_left(sim, waiting[i])
+			var card := _incidents.get_child(i)
+			(card.get_meta("due") as Label).text = _days_left(sim, waiting[i])
+			if card.has_meta("gauge"):
+				(card.get_meta("gauge") as Gauge).show_value(_campaign_gone(sim, waiting[i]))
 		return
 	_shown_incidents = key
 	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.has(item))
@@ -397,6 +400,13 @@ func _show_incidents(sim: Simulation) -> void:
 	for campaign: Opinion.Campaign in campaigns:
 		_add_card(null, "ELECTION CAMPAIGN", _days_left(sim, campaign),
 				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY)
+		var card := _incidents.get_child(-1)
+		var gauge := Gauge.new()
+		gauge.fill = ConsoleTheme.FRIENDLY
+		gauge.show_value(_campaign_gone(sim, campaign))
+		card.set_meta("gauge", gauge)
+		card.get_child(0).add_child(gauge)
+		card.get_child(0).move_child(gauge, 1)
 
 
 # How likely an uprising the council doesn't know of is to come out.
@@ -544,6 +554,11 @@ static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String
 	return tip % [roundi(Rivals.HAND_OVER_CONFIDENCE * share), roundi(Rivals.HAND_OVER_REVIEW * share),
 			", half the usual, since the fleet cannot win" if helpless else
 			" (half that if your staff said the fleet cannot win)"]
+
+
+# How much of the campaign is over, from 0 to 1.
+static func _campaign_gone(sim: Simulation, campaign: Opinion.Campaign) -> float:
+	return 1.0 - (campaign.deadline - sim.now) / Opinion.CAMPAIGN_DAYS
 
 
 static func _days_left(sim: Simulation, item: Object) -> String:

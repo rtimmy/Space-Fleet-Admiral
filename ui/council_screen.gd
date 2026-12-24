@@ -238,31 +238,71 @@ func _show_confidence(government: Government) -> void:
 func _show_opinion(sim: Simulation) -> void:
 	var opinion := sim.opinion
 	var shown := opinion.published(sim)
-	if Opinion.is_official(sim):
-		_members.add_child(_heading("THE PUBLIC"))
-		_members.add_child(_label("Citizens who support the fleet: %d%%. (The state's own figure.)" % roundi(shown), "Value"))
-		return
-	var moved := roundi(opinion.poll[0]) - roundi(opinion.last_poll[0])
 	_members.add_child(_heading("THE PUBLIC"))
-	var line := _label("Support %d%s: %s. Appetite for a fight %d: %s." % [roundi(shown),
-			"" if moved == 0 else " (%s%d)" % ["up " if moved > 0 else "down ", absi(moved)],
-			Opinion.word(Opinion.SUPPORT_WORDS, shown), roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])], "Value")
-	line.tooltip_text = ("From the latest poll, which can be off by %d. News moves both, and they drift back toward 50. The appetite "
-			+ "for a fight sways votes on war and peace, and elections. New councillors like an Admiral the public supports, and "
-			+ "where there are elections the budget follows support by up to 6%%.") % roundi(Opinion.POLL_ERROR)
-	line.mouse_filter = Control.MOUSE_FILTER_STOP
-	_members.add_child(line)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 24)
+	_members.add_child(pair)
+	var support := Gauge.new()
+	support.name = "Support"
+	support.show_value(shown / 100.0)
+	var warning := MandatesPanel.confidence_color(shown, 20.0)
+	support.fill = ConsoleTheme.CHROME if warning == Color.WHITE else warning
+	if Opinion.is_official(sim):
+		pair.add_child(_gauge(support, "Support for the fleet", "%d%%, says the state" % roundi(shown),
+				"The state's own figure. It publishes no other."))
+		return
+	support.before = opinion.last_poll[0] / 100.0
+	var off := "The white mark is the poll before. Polls can be off by %d, and both figures drift back toward 50." % roundi(Opinion.POLL_ERROR)
+	pair.add_child(_gauge(support, "Support for the fleet", "%d · %s" % [roundi(shown), Opinion.word(Opinion.SUPPORT_WORDS, shown)],
+			("Support: %d on the latest poll, %d on the one before. New councillors like an Admiral the public supports, and where "
+			+ "there are elections the budget follows support by up to 6%%.\n") % [roundi(shown), roundi(opinion.last_poll[0])] + off))
+	var appetite := Gauge.new()
+	appetite.name = "Appetite"
+	appetite.from = 0.5
+	appetite.show_value(opinion.poll[1] / 100.0)
+	appetite.before = opinion.last_poll[1] / 100.0
+	appetite.fill = FACTION_COLORS[Councillor.Faction.HAWKS if opinion.poll[1] >= 50.0 else Councillor.Faction.DOVES]
+	pair.add_child(_gauge(appetite, "Appetite for a fight", "%d · %s" % [roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])],
+			("Appetite for a fight: %d on the latest poll, %d on the one before. Left of the middle the public wants peace, right of it "
+			+ "a fight. It sways votes on war and peace, and elections.\n") % [roundi(opinion.poll[1]), roundi(opinion.last_poll[1])] + off))
 	var share := opinion.budget_share(sim) * 100.0
 	if absf(share) >= 0.5:
 		_members.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
 	if not Opinion.holds_elections(sim):
 		_members.add_child(_label("There are no elections.", "Note"))
 		return
+	var term := Opinion.ELECTION_YEARS * Economy.YEAR
 	var days := ceili(Opinion.next_election(sim) * Economy.YEAR - sim.now)
-	_members.add_child(_heading("NEXT ELECTION: %d DAYS, AT THE END OF YEAR %d" % [days, Opinion.next_election(sim)]))
+	_members.add_child(_heading("NEXT ELECTION: %d DAY%s, AT THE END OF YEAR %d" % [days, "" if days == 1 else "S", Opinion.next_election(sim)]))
+	var wait := Gauge.new()
+	wait.name = "Election"
+	wait.parts = Opinion.ELECTION_YEARS
+	wait.stretch = 1.0 - Opinion.CAMPAIGN_DAYS / float(term)
+	wait.show_value(1.0 - days / float(term))
+	wait.tooltip_text = "Each part is a year. The outlined end is the campaign, the last %d days before the voters choose." % Opinion.CAMPAIGN_DAYS
+	_members.add_child(wait)
 	# Too far off for the polls to say much.
 	if days <= Economy.YEAR:
 		_members.add_child(_label(opinion.forecast(sim), "Value"))
+
+
+# A figure's name and value over its bar.
+static func _gauge(bar: Gauge, title: String, reading: String, tip: String) -> Control:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.tooltip_text = tip
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(top)
+	var name_label := _label(title, "Note")
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_label)
+	var value_label := _label(reading, "Value")
+	value_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	top.add_child(value_label)
+	box.add_child(bar)
+	return box
 
 
 func _show_retirement(sim: Simulation) -> void:
