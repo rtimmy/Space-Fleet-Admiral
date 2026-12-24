@@ -329,7 +329,7 @@ func fleet_by_role(sim: Simulation, with_orders: bool) -> Dictionary:
 
 ## Budget and upkeep for the years ahead, if the ships being built join the fleet, the
 ## colonies pay what they pay now, and home keeps moving toward the condition it is
-## heading for, one step a year. Next year's budget also repays any advance.
+## heading for, one step a year. Next year's budget also repays any advance, and minds the latest poll.
 func projection(sim: Simulation, years: int) -> Array[Year]:
 	var result: Array[Year] = []
 	var ahead := condition_ahead(sim.now)
@@ -346,7 +346,11 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		year.year = this_year().year + i + 1
 		year.projected = true
 		var start := (year.year - 1) * YEAR
-		var gross: float = _numbers.budget * PAY_SCALE * BUDGET_SHARE[heading] + revenue
+		var from_sol: float = _numbers.budget * PAY_SCALE * BUDGET_SHARE[heading]
+		# Opinion changes too much to count on for longer.
+		if i == 0:
+			from_sol *= 1.0 + sim.opinion.budget_share(sim)
+		var gross := from_sol + revenue
 		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
 		year.repaid = maxf(0.0, gross - year.budget)
 		year.upkeep = kinds.duplicate()
@@ -1120,6 +1124,8 @@ func _start_year(sim: Simulation, day: int) -> void:
 	this_year().fleet = fleet_by_role(sim, false)
 	var saved := funds + om_funds
 	budget = _numbers.budget * PAY_SCALE * BUDGET_SHARE[condition]
+	var swayed := budget * sim.opinion.budget_share(sim)
+	budget += swayed
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
 		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
@@ -1140,6 +1146,9 @@ func _start_year(sim: Simulation, day: int) -> void:
 	text += ". %s Upkeep takes %d%% of this year's budget." % [condition_reason(day), roundi(upkeep / budget * 100.0)]
 	if shortfall > 0.0:
 		text += " The fleet is %.1f short: lay up ships or ask the council." % shortfall
+	if absf(swayed) >= 0.1:
+		text += " Public %s the fleet %s it %.1f." % ["support for" if swayed > 0.0 else "doubt about",
+				"wins" if swayed > 0.0 else "costs", absf(swayed)]
 	var wanted := sim.freight.total_wanted(sim)
 	var have := sim.freight.in_service(sim).size()
 	if have < wanted:

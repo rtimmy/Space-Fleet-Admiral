@@ -2,7 +2,7 @@ class_name Opinion
 extends RefCounted
 ## What the people of Sol think: how far they support the fleet, and how much appetite they have for
 ## a fight. They judge by the news that reaches Sol. Opinion always drifts back toward the middle, and
-## it never touches a review: it nudges votes on war and peace, and it decides elections.
+## it never touches a review: it nudges votes on war and peace and the budget, and it decides elections.
 
 const MIDDLE := 50.0
 ## How far opinion drifts back in a year.
@@ -50,6 +50,11 @@ const MOST_WORLDS := 6.0
 const HARD_TIMES: Array[float] = [14.0, 9.0, 2.0, 0.0, 0.0]
 ## A new councillor starts this much warmer or cooler for each point of support above or below 50.
 const COATTAILS := 0.4
+
+## Where there are elections, the council minds the latest poll when it sets what Sol pays the fleet:
+## up to this share more or less, reached this far from the middle.
+const MOST_BUDGET := 0.06
+const BUDGET_SPAN := 30.0
 
 ## Polls come out each quarter, off by up to this much. A Martial Hegemony prints its own.
 const POLL_ERROR := 3.0
@@ -182,6 +187,11 @@ static func _pushed(value: float, amount: float) -> float:
 ## How far the public moves each councillor toward war, or, taken away, toward peace.
 func war_lean(sim: Simulation) -> float:
 	return (appetite - MIDDLE) / MIDDLE * VOTE_WEIGHT[sim.government.regime()]
+
+
+## What the latest poll does to Sol's part of the next budget, as a share of it.
+func budget_share(sim: Simulation) -> float:
+	return clampf((poll[0] - MIDDLE) / BUDGET_SPAN, -1.0, 1.0) * MOST_BUDGET if holds_elections(sim) else 0.0
 
 
 # ---------- Statements ----------

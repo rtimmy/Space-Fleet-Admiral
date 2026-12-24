@@ -237,9 +237,13 @@ func _show_opinion(sim: Simulation) -> void:
 			"" if moved == 0 else " (%s%d)" % ["up " if moved > 0 else "down ", absi(moved)],
 			Opinion.word(Opinion.SUPPORT_WORDS, shown), roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])], "Value")
 	line.tooltip_text = ("From the latest poll, which can be off by %d. News moves both, and they drift back toward 50. The appetite "
-			+ "for a fight sways votes on war and peace, and elections. New councillors like an Admiral the public supports.") % roundi(Opinion.POLL_ERROR)
+			+ "for a fight sways votes on war and peace, and elections. New councillors like an Admiral the public supports, and "
+			+ "where there are elections the budget follows support by up to 6%%.") % roundi(Opinion.POLL_ERROR)
 	line.mouse_filter = Control.MOUSE_FILTER_STOP
 	_report.add_child(line)
+	var share := opinion.budget_share(sim) * 100.0
+	if absf(share) >= 0.5:
+		_report.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
 	_report.add_child(_label("The next election is at the end of Year %d." % Opinion.next_election(sim) if Opinion.holds_elections(sim)
 			else "There are no elections.", "Note"))
 

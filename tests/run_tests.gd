@@ -168,6 +168,7 @@ func _initialize() -> void:
 	_test_opinion()
 	_test_elections()
 	await _test_statements()
+	_test_public_budget()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -5706,6 +5707,32 @@ func _test_statements() -> void:
 	_check(opinion.statements[0].answer == Opinion.Answer.BLAME and panel._incidents.get_child_count() == 0, "and passes on the answer")
 	main.queue_free()
 	await process_frame
+
+
+func _test_public_budget() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var opinion := sim.opinion
+	for case: Array in [[50.0, 0.0], [65.0, 0.03], [80.0, 0.06], [100.0, 0.06], [35.0, -0.03], [0.0, -0.06]]:
+		opinion.poll[0] = case[0]
+		_check(is_equal_approx(opinion.budget_share(sim), case[1]), "a poll of %d moves the budget by %.2f" % case)
+	for regime in 5:
+		sim.government.alignment = Government.REGIME_ALIGNMENTS[regime]
+		_check((opinion.budget_share(sim) != 0.0) == (regime >= Government.Regime.REPUBLIC), "only where there are elections")
+	# The new year's budget, its forecast and its report agree.
+	var budgets: Array[float] = []
+	for poll: float in [20.0, 50.0, 80.0]:
+		sim = Simulation.new(1977, "Middle")
+		while sim.now < 364.0:
+			sim.advance(1.0, false)
+		sim.opinion.poll[0] = poll
+		var forecast := sim.economy.projection(sim, 2)
+		sim.economy._start_year(sim, 365)
+		budgets.append(sim.economy.budget)
+		_check(is_equal_approx(forecast[0].budget, sim.economy.budget), "the forecast is right (%.2f, %.2f)" % [forecast[0].budget, sim.economy.budget])
+		_check(is_equal_approx(forecast[1].budget, forecast[0].budget) == (poll == 50.0), "and looks one year ahead")
+		sim.advance(1.0, false)
+		_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("Public ")) == (poll != 50.0), "the report says so")
+	_check(is_equal_approx(budgets[2] / budgets[1], 1.06) and is_equal_approx(budgets[0] / budgets[1], 0.94), "by 6% at most")
 
 
 func _test_elections() -> void:
