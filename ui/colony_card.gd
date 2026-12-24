@@ -7,7 +7,12 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	var known := colony.last_known(sim.now)
 	_name.text = colony.name
 	_kind.text = Colony.STAGE_NAMES[known.stage].to_lower()
-	_status.text = "%s people · yields %.1f a year" % [Colony.people_text(known.population), known.output]
+	var line := "%s people · yields %.1f a year" % [Colony.people_text(known.population), known.output]
+	if not selected:
+		_show_compact(true, line, "%d d" % roundi(sim.now - known.day), trouble(sim, colony))
+		return
+	_show_compact(false)
+	_status.text = line
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
 	_note.text = supply(sim, colony) + "\n" + guard(sim, colony.star.id) + ("\n" + problem if problem else "")

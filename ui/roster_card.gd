@@ -1,6 +1,7 @@
 class_name RosterCard
 extends PanelContainer
-## A clickable card in the left-hand list.
+## A clickable card in the left-hand list. Some kinds are compact until they are selected: only
+## the name, one line and anything wrong are shown.
 
 signal picked
 
@@ -16,6 +17,9 @@ var _kind := Label.new()
 var _status := Label.new()
 var _age := Label.new()
 var _note := Label.new()
+## For compact cards: the age of the news, and what is wrong.
+var _brief_age := Label.new()
+var _alert := Label.new()
 
 
 func _init() -> void:
@@ -35,6 +39,15 @@ func _init() -> void:
 	_note.theme_type_variation = "Note"
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_brief_age.theme_type_variation = "Age"
+	_brief_age.visible = false
+	title.add_child(_brief_age)
+	_alert.theme_type_variation = "Note"
+	_alert.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
+	_alert.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_alert.visible = false
+	_rows.add_child(_alert)
 	_ignore_mouse(_rows)
 	mouse_entered.connect(_set_hovered.bind(true))
 	mouse_exited.connect(_set_hovered.bind(false))
@@ -45,6 +58,21 @@ func _init() -> void:
 
 func title() -> String:
 	return _name.text
+
+
+# Shows the compact card with these lines, or makes room for the full one.
+func _show_compact(compact: bool, line := "", age := "", alert := "") -> void:
+	_status.autowrap_mode = TextServer.AUTOWRAP_OFF if compact else TextServer.AUTOWRAP_WORD_SMART
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if compact else TextServer.OVERRUN_NO_TRIMMING
+	for row: Control in _rows.get_children():
+		if compact or row in [_status, _age, _note, _alert]:
+			row.visible = row == _name.get_parent() or row == _status or not compact and row != _alert
+	_brief_age.visible = compact and age != ""
+	if compact:
+		_status.text = line
+		_brief_age.text = age
+		_alert.text = alert
+		_alert.visible = alert != ""
 
 
 func _gui_input(event: InputEvent) -> void:

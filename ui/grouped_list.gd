@@ -96,6 +96,18 @@ func unfold(key: Object) -> void:
 		changed.emit()
 
 
+## Brings a card into view once the list has settled: one card opens as another closes.
+func reveal(key: Object) -> void:
+	unfold(key)
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var card := card_of(key)
+	if card and card.is_visible_in_tree():
+		(find_parent("Scroll") as ScrollContainer).ensure_control_visible(card)
+
+
 ## Titles of the groups shown, in order, with the names of what is in each.
 func contents() -> Array:
 	var result := []

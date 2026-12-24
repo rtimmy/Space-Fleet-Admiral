@@ -123,3 +123,4 @@ func _new_card(officer: Officer) -> OfficerCard:
 func _pick(officer: Officer) -> void:
 	_selected = officer
 	changed.emit()
+	reveal(officer)

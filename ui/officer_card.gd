@@ -27,7 +27,6 @@ func _init() -> void:
 	super()
 	_name.theme_type_variation = "SystemEntry"
 	_age.theme_type_variation = "Note"
-	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_kind.clip_text = true
 	_band.theme_type_variation = "Note"
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,7 +59,6 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	_show_person(officer)
 	_kind.text = Officer.RANK_SHORT[officer.rank]
 	_band.visible = true
-	_note.visible = true
 	_band.text = Councillor.BAND_NAMES[officer.band()]
 	_band.add_theme_color_override("font_color", BAND_COLORS[officer.band()])
 	_note.text = _whereabouts(sim, officer)
@@ -71,7 +69,24 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	tooltip_text += ", joined on Day %d" % roundi(officer.joined) if officer.joined > 0.0 else ", here since before you took command"
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
+	if not selected:
+		tooltip_text += "\n" + _status.text
+		_show_compact(true, _brief(sim, officer), "", "Restless" if officer.restless else "")
+		return
+	_show_compact(false)
 	_show_actions(sim, officer)
+
+
+# Their best skill, and what they are doing.
+static func _brief(sim: Simulation, officer: Officer) -> String:
+	var best: int = officer.skills.max()
+	var line := "%s %d · " % [Officer.SKILL_NAMES[officer.skills.find(best)], best]
+	match officer.status:
+		Officer.Status.COMMAND:
+			return line + "commands " + sim.ships[officer.ship].name
+		Officer.Status.TRAINING:
+			return line + "on a course to Day %d" % officer.back_from_course
+	return line + "idle for %d days" % roundi(sim.now - officer.idle_since)
 
 
 func _show_person(officer: Officer) -> void:

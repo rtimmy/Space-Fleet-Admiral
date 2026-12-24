@@ -320,14 +320,7 @@ func set_speed(value: float) -> void:
 func select_ship(id: int) -> void:
 	_selected_ship = id
 	refresh()
-	if id < sim.ships.size():
-		_ships.unfold(sim.ships[id])
-	# The card opens and the last one closes, so it may have moved out of view.
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var card := _ships.card_of(sim.ships[id]) if id < sim.ships.size() else null
-	if card and card.is_visible_in_tree():
-		(_ships.find_parent("Scroll") as ScrollContainer).ensure_control_visible(card)
+	_ships.reveal(sim.ships[id])
 
 
 func _find_ship(ship: Ship) -> void:
@@ -502,10 +495,11 @@ func show_list(list: List) -> void:
 	%OfficersTab.set_pressed_no_signal(list == List.OFFICERS)
 	_officers.visible = list == List.OFFICERS
 	%Ships.visible = list == List.FLEET
-	_freight.visible = list == List.FLEET
+	_freight.visible = list == List.COLONIES
 	_building.visible = list == List.FLEET
 	%Colonies.visible = list == List.COLONIES
 	_surveys.visible = list == List.SURVEYS
+	(_ships.find_parent("Scroll") as ScrollContainer).scroll_vertical = 0
 
 
 ## Opens the fleet list at the ships under construction.
@@ -570,7 +564,9 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 
 func _new_colony_card(colony: Colony) -> ColonyCard:
 	var card := ColonyCard.new()
-	card.picked.connect(open_star.bind(colony.star.id))
+	card.picked.connect(func() -> void:
+		open_star(colony.star.id)
+		_colonies.reveal(colony))
 	return card
 
 

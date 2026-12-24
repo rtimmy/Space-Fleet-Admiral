@@ -4313,6 +4313,15 @@ func _test_other_lists() -> void:
 	officers.choose(OfficerList.Group.NONE, OfficerList.Sort.SERVICE)
 	officers.show_officers(sim)
 	_check(officers.contents()[0][1].back() == recruit.name, "the newest officer has the shortest service")
+	recruit.restless = true
+	officers._pick(recruit)
+	officers.show_officers(sim)
+	var others := sim.roster.serving().filter(func(o: Officer) -> bool: return o != recruit)
+	_check(officers.card_of(recruit)._train.visible and not officers.card_of(others[0])._train.visible
+			and not officers.card_of(others[0])._age.visible, "only the selected officer's card is open")
+	officers._selected = null
+	officers.show_officers(sim)
+	_check(officers.card_of(recruit)._alert.visible and not officers.card_of(recruit)._train.visible, "a compact card still shows a restless officer")
 	officers.clear()
 	officers.free()
 	var surveys := SurveyList.new()
@@ -4342,6 +4351,11 @@ func _test_other_lists() -> void:
 	colonies.choose(ColonyList.Group.NONE, ColonyList.Sort.PEOPLE)
 	colonies.show_colonies(sim, -1, make)
 	_check(colonies.contents()[0][1][0] == sim.economy.colonies[2].name, "the biggest colony comes first")
+	var chosen := sim.economy.colonies[1]
+	colonies.show_colonies(sim, chosen.star.id, make)
+	var other := colonies.card_of(sim.economy.colonies[2])
+	_check(colonies.card_of(chosen)._note.visible and not other._note.visible and not other._age.visible
+			and other._brief_age.visible, "only the selected colony's card is open")
 	sim.economy.colonies.remove_at(0)
 	_check(colonies.show_colonies(sim, -1, make) == 2 and colonies._cards.size() == 2, "a colony that is lost leaves the list")
 	colonies.free()

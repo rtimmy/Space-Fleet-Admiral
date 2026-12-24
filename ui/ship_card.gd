@@ -36,8 +36,6 @@ const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
 ]
 
-var _brief_age := Label.new()
-var _alert := Label.new()
 var _service := Button.new()
 var _escort := OptionButton.new()
 var _explore := Button.new()
@@ -68,15 +66,6 @@ var _listed_captains := ""
 func _init() -> void:
 	super()
 	mouse_exited.connect(func() -> void: _name.self_modulate = Color.WHITE)
-	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_brief_age.theme_type_variation = "Age"
-	_brief_age.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name.get_parent().add_child(_brief_age)
-	_alert.theme_type_variation = "Note"
-	_alert.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
-	_alert.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rows.add_child(_alert)
 	_service.pressed.connect(service_toggled.emit)
 	_escort.fit_to_longest_item = false
 	_escort.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -151,13 +140,11 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_name.text = ship.name
 	_kind.text = "colony ship" if ship.role == "colony" else ship.role
 	modulate.a = 0.6 if ship.laid_up and not selected else 1.0
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if selected else TextServer.AUTOWRAP_OFF
-	_status.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if selected else TextServer.OVERRUN_TRIM_ELLIPSIS
-	_brief_age.visible = not selected and not ship.laid_up
-	_alert.visible = false
 	if not selected:
-		_show_brief(sim, ship)
+		_show_compact(true, brief(sim, ship),
+				"" if ship.laid_up else "%d d" % roundi(sim.now - sim.last_known(ship).time), " · ".join(alerts(ship)))
 		return
+	_show_compact(false)
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
@@ -179,7 +166,6 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_explore.theme_type_variation = "Danger" if alone and not ship.ordered_exploring else ""
 	_explore.tooltip_text = ("It finishes its current survey, then waits there for orders." if ship.ordered_exploring
 			else "The captain surveys one system after another, nearest first, and comes home when none are left.")
-	_status.visible = true
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
@@ -235,16 +221,6 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
 	_note.visible = not notes.is_empty()
-
-
-func _show_brief(sim: Simulation, ship: Ship) -> void:
-	for row: Control in _rows.get_children():
-		row.visible = row == _status or row == _name.get_parent()
-	_status.text = brief(sim, ship)
-	_brief_age.text = "%d d" % roundi(sim.now - sim.last_known(ship).time)
-	var wrong := alerts(ship)
-	_alert.text = " · ".join(wrong)
-	_alert.visible = not wrong.is_empty()
 
 
 ## What a ship is doing and where, in one line.
