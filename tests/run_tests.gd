@@ -4814,7 +4814,8 @@ func _test_faces() -> void:
 		ConsoleTheme.use_face(face)
 		var its_name := ConsoleTheme.FACE_NAMES[face]
 		var size := ConsoleTheme.sans.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 100)
-		_check(absf(size.x / plex.x - 1.0) < 0.1 and absf(size.y / plex.y - 1.0) < 0.1, "%s is about as large as Plex: %s" % [its_name, size / plex])
+		# Workbench sits on shorter lines, which only leaves more room.
+		_check(absf(size.x / plex.x - 1.0) < 0.1 and size.y / plex.y > 0.8 and size.y / plex.y < 1.1, "%s is about as large as Plex: %s" % [its_name, size / plex])
 		for mark in "→·–…“”’−×":
 			var known := ConsoleTheme.sans.has_char(mark.unicode_at(0))
 			for other in ConsoleTheme.sans.fallbacks:

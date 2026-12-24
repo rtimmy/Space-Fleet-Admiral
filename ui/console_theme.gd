@@ -31,15 +31,19 @@ const PLEX_MONO_BOLD: FontFile = preload("res://fonts/IBMPlexMono-SemiBold.ttf")
 const PLEX_SANS: FontFile = preload("res://fonts/IBMPlexSans.ttf")
 const VT323: FontFile = preload("res://fonts/VT323-Regular.ttf")
 const ELECTROLIZE: FontFile = preload("res://fonts/Electrolize-Regular.ttf")
+const WORKBENCH: FontFile = preload("res://fonts/Workbench.ttf")
 
-## The typefaces the player can choose from.
-enum Face { PLEX, VT323, ELECTROLIZE, MIXED }
+## The typefaces the player can choose from. The choice is saved by number, so add new ones at the end.
+enum Face { PLEX, VT323, ELECTROLIZE, MIXED, WORKBENCH_VT323, ELECTROLIZE_WORKBENCH }
 
-const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize", "Electrolize + VT323"]
+const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize", "Electrolize + VT323",
+		"Workbench + VT323", "Electrolize + Workbench"]
 ## VT323 is drawn small for its size, so it is enlarged by this much to match the others.
 const VT323_SCALE := 1.25
-## Its blocky letters are hard to read at the maps' small sizes, so labels there grow by this.
-const VT323_MAP_EXTRA := 3
+## Workbench is cut by fine scanlines, which need a little more room.
+const WORKBENCH_SCALE := 1.1
+## Blocky letters are hard to read at the maps' small sizes, so labels there grow by this.
+const BLOCKY_MAP_EXTRA := 3
 
 ## For running text and headings.
 static var sans: Font = PLEX_SANS
@@ -103,7 +107,7 @@ static func shifted(colors: Array[Color], alignment: float) -> Color:
 
 ## Changes the typeface. Build the theme again afterward.
 static func use_face(face: Face) -> void:
-	map_extra = VT323_MAP_EXTRA if face in [Face.VT323, Face.MIXED] else 0
+	map_extra = 0 if face in [Face.PLEX, Face.ELECTROLIZE] else BLOCKY_MAP_EXTRA
 	mono = PLEX_MONO
 	mono_bold = PLEX_MONO_BOLD
 	match face:
@@ -120,6 +124,14 @@ static func use_face(face: Face) -> void:
 			# Text in Electrolize, and instrument readouts in VT323.
 			sans = _with_fallback(ELECTROLIZE)
 			mono = _enlarged(VT323, VT323_SCALE)
+			mono_bold = _heavier(mono, face)
+		Face.WORKBENCH_VT323:
+			sans = _enlarged(WORKBENCH, WORKBENCH_SCALE)
+			mono = _enlarged(VT323, VT323_SCALE)
+			mono_bold = _heavier(mono, face)
+		Face.ELECTROLIZE_WORKBENCH:
+			sans = _with_fallback(ELECTROLIZE)
+			mono = _enlarged(WORKBENCH, WORKBENCH_SCALE)
 			mono_bold = _heavier(mono, face)
 	sans_bold = _heavier(sans, face)
 
