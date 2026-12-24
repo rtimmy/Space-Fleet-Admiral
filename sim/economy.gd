@@ -837,11 +837,14 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 
 
 ## Sends news from a colony to headquarters. The kind of headline it makes, if any, is in the
-## papers once the report arrives.
+## papers once the report arrives, unless the Admiral is keeping an uprising there quiet.
 func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
 	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
 	if news:
-		report.on_arrival = func() -> void: sim.news.post(sim, news, null, colony.star.id)
+		report.on_arrival = func() -> void:
+			var uprising := sim.uprisings.known_at(sim, colony.star.id)
+			if uprising == null or uprising.briefed:
+				sim.news.post(sim, news, null, colony.star.id)
 
 
 ## Sol has the fleet's yard. Colonies that have reached the Colony stage have an orbital

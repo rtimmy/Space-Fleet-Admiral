@@ -165,6 +165,7 @@ func _initialize() -> void:
 	_test_courting()
 	await _test_declaration_card()
 	_test_play_down()
+	_test_kept_quiet()
 	_test_opinion()
 	_test_elections()
 	await _test_statements()
@@ -5559,6 +5560,30 @@ func _test_play_down() -> void:
 	sim.uprisings.come_out(sim, uprising, "Again.")
 	_check(sim.readiness.misreports(-1.0, INF) == 1, "only once")
 	_check(Uprisings.COMES_OUT[0] < Uprisings.COMES_OUT[4], "a free press digs harder")
+
+
+# While an uprising is played down, nothing from that colony makes the papers.
+func _test_kept_quiet() -> void:
+	for played: bool in [true, false]:
+		var pair := _loyal_colony()
+		var sim: Simulation = pair[0]
+		var colony: Colony = pair[1]
+		colony.last_demand = Separatism.Demand.SAY
+		var uprising := sim.uprisings.rise(sim, colony, 0)
+		while sim.uprisings.known(sim).is_empty():
+			sim.advance(1.0, false)
+		if played:
+			sim.uprisings.play_down(sim, uprising)
+		sim.advance(Uprisings.BRIEF_DAYS + 1.0, false)
+		var printed: Array[String] = []
+		sim.uprisings._council_rng = _quiet_rng()
+		sim.economy.tell(sim, colony, sim.now, "Unrest there.", "hos", "unrest")
+		sim.economy.tell(sim, colony, sim.now, "It works slowly.", "hos", "slowdown")
+		var support := sim.opinion.changes.size()
+		sim.advance(sim.courier_delay(colony.star.id, 0.0) + 2.0, false)
+		for change: Array in sim.opinion.changes.slice(support):
+			printed.append(change[1])
+		_check(printed.has("slowdown") != played, "played down, the papers print nothing (%s)" % played)
 
 
 # Luck whose next number is high, so that nothing with a small chance happens.
