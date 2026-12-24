@@ -55,8 +55,47 @@ const COATTAILS := 0.4
 const POLL_ERROR := 3.0
 const OFFICIAL_FLOOR := 80.0
 
+## The Admiral may make a statement on these, within this many days, and then not again for a while.
+## Raids are common, so they come up less often.
+const STATEMENTS := {
+	"ship_lost": "{ship} was lost with its crew",
+	"battle_loss": "{ship} was lost in battle at {place}",
+	"raid": "raiders struck {place}",
+	"crushed": "the fleet fired on the people of {place}",
+	"independence": "{place} has left Sol",
+	"joined": "{place} has left Sol and joined {rival}",
+}
+const STATEMENT_DAYS := 30.0
+const STATEMENT_GAP := 90.0
+const RAID_GAP := 365.0
+## Taking responsibility: support won, what the Doves think, and the Confidence it costs by regime.
+## The more a state leans on force, the more it takes an admission for weakness. It never ends a command.
+const BLAME_SUPPORT := 5.0
+const BLAME_DOVES := 2.0
+const BLAME_CONFIDENCE: Array[float] = [6.0, 5.0, 4.0, 3.0, 2.0]
+## Defending the fleet pleases the Hawks and annoys the Doves. The public agrees if it already
+## supports the fleet, and otherwise takes it as an excuse.
+const DEFEND_SUPPORT := 2.0
+const DEFEND_FEELINGS := {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -3.0}
+
 const SUPPORT_WORDS: Array[String] = ["hostile", "unhappy", "divided", "behind the fleet", "proud of the fleet"]
 const APPETITE_WORDS: Array[String] = ["wants peace", "tired of fighting", "wary", "ready to fight", "wants a fight"]
+
+
+enum Answer { NONE, BLAME, DEFEND, SILENCE }
+
+
+## Something the public expects the Admiral to speak about.
+class Statement:
+	extends RefCounted
+	var kind: String
+	## What happened, as part of a sentence.
+	var what: String
+	var day: float
+	var deadline: float
+	var answer := Answer.NONE
+	## The result stays quiet until the player has had a chance to watch it.
+	var battle: Battle
 
 
 ## One election: the lean of each faction, and who won and lost the seat.
@@ -74,6 +113,7 @@ var appetite := MIDDLE
 var poll: Array[float] = [MIDDLE, MIDDLE]
 var last_poll: Array[float] = [MIDDLE, MIDDLE]
 var elections: Array[Election] = []
+var statements: Array[Statement] = []
 ## What moved it: [day, kind, support, appetite].
 var changes: Array = []
 var _last := {}
@@ -87,6 +127,9 @@ func _init(sim: Simulation) -> void:
 func run_day(sim: Simulation, day: int) -> void:
 	if sim.government.ending or day == 0:
 		return
+	for statement in statements:
+		if statement.answer == Answer.NONE and day >= statement.deadline:
+			statement.answer = Answer.SILENCE
 	if day % STEP_DAYS == 0:
 		var step := PER_YEAR * STEP_DAYS / Economy.YEAR
 		support = move_toward(support, MIDDLE + HOME[sim.economy.condition], step)
@@ -109,6 +152,10 @@ func _weariness(sim: Simulation, day: int) -> float:
 func heard(sim: Simulation, kind: String) -> void:
 	if kind == "removed":
 		support = lerpf(MIDDLE, support, INHERITED)
+		# The new Admiral has nothing to answer for.
+		for statement in statements:
+			if statement.answer == Answer.NONE:
+				statement.answer = Answer.SILENCE
 		return
 	if not NEWS.has(kind):
 		return
@@ -135,6 +182,56 @@ static func _pushed(value: float, amount: float) -> float:
 ## How far the public moves each councillor toward war, or, taken away, toward peace.
 func war_lean(sim: Simulation) -> float:
 	return (appetite - MIDDLE) / MIDDLE * VOTE_WEIGHT[sim.government.regime()]
+
+
+# ---------- Statements ----------
+
+## A piece of news may call for a word from the Admiral. Words fill in the ship, place and rival.
+func expect_statement(sim: Simulation, kind: String, words: Dictionary, battle: Battle = null) -> void:
+	if not STATEMENTS.has(kind) or sim.government.ending:
+		return
+	for earlier in statements:
+		if sim.now < earlier.day + (RAID_GAP if kind == "raid" and earlier.kind == "raid" else STATEMENT_GAP):
+			return
+	var statement := Statement.new()
+	statement.kind = kind
+	statement.what = STATEMENTS[kind].format(words)
+	statement.day = sim.now
+	statement.deadline = sim.now + STATEMENT_DAYS
+	statement.battle = battle
+	statements.append(statement)
+
+
+func open_statements() -> Array[Statement]:
+	return statements.filter(func(s: Statement) -> bool:
+		return s.answer == Answer.NONE and (s.battle == null or s.battle.seen))
+
+
+func blame_cost(sim: Simulation) -> float:
+	return minf(BLAME_CONFIDENCE[sim.government.regime()], maxf(0.0, sim.government.confidence - 1.0))
+
+
+func make_statement(sim: Simulation, statement: Statement, answer: Answer) -> void:
+	if statement.answer != Answer.NONE or answer == Answer.NONE:
+		return
+	statement.answer = answer
+	var words := {"admiral": sim.government.title() + " " + sim.government.admiral}
+	match answer:
+		Answer.BLAME:
+			sim.government.lose_confidence(sim, blame_cost(sim))
+			sim.government.factions_feel({Councillor.Faction.DOVES: BLAME_DOVES})
+			move(sim, BLAME_SUPPORT, 0.0, "took responsibility")
+			sim.add_log(sim.now, "STATEMENT: %s. You take responsibility." % _sentence(statement.what), "cmd")
+			sim.news.post(sim, "took_blame", null, -1, words)
+		Answer.DEFEND:
+			sim.government.factions_feel(DEFEND_FEELINGS)
+			move(sim, DEFEND_SUPPORT if support >= MIDDLE else -DEFEND_SUPPORT, 0.0, "defended the fleet")
+			sim.add_log(sim.now, "STATEMENT: %s. You defend the fleet." % _sentence(statement.what), "cmd")
+			sim.news.post(sim, "defended", null, -1, words)
+
+
+static func _sentence(what: String) -> String:
+	return what.left(1).to_upper() + what.substr(1)
 
 
 # ---------- Polls ----------

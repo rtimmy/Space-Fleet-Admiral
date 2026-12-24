@@ -91,6 +91,9 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 		for petition in sim.separatism.promises(sim):
 			_add(items, Urgency.SOON, "promise", "You promised %s %s" % [petition.colony.name,
 					Separatism.PROMISES[petition.demand]], [petition.colony], petition.due)
+	if sim.opinion:
+		for statement in sim.opinion.open_statements():
+			_add(items, Urgency.SOON, "statement", "The public waits for a statement", [statement], statement.deadline)
 	if sim.economy.shortfall > 0.0:
 		_add(items, Urgency.URGENT, "shortfall", "Upkeep is %.1f more than you can pay" % sim.economy.shortfall, ["budget"])
 	if sim.readiness and sim.readiness.draft():

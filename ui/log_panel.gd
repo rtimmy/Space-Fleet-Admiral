@@ -22,7 +22,7 @@ const TOPIC_TIPS: Array[String] = [
 const WORDS := {
 	Topic.BATTLES: "^(BATTLE|CONTACT|RAID|ATTACK|HARASSED|IDENTIFIED|INCIDENT|BLOCKADE|COLONY LOST)|raider|blockade|warned off|faced down",
 	Topic.RIVALS: "^(CLAIM|INTEL|INCURSION|PROTEST|EXPOSED)|treaty|armistice|red line|ultimatum|ceasefire|envoy(?! ship)|threat assessment",
-	Topic.COUNCIL: "council|mandate|commit|readiness|threat assessment|hawks|doves|budget|upkeep|^THE STATE|^ELECTION|^Under |^Review of|becomes Admiral",
+	Topic.COUNCIL: "council|mandate|commit|readiness|threat assessment|hawks|doves|budget|upkeep|^THE STATE|^ELECTION|^STATEMENT|^Under |^Review of|becomes Admiral",
 	Topic.COLONIES: "^(PETITION|SLOWDOWN|UPRISING|REFUSED|WARNING|INDEPENDENCE)|INTEL: agents|recognize|uprising|charter|the port|its port|^You (promise|grant|refuse) |working slowly|half of what it should|back to normal|you promised|and thanks you|colony(?! ship|\\))|colonies|outpost|settlers|supplies|shipyard|materials",
 }
 const COLORS := {"cmd": "6f8db0", "rep": "cfe6ff", "hos": "ff4d4d", "news": "c9b8e0"}

@@ -177,6 +177,16 @@ const HEADLINES := {
 		["{Rival} says the fleet broke the treaty."],
 		["Did the fleet break its word to {rival}? The council faces hard questions."],
 	],
+	"took_blame": [
+		["{admiral} accepts correction. The council remains vigilant."],
+		["{admiral} takes responsibility for the fleet's losses."],
+		["'It was my doing.' {admiral} answers to the public, and the public listens."],
+	],
+	"defended": [
+		["{admiral} salutes the fleet. Doubters are reminded of their duty."],
+		["{admiral} stands by the fleet's conduct."],
+		["{admiral} defends the fleet. Families ask who will answer for it."],
+	],
 	"removed": [
 		["The council appoints a new head of the fleet."],
 		["{admiral} is removed from command."],
@@ -217,6 +227,7 @@ func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words 
 		item.words.Rival = rival.name.left(1).to_upper() + rival.name.substr(1)
 	if star >= 0:
 		item.words.place = sim.stars[star].short_name()
+	sim.opinion.expect_statement(sim, kind, item.words, battle)
 	item.due = sim.now + PRINTED_AFTER
 	item.battle = battle
 	_waiting.append(item)

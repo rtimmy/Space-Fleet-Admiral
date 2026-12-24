@@ -17,6 +17,8 @@ signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
 signal uprising_mandate_refused(uprising: Uprisings.Uprising)
 ## The Admiral tells the council that an uprising is a small dispute.
 signal uprising_played_down(uprising: Uprisings.Uprising)
+## The Admiral speaks to the public about something that went wrong, or keeps silent.
+signal statement_made(statement: Opinion.Statement, answer: Opinion.Answer)
 ## The Admiral recognizes a colony that broke away, or refuses to.
 signal declaration_answered(declaration: Independence.Declaration, recognize: bool)
 ## The Admiral agrees to or refuses what a colony asks for.
@@ -45,6 +47,8 @@ static var UPRISING_CHOICES := {
 }
 const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy can offer it a treaty. The Doves approve, the Hawks object, and the state moves toward Diplomacy."
 const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
+static var DEFEND_TIP := "The Hawks approve and the Doves object. If the public supports the fleet, at 50 or more, support rises by %d. If not, it sounds like an excuse and support falls by %d." % [
+		roundi(Opinion.DEFEND_SUPPORT), roundi(Opinion.DEFEND_SUPPORT)]
 const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the papers print nothing, so you have time to settle it. The council may find out each quarter, and is sure to if you use force or the colony leaves. That counts as a misreport, and the public thinks less of you."
 const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
@@ -238,7 +242,8 @@ func _show_incidents(sim: Simulation) -> void:
 	var petitions: Array = sim.separatism.waiting(sim) if sim.separatism else []
 	var uprisings: Array = sim.uprisings.known(sim) if sim.uprisings else []
 	var declared: Array = sim.independence.open() if sim.independence else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + petitions + ultimatums + open
+	var statements: Array = sim.opinion.open_statements() if sim.opinion else []
+	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + petitions + ultimatums + open + statements
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -249,6 +254,8 @@ func _show_incidents(sim: Simulation) -> void:
 			return "%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it)), int(Uprisings.can_play_down(it))]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
+		if it is Opinion.Statement:
+			return "%d-%d" % [it.get_instance_id(), roundi(sim.opinion.blame_cost(sim))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
 	if key == _shown_incidents:
 		for i in waiting.size():
@@ -369,6 +376,15 @@ func _show_incidents(sim: Simulation) -> void:
 					func() -> void: incident_decided.emit(incident, choice)])
 		_add_card(incident.rival, "INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
 				incident.text(), choices)
+	for statement: Opinion.Statement in statements:
+		_add_card(null, "A WORD TO THE PUBLIC", _days_left(sim, statement),
+				"%s. The papers ask what you have to say." % _capitalized(statement.what), [
+				["Take responsibility", "Support rises by about %d and the Doves approve, but it costs %d Confidence." % [
+						roundi(Opinion.BLAME_SUPPORT), roundi(sim.opinion.blame_cost(sim))],
+						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME)],
+				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND)],
+				["Say nothing", "Nothing changes.", func() -> void: statement_made.emit(statement, Opinion.Answer.SILENCE)],
+			], ConsoleTheme.FRIENDLY)
 
 
 # What headquarters has heard about a colony in revolt leaving, and who is courting it.
@@ -522,6 +538,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	if item is Separatism.Petition:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
+	if item is Opinion.Statement:
+		return "The papers lose interest in %d day%s" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
 	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]

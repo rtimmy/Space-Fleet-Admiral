@@ -167,6 +167,7 @@ func _initialize() -> void:
 	_test_play_down()
 	_test_opinion()
 	_test_elections()
+	await _test_statements()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -5624,6 +5625,87 @@ func _test_opinion() -> void:
 	_check(absf(opinion.poll[0] - 20.0) <= Opinion.POLL_ERROR and opinion.published(sim) == opinion.poll[0], "a poll is about right")
 	sim.government.alignment = -80.0
 	_check(opinion.published(sim) >= 80.0, "the state's figure flatters")
+
+
+func _test_statements() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var opinion := sim.opinion
+	for kind: String in Opinion.STATEMENTS:
+		_check(News.HEADLINES.has(kind) and Opinion.NEWS[kind][0] < 0.0, "%s is bad news" % kind)
+	sim.news.post(sim, "outpost", null, 3)
+	_check(opinion.statements.is_empty(), "good news needs no statement")
+	sim.news.post(sim, "ship_lost", null, 3, {"ship": "Wren"})
+	sim.news.post(sim, "raid", null, 3)
+	_check(opinion.open_statements().size() == 1 and opinion.statements[0].what == "Wren was lost with its crew", "one at a time")
+	# What each answer does.
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	var dove: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.DOVES)[0]
+	for case: Array in [[Opinion.Answer.BLAME, 40.0, 5.0, -4.0, 0, 1], [Opinion.Answer.DEFEND, 40.0, -1.6, 0.0, 1, -1],
+			[Opinion.Answer.DEFEND, 60.0, 1.6, 0.0, 1, -1], [Opinion.Answer.SILENCE, 40.0, 0.0, 0.0, 0, 0]]:
+		opinion.statements.clear()
+		opinion.expect_statement(sim, "ship_lost", {"ship": "Wren"})
+		opinion.support = case[1]
+		sim.government.confidence = 50.0
+		sim.government.alignment = 0.0
+		hawk.relationship = 50.0
+		dove.relationship = 50.0
+		var statement := opinion.statements[0]
+		opinion.make_statement(sim, statement, case[0])
+		opinion.make_statement(sim, statement, Opinion.Answer.BLAME)
+		_check(is_equal_approx(opinion.support, case[1] + case[2]) and is_equal_approx(sim.government.confidence, 50.0 + case[3]),
+				"answer %d: support %.1f, confidence %.1f" % [case[0], opinion.support, sim.government.confidence])
+		_check(signf(hawk.relationship - 50.0) == case[4] and signf(dove.relationship - 50.0) == case[5], "and what the factions think")
+		_check(opinion.open_statements().is_empty(), "it is answered once")
+	# An admission costs most under force, and never ends a command.
+	var costs: Array[float] = []
+	for regime in 5:
+		sim.government.alignment = Government.REGIME_ALIGNMENTS[regime]
+		costs.append(opinion.blame_cost(sim))
+	_check(costs[0] > costs[2] and costs[2] > costs[4], "a Hegemony takes it for weakness")
+	sim.government.confidence = 2.0
+	opinion.statements.clear()
+	opinion.expect_statement(sim, "ship_lost", {"ship": "Wren"})
+	opinion.make_statement(sim, opinion.statements[0], Opinion.Answer.BLAME)
+	_check(sim.government.confidence == 1.0 and sim.government.ending == "", "it never ends a command")
+
+	# Raids come up once a year, other things sooner; silence lapses; a new Admiral owes nothing.
+	sim = Simulation.new(1977, "Middle")
+	opinion = sim.opinion
+	opinion.expect_statement(sim, "raid", {"place": "Cairn"})
+	var support := opinion.support
+	opinion.run_day(sim, 29)
+	_check(opinion.open_statements().size() == 1, "it waits 30 days")
+	opinion.run_day(sim, 31)
+	_check(opinion.open_statements().is_empty() and opinion.support == support, "and then lapses, at no cost")
+	opinion.statements[0].day = -100.0
+	opinion.expect_statement(sim, "raid", {"place": "Cairn"})
+	_check(opinion.statements.size() == 1, "raids are common")
+	opinion.expect_statement(sim, "independence", {"place": "Cairn"})
+	_check(opinion.open_statements().size() == 1, "a colony leaving isn't")
+	opinion.heard(sim, "removed")
+	_check(opinion.open_statements().is_empty(), "a new Admiral has nothing to answer for")
+	# A battle's result isn't given away.
+	opinion.statements.clear()
+	var battle := Battle.new()
+	battle.seen = false
+	opinion.expect_statement(sim, "battle_loss", {"ship": "Wren", "place": "Cairn"}, battle)
+	_check(opinion.open_statements().is_empty(), "nothing before the battle is watched")
+	battle.seen = true
+	_check(opinion.open_statements().size() == 1, "then the papers ask")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "statement"), "it is on the list of what needs you")
+
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	var panel: MandatesPanel = main._mandates
+	panel.show_mandates(sim)
+	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Take responsibility", "Defend the fleet", "Say nothing"], "the card asks")
+	(buttons[0] as Button).pressed.emit()
+	_check(opinion.statements[0].answer == Opinion.Answer.BLAME and panel._incidents.get_child_count() == 0, "and passes on the answer")
+	main.queue_free()
+	await process_frame
 
 
 func _test_elections() -> void:
