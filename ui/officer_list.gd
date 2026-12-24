@@ -24,7 +24,7 @@ var _selected: Officer
 
 func _init() -> void:
 	super("officers", ["By status", "By location", "By rank", "No groups"],
-			["Longest service", "Most skilled", "Unhappiest", "By name"])
+			["Service", "Most skilled", "Unhappiest", "By name"])
 	_count.theme_type_variation = "Value"
 	_count.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_auto.text = "Auto-assign"
@@ -112,7 +112,7 @@ func _drop_candidates(shown: Array) -> void:
 
 func _new_card(officer: Officer) -> OfficerCard:
 	var card := OfficerCard.new()
-	card.picked.connect(_pick.bind(officer))
+	card.picked.connect(pick.bind(officer))
 	card.recruit_pressed.connect(recruited.emit.bind(officer))
 	card.training_picked.connect(func(skill: Officer.Skill) -> void: training_picked.emit(officer, skill))
 	card.promote_pressed.connect(promoted.emit.bind(officer))
@@ -120,7 +120,8 @@ func _new_card(officer: Officer) -> OfficerCard:
 	return card
 
 
-func _pick(officer: Officer) -> void:
+## Opens an officer's card.
+func pick(officer: Officer) -> void:
 	_selected = officer
 	changed.emit()
 	reveal(officer)

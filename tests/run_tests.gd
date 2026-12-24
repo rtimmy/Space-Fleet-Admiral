@@ -112,6 +112,7 @@ func _initialize() -> void:
 	_test_envoy_attacked()
 	_test_ship_list()
 	_test_other_lists()
+	_test_attention()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4291,6 +4292,66 @@ func _test_ship_list() -> void:
 	list.free()
 
 
+# The "needs you" list names what headquarters knows of, most pressing first, and nothing else.
+func _test_attention() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	sim.government.mandates.clear()
+	sim.now = 100.0
+	for ship in sim.ships:
+		ship.laid_up = true
+	var kinds := func() -> Array:
+		sim._known_cache.clear()
+		return Attention.gather(sim).map(func(i: Attention.Item) -> String: return i.kind)
+	_check(kinds.call() == [], "with nothing to do, nothing is listed: %s" % [kinds.call()])
+	var frigate := _add_ship(sim, "frigate")
+	_check(kinds.call() == ["idle", "captain"], "an idle ship without a captain is listed for both")
+	var second := _add_ship(sim, "survey")
+	var third := _add_ship(sim, "envoy")
+	_check(Attention.gather(sim)[0].targets == [frigate, second], "ships share a line, and an envoy ship waits by design")
+	third.laid_up = true
+	var panel := AttentionPanel.new()
+	var went := []
+	panel.picked.connect(func(target: Variant) -> void: went.append(target))
+	panel.show_items(sim)
+	_check(panel._header.text.contains("2 things need you") and not panel._scroll.visible, "it starts as one line")
+	panel._header.pressed.emit()
+	_check(panel._scroll.visible and panel._lines.get_child_count() == 2, "and opens into a list")
+	for i in 3:
+		panel._pick(0)
+	_check(went == [frigate, second, frigate], "clicking again goes to the next ship")
+	frigate.request_known = true
+	frigate.known_hull = 3.0
+	var ultimatum := Rivals.Ultimatum.new()
+	ultimatum.rival = rival
+	ultimatum.deadline = 150.0
+	sim.rivals.ultimatums.append(ultimatum)
+	_check(not kinds.call().has("ultimatum"), "an ultimatum still on its way is not listed")
+	ultimatum.heard = 100.0
+	var mandate := Mandate.new(Mandate.Kind.SURVEY_COUNT, -1, 99.0)
+	mandate.deadline_year = 1
+	sim.government.mandates.append(mandate)
+	_check(kinds.call().slice(0, 2) == ["ultimatum", "asking"] and not kinds.call().has("mandate"), "decisions with a deadline come first")
+	_check(Attention.gather(sim)[0].line(sim.now).ends_with("50\u00a0d"), "with the days left")
+	panel.show_items(sim)
+	_check(panel._header.text.contains("2 urgent"), "the heading counts the urgent ones")
+	panel.free()
+	sim.now = 300.0
+	_check(kinds.call().find("mandate") == 2, "a mandate is listed once its deadline is near")
+	mandate.goal = 0.5
+	mandate.baseline = -1.0
+	_check(not kinds.call().has("mandate"), "unless what it asks for is already done")
+	mandate.state = Mandate.State.MET
+	var star: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.main_body and s.rival < 0)[0]
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony._history.clear()
+	colony.supplies = 5000.0
+	colony.unrest = 60.0
+	colony.record(0.0)
+	_check(kinds.call().has("colony") and not kinds.call().has("mandate"), "so is a colony in trouble, and a mandate that is met is not")
+
+
 func _test_other_lists() -> void:
 	var sim := Simulation.new(7, "Middle")
 	sim.now = 50.0
@@ -4314,7 +4375,7 @@ func _test_other_lists() -> void:
 	officers.show_officers(sim)
 	_check(officers.contents()[0][1].back() == recruit.name, "the newest officer has the shortest service")
 	recruit.restless = true
-	officers._pick(recruit)
+	officers.pick(recruit)
 	officers.show_officers(sim)
 	var others := sim.roster.serving().filter(func(o: Officer) -> bool: return o != recruit)
 	_check(officers.card_of(recruit)._train.visible and not officers.card_of(others[0])._train.visible

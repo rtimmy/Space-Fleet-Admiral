@@ -1,0 +1,154 @@
+class_name Attention
+extends RefCounted
+## What is waiting for the Admiral, as far as headquarters knows, most pressing first.
+
+enum Urgency { URGENT, SOON, LATER }
+
+## Mandates and commitments are listed once they are due within this many days.
+const MANDATE_DAYS := 180.0
+const COMMITMENT_DAYS := 90.0
+
+
+## One line. Clicking it goes to its targets in turn.
+class Item:
+	var urgency: Urgency
+	## What sort of thing it is, which stays the same as the list changes.
+	var kind: String
+	var text: String
+	## The day it is due, or INF.
+	var due := INF
+	## Ships, colonies, officers, mandates or decisions, or the name of a screen.
+	var targets: Array = []
+
+	## The days left stay together when the line wraps.
+	func line(now: float) -> String:
+		return text if due == INF else "%s\u00a0·\u00a0%d\u00a0d" % [text, maxi(0, ceili(due - now))]
+
+
+static func gather(sim: Simulation) -> Array[Item]:
+	var items: Array[Item] = []
+	_decisions(sim, items)
+	_colonies(sim, items)
+	_ships(sim, items)
+	_duties(sim, items)
+	# Sorting isn't stable, so ties keep the order they were found in.
+	var order := {}
+	for i in items.size():
+		order[items[i]] = i
+	items.sort_custom(func(a: Item, b: Item) -> bool:
+		return [a.urgency, a.due, order[a]] < [b.urgency, b.due, order[b]])
+	return items
+
+
+static func _add(items: Array[Item], urgency: Urgency, kind: String, text: String, targets: Array, due := INF) -> void:
+	var item := Item.new()
+	item.urgency = urgency
+	item.kind = kind
+	item.text = text
+	item.targets = targets
+	item.due = due
+	items.append(item)
+
+
+static func _rival(rival: Rival) -> String:
+	return rival.name.trim_prefix("the ")
+
+
+# Choices only the Admiral can make.
+static func _decisions(sim: Simulation, items: Array[Item]) -> void:
+	if sim.rivals:
+		for ultimatum in sim.rivals.open_ultimatums():
+			_add(items, Urgency.URGENT, "ultimatum", "Ultimatum from " + _rival(ultimatum.rival), [ultimatum], ultimatum.deadline)
+		for incident in sim.rivals.open_incidents():
+			_add(items, Urgency.URGENT, "incident", "Incident with " + _rival(incident.rival), [incident], incident.deadline)
+	if sim.credibility:
+		for crossing in sim.credibility.open_crossings():
+			_add(items, Urgency.URGENT, "crossing", "Red line crossed by " + _rival(crossing.rival), [crossing], crossing.deadline)
+	if sim.war:
+		for motion in sim.war.open_motions():
+			_add(items, Urgency.URGENT, "motion", ("Armistice vote: " if motion.armistice else "War vote: ") + _rival(motion.rival),
+					[motion], motion.deadline)
+		for truce in sim.war.armistices:
+			if truce.is_pending():
+				_add(items, Urgency.SOON, "truce", "Send a frigate with the armistice for " + _rival(truce.rival), [truce], truce.deadline)
+	if sim.diplomacy:
+		for treaty in sim.diplomacy.treaties:
+			if treaty.in_force and not treaty.heard_as(Diplomacy.Heard.NEW).is_empty():
+				_add(items, Urgency.SOON, "breach", "Treaty watch: %s seen breaking it" % _rival(treaty.rival), [treaty])
+		var envoy := sim.diplomacy.active_envoy()
+		if envoy and envoy.stage == Diplomacy.Stage.WAITING:
+			_add(items, Urgency.SOON, "envoy", "The envoy %s waits for a ship" % envoy.name, [envoy])
+	if sim.economy.shortfall > 0.0:
+		_add(items, Urgency.URGENT, "shortfall", "Upkeep is %.1f more than you can pay" % sim.economy.shortfall, ["budget"])
+	if sim.readiness and sim.readiness.draft():
+		_add(items, Urgency.SOON, "readiness", "Approve the readiness report", ["readiness"])
+
+
+static func _colonies(sim: Simulation, items: Array[Item]) -> void:
+	for colony in sim.economy.known_colonies(sim.now):
+		var blockade := sim.rivals.blockades.known_at(colony.star.id) if sim.rivals else null
+		if blockade:
+			_add(items, Urgency.URGENT, "blockade", "Blockade at %s" % colony.name, [colony], blockade.falls)
+			continue
+		# Being out of reach is a lasting cost, not something to see to.
+		var problem := ColonyCard.trouble(sim, colony)
+		if problem and problem != ColonyCard.OUT_OF_REACH:
+			_add(items, Urgency.SOON, "colony", "%s: %s" % [colony.name,
+					problem.left(1).to_lower() + problem.substr(1).trim_suffix(".")], [colony])
+
+
+# Ships of a kind share a line, so that a big fleet doesn't drown out the rest.
+static func _ships(sim: Simulation, items: Array[Item]) -> void:
+	var asking: Array[Ship] = []
+	var idle: Array[Ship] = []
+	var without: Array[Ship] = []
+	var short_of_freight := sim.freight.total_wanted(sim) > sim.freight.in_service(sim).filter(
+			func(s: Ship) -> bool: return s.ordered_duty != null).size()
+	for ship in sim.ships:
+		if ship.gone or ship.laid_up:
+			continue
+		var doing := ShipList.status(sim, ship)
+		if doing == ShipList.Status.ASKING:
+			asking.append(ship)
+		elif doing == ShipList.Status.IDLE and ship.ordered_leader < 0 and ship.role != "envoy" \
+				and (ship.role != "freighter" or short_of_freight):
+			idle.append(ship)
+		if ship.captain < 0 and Roster.is_open(sim, ship):
+			without.append(ship)
+	_add_ships(items, Urgency.URGENT, "asking", asking, "%s asks to come home for repairs", "%d ships ask to come home for repairs")
+	_add_ships(items, Urgency.LATER, "idle", idle, "%s waits for orders", "%d ships wait for orders")
+	_add_ships(items, Urgency.LATER, "captain", without, "%s has no captain", "%d ships at Sol have no captain")
+
+
+static func _add_ships(items: Array[Item], urgency: Urgency, kind: String, ships: Array[Ship], one: String, many: String) -> void:
+	if not ships.is_empty():
+		_add(items, urgency, kind, one % ships[0].name if ships.size() == 1 else many % ships.size(), ships)
+
+
+# What the council and the officers expect.
+static func _duties(sim: Simulation, items: Array[Item]) -> void:
+	for mandate in sim.government.mandates:
+		var due := _mandate_due(sim, mandate)
+		if due - sim.now <= MANDATE_DAYS:
+			_add(items, Urgency.SOON, "mandate", mandate.describe(sim), [mandate], due)
+	if sim.readiness:
+		for commitment in sim.readiness.commitments:
+			if commitment.state == Readiness.Kept.OPEN and commitment.due - sim.now <= COMMITMENT_DAYS:
+				_add(items, Urgency.SOON, "commitment", "You promised: " + commitment.fix.trim_suffix("."),
+						[sim.ships[commitment.ship]] if commitment.ship >= 0 else ["readiness"], commitment.due)
+	var restless := sim.roster.idle().filter(func(o: Officer) -> bool: return o.restless)
+	if not restless.is_empty():
+		_add(items, Urgency.SOON, "restless", "%s is restless without a command" % restless[0].name if restless.size() == 1
+				else "%d officers are restless without a command" % restless.size(), restless)
+
+
+# When a mandate must be met, or INF if there is nothing left to do for it.
+static func _mandate_due(sim: Simulation, mandate: Mandate) -> float:
+	if mandate.state != Mandate.State.OPEN or mandate.kind == Mandate.Kind.SAFE_SHIPPING \
+			or mandate.progress(sim) >= 1.0:
+		return INF
+	if mandate.kind == Mandate.Kind.FLEET_REVIEW:
+		return mandate.due_day if Mandate.frigates_at_sol(sim) < mandate.goal else INF
+	if mandate.kind == Mandate.Kind.RED_LINE:
+		return INF if mandate.drawn else mandate.due_day
+	return float(mandate.deadline_year * Economy.YEAR) if mandate.deadline_year else INF

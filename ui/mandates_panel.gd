@@ -28,6 +28,8 @@ signal breach_set_aside(treaty: Diplomacy.Treaty)
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
 var _list := VBoxContainer.new()
+# What the cards in _incidents are about, in the same order.
+var _waiting: Array = []
 var _cards: Array[MandateCard] = []
 var _confidence := Label.new()
 var _bar := ProgressBar.new()
@@ -109,6 +111,22 @@ func show_mandates(sim: Simulation) -> void:
 	reset_size.call_deferred()
 
 
+## Flashes the card of a mandate or a decision, so the eye finds it.
+func point_to(item: Object) -> void:
+	var card: Control
+	if item is Mandate:
+		for shown in _cards:
+			if shown.visible and shown.mandate == item:
+				card = shown
+	elif _waiting.has(item):
+		card = _incidents.get_child(_waiting.find(item))
+	if card == null or not is_inside_tree():
+		return
+	var tween := card.create_tween().set_loops(3)
+	tween.tween_property(card, "modulate", Color(1.9, 1.9, 1.9), 0.15)
+	tween.tween_property(card, "modulate", Color.WHITE, 0.25)
+
+
 # A card for each ultimatum and incident waiting for the Admiral, with the choices.
 func _show_incidents(sim: Simulation) -> void:
 	var motions: Array[War.Motion] = sim.war.open_motions() if sim.war else []
@@ -136,6 +154,7 @@ func _show_incidents(sim: Simulation) -> void:
 			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, waiting[i])
 		return
 	_shown_incidents = key
+	_waiting = waiting
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)
 		child.queue_free()

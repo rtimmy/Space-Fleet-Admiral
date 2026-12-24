@@ -28,6 +28,7 @@ var _threats := ThreatScreen.new()
 @onready var _auto_pause: CheckBox = %AutoPause
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
+var _attention := AttentionPanel.new()
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
@@ -166,6 +167,9 @@ func _ready() -> void:
 		list.changed.connect(refresh)
 	_council.successor_picked.connect(retire)
 	_surveys.star_picked.connect(open_star)
+	_home.add_sibling(_attention)
+	_home.get_parent().move_child(_attention, 0)
+	_attention.picked.connect(go_to)
 	new_sector()
 
 
@@ -208,6 +212,7 @@ func new_sector() -> void:
 	_maps.show_sim(sim)
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()
+	_attention.clear()
 	show_list(List.FLEET)
 	_selected_ship = 0
 	_selected_star = -1
@@ -518,9 +523,35 @@ func open_star(id: int) -> void:
 	select_star(id)
 
 
+## Goes to whatever a line of the "needs you" list is about.
+func go_to(target: Variant) -> void:
+	if target is String:
+		if target == "budget":
+			open_budget()
+		else:
+			open_readiness()
+	elif target is Ship:
+		show_list(List.FLEET)
+		select_ship(target.id)
+		_find_ship(target)
+	elif target is Officer:
+		show_list(List.OFFICERS)
+		_officers.pick(target)
+	elif target is Colony:
+		show_list(List.COLONIES)
+		open_star(target.star.id)
+		_colonies.reveal(target)
+	else:
+		var star: Variant = target.get("star")
+		if star is int and star >= 0:
+			open_star(star)
+		_mandates.point_to(target)
+
+
 func refresh() -> void:
 	_since_refresh = 0.0
 	_update_clock()
+	_attention.show_items(sim)
 	_home.show_home(sim)
 	_mandates.show_mandates(sim)
 	_show_lists()

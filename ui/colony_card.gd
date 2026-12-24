@@ -2,6 +2,8 @@ class_name ColonyCard
 extends RosterCard
 ## One colony in the list, as last reported.
 
+const OUT_OF_REACH := "Out of reach: costly to hold."
+
 
 func show_colony(sim: Simulation, colony: Colony) -> void:
 	var known := colony.last_known(sim.now)
@@ -32,7 +34,7 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	if known.unrest >= 25.0:
 		return "Unrest is high."
 	if sim.economy.is_overstretched(colony):
-		return "Out of reach: costly to hold."
+		return OUT_OF_REACH
 	return ""
 
 
