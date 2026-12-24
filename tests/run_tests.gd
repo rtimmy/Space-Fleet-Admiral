@@ -116,6 +116,8 @@ func _initialize() -> void:
 	await _test_shortcuts()
 	_test_log()
 	await _test_search()
+	_test_lit_side()
+	await _test_panel_width()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4517,6 +4519,46 @@ func _test_search() -> void:
 	press.call(KEY_F)
 	main.open_council()
 	_check(not search.visible, "it gives way to a screen that opens")
+	main.queue_free()
+	await process_frame
+
+
+# The sunlit side of a planet covers as much of its disc as the light should, whichever way it falls.
+func _test_lit_side() -> void:
+	var map := SystemMap.new()
+	var corners := SystemMap._lit_triangles()
+	for z: float in [-1.0, -0.9, -0.4, 0.0, 0.5, 1.0]:
+		var points := map._lit_side(Vector2(50, 40), 4.0, Vector3(sqrt(1.0 - z * z), 0.0, z))
+		var area := 0.0
+		for i in range(0, corners.size(), 3):
+			var a := points[corners[i]]
+			area += absf((points[corners[i + 1]] - a).cross(points[corners[i + 2]] - a)) / 2.0
+		var share := area / (PI * 16.0)
+		_check(absf(share - (1.0 + clampf(z, -0.95, 0.95)) / 2.0) < 0.02, "with the light at %.1f, %.2f of the disc is lit" % [z, share])
+	map.free()
+
+
+# An open forward shipyard's buttons fit the system panel.
+func _test_panel_width() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var star: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.main_body and s.rival < 0)[0]
+	var colony := sim.economy.found_colony(sim, star, star.main_body, -3000.0)
+	colony.stage = Colony.Stage.COLONY
+	colony._history.clear()
+	colony.record(-1000.0)
+	main.select_star(star.id)
+	var panel: SystemPanel = main.get_node("%SystemPanel")
+	var width := panel.get_combined_minimum_size().x
+	var yard := Economy.Shipyard.new()
+	yard.star = star.id
+	yard.ready_day = -1500
+	sim.economy.shipyards[star.id] = yard
+	main.refresh()
+	_check(panel._forward_builds.is_visible_in_tree(), "an open shipyard shows what it can build")
+	_check(panel.get_combined_minimum_size().x <= width, "without widening the panel")
 	main.queue_free()
 	await process_frame
 

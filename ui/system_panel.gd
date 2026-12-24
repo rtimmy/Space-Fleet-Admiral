@@ -60,7 +60,8 @@ var _red_line := Button.new()
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
 var _shipyard_build := Button.new()
-var _forward_builds := HBoxContainer.new()
+# One above the other, so they fit the panel.
+var _forward_builds := VBoxContainer.new()
 
 
 func _ready() -> void:

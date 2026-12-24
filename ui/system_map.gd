@@ -34,6 +34,9 @@ const KIND_SIZES := {
 	SystemBody.Kind.ICE_GIANT: 11.0, SystemBody.Kind.BELT: 0.0,
 }
 
+## Steps in the outline of a planet's sunlit side.
+const LIT_STEPS := 16
+
 var star: StarSystem
 var selected_body: SystemBody:
 	set(value):
@@ -250,7 +253,10 @@ func _draw_planet(body: SystemBody) -> void:
 	var color: Color = LIVABLE_COLOR if body.world != "none" else KIND_COLORS[body.kind]
 	draw_circle(at, radius + 1.0, ConsoleTheme.BACKGROUND, true, -1.0, true)
 	draw_circle(at, radius, Color(color, 0.12), true, -1.0, true)
-	draw_colored_polygon(_lit_side(at, radius, -_to_camera(place).normalized()), Color(color, 0.45))
+	# Drawn as ready-made triangles: Godot can fail to cut up a crescent by itself while the
+	# view opens and the planet is only a pixel or so across.
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _lit_triangles(),
+			_lit_side(at, radius, -_to_camera(place).normalized()), PackedColorArray([Color(color, 0.45)]))
 	_circle(at, radius, color, 1.2)
 	for i in body.moons:
 		var angle := i * 2.4 + sim.now * 0.05 / (i + 1)
@@ -262,20 +268,28 @@ func _draw_planet(body: SystemBody) -> void:
 	_label(body.label, at + Vector2(-_text_width(body.label, 11) / 2.0, radius + 16.0), name_color, 11)
 
 
-# Outline of the sunlit part of a sphere. "light" points to the star, in camera
+# The sunlit part of a sphere: points along its edge from pole to pole, each followed by the
+# point across from it where the shadow begins. "light" points to the star, in camera
 # directions: x right, y up, z toward the viewer.
 func _lit_side(at: Vector2, radius: float, light: Vector3) -> PackedVector2Array:
 	var toward := Vector2(light.x, -light.y)
 	toward = toward.normalized() if toward.length() > 0.001 else Vector2.RIGHT
 	var across := toward.orthogonal()
 	var points := PackedVector2Array()
-	for i in 17:
-		var angle := lerpf(-PI / 2.0, PI / 2.0, i / 16.0)
+	for i in LIT_STEPS + 1:
+		var angle := lerpf(-PI / 2.0, PI / 2.0, float(i) / LIT_STEPS)
 		points.append(at + (across * sin(angle) + toward * cos(angle)) * radius)
-	for i in range(15, 0, -1):
-		var angle := lerpf(-PI / 2.0, PI / 2.0, i / 16.0)
 		points.append(at + (across * sin(angle) - toward * cos(angle) * clampf(light.z, -0.95, 0.95)) * radius)
 	return points
+
+
+# How the points of _lit_side join up: two triangles for each step.
+static func _lit_triangles() -> PackedInt32Array:
+	var corners := PackedInt32Array()
+	for i in LIT_STEPS:
+		var first := i * 2
+		corners.append_array([first, first + 1, first + 2, first + 1, first + 3, first + 2])
+	return corners
 
 
 func _draw_ships() -> void:
