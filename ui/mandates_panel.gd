@@ -30,6 +30,9 @@ var _shown_incidents := ""
 var _list := VBoxContainer.new()
 # What the cards in _incidents are about, in the same order.
 var _waiting: Array = []
+# Only the top row is shown.
+var _folded := false
+var _fold := Button.new()
 var _cards: Array[MandateCard] = []
 var _confidence := Label.new()
 var _bar := ProgressBar.new()
@@ -81,6 +84,9 @@ func _init() -> void:
 	threats.tooltip_text = "Read the Director of Fleet Intelligence's yearly threat assessment"
 	threats.pressed.connect(threats_requested.emit)
 	top.add_child(threats)
+	_fold.name = "Fold"
+	_fold.pressed.connect(toggle_fold)
+	top.add_child(_fold)
 	_incidents.add_theme_constant_override("separation", 5)
 	rows.add_child(_incidents)
 	_list.add_theme_constant_override("separation", 5)
@@ -107,12 +113,30 @@ func show_mandates(sim: Simulation) -> void:
 		_cards[i].visible = i < government.mandates.size()
 		if _cards[i].visible:
 			_cards[i].show_mandate(sim, government.mandates[i])
+	_show_fold()
+
+
+## Folds the cards away to see the map behind them, or shows them again.
+func toggle_fold() -> void:
+	_folded = not _folded
+	_show_fold()
+
+
+func _show_fold() -> void:
+	_incidents.visible = not _folded
+	_list.visible = not _folded
+	var count := _waiting.size() + _cards.filter(func(c: MandateCard) -> bool: return c.visible).size()
+	_fold.text = "+ %d" % count if _folded else "–"
+	_fold.tooltip_text = "%s (M). A new decision opens it by itself." % (
+			"Show the mandates and decisions" if _folded else "Fold the mandates and decisions away")
 	# Shrink again when there are fewer.
 	reset_size.call_deferred()
 
 
 ## Flashes the card of a mandate or a decision, so the eye finds it.
 func point_to(item: Object) -> void:
+	if _folded:
+		toggle_fold()
 	var card: Control
 	if item is Mandate:
 		for shown in _cards:
@@ -154,6 +178,8 @@ func _show_incidents(sim: Simulation) -> void:
 			_incidents.get_child(i).get_child(0).get_child(1).text = _days_left(sim, waiting[i])
 		return
 	_shown_incidents = key
+	if waiting.any(func(item: Object) -> bool: return not _waiting.has(item)):
+		_folded = false
 	_waiting = waiting
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)

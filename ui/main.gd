@@ -7,10 +7,13 @@ enum List { FLEET, COLONIES, SURVEYS, OFFICERS }
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
+const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
 const LOG_COLORS := {"cmd": "6f8db0", "rep": "cfe6ff", "hos": "ff4d4d"}
 
 var sim: Simulation
 var speed := 0.0
+# What Space goes back to.
+var _last_speed := SPEEDS[1]
 
 var _selected_ship := 0
 var _selected_star := -1
@@ -56,6 +59,7 @@ func _ready() -> void:
 		button.text = SPEED_LABELS[i]
 		button.toggle_mode = true
 		button.custom_minimum_size.y = 32
+		button.tooltip_text = "Space pauses, and carries on at the last speed" if i == 0 else "Key %d" % i
 		button.pressed.connect(set_speed.bind(SPEEDS[i]))
 		%Speeds.add_child(button)
 		_speed_buttons.append(button)
@@ -189,6 +193,43 @@ func _process(delta: float) -> void:
 		refresh()
 
 
+# The shortcuts come before the focused control, or Space would press whatever button was
+# clicked last. They wait while a screen is open or something is being typed.
+func _input(event: InputEvent) -> void:
+	var typing := get_viewport().gui_get_focus_owner() as LineEdit
+	if event is InputEventMouseButton and event.pressed and typing \
+			and not typing.get_global_rect().has_point(event.global_position):
+		typing.release_focus()
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or typing or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
+		return
+	for screen: Control in [_battle, _council, _threats, _readiness, _budget]:
+		if screen.visible:
+			return
+	if key.keycode == KEY_SPACE:
+		set_speed(0.0 if speed > 0.0 else _last_speed)
+	elif SPEED_KEYS.has(key.keycode):
+		set_speed(SPEEDS[SPEED_KEYS[key.keycode]])
+	elif key.keycode == KEY_TAB:
+		_next_idle_ship(-1 if key.shift_pressed else 1)
+	elif key.keycode == KEY_M:
+		_mandates.toggle_fold()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# Selects the next ship waiting for orders after the selected one, or the one before it.
+func _next_idle_ship(step: int) -> void:
+	var idle := Attention.idle_ships(sim)
+	if idle.is_empty():
+		return
+	var at := idle.find(sim.ships[_selected_ship])
+	if at < 0:
+		at = -1 if step > 0 else 0
+	go_to(idle[posmod(at + step, idle.size())])
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and _battle.visible:
 		_battle.close()
@@ -316,6 +357,8 @@ func set_speed(value: float) -> void:
 		if not _readiness.visible and not _threats.visible:
 			_readiness.open(sim, sim.readiness.draft())
 	speed = 0.0 if sim.is_over() else value
+	if speed > 0.0:
+		_last_speed = speed
 	for i in SPEEDS.size():
 		_speed_buttons[i].set_pressed_no_signal(SPEEDS[i] == speed)
 		_speed_buttons[i].disabled = sim.is_over()

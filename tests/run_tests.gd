@@ -113,6 +113,7 @@ func _initialize() -> void:
 	_test_ship_list()
 	_test_other_lists()
 	_test_attention()
+	await _test_shortcuts()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4350,6 +4351,61 @@ func _test_attention() -> void:
 	colony.unrest = 60.0
 	colony.record(0.0)
 	_check(kinds.call().has("colony") and not kinds.call().has("mandate"), "so is a colony in trouble, and a mandate that is met is not")
+
+
+# The keys work whatever was clicked last, and leave typing and open screens alone.
+func _test_shortcuts() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var press := func(code: Key, shift := false) -> void:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = true
+		event.shift_pressed = shift
+		root.push_input(event)
+	press.call(KEY_2)
+	_check(main.speed == 0.0, "the keys wait while the council is open")
+	main.get_node("%CouncilScreen").close()
+	press.call(KEY_2)
+	_check(main.speed == 7.0, "2 sets the second speed")
+	main._speed_buttons[3].grab_focus()
+	press.call(KEY_SPACE)
+	_check(main.speed == 0.0, "Space pauses, whatever button has the focus")
+	press.call(KEY_SPACE)
+	_check(main.speed == 7.0, "and carries on at the last speed")
+	main.set_speed(0.0)
+	var idle := Attention.idle_ships(main.sim)
+	_check(idle.size() >= 3, "a new fleet waits for orders")
+	main.select_ship(idle[0].id)
+	press.call(KEY_TAB)
+	_check(main._selected_ship == idle[1].id, "Tab goes to the next idle ship")
+	press.call(KEY_TAB, true)
+	press.call(KEY_TAB, true)
+	_check(main._selected_ship == idle.back().id, "and Shift+Tab goes back, around the end")
+	var mandates: MandatesPanel = main.get_node("%MandatesPanel")
+	press.call(KEY_M)
+	_check(not mandates._list.visible and mandates._fold.text.begins_with("+"), "M folds the mandates away")
+	main.refresh()
+	_check(not mandates._list.visible, "and they stay folded")
+	var ultimatum := Rivals.Ultimatum.new()
+	ultimatum.rival = main.sim.rivals.list[0]
+	ultimatum.heard = 0.0
+	ultimatum.deadline = 90.0
+	main.sim.rivals.ultimatums.append(ultimatum)
+	main.refresh()
+	_check(mandates._list.visible, "until there is a new decision to make")
+	press.call(KEY_M)
+	main.refresh()
+	_check(not mandates._incidents.visible, "which can be folded away too")
+	main.go_to(ultimatum)
+	_check(mandates._incidents.visible, "going to a decision shows it")
+	var seed_edit: LineEdit = main.get_node("%Seed").get_line_edit()
+	seed_edit.grab_focus()
+	press.call(KEY_2)
+	_check(main.speed == 0.0, "typing a seed doesn't start the clock")
+	main.queue_free()
+	await process_frame
 
 
 func _test_other_lists() -> void:

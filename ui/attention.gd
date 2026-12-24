@@ -100,24 +100,28 @@ static func _colonies(sim: Simulation, items: Array[Item]) -> void:
 # Ships of a kind share a line, so that a big fleet doesn't drown out the rest.
 static func _ships(sim: Simulation, items: Array[Item]) -> void:
 	var asking: Array[Ship] = []
-	var idle: Array[Ship] = []
+	var idle := idle_ships(sim)
 	var without: Array[Ship] = []
-	var short_of_freight := sim.freight.total_wanted(sim) > sim.freight.in_service(sim).filter(
-			func(s: Ship) -> bool: return s.ordered_duty != null).size()
 	for ship in sim.ships:
 		if ship.gone or ship.laid_up:
 			continue
-		var doing := ShipList.status(sim, ship)
-		if doing == ShipList.Status.ASKING:
+		if ship.request_known:
 			asking.append(ship)
-		elif doing == ShipList.Status.IDLE and ship.ordered_leader < 0 and ship.role != "envoy" \
-				and (ship.role != "freighter" or short_of_freight):
-			idle.append(ship)
 		if ship.captain < 0 and Roster.is_open(sim, ship):
 			without.append(ship)
 	_add_ships(items, Urgency.URGENT, "asking", asking, "%s asks to come home for repairs", "%d ships ask to come home for repairs")
 	_add_ships(items, Urgency.LATER, "idle", idle, "%s waits for orders", "%d ships wait for orders")
 	_add_ships(items, Urgency.LATER, "captain", without, "%s has no captain", "%d ships at Sol have no captain")
+
+
+## Ships waiting for orders. Those that sail with another follow its orders, an envoy ship waits
+## for an envoy, and a freighter for a colony that needs it.
+static func idle_ships(sim: Simulation) -> Array[Ship]:
+	var short_of_freight := sim.freight.total_wanted(sim) > sim.freight.in_service(sim).filter(
+			func(s: Ship) -> bool: return s.ordered_duty != null).size()
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return (not s.gone and s.ordered_leader < 0 and s.role != "envoy" and (s.role != "freighter" or short_of_freight)
+				and ShipList.status(sim, s) == ShipList.Status.IDLE))
 
 
 static func _add_ships(items: Array[Item], urgency: Urgency, kind: String, ships: Array[Ship], one: String, many: String) -> void:
