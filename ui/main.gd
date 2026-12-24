@@ -8,7 +8,6 @@ const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
 const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
-const LOG_COLORS := {"cmd": "6f8db0", "rep": "cfe6ff", "hos": "ff4d4d"}
 
 var sim: Simulation
 var speed := 0.0
@@ -45,7 +44,7 @@ var _attention := AttentionPanel.new()
 @onready var _mandates: MandatesPanel = %MandatesPanel
 @onready var _battle: BattleScreen = %BattleScreen
 @onready var _council: CouncilScreen = %CouncilScreen
-@onready var _log: RichTextLabel = %Log
+@onready var _log: LogPanel = %LogPanel
 
 
 func _enter_tree() -> void:
@@ -174,6 +173,7 @@ func _ready() -> void:
 	_home.add_sibling(_attention)
 	_home.get_parent().move_child(_attention, 0)
 	_attention.picked.connect(go_to)
+	_log.picked.connect(go_to)
 	new_sector()
 
 
@@ -254,6 +254,7 @@ func new_sector() -> void:
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()
 	_attention.clear()
+	_log.clear()
 	show_list(List.FLEET)
 	_selected_ship = 0
 	_selected_star = -1
@@ -566,13 +567,20 @@ func open_star(id: int) -> void:
 	select_star(id)
 
 
-## Goes to whatever a line of the "needs you" list is about.
+## Goes to whatever a line of the "needs you" list or the log is about.
 func go_to(target: Variant) -> void:
 	if target is String:
-		if target == "budget":
-			open_budget()
-		else:
-			open_readiness()
+		match target:
+			"budget": open_budget()
+			"council": open_council()
+			"threats": open_threats()
+			"officers": show_list(List.OFFICERS)
+			_: open_readiness()
+	elif target is StarSystem:
+		open_star(target.id)
+	elif target is Battle:
+		set_speed(0.0)
+		_battle.open(sim.combat.battles if target in sim.combat.battles else [target] as Array[Battle], target)
 	elif target is Ship:
 		show_list(List.FLEET)
 		select_ship(target.id)
@@ -607,8 +615,7 @@ func refresh() -> void:
 
 func _rewrite_log() -> void:
 	_shown_revision = sim.revision
-	_log.text = "\n".join(sim.log_entries.map(_format_entry))
-	_log.scroll_to_line(0)
+	_log.show_log(sim)
 
 
 func _new_ship_card(ship: Ship) -> ShipCard:
@@ -677,13 +684,3 @@ func _match_screen_scale() -> void:
 	var room := Vector2(DisplayServer.screen_get_usable_rect(window.current_screen).size) * 0.92
 	window.size = Vector2i((Vector2(window.size) * screen_scale).min(room))
 	window.move_to_center()
-
-
-static func _format_entry(entry: Simulation.LogEntry) -> String:
-	var text := entry.text
-	var color: String = LOG_COLORS[entry.type]
-	if entry.battle and not entry.battle.seen:
-		# Don't give the result away before the player has had a chance to watch.
-		text = "BATTLE: a report has come in from %s." % entry.battle.star.full_name()
-		color = LOG_COLORS.rep
-	return "[color=#8fc3ec]Day %d[/color]  [color=#%s]%s[/color]" % [roundi(entry.time), color, text.replace("[", "[lb]")]

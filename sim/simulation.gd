@@ -14,7 +14,7 @@ const UNREACHABLE := 1 << 30
 const REPEAT_CONTACT_DAYS := 45
 const RAIDER_PLAN_DAYS := 4000.0
 const STARTING_RAIDERS := 2
-const MAX_LOG := 200
+const MAX_LOG := 1000
 ## The share of its hull a survey ship loses in a mishap.
 const MISHAP_DAMAGE := 0.6
 

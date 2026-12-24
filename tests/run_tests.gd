@@ -114,6 +114,7 @@ func _initialize() -> void:
 	_test_other_lists()
 	_test_attention()
 	await _test_shortcuts()
+	_test_log()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4406,6 +4407,66 @@ func _test_shortcuts() -> void:
 	_check(main.speed == 0.0, "typing a seed doesn't start the clock")
 	main.queue_free()
 	await process_frame
+
+
+# The log can be narrowed to one subject, and its entries lead to what they are about.
+func _test_log() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var ship := _add_ship(sim, "frigate")
+	var star: StarSystem = sim.stars[5]
+	var panel := LogPanel.new()
+	var went := []
+	panel.picked.connect(func(target: Variant) -> void: went.append(target))
+	var topics_of := func(text: String, type := "rep") -> Array:
+		sim.add_log(sim.now, text, type)
+		panel.show_log(sim)
+		var topics: Array = panel._lines[sim.log_entries[0]].topics.keys()
+		topics.sort()
+		return topics
+	var text := func() -> String: return panel._lines[sim.log_entries[0]].text
+	_check(topics_of.call("%s acknowledges orders for %s." % [ship.name, star.full_name()]) == [LogPanel.Topic.FLEET],
+			"orders are about the fleet")
+	_check(text.call().begins_with("[url=star:5]") and text.call().contains("[url=ship:%d]" % ship.id),
+			"the entry leads to the star, and the ship's name to the ship")
+	_check(text.call().contains("[u]%s[/u]" % star.full_name()), "a star's full name is one link")
+	_check(topics_of.call("CONTACT: raiders, 2 ships, at %s on Day 3." % star.full_name()) == [LogPanel.Topic.BATTLES], "raiders are under battles")
+	_check(topics_of.call("CONTACT: raiders, 2 ships, at Sol on Day 3 (sighted by %s)." % ship.name) == [LogPanel.Topic.BATTLES],
+			"whichever ship saw them")
+	_check(topics_of.call("Personnel: 3 candidates are applying.") == [LogPanel.Topic.FLEET] and text.call().begins_with("[url=officers]"),
+			"candidates lead to the officers")
+	_check(topics_of.call("Mandate met: Have 2 frigates in service.") == [LogPanel.Topic.COUNCIL], "a mandate is under the council")
+	_check(text.call().begins_with("[url=council]"), "and leads there")
+	_check(topics_of.call("CLAIM: %s claims %s." % [rival.name, star.full_name()]) == [LogPanel.Topic.RIVALS], "a claim is about a rival")
+	_check(topics_of.call("Construction of Ceres (freighter) has begun at Sol.") == [LogPanel.Topic.FLEET], "building is about the fleet")
+	_check(topics_of.call("Bastion: supplies are low.") == [LogPanel.Topic.COLONIES], "supplies are about a colony")
+	panel.choose(LogPanel.Topic.RIVALS)
+	_check(panel._text.get_parsed_text().contains("CLAIM") and not panel._text.get_parsed_text().contains("Mandate"), "a filter hides the rest")
+	_check(panel._buttons[0].text == "All" and not panel._buttons[0].button_pressed, "with nothing new")
+	topics_of.call("Mandate met: Survey 3 systems.")
+	_check(panel._buttons[0].text == "All · 1 new", "news it hides is counted")
+	panel.choose(LogPanel.Topic.ALL)
+	_check(panel._buttons[0].text == "All" and panel._text.get_parsed_text().contains("Survey 3"), "and shown again under All")
+	var battle := Battle.new()
+	battle.star = star
+	sim.add_log(sim.now, "BATTLE: %s won." % ship.name, "rep")
+	sim.log_entries[0].battle = battle
+	panel.show_log(sim)
+	_check(not text.call().contains("won"), "a battle not yet watched keeps its result")
+	panel._pick(text.call().get_slice("[url=", 1).get_slice("]", 0))
+	_check(went == [battle], "and leads to the replay")
+	battle.seen = true
+	panel.show_log(sim)
+	_check(text.call().contains("won"), "until it has been watched")
+	panel._pick("ship:%d" % ship.id)
+	panel._pick("star:5")
+	panel._pick("council")
+	_check(went.slice(1) == [ship, star, "council"], "links lead to ships, stars and screens")
+	ship.gone = true
+	panel.show_log(sim)
+	_check(not text.call().contains("[url=ship:"), "a lost ship is not a link")
+	panel.free()
 
 
 func _test_other_lists() -> void:
