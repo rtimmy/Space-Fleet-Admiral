@@ -32,9 +32,9 @@ const VT323: FontFile = preload("res://fonts/VT323-Regular.ttf")
 const ELECTROLIZE: FontFile = preload("res://fonts/Electrolize-Regular.ttf")
 
 ## The typefaces the player can choose from.
-enum Face { PLEX, VT323, ELECTROLIZE }
+enum Face { PLEX, VT323, ELECTROLIZE, MIXED }
 
-const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize"]
+const FACE_NAMES: Array[String] = ["IBM Plex", "VT323", "Electrolize", "Electrolize + VT323"]
 ## VT323 is drawn small for its size, so it is enlarged by this much to match the others.
 const VT323_SCALE := 1.25
 
@@ -78,6 +78,11 @@ static func use_face(face: Face) -> void:
 		Face.ELECTROLIZE:
 			# Its figures differ in width, so columns of them stay in Plex Mono.
 			sans = _with_fallback(ELECTROLIZE)
+		Face.MIXED:
+			# Text in Electrolize, and instrument readouts in VT323.
+			sans = _with_fallback(ELECTROLIZE)
+			mono = _enlarged(VT323, VT323_SCALE)
+			mono_bold = _heavier(mono, face)
 	sans_bold = _heavier(sans, face)
 
 
