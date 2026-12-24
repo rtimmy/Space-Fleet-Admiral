@@ -26,7 +26,12 @@ signal breach_reported(treaty: Diplomacy.Treaty)
 signal breach_set_aside(treaty: Diplomacy.Treaty)
 
 const EMBLEM := 64
+## Kept clear at the bottom of the map, for the zoom buttons.
+const CLEAR_BELOW := 56.0
 
+# The cards scroll when there are too many to fit above the zoom buttons.
+var _scroll := ScrollContainer.new()
+var _content := VBoxContainer.new()
 var _incidents := VBoxContainer.new()
 var _shown_incidents := ""
 var _list := VBoxContainer.new()
@@ -89,10 +94,31 @@ func _init() -> void:
 	_fold.name = "Fold"
 	_fold.pressed.connect(toggle_fold)
 	top.add_child(_fold)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	rows.add_child(_scroll)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.add_theme_constant_override("separation", 6)
+	_content.minimum_size_changed.connect(_fit)
+	_scroll.add_child(_content)
 	_incidents.add_theme_constant_override("separation", 5)
-	rows.add_child(_incidents)
+	_content.add_child(_incidents)
 	_list.add_theme_constant_override("separation", 5)
-	rows.add_child(_list)
+	_content.add_child(_list)
+
+
+func _ready() -> void:
+	get_parent_control().resized.connect(_fit)
+	_fit()
+
+
+# Makes the cards as tall as they need, up to the room there is on the map.
+func _fit() -> void:
+	if not is_inside_tree():
+		return
+	var room := get_parent_control().size.y - position.y - CLEAR_BELOW - (get_combined_minimum_size().y - _scroll.custom_minimum_size.y)
+	_scroll.custom_minimum_size.y = minf(_content.get_combined_minimum_size().y, maxf(room, 0.0))
+	reset_size.call_deferred()
 
 
 func show_mandates(sim: Simulation) -> void:
@@ -125,8 +151,7 @@ func toggle_fold() -> void:
 
 
 func _show_fold() -> void:
-	_incidents.visible = not _folded
-	_list.visible = not _folded
+	_scroll.visible = not _folded
 	var count := _waiting.size() + _cards.filter(func(c: MandateCard) -> bool: return c.visible).size()
 	_fold.text = "+ %d" % count if _folded else "–"
 	_fold.tooltip_text = "%s (M). A new decision opens it by itself." % (
@@ -148,9 +173,26 @@ func point_to(item: Object) -> void:
 		card = _incidents.get_child(_waiting.find(item))
 	if card == null or not is_inside_tree():
 		return
+	_scroll_to(card)
 	var tween := card.create_tween().set_loops(3)
 	tween.tween_property(card, "modulate", Color(1.9, 1.9, 1.9), 0.15)
 	tween.tween_property(card, "modulate", Color.WHITE, 0.25)
+
+
+# Scrolls to a decision's card, if it is still waiting.
+func _reveal(item: Object) -> void:
+	if _waiting.has(item):
+		_scroll_to(_incidents.get_child(_waiting.find(item)))
+
+
+# The cards are laid out a frame or two after they change.
+func _scroll_to(card: Control) -> void:
+	for i in 2:
+		if not is_inside_tree():
+			return
+		await get_tree().process_frame
+	if is_instance_valid(card) and card.is_inside_tree():
+		_scroll.ensure_control_visible(card)
 
 
 # A card for each ultimatum and incident waiting for the Admiral, with the choices.
@@ -180,8 +222,10 @@ func _show_incidents(sim: Simulation) -> void:
 			(_incidents.get_child(i).get_meta("due") as Label).text = _days_left(sim, waiting[i])
 		return
 	_shown_incidents = key
-	if waiting.any(func(item: Object) -> bool: return not _waiting.has(item)):
+	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.has(item))
+	if not fresh_items.is_empty():
 		_folded = false
+		_reveal.call_deferred(fresh_items[0])
 	_waiting = waiting
 	for child in _incidents.get_children():
 		_incidents.remove_child(child)

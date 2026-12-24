@@ -4530,6 +4530,8 @@ func _test_attention() -> void:
 func _test_shortcuts() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
 	main.repeatable = true
+	# Without a window, the screen would be too small for the cards.
+	main.custom_minimum_size = Vector2(1440, 900)
 	root.add_child(main)
 	await process_frame
 	var press := func(code: Key, shift := false) -> void:
@@ -4559,21 +4561,55 @@ func _test_shortcuts() -> void:
 	_check(main._selected_ship == idle.back().id, "and Shift+Tab goes back, around the end")
 	var mandates: MandatesPanel = main.get_node("%MandatesPanel")
 	press.call(KEY_M)
-	_check(not mandates._list.visible and mandates._fold.text.begins_with("+"), "M folds the mandates away")
+	_check(not mandates._scroll.visible and mandates._fold.text.begins_with("+"), "M folds the mandates away")
 	main.refresh()
-	_check(not mandates._list.visible, "and they stay folded")
+	_check(not mandates._scroll.visible, "and they stay folded")
 	var ultimatum := Rivals.Ultimatum.new()
 	ultimatum.rival = main.sim.rivals.list[0]
 	ultimatum.heard = 0.0
 	ultimatum.deadline = 90.0
 	main.sim.rivals.ultimatums.append(ultimatum)
 	main.refresh()
-	_check(mandates._list.visible, "until there is a new decision to make")
+	_check(mandates._scroll.visible, "until there is a new decision to make")
 	press.call(KEY_M)
 	main.refresh()
-	_check(not mandates._incidents.visible, "which can be folded away too")
+	_check(not mandates._scroll.visible, "which can be folded away too")
 	main.go_to(ultimatum)
-	_check(mandates._incidents.visible, "going to a decision shows it")
+	_check(mandates._scroll.visible, "going to a decision shows it")
+	for i in 6:
+		await process_frame
+	var bar := mandates._scroll.get_v_scroll_bar()
+	_check(not bar.visible, "a few cards fit without scrolling")
+	var last := ultimatum
+	for i in 5:
+		last = Rivals.Ultimatum.new()
+		last.rival = ultimatum.rival
+		last.heard = 0.0
+		last.deadline = 90.0
+		main.sim.rivals.ultimatums.append(last)
+	main.refresh()
+	for i in 6:
+		await process_frame
+	var zoom: Control = main.get_node("%ZoomIn")
+	_check(bar.visible and mandates.get_global_rect().end.y <= zoom.get_global_rect().position.y,
+			"many cards scroll, clear of the zoom buttons (%d, %d)" % [
+			mandates.get_global_rect().end.y, zoom.get_global_rect().position.y])
+	main.go_to(last)
+	for i in 6:
+		await process_frame
+	var card: Control = mandates._incidents.get_child(-1)
+	_check(mandates._scroll.get_global_rect().grow(1.0).encloses(card.get_global_rect()), "going to a decision scrolls to it")
+	var at := mandates._scroll.scroll_vertical
+	main.sim.now += 1.0
+	main.refresh()
+	for i in 4:
+		await process_frame
+	_check(at > 0 and mandates._scroll.scroll_vertical == at, "the list stays where it was as days pass")
+	main.sim.rivals.ultimatums.clear()
+	main.refresh()
+	for i in 6:
+		await process_frame
+	_check(not bar.visible, "it shrinks back when the decisions are made")
 	var seed_edit: LineEdit = main.get_node("%Seed").get_line_edit()
 	seed_edit.grab_focus()
 	press.call(KEY_2)
