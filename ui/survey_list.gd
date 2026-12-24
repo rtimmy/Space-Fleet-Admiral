@@ -44,7 +44,7 @@ func _group_of(sim: Simulation, star: StarSystem) -> Array:
 		Group.HABITABILITY:
 			if star.outpost_known:
 				return [3, "Already settled"]
-			return {"good": [0, "Good worlds"], "marginal": [1, "Marginal worlds"]}.get(star.world, [2, "Nothing livable"])
+			return {"good": [0, "Good worlds"], "marginal": [1, "Marginal worlds"]}.get(star.world, [2, "Barren: mining only"])
 		Group.REACH:
 			if sim.hops[star.id] >= Simulation.UNREACHABLE:
 				return [2, "No route"]
