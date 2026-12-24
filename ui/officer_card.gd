@@ -71,14 +71,15 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
 	if not selected:
 		tooltip_text += "\n" + _status.text
-		_show_compact(true, _brief(sim, officer), "", "Restless" if officer.restless else "")
+		_show_compact(true, brief(sim, officer), "", "Restless" if officer.restless else "")
 		return
 	_show_compact(false)
 	_show_actions(sim, officer)
 
 
 # Their best skill, and what they are doing.
-static func _brief(sim: Simulation, officer: Officer) -> String:
+## What an officer is best at and is doing.
+static func brief(sim: Simulation, officer: Officer) -> String:
 	var best: int = officer.skills.max()
 	var line := "%s %d · " % [Officer.SKILL_NAMES[officer.skills.find(best)], best]
 	match officer.status:

@@ -31,6 +31,7 @@ var _threats := ThreatScreen.new()
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
 var _attention := AttentionPanel.new()
+var _search := SearchBox.new()
 @onready var _seed: SpinBox = %Seed
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
@@ -174,6 +175,15 @@ func _ready() -> void:
 	_home.get_parent().move_child(_attention, 0)
 	_attention.picked.connect(go_to)
 	_log.picked.connect(go_to)
+	_search.picked.connect(go_to)
+	add_child(_search)
+	# Under the screens, which come up over a search.
+	move_child(_search, _council.get_index())
+	var find := Button.new()
+	find.text = "Find…"
+	find.tooltip_text = "Find a ship, officer, colony or star by name (F)"
+	find.pressed.connect(func() -> void: _search.open(sim))
+	%NewSector.add_sibling(find)
 	new_sector()
 
 
@@ -197,7 +207,7 @@ func _process(delta: float) -> void:
 # clicked last. They wait while a screen is open or something is being typed.
 func _input(event: InputEvent) -> void:
 	var typing := get_viewport().gui_get_focus_owner() as LineEdit
-	if event is InputEventMouseButton and event.pressed and typing \
+	if event is InputEventMouseButton and event.pressed and typing and not _search.visible \
 			and not typing.get_global_rect().has_point(event.global_position):
 		typing.release_focus()
 	var key := event as InputEventKey
@@ -212,6 +222,8 @@ func _input(event: InputEvent) -> void:
 		set_speed(SPEEDS[SPEED_KEYS[key.keycode]])
 	elif key.keycode == KEY_TAB:
 		_next_idle_ship(-1 if key.shift_pressed else 1)
+	elif key.keycode == KEY_F:
+		_search.open(sim)
 	elif key.keycode == KEY_M:
 		_mandates.toggle_fold()
 	else:
@@ -246,6 +258,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func new_sector() -> void:
+	_search.close()
 	# Include a seed that has been typed but not confirmed with Enter.
 	_seed.apply()
 	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
@@ -567,7 +580,7 @@ func open_star(id: int) -> void:
 	select_star(id)
 
 
-## Goes to whatever a line of the "needs you" list or the log is about.
+## Goes to whatever a line of the "needs you" list or the log, or a search, is about.
 func go_to(target: Variant) -> void:
 	if target is String:
 		match target:

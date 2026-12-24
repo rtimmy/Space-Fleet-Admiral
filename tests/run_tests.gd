@@ -115,6 +115,7 @@ func _initialize() -> void:
 	_test_attention()
 	await _test_shortcuts()
 	_test_log()
+	await _test_search()
 	_test_treaty()
 	_test_leaving_the_zone()
 	_test_treaty_watch_card()
@@ -4467,6 +4468,57 @@ func _test_log() -> void:
 	panel.show_log(sim)
 	_check(not text.call().contains("[url=ship:"), "a lost ship is not a link")
 	panel.free()
+
+
+# Anything headquarters knows of can be found by part of its name.
+func _test_search() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	var sim: Simulation = main.sim
+	var search: SearchBox = main._search
+	var press := func(code: Key) -> void:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = true
+		root.push_input(event)
+	var targets := func(typed: String) -> Array:
+		return SearchBox.find(sim, typed).map(func(m: SearchBox.Match) -> Object: return m.target)
+	var ship := sim.ships[1]
+	_check(targets.call(ship.name.to_lower()).front() == ship, "a ship is found in lower case")
+	_check(targets.call(ship.name.left(3)).has(ship), "and by the start of its name")
+	_check(targets.call("") == [] and targets.call("zzzz") == [], "nothing is found for nothing")
+	ship.gone = true
+	_check(not targets.call(ship.name).has(ship), "a ship that is gone is not found")
+	ship.gone = false
+	var officer: Officer = sim.roster.serving()[0]
+	_check(targets.call(officer.name.get_slice(" ", 1)).has(officer), "an officer is found by surname")
+	var star: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.claim and s.main_body and s.rival < 0)[0]
+	_check(targets.call(star.claim).has(star) and targets.call(star.name).has(star), "a star by either of its names")
+	var colony := sim.economy.found_colony(sim, star, star.main_body, sim.now)
+	_check(targets.call(star.name).has(star), "a colony headquarters hasn't heard of is not given away")
+	colony.founded_day -= colony.news_delay
+	_check(targets.call(star.name).has(colony) and not targets.call(star.name).has(star), "a known one stands for its star")
+	press.call(KEY_F)
+	_check(search.visible and search._edit.has_focus(), "F opens the search")
+	search._edit.text = ship.name
+	search._search(ship.name)
+	press.call(KEY_ENTER)
+	_check(not search.visible and main._selected_ship == ship.id, "Enter goes to the best match")
+	press.call(KEY_F)
+	search._search("a")
+	press.call(KEY_DOWN)
+	_check(search._at == 1 and search._rows.get_child(1).button_pressed, "the arrows choose another")
+	press.call(KEY_ESCAPE)
+	_check(not search.visible, "Esc closes it")
+	press.call(KEY_2)
+	_check(main.speed == 7.0, "and the shortcuts work again")
+	press.call(KEY_F)
+	main.open_council()
+	_check(not search.visible, "it gives way to a screen that opens")
+	main.queue_free()
+	await process_frame
 
 
 func _test_other_lists() -> void:

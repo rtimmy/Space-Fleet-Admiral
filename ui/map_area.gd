@@ -9,7 +9,7 @@ signal view_changed
 
 const OPEN_SECONDS := 0.45
 const SECTOR_HINT := "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Double-click a star to open it\n"\
-		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · M to fold the mandates"
+		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · F to find anything by name · M to fold the mandates"
 const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press Esc for the sector map"
 
 var in_system := false
