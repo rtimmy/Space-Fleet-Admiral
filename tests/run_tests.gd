@@ -153,6 +153,7 @@ func _initialize() -> void:
 	_test_red_lines()
 	_test_regime_credibility()
 	_test_regime_drift()
+	await _test_chrome_shift()
 	_test_regime_rules()
 	_test_council_seats()
 	_test_hawk_mandates()
@@ -4790,6 +4791,48 @@ func _test_faces() -> void:
 		var digits := func(text: String) -> float: return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x
 		_check(is_equal_approx(digits.call("1111"), digits.call("8080")), "%s lines up figures in columns" % its_name)
 	ConsoleTheme.use_face(ConsoleTheme.Face.PLEX)
+
+
+# The console's frames, headings and banners drift with the state; contacts and warnings never do.
+func _test_chrome_shift() -> void:
+	ConsoleTheme.use_alignment(0.0)
+	_check(ConsoleTheme.chrome == ConsoleTheme.CHROME and ConsoleTheme.line == ConsoleTheme.LINE, "a centered state has the plain console")
+	var before := -1.0
+	for alignment in range(100, -101, -20):
+		ConsoleTheme.use_alignment(alignment)
+		var warmth := ConsoleTheme.header.r - ConsoleTheme.header.b
+		_check(before == -1.0 or warmth > before, "the header is redder at %d" % alignment)
+		before = warmth
+		for ground: Color in [ConsoleTheme.panel, ConsoleTheme.header, ConsoleTheme.field]:
+			for text: Color in [ConsoleTheme.chrome, ConsoleTheme.INK, ConsoleTheme.DIM, ConsoleTheme.HOSTILE]:
+				_check(_contrast(text, ground) >= 3.6, "text can be read at %d: %.1f" % [alignment, _contrast(text, ground)])
+		var theme := ConsoleTheme.build()
+		_check(theme.get_color("font_color", "ShipName") == ConsoleTheme.FRIENDLY
+				and theme.get_stylebox("normal", "Danger").border_color == ConsoleTheme.HOSTILE, "friendly and hostile stay as they are")
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._regime.select(Government.Regime.REPUBLIC)
+	main.new_sector()
+	_check(main.theme.get_color("font_color", "Title") == ConsoleTheme.CHROME, "a Republic starts with the plain console")
+	main.sim.government.alignment = -30.0
+	main.refresh()
+	_check(main.theme.get_color("font_color", "Title") == ConsoleTheme.CHROME.lerp(ConsoleTheme.CHROME_COLORS[0], 0.3),
+			"and drifts within a regime, not only between them")
+	main._choose_face(ConsoleTheme.Face.PLEX)
+	_check(main.theme.get_stylebox("panel", "HeaderPanel").bg_color == ConsoleTheme.header
+			and ConsoleTheme.header != ConsoleTheme.HEADER_COLORS[1], "a change of typeface keeps the tint")
+	main.new_sector()
+	_check(main.theme.get_color("font_color", "Title") == ConsoleTheme.CHROME, "a new sector starts afresh")
+	main.queue_free()
+	await process_frame
+
+
+func _contrast(a: Color, b: Color) -> float:
+	var one := a.srgb_to_linear().get_luminance()
+	var other := b.srgb_to_linear().get_luminance()
+	return (maxf(one, other) + 0.05) / (minf(one, other) + 0.05)
 
 
 # A ship's last reported position moves along its track and never back, out from Sol or home. When

@@ -1,7 +1,8 @@
 class_name ConsoleTheme
 extends RefCounted
-## Colors, fonts and the Godot theme for the tactical console. Built in code so
-## the chrome can later shift with the regime. Contact colors must never shift.
+## Colors, fonts and the Godot theme for the tactical console. Built in code so that its chrome
+## (frames, headings and banners) can shift with the regime. The constants below never shift: they
+## are for maps, charts, contacts and warnings.
 
 const BACKGROUND := Color("050b14")
 const PANEL := Color("08131f")
@@ -49,6 +50,22 @@ static var mono_bold: Font = PLEX_MONO_BOLD
 ## Added to the size of every map label.
 static var map_extra := 0
 
+## The chrome's colors at full Force, in the center and at full Diplomacy.
+const CHROME_COLORS: Array[Color] = [Color("dba898"), CHROME, Color("dcebf5")]
+const LINE_COLORS: Array[Color] = [Color("6e2230"), LINE, Color("41627f")]
+const PANEL_COLORS: Array[Color] = [Color("12080c"), PANEL, Color("0e1c2a")]
+const LOG_COLORS: Array[Color] = [Color("0c0508"), LOG_BACKGROUND, Color("08121c")]
+const HEADER_COLORS: Array[Color] = [Color("350a12"), Color("0a1828"), Color("17304a")]
+const FIELD_COLORS: Array[Color] = [Color("210d13"), Color("0c1c2c"), Color("13283c")]
+
+## The chrome's colors now.
+static var chrome := CHROME
+static var line := LINE
+static var panel := PANEL
+static var log_panel := LOG_BACKGROUND
+static var header := HEADER_COLORS[1]
+static var field := FIELD_COLORS[1]
+
 static var _glow: GradientTexture2D
 
 
@@ -66,6 +83,21 @@ static func glow() -> Texture2D:
 		_glow.width = 128
 		_glow.height = 128
 	return _glow
+
+
+## Shifts the chrome to suit the state's place between Force (-100) and Diplomacy (100). Build the
+## theme again afterward.
+static func use_alignment(alignment: float) -> void:
+	chrome = _shifted(CHROME_COLORS, alignment)
+	line = _shifted(LINE_COLORS, alignment)
+	panel = _shifted(PANEL_COLORS, alignment)
+	log_panel = _shifted(LOG_COLORS, alignment)
+	header = _shifted(HEADER_COLORS, alignment)
+	field = _shifted(FIELD_COLORS, alignment)
+
+
+static func _shifted(colors: Array[Color], alignment: float) -> Color:
+	return colors[1].lerp(colors[0 if alignment < 0.0 else 2], minf(absf(alignment) / 100.0, 1.0))
 
 
 ## Changes the typeface. Build the theme again afterward.
@@ -137,8 +169,8 @@ static func build() -> Theme:
 
 	theme.set_color("font_color", "Label", INK)
 	theme.set_color("default_color", "RichTextLabel", INK)
-	_label(theme, "Heading", CHROME, 12, sans_bold)
-	_label(theme, "Title", CHROME, 15, sans_bold)
+	_label(theme, "Heading", chrome, 12, sans_bold)
+	_label(theme, "Title", chrome, 15, sans_bold)
 	_label(theme, "SystemName", INK, 16, sans_bold)
 	_label(theme, "Note", DIM, 12, sans)
 	_label(theme, "Dim", DIM, 13, sans)
@@ -150,8 +182,8 @@ static func build() -> Theme:
 	_label(theme, "SystemEntry", INK, 14, sans_bold)
 	_label(theme, "Age", STALE, 12, mono)
 
-	var normal := _box(Color("0c1c2c"), LINE, 4, 10, 5)
-	var hover := _box(Color("0c1c2c"), CHROME, 4, 10, 5)
+	var normal := _box(field, line, 4, 10, 5)
+	var hover := _box(field, chrome, 4, 10, 5)
 	var pressed := _box(Color("123049"), FRIENDLY, 4, 10, 5)
 	var focus := _box(Color.TRANSPARENT, FRIENDLY, 4, 10, 5)
 	focus.draw_center = false
@@ -160,13 +192,13 @@ static func build() -> Theme:
 		theme.set_stylebox("hover", type, hover)
 		theme.set_stylebox("pressed", type, pressed)
 		theme.set_stylebox("hover_pressed", type, pressed)
-		theme.set_stylebox("disabled", type, _box(PANEL, LINE, 4, 10, 5))
+		theme.set_stylebox("disabled", type, _box(panel, line, 4, 10, 5))
 		theme.set_stylebox("focus", type, focus)
 		theme.set_color("font_color", type, INK)
 		theme.set_color("font_pressed_color", type, Color.WHITE)
 		theme.set_color("font_disabled_color", type, Color(INK, 0.4))
 	theme.set_type_variation("Primary", "Button")
-	theme.set_stylebox("normal", "Primary", _box(Color("0c1c2c"), FRIENDLY, 4, 10, 5))
+	theme.set_stylebox("normal", "Primary", _box(field, FRIENDLY, 4, 10, 5))
 	theme.set_stylebox("hover", "Primary", pressed)
 	theme.set_type_variation("Danger", "Button")
 	theme.set_stylebox("normal", "Danger", _box(Color("2a1014"), HOSTILE, 4, 10, 5))
@@ -174,27 +206,27 @@ static func build() -> Theme:
 	theme.set_type_variation("Link", "Button")
 	for state: String in ["normal", "hover", "pressed"]:
 		theme.set_stylebox(state, "Link", StyleBoxEmpty.new())
-	theme.set_color("font_color", "Link", CHROME)
+	theme.set_color("font_color", "Link", chrome)
 	theme.set_color("font_hover_color", "Link", FRIENDLY)
 	theme.set_font_size("font_size", "Link", 12)
 	theme.set_type_variation("GroupHeader", "Button")
 	for state: String in ["normal", "hover", "pressed"]:
-		theme.set_stylebox(state, "GroupHeader", _box(Color("0c1c2c"), Color("0c1c2c"), 3, 6, 2))
-	theme.set_color("font_color", "GroupHeader", CHROME)
+		theme.set_stylebox(state, "GroupHeader", _box(field, field, 3, 6, 2))
+	theme.set_color("font_color", "GroupHeader", chrome)
 	theme.set_color("font_hover_color", "GroupHeader", FRIENDLY)
 	theme.set_font_size("font_size", "GroupHeader", 12)
 	theme.set_type_variation("Tab", "Button")
 	theme.set_font_size("font_size", "Tab", 13)
-	theme.set_stylebox("normal", "Tab", _box(Color("0c1c2c"), LINE, 4, 4, 5))
-	theme.set_stylebox("hover", "Tab", _box(Color("0c1c2c"), CHROME, 4, 4, 5))
+	theme.set_stylebox("normal", "Tab", _box(field, line, 4, 4, 5))
+	theme.set_stylebox("hover", "Tab", _box(field, chrome, 4, 4, 5))
 	for state: String in ["pressed", "hover_pressed"]:
 		theme.set_stylebox(state, "Tab", _box(Color("123049"), FRIENDLY, 4, 4, 5))
 	theme.set_type_variation("Row", "Button")
 	theme.set_font_size("font_size", "Row", 13)
 	theme.set_stylebox("normal", "Row", _box(Color.TRANSPARENT, Color.TRANSPARENT, 3, 6, 1))
-	theme.set_stylebox("hover", "Row", _box(Color.TRANSPARENT, LINE, 3, 6, 1))
+	theme.set_stylebox("hover", "Row", _box(Color.TRANSPARENT, line, 3, 6, 1))
 	for state: String in ["pressed", "hover_pressed"]:
-		theme.set_stylebox(state, "Row", _box(Color("123049"), LINE, 3, 6, 1))
+		theme.set_stylebox(state, "Row", _box(Color("123049"), line, 3, 6, 1))
 	var plain := StyleBoxEmpty.new()
 	plain.content_margin_left = 4
 	plain.content_margin_right = 4
@@ -210,21 +242,21 @@ static func build() -> Theme:
 	theme.set_stylebox("normal", "LineEdit", normal)
 	theme.set_stylebox("focus", "LineEdit", focus)
 	theme.set_color("font_color", "LineEdit", INK)
-	theme.set_stylebox("background", "ProgressBar", _box(Color("0c1c2c"), LINE, 3, 0, 0))
+	theme.set_stylebox("background", "ProgressBar", _box(field, line, 3, 0, 0))
 	theme.set_stylebox("fill", "ProgressBar", _box(CHROME, CHROME, 3, 0, 0))
-	theme.set_stylebox("panel", "TooltipPanel", _box(Color("0c1c2c"), LINE, 4, 8, 5))
+	theme.set_stylebox("panel", "TooltipPanel", _box(field, line, 4, 8, 5))
 	theme.set_color("font_color", "TooltipLabel", INK)
 	theme.set_stylebox("hover", "PopupMenu", _box(Color("123049"), Color("123049"), 3, 4, 2))
 	theme.set_color("font_color", "PopupMenu", INK)
 	theme.set_color("font_disabled_color", "PopupMenu", Color(INK, 0.4))
-	theme.set_stylebox("panel", "PopupMenu", _box(Color("0c1c2c"), LINE, 4, 6, 6))
+	theme.set_stylebox("panel", "PopupMenu", _box(field, line, 4, 6, 6))
 
-	theme.set_stylebox("panel", "PanelContainer", _box(PANEL, LINE, 0, 10, 10))
-	_panel(theme, "HeaderPanel", _box(Color("0a1828"), LINE, 0, 12, 8))
-	_panel(theme, "LogPanel", _box(LOG_BACKGROUND, LINE, 0, 12, 6))
-	_panel(theme, "Overlay", _box(Color(PANEL, 0.9), LINE, 6, 10, 8))
-	_panel(theme, "Card", _box(Color.TRANSPARENT, LINE, 6, 8, 8))
-	_panel(theme, "CardHover", _box(Color.TRANSPARENT, CHROME, 6, 8, 8))
+	theme.set_stylebox("panel", "PanelContainer", _box(panel, line, 0, 10, 10))
+	_panel(theme, "HeaderPanel", _box(header, line, 0, 12, 8))
+	_panel(theme, "LogPanel", _box(log_panel, line, 0, 12, 6))
+	_panel(theme, "Overlay", _box(Color(panel, 0.9), line, 6, 10, 8))
+	_panel(theme, "Card", _box(Color.TRANSPARENT, line, 6, 8, 8))
+	_panel(theme, "CardHover", _box(Color.TRANSPARENT, chrome, 6, 8, 8))
 	_panel(theme, "CardSelected", _box(Color(FRIENDLY, 0.07), FRIENDLY, 6, 8, 8))
 	return theme
 

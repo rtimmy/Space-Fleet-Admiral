@@ -262,7 +262,7 @@ func _column_headings(draft: bool) -> Control:
 		var heading := _label(column[0], "Note")
 		heading.custom_minimum_size.x = column[1]
 		heading.autowrap_mode = TextServer.AUTOWRAP_OFF
-		heading.add_theme_color_override("font_color", ConsoleTheme.CHROME)
+		heading.add_theme_color_override("font_color", ConsoleTheme.chrome)
 		if column[0] == "By area":
 			heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if column[2] != "":

@@ -55,7 +55,7 @@ func _show_lines() -> void:
 			_header.text += " · %d urgent" % urgent
 	_header.disabled = count == 0
 	_header.tooltip_text = "" if count == 0 else "Fold this list" if _open else "Show what needs you"
-	var color := ConsoleTheme.HOSTILE if urgent else ConsoleTheme.CHROME
+	var color := ConsoleTheme.HOSTILE if urgent else ConsoleTheme.chrome
 	_header.add_theme_color_override("font_color", color)
 	_scroll.visible = _open and count > 0
 	if not _scroll.visible:

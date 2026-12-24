@@ -21,6 +21,7 @@ var _shown_revision := -1
 var _shown_reviews := 0
 var _told_the_end := false
 var _since_refresh := 0.0
+var _shown_alignment := 0.0
 var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
@@ -216,6 +217,7 @@ func _ready() -> void:
 
 func _choose_face(face: ConsoleTheme.Face) -> void:
 	ConsoleTheme.use_face(face)
+	ConsoleTheme.use_alignment(_shown_alignment)
 	theme = ConsoleTheme.build()
 
 
@@ -334,6 +336,7 @@ func new_sector() -> void:
 ## Stops the clock and shows the council chamber.
 func open_council() -> void:
 	set_speed(0.0)
+	_shift_chrome()
 	_council.open(sim)
 
 
@@ -662,8 +665,18 @@ func go_to(target: Variant) -> void:
 		_mandates.point_to(target)
 
 
+# Tints the console as the state drifts between Force and Diplomacy.
+func _shift_chrome() -> void:
+	if _shown_alignment == sim.government.alignment:
+		return
+	_shown_alignment = sim.government.alignment
+	ConsoleTheme.use_alignment(_shown_alignment)
+	theme = ConsoleTheme.build()
+
+
 func refresh() -> void:
 	_since_refresh = 0.0
+	_shift_chrome()
 	_update_clock()
 	_attention.show_items(sim)
 	_home.show_home(sim)
