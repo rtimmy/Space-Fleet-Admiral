@@ -15,6 +15,8 @@ var z: float
 
 ## Name given by Rush-era claimants, or "" if never claimed.
 var claim := ""
+## Name its settlers gave it, once headquarters has heard, or "". Only given where there is no claim.
+var settled_name := ""
 var planets := 0
 var world := "none"
 var resources := "common"
@@ -65,8 +67,8 @@ func distance_to(other: StarSystem) -> float:
 
 
 func full_name() -> String:
-	return "%s “%s”" % [name, claim] if claim and id != 0 else name
+	return "%s “%s”" % [name, short_name()] if short_name() != name else name
 
 
 func short_name() -> String:
-	return claim if claim and id != 0 else name
+	return settled_name if settled_name else claim if claim and id != 0 else name

@@ -112,8 +112,8 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		return
 	var star := sim.stars[star_id]
 	_name.text = star.short_name()
-	_claim.visible = star.claim != "" and star.id != 0
-	_claim.text = "%s · Rush-era claim name" % star.name
+	_claim.visible = star.short_name() != star.name
+	_claim.text = "%s · %s" % [star.name, "named by its settlers" if star.settled_name else "Rush-era claim name"]
 
 	var from_sol := sqrt(star.x * star.x + star.y * star.y + star.z * star.z)
 	var facts: Array[Array] = [

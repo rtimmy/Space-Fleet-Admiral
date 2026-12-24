@@ -29,6 +29,15 @@ const SHIP_NAMES := {
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 	"envoy": ["Concord", "Amity", "Parley", "Accord", "Covenant"],
 }
+## What settlers call a world that has only a catalog number, once it outgrows an outpost.
+const COLONY_NAMES: Array[String] = [
+	"Anchorage", "Arden", "Bellwether", "Brightwater", "Calder", "Candlewick", "Carrow", "Clearwater",
+	"Coldharbor", "Dunmore", "Eastmark", "Eventide", "Fallow", "Firstlight", "Foundry", "Galen's Rest",
+	"Harrow", "Hearthstone", "Highfield", "Holloway", "Isolde", "Juniper", "Kestrel's Rest", "Landfall",
+	"Larkspur", "Longwatch", "Marisol", "Millrace", "Northmoor", "Oakhurst", "Palisade", "Quarry Hill",
+	"Ravenna", "Rookery", "Saltmarsh", "Solace", "Sorrel", "Starling", "Summerland", "Tamsin's Landing",
+	"Thistledown", "Umber", "Verity", "Westering", "Whitecap", "Wintergreen", "Yarrow", "Zenith",
+]
 const REACTIVATION_COST := 1.0
 ## A full repair costs this share of a ship's price, and takes this share of the time it took to build.
 const REPAIR_COST_SHARE := 0.3
@@ -173,6 +182,11 @@ var hub_jumps: PackedInt64Array
 
 var _numbers: Dictionary
 var _rng: SimRng
+# Names have their own, so that choosing one changes nothing else.
+var _name_rng: SimRng
+# Colony names not yet taken, and how many times the list has been used up.
+var _names_left: Array[String] = []
+var _name_rounds := 0
 ## Day and amount of each delivery to the home world.
 var _deliveries: Array[Vector2] = []
 # When news of each robbery reaches headquarters.
@@ -186,6 +200,7 @@ var _ships_named := {}
 func _init(sim: Simulation) -> void:
 	_numbers = ERA_NUMBERS[sim.era.name]
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
+	_name_rng = SimRng.new(sim.seed_value * 61 + 41)
 	hub_jumps = sim.hops
 	budget = _numbers.budget * PAY_SCALE
 	upkeep = total_upkeep(sim)
@@ -744,7 +759,22 @@ func run_day(sim: Simulation, day: int) -> void:
 		_order_plans(sim, day)
 
 
+## A name no colony has had yet. Once the list runs out it starts again as "New Arden" and so on.
+func next_colony_name() -> String:
+	if _names_left.is_empty():
+		_names_left = COLONY_NAMES.duplicate()
+		_name_rounds += 1
+	var picked: String = _names_left.pop_at(_name_rng.index(_names_left.size()))
+	match _name_rounds:
+		1:
+			return picked
+		2:
+			return "New " + picked
+	return "%s %d" % [picked, _name_rounds - 1]
+
+
 func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
+	colony.hear_name(day)
 	var supplied := colony.supplies > 0.0
 	colony.supplies = maxf(0.0, colony.supplies - 1.0)
 	var support := 1.0 if supplied else STAGE_SELF_RELIANCE[colony.stage]
@@ -773,8 +803,13 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 	if (colony.stage < Colony.Stage.CORE_WORLD
 			and colony.population >= Colony.STAGE_POPULATION[colony.stage + 1]):
 		colony.stage = (colony.stage + 1) as Colony.Stage
-		_report(sim, colony, day, "%s has grown into a %s." % [
-				colony.name, Colony.STAGE_NAMES[colony.stage].to_lower()], "rep")
+		var named := ""
+		if colony.stage == Colony.Stage.SETTLEMENT and not colony.star.claim and not colony.star.settled_name:
+			colony.chosen_name = next_colony_name()
+			colony.chosen_heard = day + sim.courier_delay(colony.star.id, 0.0)
+			named = " Its people have named it %s." % colony.chosen_name
+		_report(sim, colony, day, "%s has grown into a %s.%s" % [
+				colony.name, Colony.STAGE_NAMES[colony.stage].to_lower(), named], "rep")
 		if colony.stage == Colony.Stage.COLONY:
 			_update_hubs(sim)
 	_send_warnings(sim, colony, day)

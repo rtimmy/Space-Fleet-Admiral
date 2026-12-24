@@ -46,7 +46,7 @@ var _lines := {}
 var _newest: Simulation.LogEntry
 var _names: RegEx
 var _named := {}
-var _fleet := Vector2i.ZERO
+var _fleet := Vector3i.ZERO
 var _patterns := {}
 
 
@@ -83,7 +83,7 @@ func _init() -> void:
 func clear() -> void:
 	_lines.clear()
 	_newest = null
-	_fleet = Vector2i.ZERO
+	_fleet = Vector3i.ZERO
 	topic = Topic.ALL
 	_buttons[topic].button_pressed = true
 
@@ -130,7 +130,8 @@ func show_log(sim: Simulation) -> void:
 # Finds the names of stars and ships, longest first so that a short one doesn't hide a longer.
 # A ship that is gone is no longer a link.
 func _learn_names() -> void:
-	var fleet := Vector2i(_sim.ships.size(), _sim.ships.filter(func(s: Ship) -> bool: return s.gone).size())
+	var fleet := Vector3i(_sim.ships.size(), _sim.ships.filter(func(s: Ship) -> bool: return s.gone).size(),
+			_sim.stars.filter(func(s: StarSystem) -> bool: return s.settled_name != "").size())
 	if fleet == _fleet:
 		return
 	_fleet = fleet

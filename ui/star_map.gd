@@ -361,7 +361,7 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 		_circle(at, 16.0, Color.WHITE, 1.5)
 	if not Rect2(Vector2.ZERO, size).has_point(at):
 		return
-	if star.id == 0 or star.id == selected_star or star.claim or star.survey_known or _zoom > NAMES_ZOOM:
+	if star.id == 0 or star.id == selected_star or star.short_name() != star.name or star.survey_known or _zoom > NAMES_ZOOM:
 		_label(star.short_name(), at + Vector2(10, -8),
 				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.9 if star.survey_known else 0.5), 11)
 

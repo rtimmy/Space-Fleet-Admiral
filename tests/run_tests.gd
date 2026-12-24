@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_test_last_known_shortcut()
 	_test_red_dwarfs_are_quicker()
 	_test_colony_life()
+	_test_colony_names()
 	_test_choose_world()
 	_test_raids_and_frigates()
 	_test_supply_routes()
@@ -419,6 +420,50 @@ func _ship_of(sim: Simulation, role: String) -> Ship:
 
 
 # A supplied colony grows and its freighter brings materials home; news lags behind.
+# An outpost with only a catalog number is named when it becomes a settlement, and headquarters
+# uses the name everywhere once it hears. A world with a Rush-era name keeps it.
+func _test_colony_names() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var free := sim.stars.filter(func(s: StarSystem) -> bool:
+		return s.id != 0 and s.main_body and s.rival < 0 and sim.hops[s.id] <= 3)
+	var plain: StarSystem = free.filter(func(s: StarSystem) -> bool: return s.claim == "")[0]
+	var claimed: StarSystem = free.filter(func(s: StarSystem) -> bool: return s.claim != "")[0]
+	var colony := sim.economy.found_colony(sim, plain, plain.main_body, sim.now)
+	var old := sim.economy.found_colony(sim, claimed, claimed.main_body, sim.now)
+	var number := plain.name
+	var log_panel := LogPanel.new()
+	root.add_child(log_panel)
+	_check(colony.name == plain.main_body.name and plain.short_name() == number, "an outpost goes by its catalog number")
+	colony.population = Colony.STAGE_POPULATION[1] + 100.0
+	old.population = colony.population
+	sim.advance(2.0, false)
+	_check(colony.stage == Colony.Stage.SETTLEMENT and colony.chosen_name != "", "a settlement chooses a name")
+	_check(colony.name == plain.main_body.name and plain.short_name() == number, "which isn't known until word arrives")
+	log_panel.show_log(sim)
+	sim.advance(sim.courier_delay(plain.id, 0.0) + 2.0, false)
+	_check(colony.name in Economy.COLONY_NAMES and plain.short_name() == colony.name, "the colony and its star then share it")
+	_check(plain.full_name() == "%s “%s”" % [number, colony.name], "beside the catalog number")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("named it %s." % colony.name)),
+			"the report says so")
+	log_panel.show_log(sim)
+	_check(log_panel._named.get(colony.name) == "star:%d" % plain.id, "and the log links the new name")
+	_check(SearchBox.find(sim, colony.name)[0].target == colony and SearchBox.find(sim, number)[0].target == colony,
+			"search finds it by either")
+	_check(old.name == claimed.claim and old.chosen_name == "", "a Rush-era name is kept")
+	log_panel.queue_free()
+	# No two alike, and none already in use elsewhere.
+	var taken := {}
+	for names: Array in [SectorGenerator.CLAIMS, SectorGenerator.MORE_CLAIMS] + Economy.SHIP_NAMES.values():
+		for its_name: String in names:
+			taken[its_name] = true
+	var unique := true
+	for i in 200:
+		var its_name := sim.economy.next_colony_name() if i else colony.name
+		unique = unique and not taken.has(its_name)
+		taken[its_name] = true
+	_check(unique, "colony names are never used twice")
+
+
 func _test_colony_life() -> void:
 	for with_freighter: bool in [true, false]:
 		var sim := Simulation.new(42, "Middle")

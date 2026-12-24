@@ -28,6 +28,9 @@ class Snapshot:
 var star: StarSystem
 var body: SystemBody
 var name: String
+## The name its people have chosen, and when headquarters hears of it, or "".
+var chosen_name := ""
+var chosen_heard := 0.0
 var founded_day: float
 ## Days for news to reach headquarters.
 var news_delay: float
@@ -53,6 +56,14 @@ func _init(p_star: StarSystem, p_body: SystemBody, day: float, starting_supplies
 	news_delay = p_news_delay
 	supplies = starting_supplies
 	record(day)
+
+
+## Headquarters hears what its people call it. The star goes by the same name from then on.
+func hear_name(day: float) -> void:
+	if chosen_name and day >= chosen_heard:
+		name = chosen_name
+		star.settled_name = chosen_name
+		chosen_name = ""
 
 
 ## Colony stage or later: big enough to support its neighbors.
