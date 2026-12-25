@@ -5610,6 +5610,14 @@ func _test_loyalty() -> void:
 	_check(sim.separatism.petitions[0].settled and sim.separatism.waiting(sim).is_empty(), "a lost colony's petition is dropped")
 
 
+# The icon on the first decision card, or nothing.
+func _icon_of(panel: MandatesPanel) -> String:
+	for icon: Node in panel._incidents.get_child(0).find_children("*", "Control", true, false):
+		if icon is MandateIcon:
+			return icon.heading if MandateIcon.DECISIONS.has(icon.heading) else ""
+	return ""
+
+
 func _test_petition_card() -> void:
 	var pair := _loyal_colony()
 	var sim: Simulation = pair[0]
@@ -5627,6 +5635,7 @@ func _test_petition_card() -> void:
 	panel.petition_answered.connect(func(p: Separatism.Petition, agree: bool) -> void: answers.append([p, agree]))
 	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
 	_check(buttons.size() == 2 and buttons[0].text == "Promise it", "a petition's card has two answers")
+	_check(_icon_of(panel) == "Petition", "and its own icon")
 	buttons[0].pressed.emit()
 	_check(answers == [[sim.separatism.petitions[0], true]] and sim.separatism.petitions[0].answer == Separatism.Answer.AGREE,
 			"and passes them on")
@@ -5859,6 +5868,7 @@ func _test_uprising_card() -> void:
 	main.sim = parts[0]
 	var panel: MandatesPanel = main._mandates
 	panel.show_mandates(parts[0])
+	_check(_icon_of(panel) == "Uprising", "an uprising has its own icon")
 	var labels := func() -> Array:
 		return panel._incidents.get_child(0).find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go", "Refuse the order"], "every choice is on the card: %s" % [labels.call()])
@@ -6291,6 +6301,7 @@ func _test_statements() -> void:
 	panel.show_mandates(sim)
 	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
 	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Take responsibility", "Defend the fleet", "Say nothing"], "the card asks")
+	_check(_icon_of(panel) == "Statement", "with its own icon")
 	(buttons[0] as Button).pressed.emit()
 	_check(opinion.statements[0].answer == Opinion.Answer.BLAME and panel._incidents.get_child_count() == 0, "and passes on the answer")
 	main.queue_free()
@@ -8280,6 +8291,12 @@ func _test_emblems() -> void:
 		return n is Emblem and n.self_modulate == Rivals.color(rival))
 	_check(panel._incidents.get_child_count() == 6 and emblems.size() == 6,
 			"every card about a rival has its emblem (%d of %d)" % [emblems.size(), panel._incidents.get_child_count()])
+	_check(_icon_of(panel) == "", "and no icon beside it")
+	for card in panel._incidents.get_children():
+		panel._incidents.remove_child(card)
+		card.free()
+	panel._add_card(null, "ELECTION CAMPAIGN", "", "", [], ConsoleTheme.FRIENDLY, "", "Election")
+	_check(_icon_of(panel) == "Election", "an election campaign has an icon")
 	panel.free()
 
 

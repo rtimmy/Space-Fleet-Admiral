@@ -368,7 +368,7 @@ func _show_incidents(sim: Simulation) -> void:
 				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
 				"Disloyal": "disloyal to Sol"}[Separatism.word(uprising.colony.last_known(sim.now).loyalty)],
-				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices, ConsoleTheme.HOSTILE, _secret_note(sim, uprising))
+				Uprisings.orders_text(uprising)] + _leaving_note(sim, uprising), choices, ConsoleTheme.HOSTILE, _secret_note(sim, uprising), "Uprising")
 		if Uprisings.can_own_up(uprising):
 			_add_wait(sim, uprising, ConsoleTheme.STALE)
 			var odds := Gauge.new()
@@ -391,7 +391,7 @@ func _show_incidents(sim: Simulation) -> void:
 				["Promise it" if petition.is_promise() else "Agree", PETITION_TIPS[petition.demand],
 						func() -> void: petition_answered.emit(petition, true)],
 				["Refuse", PETITION_REFUSE_TIP, func() -> void: petition_answered.emit(petition, false)],
-			], ConsoleTheme.FRIENDLY)
+			], ConsoleTheme.FRIENDLY, "", "Petition")
 	for ultimatum in ultimatums:
 		_add_card(ultimatum.rival, "ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
@@ -415,10 +415,10 @@ func _show_incidents(sim: Simulation) -> void:
 						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME)],
 				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND)],
 				["Say nothing", "Nothing changes.", func() -> void: statement_made.emit(statement, Opinion.Answer.SILENCE)],
-			], ConsoleTheme.FRIENDLY)
+			], ConsoleTheme.FRIENDLY, "", "Statement")
 	for campaign: Opinion.Campaign in campaigns:
 		_add_card(null, "ELECTION CAMPAIGN", _days_left(sim, campaign),
-				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY)
+				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY, "", "Election")
 		_add_wait(sim, campaign, ConsoleTheme.FRIENDLY)
 
 
@@ -443,9 +443,9 @@ static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> Stri
 	return text + (" %s is courting it." % _capitalized(suitor.name) if suitor else "")
 
 
-# The emblem of the rival it is about, if any, stands beside the heading. A warning stands out below the text.
+# The emblem of the rival it is about, or else an icon, stands beside the heading. A warning stands out below the text.
 func _add_card(rival: Rival, heading: String, due: String, body: String, choices: Array,
-		color := ConsoleTheme.HOSTILE, warning := "") -> void:
+		color := ConsoleTheme.HOSTILE, warning := "", icon := "") -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
 	var rows := VBoxContainer.new()
@@ -464,6 +464,11 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 	rows.add_child(top)
 	if rival:
 		top.add_child(Emblem.of_rival(rival, EMBLEM))
+	elif icon:
+		var picture := MandateIcon.new()
+		picture.heading = icon
+		picture.tint = color
+		top.add_child(picture)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER

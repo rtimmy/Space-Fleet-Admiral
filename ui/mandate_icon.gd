@@ -1,7 +1,8 @@
 class_name MandateIcon
 extends Control
 ## A small line drawing for each heading a mandate can have, in the console's own color, or in the
-## color of the outcome once the mandate is settled.
+## color of the outcome once the mandate is settled. Decisions that aren't about a rival have one too;
+## the rest show the rival's emblem.
 
 const SIDE := 28.0
 const STROKE := 1.6
@@ -12,6 +13,7 @@ static var DRAWINGS := {
 	"Expansion": _arrows, "Security": _shield, "Prestige": _medal, "Deterrence": _flag, "Intelligence": _eye,
 	"Diplomacy": _speech, "Readiness": _tick, "Training": _target, "Basing": _anchor,
 }
+static var DECISIONS := {"Uprising": _flame, "Petition": _document, "Statement": _microphone, "Election": _ballot_box}
 
 var heading := "":
 	set(value):
@@ -33,9 +35,10 @@ func _init() -> void:
 
 
 func _draw() -> void:
-	if DRAWINGS.has(heading):
+	var drawing: Variant = DRAWINGS.get(heading, DECISIONS.get(heading))
+	if drawing:
 		draw_set_transform(size / 2.0)
-		DRAWINGS[heading].call(self, ConsoleTheme.chrome if tint == Color.TRANSPARENT else tint)
+		drawing.call(self, ConsoleTheme.chrome if tint == Color.TRANSPARENT else tint)
 
 
 static func _line(on: CanvasItem, color: Color, points: Array, closed := false) -> void:
@@ -162,3 +165,34 @@ static func _anchor(on: CanvasItem, color: Color) -> void:
 	_ring(on, color, Vector2(0, 1), 9.0, 0.12, PI - 0.12)
 	for side: float in [-1.0, 1.0]:
 		_line(on, color, [Vector2(side * 11, 4.5), Vector2(side * 9, 1), Vector2(side * 5.8, 3.8)])
+
+
+static func _flame(on: CanvasItem, color: Color) -> void:
+	_line(on, color, [Vector2(1, -11), Vector2(2, -6.5), Vector2(6, -2.5), Vector2(8, 2), Vector2(7, 6.5), Vector2(3.5, 9.8),
+			Vector2(-3.5, 9.8), Vector2(-7, 6.5), Vector2(-8, 2), Vector2(-6, -3), Vector2(-3.5, -0.5), Vector2(-2.5, -6)], true)
+	on.draw_colored_polygon(PackedVector2Array([Vector2(0.5, -1.5), Vector2(3.8, 3), Vector2(3.4, 6), Vector2(0, 8),
+			Vector2(-3.4, 6), Vector2(-3.6, 3.4)]), color)
+
+
+# A page of writing with a seal at the foot.
+static func _document(on: CanvasItem, color: Color) -> void:
+	_line(on, color, [Vector2(-7.5, -10.5), Vector2(3.5, -10.5), Vector2(7.5, -6.5), Vector2(7.5, 10.5), Vector2(-7.5, 10.5)], true)
+	for y: float in [-5.0, -1.0]:
+		_line(on, color, [Vector2(-4, y), Vector2(4, y)])
+	_dot(on, color, Vector2(2.8, 5.2), 2.7)
+
+
+static func _microphone(on: CanvasItem, color: Color) -> void:
+	_dot(on, color, Vector2(0, -7), 3.8)
+	on.draw_rect(Rect2(-3.8, -7, 7.6, 6), color)
+	_dot(on, color, Vector2(0, -1), 3.8)
+	_ring(on, color, Vector2(0, -1), 7.2, 0.0, PI)
+	_line(on, color, [Vector2(0, 6.2), Vector2(0, 10)])
+	_line(on, color, [Vector2(-4.5, 10.3), Vector2(4.5, 10.3)])
+
+
+# A vote going into the slot of a box.
+static func _ballot_box(on: CanvasItem, color: Color) -> void:
+	_line(on, color, [Vector2(-9.5, 1), Vector2(9.5, 1), Vector2(9.5, 10.5), Vector2(-9.5, 10.5)], true)
+	on.draw_colored_polygon(PackedVector2Array([Vector2(-4.5, -10.5), Vector2(4.5, -10.5), Vector2(4.5, -1.2), Vector2(-4.5, -1.2)]), color)
+	_line(on, color, [Vector2(-4, 5), Vector2(4, 5)])
