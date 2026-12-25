@@ -5144,6 +5144,14 @@ func _test_find_ship() -> void:
 	map._pan += map.size / 2.0 - map.star_position(barren)
 	map._wheel_turned(1.18, map.size / 2.0)
 	_check(not main._maps.in_system, "the wheel stays on the sector map until few other stars are in view")
+	var gap := func(zoom: float) -> float:
+		map._zoom = zoom
+		return map._ship_at(main.sim.last_known(ship).state, 0).distance_to(map._ship_at(main.sim.last_known(ship).state, 1))
+	var near: float = gap.call(StarMap.OPEN_ZOOM)
+	var far: float = gap.call(30.0)
+	_check(absf(near - 3.0 * far) < 0.1, "ships at one star are three times as far apart up close: %.3f and %.3f" % [near, far])
+	map._zoom = StarMap.OPEN_ZOOM * 0.95
+	map._pan += map.size / 2.0 - map.star_position(barren)
 	map._wheel_turned(1.18, map.size / 2.0)
 	map._wheel_turned(1.18, map.size / 2.0)
 	_check(main._maps.in_system and main._maps._system.star == barren, "and then opens the system")

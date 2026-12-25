@@ -33,6 +33,8 @@ const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
 const MAX_NAMED_AT_SOL := 5
 const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 
+## Ships at a star spread out when zoomed in past this point.
+const SPREAD_ZOOM := 60.0
 const SLOT_GAPS: Array[float] = [0.0, 0.785, 0.393, 1.178]
 
 ## Finding a ship zooms in at least this far.
@@ -181,12 +183,14 @@ func _star_place(id: int) -> Vector3:
 
 
 # Where a ship is drawn. Ships inside a system sit around their star, farther out
-# near the jump limit. The distance is in pixels, so they never reach the next star. After the first
-# four, ships go into the gaps between them, so that 16 have places of their own.
+# near the jump limit. The distance is in pixels, and grows much more slowly than the space between
+# stars, so they spread out as the map zooms in but never reach the next star. After the first four,
+# ships go into the gaps between them, so that 16 have places of their own.
 func _ship_at(state: TrackState, slot: int) -> Vector2:
 	if state.is_jumping():
 		return _flat(_star_place(state.from_star).lerp(_star_place(state.to_star), state.progress))
-	return star_position(sim.stars[state.star]) + Vector2.from_angle(slot * 1.57 + 0.6 + SLOT_GAPS[(slot / 4) % 4]) * (20.0 + state.f * 10.0)
+	var distance := (20.0 + state.f * 10.0) * clampf(sqrt(_zoom / SPREAD_ZOOM), 1.0, 3.0)
+	return star_position(sim.stars[state.star]) + Vector2.from_angle(slot * 1.57 + 0.6 + SLOT_GAPS[(slot / 4) % 4]) * distance
 
 
 # ---------- Drawing ----------
@@ -215,7 +219,8 @@ func _draw() -> void:
 		return not s.gone and not s.laid_up and s.id == selected_ship)
 	var crowded := (chosen + ships).filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
 	for ship: Ship in chosen + ships:
-		var named := ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
+		# Up close there is room to name them all.
+		var named := _zoom >= FOCUS_ZOOM or ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
 		_draw_ship(ship, named or ship.id == selected_ship)
 	ships.append_array(chosen)
 	_draw_stars()
