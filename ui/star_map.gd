@@ -36,7 +36,7 @@ const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 const SLOT_GAPS: Array[float] = [0.0, 0.785, 0.393, 1.178]
 
 ## Finding a ship zooms in at least this far.
-const FOCUS_ZOOM := 60.0
+const FOCUS_ZOOM := 120.0
 const FOCUS_SECONDS := 0.45
 
 ## Selected star id, or -1.
