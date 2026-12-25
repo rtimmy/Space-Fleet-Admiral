@@ -146,6 +146,20 @@ func _gap() -> float:
 	return gap
 
 
+# The last change of range so far, while its round lasts, or null.
+func _last_move() -> Battle.Event:
+	var result: Battle.Event
+	for i in _times.size():
+		if _times[i] > time:
+			break
+		var event := battle.events[i]
+		if event.act == Battle.Act.RANGE and event.round_number > 0:
+			result = event
+		elif result and event.round_number != result.round_number:
+			result = null
+	return result if not is_over() else null
+
+
 func _place(unit: Battle.Unit) -> Vector2:
 	var line := battle.units.filter(func(u: Battle.Unit) -> bool: return u.ours == unit.ours)
 	var index := line.find(unit)
@@ -183,6 +197,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ConsoleTheme.LOG_BACKGROUND)
 	if battle == null:
 		return
+	var move := _last_move()
+	if move:
+		draw_string(ConsoleTheme.mono, Vector2(0, 22), Battle.range_text(move), HORIZONTAL_ALIGNMENT_CENTER, size.x, 13,
+				(ConsoleTheme.FRIENDLY if move.by_us else ConsoleTheme.HOSTILE).lightened(0.3))
 	for i in range(1, 8):
 		var x := size.x * i / 8.0
 		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(ConsoleTheme.LINE, 0.35), 1.0)

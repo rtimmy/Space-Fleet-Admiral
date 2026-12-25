@@ -21,6 +21,7 @@ const NEWS := {
 	"uprising": [-3.0, 0.0], "crushed": [-3.0, -3.0], "charter": [1.0, -1.0], "calmed": [2.0, 0.0],
 	"refused_fire": [-1.0, -2.0], "independence": [-5.0, 0.0], "joined": [-6.0, 4.0],
 	"claim": [0.0, 1.0], "harassed": [-1.0, 3.0], "attack": [-3.0, 6.0], "blockade": [-2.0, 5.0], "ultimatum": [0.0, 5.0],
+	"stranger": [-1.0, 1.0], "strangers": [-1.0, 2.0], "warships_home": [-2.0, 4.0], "scout_home": [0.0, 0.5],
 	"armistice": [2.0, -3.0], "peace": [4.0, -5.0], "treaty": [2.0, -4.0], "violation": [0.0, 3.0],
 }
 ## The same kind of news again within this many days counts for this much.
@@ -47,7 +48,8 @@ const REASONS := {
 	"ship_lost": "crews lost", "battle_loss": "defeat in battle", "battle_won": "victories in battle", "raid": "raids on the colonies",
 	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "a captain who would not fire",
 	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
-	"blockade": "a blockade", "ultimatum": "a rival's ultimatum", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",
+	"blockade": "a blockade", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
+	"warships_home": "a rival's warships at Sol", "scout_home": "a rival's scouts at Sol", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",
 	"violation": "broken treaties", "took responsibility": "your admission of responsibility", "defended the fleet": "your defense of the fleet",
 }
 ## Voters tire of a faction: its lean falls this much for each seat it holds above two, and rises for
@@ -183,8 +185,8 @@ func _weariness(sim: Simulation, day: int) -> float:
 	return result
 
 
-## Sol hears a piece of news.
-func heard(sim: Simulation, kind: String) -> void:
+## Sol hears a piece of news. Its effect may be a share of the usual.
+func heard(sim: Simulation, kind: String, share := 1.0) -> void:
 	if kind == "removed":
 		support = lerpf(MIDDLE, support, INHERITED)
 		# The new Admiral has nothing to answer for.
@@ -194,7 +196,7 @@ func heard(sim: Simulation, kind: String) -> void:
 		return
 	if not NEWS.has(kind):
 		return
-	var share := REPEAT if sim.now < _last.get(kind, -INF) + REPEAT_DAYS else 1.0
+	share *= REPEAT if sim.now < _last.get(kind, -INF) + REPEAT_DAYS else 1.0
 	_last[kind] = sim.now
 	move(sim, NEWS[kind][0] * share, NEWS[kind][1] * share, kind)
 

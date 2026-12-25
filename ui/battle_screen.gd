@@ -150,7 +150,7 @@ func _update() -> void:
 	_outcome.text = OUTCOME_NAMES[_battle.outcome] if _told else "A battle report has come in"
 	_outcome.add_theme_color_override("font_color", OUTCOME_COLORS[_battle.outcome] if _told else ConsoleTheme.INK)
 	if _told:
-		_text.text = _battle.text.trim_prefix("BATTLE: ")
+		_text.text = "%s %s" % [_battle.text.trim_prefix("BATTLE: "), _battle.range_story()]
 	else:
 		var names := Combat.names(_battle.ours())
 		_text.text = "%s met %s. The news took %d days to get here." % [names, _battle.enemy_text(),

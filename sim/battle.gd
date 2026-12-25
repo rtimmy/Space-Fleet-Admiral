@@ -6,6 +6,10 @@ extends RefCounted
 ## Each range has its weapon. At long range ships fire torpedoes, which only the target
 ## side's point defense can stop. At medium range they fire railguns, which the target
 ## can dodge. Close in, railguns hardly miss and point-defense cannons rake the hull.
+##
+## The first exchange is at long range. After that each side tries to bring the fight to the
+## range it wants. Once closed, the range opens again at most once, and only if our side wins
+## the maneuver with torpedoes still to use.
 
 enum Outcome { DESTROYED, DROVE_OFF, WITHDREW, LOST }
 enum Act { RANGE, HIT, MISS, DISABLED, DESTROYED, LEAVE }
@@ -116,6 +120,13 @@ class Event:
 	var system := System.NONE
 	## A torpedo stopped by this ship's point defense.
 	var stopped_by: Unit
+	## For a change of range: who made it, whether our side did, the range before it, and why.
+	var mover := ""
+	## The side that made it had one ship left.
+	var alone := false
+	var by_us := false
+	var before := 2
+	var why := ""
 
 
 var star: StarSystem
@@ -155,6 +166,8 @@ var enemy_nerve := RAIDER_NERVE
 
 ## The share of hulls we may lose before breaking off.
 var _limit := 0.5
+# The range has opened again in this fight.
+var _reopened := false
 var _hits := {true: 0, false: 0}
 var _expected := {true: 0.0, false: 0.0}
 
@@ -267,13 +280,9 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 	var distance := 2
 	_note(0, Act.RANGE, null, null, 0.0, distance)
 	for round_number in range(1, max_rounds + 1):
-		# Raiders try to close to railgun range. Frigates without torpedoes must too.
-		var ours := wanted if _active(true).any(func(u: Unit) -> bool: return u.salvos > 0) else mini(wanted, 1)
-		var edge := 0.5 + 0.06 * (_skill(true) - _skill(false)) - DRIVE_EDGE * (_drives_hit(true) - _drives_hit(false))
-		var goal := ours if rng.next() < edge else 1
-		if goal != distance:
-			distance += signi(goal - distance)
-			_note(round_number, Act.RANGE, null, null, 0.0, distance)
+		# Whoever has torpedoes uses them first, before anyone can close in.
+		if round_number > 1 or not units.any(func(u: Unit) -> bool: return u.salvos > 0):
+			distance = _maneuver(rng, round_number, distance, wanted)
 		_exchange_fire(rng, round_number, distance)
 		if _active(false).is_empty():
 			outcome = Outcome.DESTROYED
@@ -295,6 +304,60 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 			_leave(round_number, not held)
 	_settle_fates(rng)
 	_find_reason()
+
+
+# The side that wins the maneuver brings the fight one step closer to the range it wants. The
+# other side always wants railgun range, and so do frigates without torpedoes.
+func _maneuver(rng: SimRng, round_number: int, distance: int, wanted: int) -> int:
+	var armed := _active(true).any(func(u: Unit) -> bool: return u.salvos > 0)
+	var edge := 0.5 + 0.06 * (_skill(true) - _skill(false)) - DRIVE_EDGE * (_drives_hit(true) - _drives_hit(false))
+	var by_us := rng.next() < edge
+	var goal := (wanted if armed else mini(wanted, 1)) if by_us else 1
+	if goal == distance or goal > distance and (not by_us or not armed or _reopened):
+		return distance
+	var event := _note(round_number, Act.RANGE, null, null, 0.0, distance + signi(goal - distance))
+	event.by_us = by_us
+	event.before = distance
+	if goal > distance:
+		_reopened = true
+		event.why = "to use its remaining torpedoes" if _active(true).size() == 1 else "to use their remaining torpedoes"
+	elif by_us and not armed:
+		event.why = "with no torpedoes left"
+	elif event.distance == 0:
+		event.why = "for point-blank fire"
+	else:
+		event.why = "to use railguns"
+	event.mover = _mover(by_us)
+	event.alone = _active(by_us).size() == 1
+	return event.distance
+
+
+# Who made a change of range: a ship on its own, or a side.
+func _mover(by_us: bool) -> String:
+	var movers := _active(by_us)
+	if movers.size() == 1:
+		return movers[0].name if by_us else "the %s warship" % rival.tag if rival else "the raider"
+	return "the frigates" if by_us else enemy_name()
+
+
+## A change of range in words, as it happens: "The raiders close in to medium range, to use railguns."
+static func range_text(event: Event) -> String:
+	return Rivals._capitalized("%s %s to %s, %s." % [event.mover, ["closes in", "opens out"][int(event.distance > event.before)]
+			if event.alone else ["close in", "open out"][int(event.distance > event.before)],
+			RANGE_NAMES[event.distance].to_lower(), event.why])
+
+
+## Afterwards, how the range changed and why, or that it never did.
+func range_story() -> String:
+	var parts: Array[String] = []
+	for event in events:
+		if event.act == Act.RANGE and event.round_number > 0:
+			parts.append("in round %d %s %s to %s %s" % [event.round_number, event.mover,
+					"opened out" if event.distance > event.before else "closed in",
+					RANGE_NAMES[event.distance].to_lower(), event.why])
+	if parts.is_empty():
+		return "They fought at long range throughout."
+	return "They began at long range; %s." % "; ".join(parts)
 
 
 func _exchange_fire(rng: SimRng, round_number: int, distance: int) -> void:

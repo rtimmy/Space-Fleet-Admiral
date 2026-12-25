@@ -72,6 +72,7 @@ func _initialize() -> void:
 	_test_repairs()
 	_test_damage_requests()
 	_test_weapons()
+	_test_range_changes()
 	_test_magazines_and_systems()
 	_test_field_repairs()
 	_test_convoy_changes_hands()
@@ -105,6 +106,7 @@ func _initialize() -> void:
 	_test_rival_deterrence()
 	_test_rival_claims()
 	_test_rival_contacts()
+	_test_ships_at_sol()
 	_test_warship_battle()
 	_test_harassment()
 	_test_border_clashes()
@@ -2394,6 +2396,47 @@ func _test_weapons() -> void:
 	_check(battle._escape(true, 2) < fine - 0.2, "a damaged drive slows a getaway")
 
 
+# Torpedoes come first. Then the range closes, and opens again at most once, for our torpedoes.
+func _test_range_changes() -> void:
+	var rng := SimRng.new(8)
+	var closed := 0
+	var opened := 0
+	for n in 600:
+		var battle := Battle.new()
+		for i in 1 + n % 2:
+			battle.add_frigate(Ship.new(i, "F%d" % i, "frigate"), null)
+		for i in 2:
+			battle.add_raider(Battle.RAIDER_HULL, 2)
+		battle.posture = (Ship.Posture.AGGRESSIVE if n % 3 == 0 else Ship.Posture.DEFENSIVE) as Ship.Posture
+		battle.fight(rng, 0.5)
+		var shots := battle.events.filter(func(e: Battle.Event) -> bool: return e.act in [Battle.Act.HIT, Battle.Act.MISS])
+		_check(shots[0].distance == 2 and shots[0].weapon == Battle.Weapon.TORPEDO, "the first shots are torpedoes at long range")
+		var outward := 0
+		for event in battle.events:
+			if event.act != Battle.Act.RANGE or event.round_number == 0:
+				continue
+			_check(event.round_number > 1 and absi(event.distance - event.before) == 1, "then the range changes a step at a time")
+			_check(event.mover != "" and event.why != "" and Battle.range_text(event).ends_with("."), "and it is said who changed it, and why")
+			if event.distance > event.before:
+				outward += 1
+				_check(event.by_us and event.why.contains("torpedoes"), "only we open it, to use torpedoes")
+			else:
+				closed += 1
+		_check(outward <= 1, "and only once")
+		opened += outward
+		_check((battle.range_story().contains("closed in")) == battle.events.any(func(e: Battle.Event) -> bool:
+			return e.act == Battle.Act.RANGE and e.distance < e.before), "the report tells it too")
+	_check(closed > 200 and opened > 50, "it does change: %d closed, %d opened" % [closed, opened])
+	# With no torpedoes on either side there is nothing to wait for.
+	var empty := Battle.new()
+	empty.add_frigate(Ship.new(0, "F", "frigate"), null)
+	empty.add_raider(Battle.RAIDER_HULL, 2)
+	for unit in empty.units:
+		unit.salvos = 0
+	empty.fight(rng, 0.5)
+	_check(empty.events[1].act == Battle.Act.RANGE and empty.events[1].round_number == 1, "without torpedoes they close at once")
+
+
 # Torpedoes are used up and restocked at a yard. Knocked-out systems stay out until the
 # yard has put them right, which adds to the repair time.
 func _test_magazines_and_systems() -> void:
@@ -3680,6 +3723,64 @@ func _test_rival_contacts() -> void:
 	_check(not rival.shadow.is_known(), "unwatched systems tell headquarters nothing")
 
 
+# Ships at Sol that nobody can name alarm the Hawks and the public; a frigate on guard helps.
+func _test_ships_at_sol() -> void:
+	# What a visit costs with the Hawks and does to the public, and the alarms raised.
+	var visit := func(warships: bool, known: bool, guarded: bool, treaty := false, visits := 1) -> Array:
+		var pair := _lone_rival(Rival.Intention.HOSTILE)
+		var sim: Simulation = pair[0]
+		var rival: Rival = pair[1]
+		var frigate := _ship_of(sim, "frigate")
+		_place(frigate, 0 if guarded else _near_rival(sim, rival, 2))
+		if treaty:
+			rival.trust = Rival.TRUST_DEEP
+		var hawk: Councillor = sim.government.councillors.filter(
+				func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+		var before := hawk.relationship
+		var ships := rival.shadow if warships else rival.scout
+		if warships:
+			ships.count = 2
+			ships.hulls.assign([Battle.FRIGATE_HULL, Battle.FRIGATE_HULL])
+		for i in visits:
+			ships.asked_by = -1
+			ships.known_identified = known
+			ships.asked_by = 20 + Rivals.ALARM_AFTER
+			sim.rivals._ask_about(sim, ships, 20)
+			_check(known or hawk.relationship == before or i > 0, "nobody is alarmed at once")
+			sim.rivals._ask_about(sim, ships, 20 + Rivals.ALARM_AFTER)
+		return [before - hawk.relationship, sim.opinion.appetite - 50.0, _reports_with(sim, "ALARM:"),
+				_reports_with(sim, rival.name)]
+	var stranger: Array = visit.call(false, false, false)
+	_check(stranger[0] == 2.0 and stranger[1] > 0.0 and stranger[2] == 1, "a ship nobody can name alarms the Hawks and the public")
+	_check(stranger[3] == 0, "and the report doesn't give away whose it is")
+	_check(visit.call(false, false, false, true) == stranger, "nor does how much it matters")
+	var strangers: Array = visit.call(true, false, false)
+	_check(strangers[0] > stranger[0], "several alarm more than one")
+	_check(visit.call(false, false, true)[0] == stranger[0] / 2.0, "a frigate on guard calms them")
+	var scout: Array = visit.call(false, true, false)
+	_check(scout[0] < stranger[0] and scout[0] > 0.0, "a scout everyone knows is less of a worry")
+	_check(visit.call(false, true, true)[2] == 0 and visit.call(false, true, false, true)[2] == 0,
+			"and none with a frigate there, or from a rival that trusts us")
+	var warships: Array = visit.call(true, true, false)
+	_check(warships[0] > strangers[0] and warships[1] > scout[1], "a rival's warships alarm most")
+	_check(visit.call(true, true, false, true)[0] == warships[0] / 2.0, "less from a rival that trusts us")
+	_check(visit.call(false, false, false, false, 3) == stranger, "once in half a year at most")
+	# In play: the contact warns of it, and the alarm says what to do.
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	_place(_ship_of(sim, "frigate"), _near_rival(sim, pair[1], 2))
+	var said := func(text: String) -> bool:
+		return sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains(text))
+	for i in 12:
+		if not said.call("ALARM: after 5 days"):
+			sim.rivals._alarms.clear()
+			sim.rivals._dispatch(sim, pair[1].scout, roundi(sim.now), 0, 20.0)
+			sim.advance(120.0, false)
+	_check(said.call("The council wants to know whose it is within 5 days."), "the contact says the council is waiting")
+	_check(said.call("ALARM: after 5 days nobody can say") and said.call("A frigate at Sol identifies ships sooner"),
+			"then the alarm says what would help")
+
+
 # Rival warships sent somewhere to stay, on a mission.
 func _station(rival: Rival, star: int, mission: Rival.Mission, count := 2) -> Rival.Detachment:
 	var detachment := rival.shadow
@@ -3870,6 +3971,11 @@ func _test_breaking_the_rules() -> void:
 	detachment = _station(rival, star, Rival.Mission.SHADOW, 1)
 	detachment.identified = true
 	detachment.fought = -1000
+	# Whatever the last fight did to it, and wherever it went for repairs.
+	frigate.damaged = false
+	frigate.hull = Ship.FULL_HULL
+	frigate.salvos = Ship.FULL_SALVOS
+	_place(frigate, star)
 	for day in range(500, 700):
 		if detachment.fought >= 0:
 			break

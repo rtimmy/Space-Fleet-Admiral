@@ -119,6 +119,8 @@ class Detachment:
 	var seen_day := -1000
 	## The trip it was last seen on, by the day it was due home.
 	var seen_trip := -1.0
+	## The day the council will ask about these ships, seen at Sol and not yet accounted for, or -1.
+	var asked_by := -1
 
 	func is_known() -> bool:
 		return known_star >= 0

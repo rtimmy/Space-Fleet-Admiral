@@ -179,6 +179,16 @@ const NO_CHOICE := 0.5
 ## What the Industrialists feel at the lost trade, by the colony's stage.
 const HAND_OVER_TRADE: Array[float] = [-2.0, -4.0, -6.0, -8.0]
 
+## Ships at Sol. If nobody can say whose they are after this many days, the council is alarmed. Each
+## alarm costs this much with the Hawks: one unidentified ship, several, a rival's warships, and its
+## scout. A frigate on guard halves it, as does a treaty with the rival or its good Trust, and either
+## is answer enough for a scout. Unnamed ships and scouts, whoever sent them, alarm it once in half a
+## year at most, and so do each rival's warships.
+const ALARM_AFTER := 5
+const ALARM_HAWKS := {"stranger": -2.0, "strangers": -3.0, "warships_home": -4.0, "scout_home": -1.0}
+const ALARM_EASED := 0.5
+const ALARM_GAP := 182
+
 enum Demand { HAND_OVER, PULL_BACK, DISMANTLE }
 enum Answer { NONE, GIVE_IN, REFUSE }
 
@@ -250,6 +260,9 @@ var _rng: SimRng
 var _flag_rng: SimRng
 var _yard_rng: SimRng
 var blockades: Blockades
+# The last day the council was alarmed about ships at Sol: a rival's warships by its id, and any
+# others by -1.
+var _alarms := {}
 # The system each frigate is in a rival's own space, so an incursion counts once a visit.
 var _incursions := {}
 # Missions and treaties the Doves have already objected to the flag under.
@@ -367,6 +380,10 @@ func run_day(sim: Simulation, day: int) -> void:
 	blockades.run_day(sim, day)
 	_watch_frigates(sim, day)
 	_detect(sim, day)
+	for rival in list:
+		for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+			if detachment.asked_by >= 0:
+				_ask_about(sim, detachment, day)
 	_follow_up_incidents(sim, day)
 	_follow_up_ultimatums(sim, day)
 
@@ -1111,6 +1128,8 @@ func _identify(sim: Simulation, detachment: Rival.Detachment, star: int, day: in
 		var report := sim.send_report(day + seen[0], "IDENTIFIED: the %s at %s %s %s, on Day %d%s." % [
 				"ship" if detachment.count == 1 else "ships", sim.stars[star].full_name(),
 				"is" if detachment.count == 1 else "are", detachment.what(), day, seen[1]], "hos", false)
+		if star == 0 and detachment.kind == Rival.Kind.SCOUT and not frigates.is_empty() and _may_alarm(-1, day):
+			report.text += " With %s on guard, the council is calm." % Combat.names(frigates)
 		_mark_sighting(report, detachment, star, day)
 
 
@@ -1808,9 +1827,60 @@ func _detect(sim: Simulation, day: int) -> void:
 			var text := "CONTACT: %s at %s on Day %d%s" % [who, star.full_name(), day, seen[1]]
 			if detachment.kind == Rival.Kind.WARSHIPS or not detachment.identified:
 				text += ", holding station" if holding else ", passing through"
-			var report := sim.send_report(day + seen[0], text + ".", "hos",
+			text += "."
+			if state.star == 0:
+				detachment.asked_by = day + ALARM_AFTER
+				if not detachment.identified and _may_alarm(-1, day):
+					text += " The council wants to know whose %s within %d days." % [
+							"it is" if detachment.count == 1 else "they are", ALARM_AFTER]
+			var report := sim.send_report(day + seen[0], text, "hos",
 					detachment.kind == Rival.Kind.WARSHIPS or first or not detachment.identified)
 			_mark_sighting(report, detachment, state.star, day)
+
+
+func _may_alarm(whose: int, day: int) -> bool:
+	return day - _alarms.get(whose, -ALARM_GAP) >= ALARM_GAP
+
+
+# The council judges ships seen at Sol once headquarters knows whose they are, or when it has waited
+# long enough to be told. It goes by what headquarters has heard, so ships nobody has named alarm it
+# whoever sent them.
+func _ask_about(sim: Simulation, detachment: Rival.Detachment, day: int) -> void:
+	var known := detachment.known_identified
+	if not known and day < detachment.asked_by:
+		return
+	detachment.asked_by = -1
+	var rival := detachment.rival
+	var scouting := known and detachment.kind == Rival.Kind.SCOUT
+	var whose := rival.id if known and not scouting else -1
+	if sim.government.ending or not _may_alarm(whose, day):
+		return
+	var guards := _frigates_in(sim, 0, day)
+	var friendly := known and not rival.at_war and (rival.trust >= Rival.TRUST_DEEP
+			or sim.diplomacy != null and sim.diplomacy.treaty_with(rival) != null)
+	if scouting and (friendly or not guards.is_empty()):
+		return
+	_alarms[whose] = day
+	var several := detachment.count > 1
+	var kind := "scout_home" if scouting else "warships_home" if known else "strangers" if several else "stranger"
+	var share := (1.0 if guards.is_empty() else ALARM_EASED) * (ALARM_EASED if friendly else 1.0)
+	sim.government.factions_feel({Councillor.Faction.HAWKS: ALARM_HAWKS[kind] * share})
+	if sim.news:
+		sim.news.post(sim, kind, rival if known else null, -1, {}, null, share)
+	var text := "ALARM: %s at Sol. " % _capitalized(detachment.what())
+	if not known:
+		text = "ALARM: after %d days nobody can say whose ship%s came to Sol. " % [ALARM_AFTER, "s" if several else ""]
+	text += "The Hawks think less of you for it, and the public is uneasy."
+	if scouting:
+		text = "ALARM: %s looked over Sol, and the Hawks ask why no frigate was on guard there." % detachment.what()
+	elif not guards.is_empty():
+		text += " %s on guard there calmed some of them." % Combat.names(guards)
+	if guards.is_empty():
+		text += " A frigate at Sol identifies ships sooner%s, and calms the council." % [
+				"" if scouting else ", most of all under a captain good at tactics"]
+	elif not known:
+		text += " A captain better at tactics identifies ships sooner."
+	sim.send_report(day, text, "hos", false)
 
 
 # The report carries a sighting of these ships, as they were known when it was sent.

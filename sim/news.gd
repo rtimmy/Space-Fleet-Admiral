@@ -142,6 +142,26 @@ const HEADLINES := {
 		["{Rival} blockades {place}."],
 		["Families cut off from {place} plead with the council to act."],
 	],
+	"stranger": [
+		["An intruder skulks near Sol. The state is watching."],
+		["Unidentified ship seen at Sol."],
+		["An unknown ship crosses the home system. Who sent it, and why can nobody say?"],
+	],
+	"strangers": [
+		["Intruders skulk near Sol. The state is watching."],
+		["Unidentified ships seen at Sol."],
+		["Unknown ships cross the home system. Who sent them, and why can nobody say?"],
+	],
+	"warships_home": [
+		["{Rival} sends warships to Sol itself! Citizens, stand ready."],
+		["Warships of {rival} seen at Sol."],
+		["Warships of {rival} at Sol. Families ask what the fleet is for, and whether anyone is talking to them."],
+	],
+	"scout_home": [
+		["Spies of {rival} caught peering at Sol."],
+		["A scout of {rival} is seen at Sol."],
+		["A scout of {rival} visits Sol. Some wave, others ask what it wants."],
+	],
 	"ultimatum": [
 		["The state does not bow to threats, crowds in the capital declare."],
 		["{Rival} sends an ultimatum."],
@@ -216,9 +236,10 @@ func _init(sim: Simulation) -> void:
 	_rng = SimRng.new(sim.seed_value * 53 + 29)
 
 
-## Something has just become known at Sol. Star is where, or -1.
-func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words := {}, battle: Battle = null) -> void:
-	sim.opinion.heard(sim, kind)
+## Something has just become known at Sol. Star is where, or -1. It moves the public by this share of
+## what such news usually does.
+func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words := {}, battle: Battle = null, share := 1.0) -> void:
+	sim.opinion.heard(sim, kind, share)
 	var item := Item.new()
 	item.kind = kind
 	item.words = words.duplicate()
