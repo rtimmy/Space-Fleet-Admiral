@@ -62,7 +62,7 @@ const PETITION_TIPS: Array[String] = [
 ]
 const PETITION_REFUSE_TIP := "Its loyalty falls by 10, and it may work slowly. Leaving it unanswered costs 15."
 ## Kept clear at the bottom of the map, for the zoom buttons.
-const CLEAR_BELOW := 56.0
+const CLEAR_BELOW := 106.0
 
 # The cards scroll when there are too many to fit above the zoom buttons.
 var _scroll := ScrollContainer.new()

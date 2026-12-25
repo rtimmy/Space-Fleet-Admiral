@@ -245,6 +245,12 @@ static func build() -> Theme:
 	theme.set_color("font_color", "GroupHeader", chrome)
 	theme.set_color("font_hover_color", "GroupHeader", FRIENDLY)
 	theme.set_font_size("font_size", "GroupHeader", 12)
+	theme.set_type_variation("Alert", "Button")
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		theme.set_stylebox(state, "Alert", _box(Color.TRANSPARENT, Color.TRANSPARENT, 3, 10, 2))
+	theme.set_color("font_hover_color", "Alert", Color.WHITE)
+	theme.set_font("font", "Alert", title)
+	theme.set_font_size("font_size", "Alert", 17 + title_extra)
 	theme.set_type_variation("Tab", "Button")
 	theme.set_font_size("font_size", "Tab", 13)
 	theme.set_stylebox("normal", "Tab", _box(field, line, 4, 4, 5))

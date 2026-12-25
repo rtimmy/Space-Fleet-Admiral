@@ -4977,7 +4977,11 @@ func _test_attention() -> void:
 	var went := []
 	panel.picked.connect(func(target: Variant) -> void: went.append(target))
 	panel.show_items(sim)
-	_check(panel._header.text.contains("2 things need you") and not panel._scroll.visible, "it starts as one line")
+	_check(panel.visible and panel._header.text.contains("2 things need you") and not panel._scroll.visible, "it starts as one line")
+	_check(panel._look[0] == Attention.Urgency.LATER, "in a plain color when nothing presses")
+	root.add_child(panel)
+	panel.show_items(sim)
+	_check(panel._pulse == null, "and stays still")
 	panel._header.pressed.emit()
 	_check(panel._scroll.visible and panel._lines.get_child_count() == 2, "and opens into a list")
 	for i in 3:
@@ -4998,6 +5002,14 @@ func _test_attention() -> void:
 	_check(Attention.gather(sim)[0].line(sim.now).ends_with("50\u00a0d"), "with the days left")
 	panel.show_items(sim)
 	_check(panel._header.text.contains("2 urgent"), "the heading counts the urgent ones")
+	_check(panel._look[0] == Attention.Urgency.URGENT and panel._pulse != null, "turns red, and pulses for something new")
+	panel._pulse.kill()
+	panel._pulse = null
+	panel.show_items(sim)
+	_check(panel._pulse == null, "but only once")
+	panel._items.clear()
+	panel._show_lines()
+	_check(not panel.visible, "with nothing to do the bar is gone")
 	panel.free()
 	sim.now = 300.0
 	_check(kinds.call().find("mandate") == 2, "a mandate is listed once its deadline is near")
