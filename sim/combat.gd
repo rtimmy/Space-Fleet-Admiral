@@ -66,7 +66,9 @@ var _lost_to: Array = []
 var _forecast_cache := {}
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 23 + 17)
 	for raider in sim.raiders:
 		fit_out(raider)

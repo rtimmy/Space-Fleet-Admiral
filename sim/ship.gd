@@ -133,7 +133,7 @@ var ready_day := 0.0
 var ordered_star := -1
 
 
-func _init(p_id: int, p_name: String, p_role: String) -> void:
+func _init(p_id := 0, p_name := "", p_role := "") -> void:
 	id = p_id
 	name = p_name
 	role = p_role

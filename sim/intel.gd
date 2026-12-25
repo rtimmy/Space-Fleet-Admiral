@@ -200,7 +200,9 @@ var _trust_rng: SimRng
 var _resolve_rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 41 + 3)
 	_trust_rng = SimRng.new(sim.seed_value * 43 + 17)
 	_resolve_rng = SimRng.new(sim.seed_value * 47 + 19)

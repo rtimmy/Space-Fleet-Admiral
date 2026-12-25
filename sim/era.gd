@@ -19,8 +19,8 @@ var star_count: int
 var sector_radius: float
 
 
-func _init(p_name: String, p_range: float, p_cross: float, p_courier: float, p_drive: String,
-		p_stars: int, p_radius: float) -> void:
+func _init(p_name := "", p_range := 0.0, p_cross := 0.0, p_courier := 0.0, p_drive := "",
+		p_stars := 0, p_radius := 0.0) -> void:
 	name = p_name
 	jump_range = p_range
 	cross_days = p_cross

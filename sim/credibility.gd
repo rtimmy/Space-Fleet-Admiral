@@ -113,7 +113,9 @@ var _rng: SimRng
 var baseline := START
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 67 + 29)
 	set_baseline(sim)
 	for rival in sim.rivals.list:

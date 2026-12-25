@@ -179,6 +179,16 @@ func show_mandates(sim: Simulation) -> void:
 	_show_fold()
 
 
+## Forgets the last game. Its decisions can look the same as this one's.
+func clear() -> void:
+	_shown_incidents = ""
+	_waiting = []
+	for card in _incidents.get_children() + _list.get_children():
+		card.get_parent().remove_child(card)
+		card.queue_free()
+	_cards.clear()
+
+
 ## Folds the cards away to see the map behind them, or shows them again.
 func toggle_fold() -> void:
 	_folded = not _folded

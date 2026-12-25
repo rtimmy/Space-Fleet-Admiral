@@ -208,7 +208,9 @@ var _last_peace := {}
 var armistices: Array[Armistice] = []
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 31 + 11)
 
 
@@ -622,13 +624,12 @@ func _carry_truce(sim: Simulation, armistice: Armistice, day: int) -> void:
 			var report := sim.send_report(day + delay, ("ARMISTICE: %s accepts the armistice %s carried under a flag of truce "
 					+ "to %s on Day %d. The fighting stops; claims, colonies and trade stay as they are.") % [
 					_capitalized(rival.name), ship.name, sim.stars[star].full_name(), day], "rep", true)
-			Diplomacy._then(report, _heard_armistice.bind(sim, armistice))
+			report.then(_heard_armistice.bind(sim, armistice))
 		else:
 			armistice.refused = true
 			var report := sim.send_report(day + delay, "ARMISTICE: %s refuses the armistice %s carried to %s on Day %d. The war goes on." % [
 					_capitalized(rival.name), ship.name, sim.stars[star].full_name(), day], "hos", true)
-			Diplomacy._then(report, func() -> void:
-				sim.government.factions_feel({Councillor.Faction.HAWKS: -REFUSED_COST}))
+			report.then(sim.government.heard_feelings.bind({Councillor.Faction.HAWKS: -REFUSED_COST}))
 		return
 
 

@@ -56,7 +56,9 @@ var _losses: Array[float] = []
 var _battle_losses: Array[float] = []
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 19 + 11)
 	for ship in sim.ships:
 		if needs_captain(ship):

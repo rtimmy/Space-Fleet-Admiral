@@ -277,7 +277,9 @@ var answer_stops := 0
 var stops := 0
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	_flag_rng = SimRng.new(sim.seed_value * 53 + 31)
 	_yard_rng = SimRng.new(sim.seed_value * 59 + 37)
@@ -911,11 +913,11 @@ func claim_star(sim: Simulation, rival: Rival, star: StarSystem, day: int) -> vo
 	report.day = day
 	report.star = star.id
 	report.rival = rival
-	Diplomacy._then(report, _claim_heard.bind(sim, rival, star.id))
+	report.then(_heard_claim.bind(sim, rival, star.id))
 
 
 # The Hawks may answer a claim by asking for the flag to be shown there.
-func _claim_heard(sim: Simulation, rival: Rival, star: int) -> void:
+func _heard_claim(sim: Simulation, rival: Rival, star: int) -> void:
 	var gov := sim.government
 	var hawks := gov.seats(Councillor.Faction.HAWKS)
 	if hawks == 0 or gov.ending or not rival.claims.has(star) or rival.at_war:
@@ -981,8 +983,7 @@ func _doves_object(sim: Simulation, rival: Rival, ship: Ship, star: int, day: in
 	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
 			"DOVES OBJECT: %s showed the flag at %s, which %s claims, on Day %d, %s." % [
 			ship.name, sim.stars[star].full_name(), rival.name, day, what], "hos", false)
-	Diplomacy._then(report, func() -> void:
-		sim.government.factions_feel({Councillor.Faction.DOVES: -FLAG_OBJECTION}))
+	report.then(sim.government.heard_feelings.bind({Councillor.Faction.DOVES: -FLAG_OBJECTION}))
 
 
 # A frigate entered the rival's own space short of war. Under a treaty it is a violation.
@@ -999,9 +1000,8 @@ func _incursion(sim: Simulation, rival: Rival, ship: Ship, star: int, day: int) 
 	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0),
 			"INCURSION: %s protests that on Day %d %s. Short of war, the rules of engagement keep our warships out of a rival's space." % [
 			_capitalized(rival.name), day, what], "hos", true)
-	Diplomacy._then(report, func() -> void:
-		sim.government.factions_feel({Councillor.Faction.DOVES: -INCURSION_DOVES})
-		sim.government.lose_confidence(sim, INCURSION_CONFIDENCE))
+	report.then(sim.government.heard_feelings.bind({Councillor.Faction.DOVES: -INCURSION_DOVES}))
+	report.then(sim.government.heard_lost_confidence.bind(sim, INCURSION_CONFIDENCE))
 
 
 static func _capitalized(text: String) -> String:
@@ -1235,7 +1235,7 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 			detachment.what(), colony.name, day, ", and took %.1f materials" % taken if taken > 0.05 else "",
 			raid[0] if raid else ""], "hos", true)
 	if raid:
-		report.on_arrival = raid[1]
+		report.then(raid[1])
 	_mark_sighting(report, detachment, star, day)
 	report.effect = Simulation.Effect.RIVAL_ATTACK
 

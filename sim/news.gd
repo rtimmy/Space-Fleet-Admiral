@@ -232,8 +232,15 @@ var _last_line := {}
 var _rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 53 + 29)
+
+
+## What a report brings with it: a headline about a place.
+func heard_headline(sim: Simulation, kind: String, star: int) -> void:
+	post(sim, kind, null, star)
 
 
 ## Something has just become known at Sol. Star is where, or -1. It moves the public by this share of

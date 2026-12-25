@@ -117,6 +117,17 @@ func close() -> void:
 	closed.emit()
 
 
+## Forgets the battle on show without telling its result, as another game takes over.
+func stop() -> void:
+	_view.playing = false
+	_view.battle = null
+	_battle = null
+	_battles = []
+	for button in _list.get_children():
+		_list.remove_child(button)
+		button.queue_free()
+
+
 func _show(battle: Battle) -> void:
 	_battle = battle
 	_told = false

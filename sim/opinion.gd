@@ -151,7 +151,9 @@ var _last := {}
 var _rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 79 + 47)
 
 

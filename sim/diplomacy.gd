@@ -333,7 +333,9 @@ var _rng: SimRng
 var _ask_rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 41 + 13)
 	_ask_rng = SimRng.new(sim.seed_value * 47 + 29)
 
@@ -450,7 +452,7 @@ func appoint(sim: Simulation, rival: Rival, border: int, peace := false) -> Envo
 	envoy.appointed = sim.now
 	envoy.peace = peace
 	envoys.append(envoy)
-	_set_news(envoy, sim.now, "Waiting at Sol for a ship to %s." % sim.stars[border].full_name())
+	_heard_from(envoy, sim.now, "Waiting at Sol for a ship to %s." % sim.stars[border].full_name())
 	var mandate := sim.government.add_mandate(sim, Mandate.Kind.CONTACT, border, rival.id,
 			"The council sues for peace with %s" % rival.name if peace else
 			"The Doves ask the council to open contact with %s" % rival.name, PATIENCE_DAYS[0])
@@ -486,7 +488,7 @@ func embark(sim: Simulation, ship: Ship) -> void:
 	var envoy := active_envoy()
 	envoy.ship = ship.id
 	envoy.stage = Stage.SAILING
-	_set_news(envoy, sim.now, "Aboard %s, bound for %s." % [ship.name, sim.stars[envoy.border].full_name()])
+	_heard_from(envoy, sim.now, "Aboard %s, bound for %s." % [ship.name, sim.stars[envoy.border].full_name()])
 	sim.add_log(sim.now, "The envoy %s goes aboard %s." % [envoy.name, ship.name], "cmd")
 	if envoy.envoy_trait == Trait.VAIN and ship.role == "freighter":
 		_complain(sim, envoy, "freighter", sim.now, "being sent to %s on a freighter" % envoy.rival.name)
@@ -532,7 +534,7 @@ func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
 			envoy.stage = Stage.DONE
 			envoy.outcome = Outcome.RECALLED
 			envoy.ended_heard = day
-			_set_news(envoy, day, "Recalled by the council before sailing.")
+			_heard_from(envoy, day, "Recalled by the council before sailing.")
 		return
 	var ship := sim.ships[envoy.ship]
 	if ship.gone or not ship.alive:
@@ -637,7 +639,7 @@ func _complain(sim: Simulation, envoy: Envoy, kind: String, day: float, about: S
 	var delay := 0.0 if envoy.stage in [Stage.WAITING, Stage.SAILING] else sim.courier_delay(envoy.border, 0.0)
 	var report := sim.send_report(day + delay, "ENVOY: %s complains to the council about %s, against their rules." % [
 			envoy.name, about], "hos", false)
-	_then(report, func() -> void: sim.government.factions_feel({Councillor.Faction.DOVES: -COMPLAINT_COST}))
+	report.then(sim.government.heard_feelings.bind({Councillor.Faction.DOVES: -COMPLAINT_COST}))
 
 
 # The rival's answer, if it gives one this time.
@@ -694,13 +696,11 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 		var report := _report(sim, envoy, day, "%s answers %s at %s: it will send a delegation, due in about %d days." % [
 				_capitalized(rival.name), envoy.name, sim.stars[envoy.border].full_name(),
 				roundi(envoy.delegation_day - day)], "rep", true)
-		_then(report, _heard_agreement.bind(sim, envoy))
+		report.then(_heard_agreement.bind(sim, envoy))
 	elif roll < attack + agree + refuse:
 		var report := _end(sim, envoy, day, Outcome.REFUSED, "%s answers %s at %s: it will not talk. The envoy can try again next year." % [
 				_capitalized(rival.name), envoy.name, sim.stars[envoy.border].full_name()])
-		_then(report, func() -> void:
-			envoy.answered = true
-			_settle_contact(sim, envoy))
+		report.then(_heard_refusal.bind(sim, envoy))
 
 
 # Warships jump in and go for the envoy's ship. Frigates there fight them off if they can;
@@ -733,14 +733,26 @@ func _attack(sim: Simulation, envoy: Envoy, day: int) -> void:
 	if safe:
 		var report := _end(sim, envoy, day, Outcome.ESCAPED, "%s's warships attacked %s at %s. The envoy %s escaped." % [
 				_capitalized(rival.name), ship.name, sim.stars[envoy.border].full_name(), envoy.name])
-		_then(report, func() -> void: envoy.escaped = true)
+		report.then(_heard_escape.bind(envoy))
 	else:
 		var report := _end(sim, envoy, day, Outcome.KILLED, "%s's warships attacked %s at %s. The envoy %s was killed." % [
 				_capitalized(rival.name), ship.name, sim.stars[envoy.border].full_name(), envoy.name])
-		_then(report, func() -> void:
-			envoy.killed = true
-			rival.envoy_killed_heard = sim.now
-			_fail_contact(sim, envoy))
+		report.then(_heard_killed.bind(sim, envoy))
+
+
+func _heard_refusal(sim: Simulation, envoy: Envoy) -> void:
+	envoy.answered = true
+	_settle_contact(sim, envoy)
+
+
+func _heard_escape(envoy: Envoy) -> void:
+	envoy.escaped = true
+
+
+func _heard_killed(sim: Simulation, envoy: Envoy) -> void:
+	envoy.killed = true
+	envoy.rival.envoy_killed_heard = sim.now
+	_fail_contact(sim, envoy)
 
 
 static func _escape_chance(ship: Ship) -> float:
@@ -771,7 +783,7 @@ func _conclude(sim: Simulation, envoy: Envoy, day: int) -> void:
 		var report := _end(sim, envoy, day, Outcome.TREATY, "%s signs a %s with %s at %s: %s." % [envoy.name,
 				"peace" if envoy.peace else "treaty", rival.name, sim.stars[envoy.border].full_name(),
 				"; ".join(treaty.terms(sim))])
-		_then(report, _heard_treaty.bind(sim, treaty))
+		report.then(_heard_treaty.bind(sim, treaty))
 	elif roll < chance + walkout:
 		_end(sim, envoy, day, Outcome.WALKOUT, "The talks with %s at %s end in a walkout." % [rival.name,
 				sim.stars[envoy.border].full_name()])
@@ -851,23 +863,11 @@ static func _round_text(envoy: Envoy) -> String:
 
 func _report(sim: Simulation, envoy: Envoy, day: float, text: String, type: String, pauses := false) -> Simulation.Report:
 	var report := sim.send_report(day + sim.courier_delay(envoy.border, 0.0), "ENVOY: " + text, type, pauses)
-	var known := report.arrives
-	_then(report, func() -> void: _set_news(envoy, known, text))
+	report.then(_heard_from.bind(envoy, report.arrives, text))
 	return report
 
 
-## Adds something to happen when a report reaches headquarters, after what is there already.
-static func _then(report: Simulation.Report, effect: Callable) -> void:
-	var before := report.on_arrival
-	if before.is_valid():
-		report.on_arrival = func() -> void:
-			before.call()
-			effect.call()
-	else:
-		report.on_arrival = effect
-
-
-static func _set_news(envoy: Envoy, day: float, text: String) -> void:
+func _heard_from(envoy: Envoy, day: float, text: String) -> void:
 	envoy.news = text
 	envoy.news_day = day
 
@@ -878,17 +878,21 @@ func _end(sim: Simulation, envoy: Envoy, day: float, outcome: Outcome, text: Str
 	envoy.stage = Stage.DONE if outcome == Outcome.KILLED else Stage.RETURNING
 	var report := _report(sim, envoy, day, text + ("" if outcome == Outcome.KILLED else " Send %s home to Sol." %
 			sim.ships[envoy.ship].name), "hos" if outcome in [Outcome.KILLED, Outcome.ESCAPED] else "rep", true)
-	_then(report, func() -> void: envoy.ended_heard = sim.now)
+	report.then(_heard_mission_ended.bind(sim, envoy))
 	if outcome in [Outcome.GAVE_UP, Outcome.WALKOUT, Outcome.NO_DEAL]:
-		_then(report, _talks_failed.bind(sim, envoy))
+		report.then(_heard_failure.bind(sim, envoy))
 	if outcome != Outcome.TREATY and sim.ships[envoy.ship].role == "frigate":
-		_then(report, _ask_for_envoy_ship.bind(sim))
+		report.then(_heard_need_for_envoy_ship.bind(sim))
 	return report
+
+
+func _heard_mission_ended(sim: Simulation, envoy: Envoy) -> void:
+	envoy.ended_heard = sim.now
 
 
 # A mission carried by a frigate came to nothing: the Doves may ask the fleet for a proper
 # envoy ship, if it has none in service or building.
-func _ask_for_envoy_ship(sim: Simulation) -> void:
+func _heard_need_for_envoy_ship(sim: Simulation) -> void:
 	var gov := sim.government
 	if gov.ending or gov.seats(Councillor.Faction.DOVES) == 0 or Mandate.envoy_ships(sim) > 0:
 		return
@@ -920,7 +924,7 @@ func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
 
 # Talks that came to nothing: the council withdraws its mandates, unless the fleet took the
 # envoy away, which is the fleet's failure.
-func _talks_failed(sim: Simulation, envoy: Envoy) -> void:
+func _heard_failure(sim: Simulation, envoy: Envoy) -> void:
 	if envoy.rival.rules == Rival.Rules.HOLD_FIRE and envoy.delegation_day >= 0.0 and treaty_with(envoy.rival) == null:
 		envoy.rival.rules = Rival.Rules.ENGAGE if envoy.rival.at_war else Rival.Rules.DEFEND
 		envoy.rival.rules_day = roundi(sim.now)
@@ -1121,15 +1125,18 @@ func fleet_violated(sim: Simulation, treaty: Treaty, day: float, what: String, t
 	var report := sim.send_report(arrives,
 			"TREATY VIOLATION: %s protests to the council that on Day %d %s.%s" % [_capitalized(treaty.rival.name), roundi(day),
 			what, warning], "hos", true)
-	_then(report, func() -> void:
-		treaty.violations_heard.append(sim.now)
-		sim.news.post(sim, "violation", treaty.rival)
-		sim.government.drift.shift(RegimeDrift.VIOLATION, sim.now, "violated the treaty with %s" % treaty.rival.name)
-		sim.government.factions_feel({Councillor.Faction.DOVES: -VIOLATION_COST})
-		sim.government.lose_confidence(sim, VIOLATION_CONFIDENCE)
-		if treaty.violations_heard.size() >= VIOLATIONS_TO_RENOUNCE and treaty.in_force:
-			sim.government.drift.shift(RegimeDrift.BROKE_TREATY, sim.now, "broke the treaty with %s" % treaty.rival.name)
-			end_treaty(sim, treaty, "%s renounces the treaty: the fleet has broken it too often" % _capitalized(treaty.rival.name)))
+	report.then(_heard_violation.bind(sim, treaty))
+
+
+func _heard_violation(sim: Simulation, treaty: Treaty) -> void:
+	treaty.violations_heard.append(sim.now)
+	sim.news.post(sim, "violation", treaty.rival)
+	sim.government.drift.shift(RegimeDrift.VIOLATION, sim.now, "violated the treaty with %s" % treaty.rival.name)
+	sim.government.factions_feel({Councillor.Faction.DOVES: -VIOLATION_COST})
+	sim.government.lose_confidence(sim, VIOLATION_CONFIDENCE)
+	if treaty.violations_heard.size() >= VIOLATIONS_TO_RENOUNCE and treaty.in_force:
+		sim.government.drift.shift(RegimeDrift.BROKE_TREATY, sim.now, "broke the treaty with %s" % treaty.rival.name)
+		end_treaty(sim, treaty, "%s renounces the treaty: the fleet has broken it too often" % _capitalized(treaty.rival.name))
 
 
 ## The fleet fired on the rival's warships first while a treaty was in force.
@@ -1380,8 +1387,12 @@ func _sighting(sim: Simulation, treaty: Treaty, real: bool, kind: Breach, star: 
 	var delay := sim.report_delay(ship.track.state_at(day)) if ship else sim.courier_delay(star, 0.0)
 	var report := sim.send_report(day + delay, "TREATY WATCH: %s. You can report it to the council." %
 			_capitalized(sighting.line(sim)), "hos", true)
-	_then(report, func() -> void: sighting.heard = sim.now)
+	report.then(_heard_sighting.bind(sim, sighting))
 	return sighting
+
+
+func _heard_sighting(sim: Simulation, sighting: Sighting) -> void:
+	sighting.heard = sim.now
 
 
 # ---------- The Admiral's report and the council's decision ----------
@@ -1471,10 +1482,7 @@ func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: flo
 				rival.change_trust(Rival.TRUST_FALSE_PROTEST, day)
 				_maybe_found_wrong(sim, treaty, day, WRONG_CONFIDENCE)
 			var answer := sim.send_report(day + 2.0 * sim.courier_delay(rival.home, 0.0), "TREATY: " + reply, "rep", false)
-			_then(answer, func() -> void:
-				for star in treaty.ours:
-					if sim.stars[star].rival_claim < 0 and sim.stars[star].rival_claim_known == rival.id:
-						sim.stars[star].rival_claim_known = -1)
+			answer.then(_heard_claims_dropped.bind(sim, treaty))
 		Decision.SUSPEND:
 			sim.government.factions_feel(SUSPEND_FEELINGS)
 			rival.change_trust(Rival.TRUST_SUSPENDED if real else Rival.TRUST_SUSPENDED_FALSE, day)
@@ -1484,6 +1492,12 @@ func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: flo
 				_maybe_found_wrong(sim, treaty, day, WRONG_SUSPEND_CONFIDENCE)
 
 
+func _heard_claims_dropped(sim: Simulation, treaty: Treaty) -> void:
+	for star in treaty.ours:
+		if sim.stars[star].rival_claim < 0 and sim.stars[star].rival_claim_known == treaty.rival.id:
+			sim.stars[star].rival_claim_known = -1
+
+
 # The council acted on sightings that were wrong; half the time it comes out months later.
 func _maybe_found_wrong(sim: Simulation, treaty: Treaty, day: float, cost: float) -> void:
 	if _rng.next() >= WRONG_FOUND:
@@ -1491,9 +1505,8 @@ func _maybe_found_wrong(sim: Simulation, treaty: Treaty, day: float, cost: float
 	var report := sim.send_report(day + _between(WRONG_DAYS),
 			"TREATY: it now seems the ships reported near the zone were not from %s. The council acted on the fleet's word, and the Doves remember it." % [
 			treaty.rival.name], "rep", true)
-	_then(report, func() -> void:
-		sim.government.factions_feel({Councillor.Faction.DOVES: -WRONG_DOVES})
-		sim.government.lose_confidence(sim, cost))
+	report.then(sim.government.heard_feelings.bind({Councillor.Faction.DOVES: -WRONG_DOVES}))
+	report.then(sim.government.heard_lost_confidence.bind(sim, cost))
 
 
 # ---------- At the review ----------

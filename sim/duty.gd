@@ -13,7 +13,7 @@ var escort := -1
 var convoy := PackedInt32Array()
 
 
-func _init(p_from: int, p_to: int) -> void:
+func _init(p_from := 0, p_to := 0) -> void:
 	from = p_from
 	to = p_to
 

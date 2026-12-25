@@ -86,7 +86,7 @@ var drawn := false
 var tone := CouncilVoice.Tone.PLAIN
 
 
-func _init(p_kind: Kind, p_star := -1, p_goal := 1.0) -> void:
+func _init(p_kind := Kind.SURVEY_COUNT, p_star := -1, p_goal := 1.0) -> void:
 	kind = p_kind
 	star = p_star
 	goal = p_goal

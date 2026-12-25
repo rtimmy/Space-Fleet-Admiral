@@ -6,7 +6,7 @@ A 4X game where you are not the emperor. Built with Godot 4.8 and GDScript.
 
 | Folder | What's in it |
 | --- | --- |
-| `sim/` | The game's rules. No screen code, and the same seed and orders always give the same result. The game itself then varies the luck (`Simulation.vary_luck`), so a replayed seed keeps its sector but not its accidents. |
+| `sim/` | The game's rules. No screen code, and the same seed and orders always give the same result. The game itself then varies the luck (`Simulation.vary_luck`), so a replayed seed keeps its sector but not its accidents. `save_game.gd` saves whatever these classes hold, new variables included; its first lines say what it can't hold, and a test fails if something is added that it can't. |
 | `ui/` | The screen: map, panels and theme. Reads the simulation and sends it orders; holds no rules. |
 | `art/` | Portraits for officers and councillors, emblems for the rival states and the government, and the council's rooms, made with Leonardo.Ai. `ui/portrait.gd` says who can get which face; emblems are named by the rival's tag or the government. |
 | `tests/` | Automated tests, including a comparison with the original web prototype. |

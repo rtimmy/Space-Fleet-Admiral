@@ -70,7 +70,9 @@ var unrest_warning_sent := false
 var _history: Array[Snapshot] = []
 
 
-func _init(p_star: StarSystem, p_body: SystemBody, day: float, starting_supplies: float, p_news_delay: float) -> void:
+func _init(p_star: StarSystem = null, p_body: SystemBody = null, day := 0.0, starting_supplies := 0.0, p_news_delay := 0.0) -> void:
+	if p_star == null:
+		return
 	star = p_star
 	body = p_body
 	name = star.claim if star.claim else body.name

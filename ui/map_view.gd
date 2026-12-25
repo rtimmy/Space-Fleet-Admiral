@@ -61,6 +61,24 @@ func zoom_by(factor: float, anchor := size / 2.0) -> void:
 	queue_redraw()
 
 
+## How the map is turned, zoomed and moved, for a saved game.
+func camera() -> Array:
+	return [_yaw, _pitch, _zoom, _pan]
+
+
+## Goes back to what camera() gave, if it makes sense: it comes from a file.
+func set_camera(to: Variant) -> void:
+	if not (to is Array and to.size() == 4 and to[0] is float and to[1] is float and to[2] is float and to[3] is Vector2):
+		return
+	if not (is_finite(to[0]) and is_finite(to[1]) and is_finite(to[2]) and to[3].is_finite()):
+		return
+	_yaw = to[0]
+	_pitch = clampf(to[1], 0.0, 1.35)
+	_zoom = clampf(to[2], _min_zoom, _max_zoom)
+	_pan = to[3].limit_length(size.length() * maxf(1.0, _zoom / _min_zoom))
+	queue_redraw()
+
+
 func _fit() -> void:
 	_zoom = clampf(_fitted_zoom(), _min_zoom, _max_zoom)
 	queue_redraw()

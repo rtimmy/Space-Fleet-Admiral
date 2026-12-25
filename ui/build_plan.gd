@@ -37,6 +37,8 @@ func _init() -> void:
 
 
 func show_plan(sim: Simulation) -> void:
+	if sim != _sim:
+		_dragging = null
 	_sim = sim
 	var economy := sim.economy
 	var year := economy.this_year().year

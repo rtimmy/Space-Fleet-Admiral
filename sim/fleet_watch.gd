@@ -22,7 +22,9 @@ var _sum: PackedInt32Array
 var _last_day := -1
 
 
-func _init(star_count: int, era: Era) -> void:
+func _init(star_count := 0, era: Era = null) -> void:
+	if era == null:
+		return
 	window = maxi(SHORTEST_WINDOW, roundi(era.cross_days * WINDOW_CROSSINGS))
 	lag = roundi(era.courier_days)
 	_sum.resize(star_count)

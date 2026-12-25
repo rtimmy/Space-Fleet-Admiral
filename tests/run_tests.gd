@@ -136,6 +136,15 @@ func _initialize() -> void:
 	_test_other_lists()
 	_test_attention()
 	await _test_shortcuts()
+	_test_saves_of_played_games()
+	_test_saves_of_busy_games()
+	_test_what_saves_can_hold()
+	_test_damaged_saves()
+	_test_hostile_saves()
+	_test_older_saves()
+	_test_save_files()
+	await _test_save_screen()
+	await _test_autosave()
 	_test_log()
 	await _test_search()
 	_test_lit_side()
@@ -7323,11 +7332,11 @@ func _test_show_flag() -> void:
 	gov.mandates.clear()
 	var second := _near_rival(sim, rival, 2)
 	rivals.claim_star(sim, rival, sim.stars[second], 0)
-	rivals._claim_heard(sim, rival, second)
+	rivals._heard_claim(sim, rival, second)
 	var asked: Array = gov.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG)
 	_check(asked.size() == 1 and asked[0].star == second and asked[0].goal == Rivals.FLAG_MANDATE_DAYS,
 			"with Hawks on the council, a claim brings a mandate to show the flag there")
-	rivals._claim_heard(sim, rival, claim)
+	rivals._heard_claim(sim, rival, claim)
 	_check(gov.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG).size() == 1, "one at a time")
 	var mandate: Mandate = asked[0]
 	mandate.tick(sim, 5.0)
@@ -7583,7 +7592,7 @@ func _test_peace() -> void:
 	_check(sim.rivals.available_top(sim, rival, 760) <= Rival.Step.SHADOWING, "and its warships stop fighting")
 	# Talks that fail: the war goes on.
 	rival.rules = Rival.Rules.HOLD_FIRE
-	sim.diplomacy._talks_failed(sim, envoy)
+	sim.diplomacy._heard_failure(sim, envoy)
 	_check(rival.rules == Rival.Rules.ENGAGE, "failed peace talks end the ceasefire")
 	# Terms follow the war: losing it costs the colony.
 	var losing := 0
@@ -8580,8 +8589,9 @@ func _test_shipyard_raids() -> void:
 	for sent in sim._reports:
 		if sent.text.contains("They wrecked the forward shipyard"):
 			report = sent
-	_check(report != null and report.on_arrival.is_valid(), "word of it goes by courier")
-	report.on_arrival.call()
+	_check(report != null and not report.on_arrival.is_empty(), "word of it goes by courier")
+	for effect in report.on_arrival:
+		effect.call()
 	_check(order.ready_day == 190 and order.days == 190 and order.unheard == 0 and yard.known_closed_until == 93
 			and is_equal_approx(docked.known_hull, docked.hull), "and then the dates slip")
 	eco.funds = 40.0
@@ -8692,3 +8702,666 @@ func _test_regime_rules() -> void:
 	republic.government.drift.apply(republic, Review.new(), 365)
 	_check(republic.government.regime() == Government.Regime.EXPANSIONIST_STATE and is_equal_approx(republic.economy.cost("frigate"), 5.4),
 			"an Expansionist State builds frigates for a tenth less")
+
+
+# ---------- Saved games ----------
+
+const NO_BOT := """extends "res://tools/balance.gd"
+func _init() -> void:
+	pass
+"""
+
+
+# One of the balance tool's commanders, without the games it plays by itself.
+func _bot() -> SceneTree:
+	var script := GDScript.new()
+	script.source_code = NO_BOT
+	script.reload()
+	return script.new()
+
+
+func _bot_plays(bot: SceneTree, sim: Simulation, days: int, style: String) -> void:
+	for step in days / 5:
+		sim.advance(5.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+		bot._command(sim, style)
+
+
+# Every list and dictionary in a game that two variables share. A saved game would part them.
+func _shared_lists(sim: Simulation) -> Array[String]:
+	var writer := SaveGame.Writer.new()
+	writer.pack(sim)
+	var seen := {}
+	var shared: Array[String] = []
+	for object in writer._found:
+		for field: StringName in SaveGame.fields(object.get_script()):
+			_note_list(object.get(field), "%s.%s" % [SaveGame._name_of(object.get_script()), field], seen, shared)
+	return shared
+
+
+func _note_list(value: Variant, where: String, seen: Dictionary, shared: Array[String]) -> void:
+	if not (value is Array or value is Dictionary) or value.is_read_only():
+		return
+	var alike: Array = seen.get_or_add(hash(value), [])
+	for other: Array in alike:
+		if is_same(other[0], value):
+			shared.append("%s and %s" % [other[1], where])
+			return
+	alike.append([value, where])
+	for item: Variant in value if value is Array else value.keys() + value.values():
+		_note_list(item, where, seen, shared)
+
+
+# The first difference between two games, or "". It walks both by itself rather than trust what
+# SaveGame writes. Objects have to match one to one, so that what was shared still is.
+func _difference(a: Object, b: Object) -> String:
+	var partner := {a: b}
+	var taken := {b: true}
+	var queue: Array[Object] = [a]
+	var i := 0
+	while i < queue.size():
+		var one := queue[i]
+		i += 1
+		var other: Object = partner[one]
+		for property in one.get_property_list():
+			if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not property.name.ends_with("_cache"):
+				var where := "%s.%s" % [SaveGame._name_of(one.get_script()), property.name]
+				var found := _value_difference(one.get(property.name), other.get(property.name), where, partner, taken, queue)
+				if found:
+					return found
+	return ""
+
+
+func _value_difference(a: Variant, b: Variant, where: String, partner: Dictionary, taken: Dictionary, queue: Array[Object]) -> String:
+	if a == null and b == null:
+		return ""
+	if typeof(a) != typeof(b):
+		return "%s: %s and %s" % [where, a, b]
+	if a is Object:
+		if partner.has(a):
+			return "" if partner[a] == b else "%s: another object" % where
+		if taken.has(b) or a.get_script() != b.get_script():
+			return "%s: another object" % where
+		partner[a] = b
+		taken[b] = true
+		queue.append(a)
+		return ""
+	if a is Callable:
+		if a.get_method() != b.get_method():
+			return "%s: %s and %s" % [where, a, b]
+		return _value_difference([a.get_object()] + a.get_bound_arguments(), [b.get_object()] + b.get_bound_arguments(),
+				where, partner, taken, queue)
+	if a is Array:
+		if a.size() != b.size() or not a.is_same_typed(b):
+			return "%s: lists of %d and %d" % [where, a.size(), b.size()]
+		for i in a.size():
+			var found := _value_difference(a[i], b[i], "%s[%d]" % [where, i], partner, taken, queue)
+			if found:
+				return found
+		return ""
+	if a is Dictionary:
+		if a.size() != b.size() or not a.is_same_typed(b):
+			return "%s: dictionaries of %d and %d" % [where, a.size(), b.size()]
+		return _value_difference(a.keys() + a.values(), b.keys() + b.values(), where + "{}", partner, taken, queue)
+	return "" if is_same(a, b) or a is float and is_nan(a) and is_nan(b) or not a is float and a == b else "%s: %s and %s" % [where, a, b]
+
+
+# Saves and loads a game, compares the two, lets both go on, and compares them again.
+func _check_saved(sim: Simulation, what: String, days := 380, style := "") -> Simulation:
+	_check(_shared_lists(sim).is_empty(), "%s: no two variables share a list: %s" % [what, _shared_lists(sim).slice(0, 3)])
+	var error := SaveGame.save(sim, SaveGame.Kind.QUICK, what)
+	_check(error == "", "%s: it saves: %s" % [what, error])
+	var loaded := SaveGame.open(SaveGame.quick_save().path)
+	_check(loaded.sim != null, "%s: it loads: %s" % [what, loaded.error])
+	if loaded.sim == null:
+		return null
+	_check_near(_difference(sim, loaded.sim), "", "%s: nothing differs" % what)
+	for game: Simulation in [sim, loaded.sim]:
+		var bot := _bot() if style else null
+		for step in days / 5:
+			if bot:
+				_bot_plays(bot, game, 5, style)
+			else:
+				game.advance(5.0, false)
+				if game.readiness.draft():
+					game.readiness.approve(game)
+		if bot:
+			bot.free()
+	_check_near(_difference(sim, loaded.sim), "", "%s: nor after %d days more" % [what, days])
+	_check(sim.log_entries.size() == loaded.sim.log_entries.size() and sim.log_entries[0].text == loaded.sim.log_entries[0].text
+			and sim.now == loaded.sim.now, "%s: the log goes on the same" % what)
+	return loaded.sim
+
+
+func _clear_saves() -> void:
+	for file in DirAccess.get_files_at(SaveGame.folder) if DirAccess.dir_exists_absolute(SaveGame.folder) else PackedStringArray():
+		DirAccess.remove_absolute(SaveGame.folder.path_join(file))
+	DirAccess.remove_absolute(SaveGame.folder)
+
+
+# Games the bots have played, in each era and under several governments.
+func _test_saves_of_played_games() -> void:
+	_check(not SaveGame.folder.begins_with("user://"), "tests keep their saves away from the player's")
+	for game: Array in [
+			[1977, "Early", Government.Regime.REPUBLIC, "dutiful", 5], [42, "Middle", Government.Regime.REPUBLIC, "group", 6],
+			[7, "Late", 0, "patrol", 4], [99, "Middle", 4, "convoy", 4], [5150, "Late", 1, "hunter", 5]]:
+		var sim := Simulation.new(game[0], game[1], true, false, game[2])
+		sim.vary_luck(game[0] * 977)
+		var bot := _bot()
+		_bot_plays(bot, sim, game[4] * 365 + 40, game[3])
+		bot.free()
+		# Part of a step is still to come.
+		sim.advance(0.04, false)
+		_check_saved(sim, "seed %d, %s" % [game[0], game[1]], 380, game[3])
+	_clear_saves()
+
+
+# Everything that is rare in play, caught halfway.
+func _test_saves_of_busy_games() -> void:
+	# A group away from Sol, with a frigate leaving it and the courier on its way.
+	var sim := _with_clan(2)
+	var head := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var mate := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var third := _frigate_with(sim, Officer.Rank.COMMANDER)
+	sim.combat.join(sim, mate, head)
+	sim.combat.join(sim, third, head)
+	sim.order_ship(head, sim.lanes[0][0])
+	sim.advance(400.0, false)
+	sim.combat.take_out(sim, third)
+	sim.order_ship(mate, 0)
+	_check(not Combat.departing(sim, head).is_empty() and third.unconfirmed_orders() > 0, "a departure is on its way")
+	var loaded := _check_saved(sim, "a group")
+	_check(loaded != null and loaded.ships[third.id].leader < 0 and Combat.departing(loaded, loaded.ships[head.id]).is_empty(),
+			"and the frigate leaves in the loaded game too")
+
+	# A battle fought, its report still on its way.
+	sim = _with_clan(2)
+	for ship: Ship in [_frigate_with(sim, Officer.Rank.CAPTAIN), _frigate_with(sim, Officer.Rank.CAPTAIN)]:
+		sim.set_stance(ship, Ship.Posture.AGGRESSIVE, Ship.Withdraw.NEVER)
+		sim.order_ship(ship, sim.lanes[0][0])
+	while sim.now < 400.0 and not sim._reports.any(func(r: Simulation.Report) -> bool: return r.battle != null):
+		sim.advance(1.0, false)
+	_check(sim.combat.battles.is_empty() and sim.now < 400.0, "headquarters hasn't heard of the battle")
+	loaded = _check_saved(sim, "a battle")
+	_check(loaded != null and not loaded.combat.battles.is_empty(), "the loaded game does")
+
+	# A colony cut off by a rival's warships.
+	var refused := _refused_colony(Rival.Intention.HOSTILE, Colony.Stage.SETTLEMENT)
+	sim = refused[0]
+	sim.rivals.blockades.sail(sim, refused[1], 10)
+	var blockade := sim.rivals.blockades.list[0]
+	var day := roundi(blockade.begins) + 5
+	_run_blockade(sim, 10, day)
+	sim._tick = roundi(day / Simulation.TICK_DAYS)
+	sim._last_detection_day = day
+	_check(sim.rivals.blockades.at(refused[2]) == blockade, "a blockade is on")
+	_check_saved(sim, "a blockade")
+
+	# An uprising of each kind of ending, with the news of it still to come.
+	for ending in 5:
+		var trio := _revolt(Separatism.Demand.PROTECTION)
+		sim = trio[0]
+		var uprising: Uprisings.Uprising = trio[2]
+		match ending:
+			0: sim.uprisings._crush(sim, uprising, sim.ships[2], 70)
+			1: sim.uprisings._settle_charter(sim, uprising, 70)
+			2: sim.uprisings._kept_promise(sim, uprising, 70)
+			3: sim.independence.declare(sim, uprising, 70)
+			4: sim.uprisings.rise(sim, trio[1], 70)
+		_check(sim._reports.any(func(r: Simulation.Report) -> bool: return not r.on_arrival.is_empty()), "news %d is on its way" % ending)
+		_check_saved(sim, "an uprising, %d" % ending)
+
+	# A treaty the fleet has broken, a rival that has broken it, an envoy, and a red line.
+	var trio := _treaty_sim(Rival.Intention.EXPANSIONIST)
+	sim = trio[0]
+	var rival: Rival = trio[1]
+	var treaty: Diplomacy.Treaty = trio[2]
+	sim.diplomacy.fleet_violated(sim, treaty, 1, "a test")
+	sim.diplomacy._maybe_found_wrong(sim, treaty, 1, 2.0)
+	sim.credibility.declare(sim, sim.lanes[0][0])
+	var envoy := sim.diplomacy.appoint(sim, rival, Diplomacy.border_system(sim, rival))
+	sim.diplomacy._complain(sim, envoy, "claim", 1, "a claim")
+	envoy.ship = 2
+	sim.diplomacy._attack(sim, envoy, 1)
+	_check_saved(sim, "a treaty")
+
+	# A war, a blockade and an armistice.
+	trio = _war_sim()
+	sim = trio[0]
+	rival = trio[1]
+	sim.war.request_armistice(sim, rival, sim.now)
+	if sim.economy.colonies.size() > 0:
+		_station(rival, trio[2], Rival.Mission.CLASH, 2)
+		sim.rivals._on_station(sim, rival.shadow, 3)
+	_check_saved(sim, "a war")
+
+	# A forward shipyard being built, and wrecked, with word of that on its way.
+	sim = _with_colonies(2)
+	var colony := sim.economy.colonies[0]
+	colony.population = Colony.STAGE_POPULATION[Colony.Stage.COLONY]
+	sim.advance(colony.news_delay + 30.0, false)
+	sim.economy.funds = 60.0
+	sim.economy.build_shipyard(sim, colony.star.id)
+	_check(sim.economy.shipyards.size() == 1, "a shipyard is building")
+	var raid := sim.economy.raid_shipyard(sim, colony.star.id, roundi(sim.now))
+	sim.send_report(sim.now + 20.0, "Wrecked.", "hos", true).then(raid[1])
+	_check_saved(sim, "a shipyard")
+
+	# Numbers that a text file would lose.
+	sim = Simulation.new(5, "Middle")
+	sim.government._rival_notes.append([INF, -INF, NAN, 0.1 + 0.2, -0.0, 1 << 62, Vector2(0.1, INF), &"a", "Ž", {7: [1], sim.ships[0]: null}])
+	loaded = _check_saved(sim, "numbers", 0)
+	_check(loaded.government._rival_notes[-1][9].has(loaded.ships[0]) and loaded.government._rival_notes[-1][5] == 1 << 62,
+			"keys that are objects and large numbers survive")
+	_clear_saves()
+
+
+# Fails when a class in sim/ gets a variable that a saved game can't hold: see SaveGame.
+func _test_what_saves_can_hold() -> void:
+	var classes := SaveGame.classes()
+	_check(classes.size() > 80 and classes.has("Simulation.Report"), "every class in sim/ is known")
+	for its_name: String in classes:
+		var script: GDScript = classes[its_name]
+		for method in script.get_script_method_list():
+			if method.name == "_init":
+				_check(method.default_args.size() == method.args.size(), "%s can be made with no arguments" % its_name)
+		for field: StringName in SaveGame.fields(script):
+			_check(_can_hold(SaveGame.fields(script)[field], classes), "a saved game can hold %s.%s" % [its_name, field])
+	for file in DirAccess.get_files_at("res://sim"):
+		if not file.ends_with(".gd") or file == "save_game.gd":
+			continue
+		var source := FileAccess.get_file_as_string("res://sim/" + file)
+		_check(not RegEx.create_from_string("(?m)^\\s*static var ").search(source), "%s has no static variables, which no save would keep" % file)
+		_check(not RegEx.create_from_string("\\.then\\(\\s*func\\b").search(source) and not source.contains("on_arrival = "),
+				"%s gives reports named functions" % file)
+	var bad := GDScript.new()
+	bad.source_code = "extends RefCounted\nvar a: Node\nvar b: Image\nvar c: Array[Node] = []\nvar d: Signal\nvar e: RID\nvar f := 1\nvar g: Dictionary[int, Node] = {}\n"
+	bad.reload()
+	for property in bad.get_script_property_list():
+		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			_check(_can_hold(property, classes) == (property.name == "f"), "a variable like %s is caught" % property.name)
+
+	# The checks the other tests lean on do notice.
+	var one := Simulation.new(5, "Middle")
+	var two := Simulation.new(5, "Middle")
+	_check(_difference(one, two) == "" and _shared_lists(one).is_empty(), "two games from one seed are the same")
+	two.ships[1].orders = two.ships[0].orders
+	_check(not _shared_lists(two).is_empty(), "a shared list is found")
+	two.news._rng.next()
+	_check_near(_difference(one, two).get_slice(":", 0), "SimRng._state", "and so is luck that has moved on")
+
+	# What no declaration shows is caught when it is saved, and no file is written.
+	for thing: Variant in [Image.new(), func() -> void: pass, Callable(self, "_check"), process_frame]:
+		var sim := Simulation.new(5, "Middle")
+		sim.government._rival_notes.append([thing])
+		var writer := SaveGame.Writer.new()
+		writer.pack(sim)
+		_check(writer.problems.size() == 1 and writer.problems[0].begins_with("Government._rival_notes: "),
+				"%s can't be saved, and the message says where it is" % type_string(typeof(thing)))
+	_check(not SaveGame.can_keep(func() -> void: pass) and SaveGame.can_keep(Simulation.new(5, "Middle").news.heard_headline.bind(null, "", 0)),
+			"nor a function without a name")
+
+
+func _can_hold(property: Dictionary, classes: Dictionary) -> bool:
+	# An inner class shows up only as its base.
+	var is_ours := func(its_name: String) -> bool: return its_name == "RefCounted" or classes.has(its_name)
+	match property.type:
+		TYPE_RID, TYPE_SIGNAL:
+			return false
+		TYPE_OBJECT:
+			return is_ours.call(String(property["class_name"]))
+		TYPE_ARRAY, TYPE_DICTIONARY:
+			var names := PackedStringArray()
+			for type in Variant.Type.TYPE_MAX:
+				names.append(type_string(type))
+			for held: String in property.hint_string.split(";", false):
+				if held in ["RID", "Signal"] or not (names.has(held) or is_ours.call(held) or held.contains(".") or held == "Variant"):
+					return false
+	return true
+
+
+# Writes a save whose sum is right, whatever is in it.
+func _forge(data: Variant, path: String, about := {}) -> void:
+	var says := {"kind": 0, "name": "Forged", "day": 1.0, "era": "Middle", "regime": "Republic", "seed": 1, "saved": 1.0, "view": {}}
+	says.merge(about, true)
+	DirAccess.make_dir_recursive_absolute(SaveGame.folder)
+	SaveGame._write(path, var_to_bytes(says), var_to_bytes(data))
+
+
+func _test_damaged_saves() -> void:
+	var sim := Simulation.new(5, "Middle")
+	sim.advance(30.0, false)
+	SaveGame.save(sim, SaveGame.Kind.NAMED, "Whole")
+	var path := SaveGame.list()[0].path
+	var whole := FileAccess.get_file_as_bytes(path)
+	var broken := SaveGame.folder.path_join("broken.save")
+	var refused := func(bytes: PackedByteArray) -> String:
+		FileAccess.open(broken, FileAccess.WRITE).store_buffer(bytes)
+		var loaded := SaveGame.open(broken)
+		return loaded.error if loaded.sim == null else ""
+	for length: int in [0, 5, 11, 14, 40, 60, 200, whole.size() / 2, whole.size() - 1]:
+		_check(refused.call(whole.slice(0, length)) == SaveGame.DAMAGED, "a file cut off at %d is refused" % length)
+	_check(refused.call(whole + whole.slice(0, 9)) == SaveGame.DAMAGED, "so is one with something added")
+	for at in range(0, whole.size(), maxi(1, whole.size() / 60)):
+		var changed := whole.duplicate()
+		changed[at] ^= 0x55
+		_check(refused.call(changed) != "", "a changed byte at %d is noticed" % at)
+	var newer := whole.duplicate()
+	newer.encode_u32(SaveGame.MAGIC.length(), SaveGame.FORMAT + 1)
+	_check(refused.call(newer) == SaveGame.NEWER, "a newer save says that it is newer")
+	_check(refused.call("not a save at all".to_utf8_buffer()) == SaveGame.DAMAGED, "another kind of file is refused")
+	_check(SaveGame.open(SaveGame.folder.path_join("none.save")).error != "", "a missing file is too")
+	_check(refused.call(whole) == "", "and the whole file still opens")
+	_clear_saves()
+
+
+# Files made by somebody who means harm: right sums, wrong contents.
+func _test_hostile_saves() -> void:
+	var sim := Simulation.new(5, "Middle")
+	var path := SaveGame.folder.path_join("forged.save")
+	var refused := func(data: Variant) -> bool:
+		_forge(data, path)
+		var loaded := SaveGame.open(path)
+		return loaded.sim == null and loaded.error != ""
+	var writer := SaveGame.Writer.new()
+	var good: Array = bytes_to_var(writer.pack(sim))
+	_check(not refused.call(good), "a forged copy of a real game opens")
+	for junk: Variant in [null, 3, "x", {}, [], [[], []], [good[0]], [good[0], []], [good[0], [[0]]], [good[0], [7, 8]], [[["Ship", []]], [[0]]]]:
+		_check(refused.call(junk), "refused: %s" % str(junk).left(40))
+	for its_class: String in ["Node", "FileAccess", "OS", "SaveGame", "SaveGame.Job", "res://tools/balance.gd", "user://x.gd", "Main", "MapView", ""]:
+		var data: Array = good.duplicate(true)
+		data[0].append([its_class, []])
+		data[1].append([data[0].size() - 1])
+		_check(refused.call(data), "a file can't make a “%s”" % its_class)
+
+	# The news queue is where functions are kept.
+	var queue: int = good[0][0][1].find(&"_reports") + 1
+	var news := writer._found.find(sim.news)
+	var report := SaveGame.fields(SaveGame.classes()["Simulation.Report"]).keys()
+	var calling := func(id: Variant, method: Variant, arguments: Variant) -> Array:
+		var data: Array = good.duplicate(true)
+		data[0].append(["Simulation.Report", [&"arrives", &"text", &"type", &"on_arrival"]])
+		data[1].append([data[0].size() - 1, 0.0, "x", "rep", [SaveGame.Mark.ARRAY, TYPE_CALLABLE, [[SaveGame.Mark.FUNCTION, id, method, arguments]]]])
+		data[1][0][queue] = [SaveGame.Mark.OBJECTS, "Simulation.Report", PackedInt32Array([data[1].size() - 1])]
+		return data
+	_check(report.has(&"on_arrival") and not refused.call(calling.call(news, "heard_headline", [[SaveGame.Mark.OBJECT, 0], "raid", 0])),
+			"a function that headquarters could hear of opens")
+	for method: String in ["free", "set_script", "post", "call", "_init", "heard_nothing", "heard_headline.bind", "queue_free", "notification"]:
+		_check(refused.call(calling.call(news, method, [])), "but a file can't name “%s”" % method)
+	_check(refused.call(calling.call(news, "heard_headline", [])), "nor leave out what a function needs")
+	_check(refused.call(calling.call(-1, "heard_headline", [1, 2, 3])) and refused.call(calling.call(1 << 40, "heard_headline", [1, 2, 3]))
+			and refused.call(calling.call(news, 5, [])) and refused.call(calling.call(news, "heard_headline", 5)), "nor point nowhere")
+
+	# Values of the wrong kind for the variable they are for.
+	var fields: Array = good[0][0][1]
+	for bad: Array in [
+			[&"now", "x"], [&"now", INF], [&"now", -5.0], [&"stars", 5], [&"stars", [SaveGame.Mark.ARRAY, 0, []]],
+			[&"stars", [SaveGame.Mark.OBJECTS, "Ship", PackedInt32Array()]], [&"stars", [SaveGame.Mark.OBJECTS, "StarSystem", PackedInt32Array()]],
+			[&"ships", [SaveGame.Mark.OBJECTS, "Ship", PackedInt32Array([0])]], [&"economy", [SaveGame.Mark.OBJECT, news]], [&"economy", null],
+			[&"economy", [SaveGame.Mark.OBJECT, 1 << 30]], [&"economy", [SaveGame.Mark.OBJECT, -7]], [&"economy", {}], [&"economy", [99, 1, 2]],
+			[&"economy", []], [&"economy", [SaveGame.Mark.DICTIONARY, 0, 0, [1], []]], [&"hops", PackedInt64Array()], [&"_reports", [SaveGame.Mark.ARRAY, 2, ["x"]]]]:
+		var data: Array = good.duplicate(true)
+		data[1][0][fields.find(bad[0]) + 1] = bad[1]
+		_check(refused.call(data), "refused: %s = %s" % [bad[0], str(bad[1]).left(40)])
+	var deep: Array = [SaveGame.Mark.ARRAY, 0, []]
+	for i in 200:
+		deep = [SaveGame.Mark.ARRAY, 0, [deep]]
+	var nested: Array = good.duplicate(true)
+	nested[1][0][fields.find(&"_reports") + 1] = deep
+	_check(refused.call(nested), "lists within lists without end are refused")
+	for about: Dictionary in [{"name": 5}, {"day": NAN}, {"view": []}, {"kind": 9}, {"saved": INF}]:
+		_forge(good, path, about)
+		_check(SaveGame.open(path).error == SaveGame.DAMAGED and SaveGame.read_info(path).error == SaveGame.DAMAGED, "refused: %s" % about)
+	_clear_saves()
+
+
+# A game saved before something was added to the rules, or that has something since taken away.
+func _test_older_saves() -> void:
+	var sim := Simulation.new(5, "Middle")
+	sim.advance(200.0, false)
+	var data: Array = bytes_to_var(SaveGame.Writer.new().pack(sim))
+	var drop := func(its_class: String, field: StringName) -> void:
+		for kind in data[0].size():
+			if data[0][kind][0] == its_class:
+				var at: int = data[0][kind][1].find(field)
+				_check(at >= 0, "%s.%s is in the save" % [its_class, field])
+				data[0][kind][1].remove_at(at)
+				for row: Array in data[1]:
+					if row[0] == kind:
+						row.remove_at(at + 1)
+	drop.call("Ship", &"formation_name")
+	drop.call("Ship", &"withdraw")
+	drop.call("Simulation", &"opinion")
+	drop.call("Combat", &"_rng")
+	data[0][0][1].append(&"horoscopes")
+	data[1][0].append([SaveGame.Mark.ARRAY, 0, [1, 2]])
+	var path := SaveGame.folder.path_join("old.save")
+	_forge(data, path)
+	var loaded := SaveGame.open(path)
+	_check(loaded.sim != null, "a save without some variables opens: %s" % loaded.error)
+	if loaded.sim == null:
+		return
+	_check(loaded.sim.ships[0].withdraw == Ship.Withdraw.HALF and loaded.sim.ships[0].formation_name == "", "they take their defaults")
+	_check(loaded.sim.opinion != null and loaded.sim.opinion._rng != null and loaded.sim.combat._rng != null,
+			"a new part of the game starts afresh, and so does new luck")
+	loaded.sim.advance(400.0, false)
+	_check(loaded.sim.now == 600.0, "and the game goes on")
+	_clear_saves()
+
+
+func _test_save_files() -> void:
+	_check(SaveGame.list().is_empty() and SaveGame.quick_save() == null, "there are no saves to begin with")
+	var sim := Simulation.new(5, "Late", true, false, Government.Regime.REPUBLIC)
+	sim.advance(400.0, false)
+	SaveGame.save(sim, SaveGame.Kind.NAMED, "  First  ", {"star": 3})
+	SaveGame.save(sim, SaveGame.Kind.NAMED, "Second")
+	var saves := SaveGame.list()
+	_check(saves.size() == 2 and saves[0].name == "Second" and saves[1].name == "First", "the newest comes first")
+	_check(saves[1].day == 400.0 and saves[1].era == "Late" and saves[1].regime == sim.government.regime_name()
+			and saves[1].seed_value == 5 and absf(saves[1].saved - Time.get_unix_time_from_system()) < 60.0, "each says what it holds")
+	_check(SaveGame.open(saves[1].path).view == {"star": 3}, "what was on screen is kept")
+	sim.advance(10.0, false)
+	SaveGame.save(sim, SaveGame.Kind.NAMED, "First", {}, saves[1].path)
+	saves = SaveGame.list()
+	_check(saves.size() == 2 and saves[0].name == "First" and saves[0].day == 410.0, "a save can be written over")
+
+	# The old save stays when the new one can't be written.
+	DirAccess.make_dir_absolute(saves[0].path + ".tmp")
+	_check(SaveGame.save(sim, SaveGame.Kind.NAMED, "Third", {}, saves[0].path) != "" and SaveGame.open(saves[0].path).sim != null,
+			"one that can't be written leaves the old one alone")
+	DirAccess.remove_absolute(saves[0].path + ".tmp")
+	FileAccess.open(saves[0].path + ".tmp", FileAccess.WRITE).store_string("half a sa")
+	_check(SaveGame.list().size() == 2 and SaveGame.open(saves[0].path).sim != null, "nor does one cut short replace it")
+	# Or the game stops with the new one whole, but not yet in its place.
+	DirAccess.rename_absolute(saves[1].path, saves[1].path + ".tmp")
+	_check(SaveGame.list().size() == 2 and FileAccess.file_exists(saves[1].path), "a finished one is put in its place later")
+
+	for i in 5:
+		sim.advance(1.0, false)
+		SaveGame.save(sim, SaveGame.Kind.AUTO, "Autosave")
+	var autosaves := SaveGame.list().filter(func(it: SaveGame.Info) -> bool: return it.kind == SaveGame.Kind.AUTO)
+	_check(autosaves.map(func(it: SaveGame.Info) -> float: return it.day) == [415.0, 414.0, 413.0], "the last three yearly saves are kept")
+	_check(SaveGame.list().size() == 5, "and none of the player's own are dropped")
+	SaveGame.delete(saves[0].path)
+	_check(SaveGame.list().size() == 4, "a save can be deleted")
+	_clear_saves()
+
+
+# Whatever on the screens still points into an old game.
+func _left_over(main: Control, old: Simulation) -> Array[String]:
+	var writer := SaveGame.Writer.new()
+	writer.pack(old)
+	var stale := {}
+	for object in writer._found:
+		stale[object] = true
+	var found: Array[String] = []
+	for node: Node in [main] + main.find_children("*", "", true, false):
+		var script: Script = node.get_script()
+		if script:
+			for property in node.get_property_list():
+				if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+					_find_stale(node.get(property.name), "%s.%s" % [script.resource_path.get_file(), property.name], stale, found)
+		for its_name in node.get_meta_list():
+			_find_stale(node.get_meta(its_name), "%s meta %s" % [node.name, its_name], stale, found)
+		for its_signal in node.get_signal_list():
+			for connection in node.get_signal_connection_list(its_signal.name):
+				_find_stale(connection.callable, "%s %s" % [node.get_path(), its_signal.name], stale, found)
+	return found
+
+
+func _find_stale(value: Variant, where: String, stale: Dictionary, found: Array[String]) -> void:
+	if value is Array:
+		for item: Variant in value:
+			_find_stale(item, where, stale, found)
+	elif value is Dictionary:
+		for item: Variant in value.keys() + value.values():
+			_find_stale(item, where, stale, found)
+	elif value is Callable:
+		_find_stale(value.get_bound_arguments(), where, stale, found)
+	elif is_instance_valid(value) and value is Object and stale.has(value):
+		found.append(where)
+
+
+func _test_save_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	main.custom_minimum_size = Vector2(1440, 900)
+	root.add_child(main)
+	await process_frame
+	var press := func(code: Key) -> void:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = true
+		root.push_input(event)
+	main._council.close()
+	press.call(KEY_F9)
+	_check(SaveGame.list().is_empty() and not main._confirm.visible and main._notice.visible, "with no quick save F9 says so")
+
+	# Something of everything: a battle, a decision waiting, colonies, officers and a report.
+	var bot := _bot()
+	_bot_plays(bot, main.sim, 365 * 3 + 30, "dutiful")
+	bot.free()
+	var there: int = main.sim.lanes[0][0]
+	main.select_star(there)
+	main.show_list(4)
+	main.refresh()
+	for screen: Callable in [main.open_council, main.open_budget, main.open_threats, main.open_readiness]:
+		screen.call()
+	_check(not main.sim.combat.battles.is_empty(), "there has been a battle")
+	main.open_battles()
+	press.call(KEY_F5)
+	_check(SaveGame.quick_save() != null and SaveGame.quick_save().day == main.sim.now, "F5 saves whatever is open")
+	var old: Simulation = main.sim
+	var day := old.now
+	press.call(KEY_F9)
+	_check(main.sim != old and not main._confirm.visible, "F9 loads at once when nothing would be lost")
+	_check(_difference(old, main.sim) == "" and main.speed == 0.0, "the same game, stopped")
+	_check(main._selected_star == there and main._shown_list == 4, "with the same star and list")
+	await process_frame
+	# A screen that is closed is filled again when it opens.
+	for screen: Callable in [main.open_council, main.open_budget, main.open_threats, main.open_readiness, main.open_battles]:
+		screen.call()
+	_check([main._council, main._budget, main._readiness, main._battle].all(func(it: Control) -> bool: return it.visible), "every screen opens")
+	_check_near(_left_over(main, old).slice(0, 5), [], "no screen holds on to the game before")
+	main.open_save(SaveGame.quick_save().path)
+	_check([main._council, main._budget, main._threats, main._readiness, main._battle, main._saves].all(
+			func(it: Control) -> bool: return not it.visible), "and the screens are closed")
+	_check(main._log._text.get_parsed_text().contains(main.sim.log_entries[0].text.left(30)), "the log is back")
+
+	# An order is play too, even with the clock stopped.
+	old = main.sim
+	main.sim.send_move(main.sim.ships[0], there)
+	main.refresh()
+	press.call(KEY_F9)
+	_check(main.sim == old and main._confirm.visible, "F9 asks when the game has moved on")
+	press.call(KEY_F9)
+	press.call(KEY_SPACE)
+	press.call(KEY_ESCAPE)
+	_check(main.sim == old and not main._confirm.visible and main.speed == 0.0, "Esc keeps this game")
+	press.call(KEY_F9)
+	main._confirm._yes.pressed.emit()
+	_check(main.sim != old and main.sim.now == day, "and Load goes back")
+
+	# Saving under a name, over it, and deleting it.
+	main.open_saves(true)
+	var saves: SaveScreen = main._saves
+	saves._name.text = "Mine"
+	saves._name.text_submitted.emit("Mine")
+	_check(not saves.visible and SaveGame.list()[0].name == "Mine", "a game is saved under a name")
+	main.sim.advance(5.0, false)
+	main.open_saves(true)
+	_check(saves._name.text == "Mine", "which is offered again")
+	saves._save.pressed.emit()
+	_check(main._confirm.visible and SaveGame.list()[0].day == day, "a name in use asks before it writes over it")
+	main._confirm._yes.pressed.emit()
+	_check(SaveGame.list().size() == 2 and SaveGame.list()[0].day == day + 5.0, "then does")
+	FileAccess.open(SaveGame.folder.path_join("bad.save"), FileAccess.WRITE).store_string("nonsense")
+	main.open_saves(false)
+	old = main.sim
+	main.open_save(SaveGame.folder.path_join("bad.save"))
+	_check(main.sim == old and saves.visible and saves._note.text == SaveGame.DAMAGED, "a bad save is refused and this game stays")
+	_check(saves._list.get_child_count() == 3 and saves.find_children("Load", "Button", true, false).size() == 2, "it has no Load button")
+	(saves.find_children("Delete", "Button", true, false)[0] as Button).pressed.emit()
+	_check(main._confirm.visible and SaveGame.list().size() == 3, "deleting asks first")
+	main._confirm._yes.pressed.emit()
+	_check(SaveGame.list().size() == 2, "then deletes")
+	saves.load_requested.emit(SaveGame.list()[1])
+	_check(main.sim != old and main.sim.now == day and not saves.visible, "loading from the list")
+
+	# A view from a file can say anything.
+	for view: Dictionary in [{}, {"star": 1 << 40, "ship": -4, "list": 99, "maps": 3, "body": 7}, {"star": "x", "maps": {"in_system": 1, "sector": [1, 2]}},
+			{"star": 2, "body": 900, "maps": {"in_system": true, "sector": [NAN, 0.0, 1.0, Vector2.ZERO], "system": [0.0, 9.0, 1e300, Vector2(INF, 0)]}}]:
+		SaveGame.save(main.sim, SaveGame.Kind.NAMED, "Odd", view, SaveGame.folder.path_join("odd.save"))
+		main.open_save(SaveGame.folder.path_join("odd.save"))
+		main.refresh()
+		_check(is_finite(main._maps._sector._zoom) and is_finite(main._maps._system._pitch) and main._selected_ship == 0, "a strange view does no harm")
+	_check(main._maps.in_system and main._selected_star == 2, "and a system comes back open")
+
+	# Another government and era come back into their menus, and a new sector starts afresh.
+	main._era.select(2)
+	main._regime.select(0)
+	main.new_sector()
+	_check(not main._confirm.visible and main._kept == SaveGame.fingerprint(main.sim), "a new sector has nothing to lose yet")
+	main.open_save(SaveGame.quick_save().path)
+	_check(main._era.selected == 1 and main._regime.selected == Government.Regime.REPUBLIC and int(main._seed.value) == main.sim.seed_value,
+			"the header shows the loaded game")
+	main.queue_free()
+	await process_frame
+	_clear_saves()
+
+
+func _test_autosave() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main.set_process(false)
+	main._council.close()
+	main.sim.advance(364.5, false)
+	if main.sim.readiness.draft():
+		main.sim.readiness.approve(main.sim)
+	main._auto_pause.button_pressed = false
+	main.set_speed(30.0)
+	_check(SaveGame.list().is_empty(), "nothing is saved during the year")
+	main._process(0.05)
+	var at: float = main.sim.now
+	_check(at >= 365.0 and main._autosave != null, "a new year starts a save")
+	var pieces := 0
+	while main._autosave and pieces < 500:
+		main._process(0.05)
+		pieces += 1
+	_check(pieces > 1 and main.sim.now == at, "made a little at a time, while the clock waits")
+	_check(SaveGame.list().size() == 1 and SaveGame.list()[0].kind == SaveGame.Kind.AUTO and SaveGame.list()[0].day == at, "it is the game at that moment")
+	_check(SaveGame.open(SaveGame.list()[0].path).sim != null, "and it opens")
+
+	# The player acts before it is done.
+	main._autosave = SaveGame.Job.new(main.sim, SaveGame.Kind.AUTO, "Autosave", main._view())
+	var event := InputEventKey.new()
+	event.keycode = KEY_M
+	event.pressed = true
+	root.push_input(event)
+	_check(main._autosave == null and SaveGame.list().size() == 2, "a key press finishes it first")
+	main.queue_free()
+	await process_frame
+	_clear_saves()

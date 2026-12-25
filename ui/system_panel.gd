@@ -110,6 +110,12 @@ func _ready() -> void:
 		route_start_picked.emit())
 
 
+## Forgets where the last game's route would have started.
+func clear() -> void:
+	_start_for = Vector2i(-1, -1)
+	_listed = []
+
+
 func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0

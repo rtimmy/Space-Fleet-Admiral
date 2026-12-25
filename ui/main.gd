@@ -17,6 +17,7 @@ var _last_speed := SPEEDS[1]
 var _selected_ship := 0
 var _selected_star := -1
 var _selected_body: SystemBody
+var _shown_list := List.FLEET
 var _shown_revision := -1
 var _shown_reviews := 0
 var _told_the_end := false
@@ -26,6 +27,16 @@ var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
 var _threats := ThreatScreen.new()
+var _confirm := ConfirmPanel.new()
+var _saves := SaveScreen.new(_confirm)
+var _notice := Notice.new()
+# The game as it was when last saved or loaded: see SaveGame.fingerprint().
+var _kept := PackedByteArray()
+# What the player last called this game when saving it.
+var _save_name := ""
+# The yearly save being written, if any, and the year it was last made in.
+var _autosave: SaveGame.Job
+var _autosaved_year := 0
 
 @onready var _clock: Label = %Clock
 @onready var _auto_pause: CheckBox = %AutoPause
@@ -53,6 +64,9 @@ var _seed_entered := false
 @onready var _council: CouncilScreen = %CouncilScreen
 @onready var _log: LogPanel = %LogPanel
 
+
+## How long the yearly save may hold up each frame, in seconds.
+const AUTOSAVE_STEP := 0.006
 
 ## Seeds picked at random stay short enough to note down.
 const MOST_SEED := 99999
@@ -233,6 +247,23 @@ func _ready() -> void:
 		file.save(GroupedList.SETTINGS)
 		_choose_face(index as ConsoleTheme.Face))
 	find.get_parent().add_child(faces)
+	var save := Button.new()
+	save.name = "Save"
+	save.text = "Save"
+	save.tooltip_text = "Save this game under a name (F5 makes a quick save)"
+	save.pressed.connect(open_saves.bind(true))
+	find.add_sibling(save)
+	var load_button := Button.new()
+	load_button.name = "Load"
+	load_button.text = "Load"
+	load_button.tooltip_text = "Open a saved game (F9 goes back to the quick save)"
+	load_button.pressed.connect(open_saves.bind(false))
+	save.add_sibling(load_button)
+	_saves.save_requested.connect(save_as)
+	_saves.load_requested.connect(func(info: SaveGame.Info) -> void:
+		_unless_unsaved("Load “%s”" % info.name, open_save.bind(info.path)))
+	for panel: Control in [_saves, _confirm, _notice]:
+		add_child(panel)
 	_seed.tooltip_text = ("Decides the stars, rivals, officers and council. To play a sector again, type its seed "
 			+ "and press New sector: accidents and battles will turn out differently.")
 	_seed.get_line_edit().tooltip_text = _seed.tooltip_text
@@ -254,11 +285,18 @@ static func _saved_face() -> ConsoleTheme.Face:
 
 
 func _process(delta: float) -> void:
+	if _autosave:
+		# The clock waits. So does a menu that is open, as its clicks don't come through _input().
+		_go_on_autosaving(AUTOSAVE_STEP if get_viewport().get_embedded_subwindows().is_empty() else INF)
+		return
 	if speed <= 0.0:
 		return
 	# Cap the step so a stalled window doesn't skip ahead.
 	if sim.advance(minf(delta, 0.1) * speed, _auto_pause.button_pressed):
 		set_speed(0.0)
+	if int(sim.now / Economy.YEAR) != _autosaved_year:
+		_autosaved_year = int(sim.now / Economy.YEAR)
+		_autosave = SaveGame.Job.new(sim, SaveGame.Kind.AUTO, "Autosave", _view())
 	_maps.refresh()
 	_update_clock()
 	_show_new_battle()
@@ -272,14 +310,26 @@ func _process(delta: float) -> void:
 # The shortcuts come before the focused control, or Space would press whatever button was
 # clicked last. They wait while a screen is open or something is being typed.
 func _input(event: InputEvent) -> void:
+	if _autosave and not event is InputEventMouseMotion:
+		# Whatever this does to the game comes after the save.
+		_go_on_autosaving(INF)
 	var typing := get_viewport().gui_get_focus_owner() as LineEdit
 	if event is InputEventMouseButton and event.pressed and typing and not _search.visible \
 			and not typing.get_global_rect().has_point(event.global_position):
 		typing.release_focus()
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo or typing or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
+	if key == null or not key.pressed or key.echo or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
-	for screen: Control in [_battle, _council, _threats, _readiness, _budget]:
+	if key.keycode in [KEY_F5, KEY_F9] and not _saves.visible and not _confirm.visible:
+		get_viewport().set_input_as_handled()
+		if key.keycode == KEY_F5:
+			quick_save()
+		else:
+			quick_load()
+		return
+	if typing:
+		return
+	for screen: Control in [_saves, _confirm, _battle, _council, _threats, _readiness, _budget]:
 		if screen.visible:
 			return
 	if key.keycode == KEY_SPACE:
@@ -309,7 +359,11 @@ func _next_idle_ship(step: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and _battle.visible:
+	if event.is_action_pressed("ui_cancel") and _confirm.visible:
+		_confirm.close()
+	elif event.is_action_pressed("ui_cancel") and _saves.visible:
+		_saves.close()
+	elif event.is_action_pressed("ui_cancel") and _battle.visible:
 		_battle.close()
 	elif event.is_action_pressed("ui_cancel") and _council.visible:
 		_council.close()
@@ -333,19 +387,32 @@ func _new_map() -> void:
 
 ## Starts the sector whose seed is in the box.
 func new_sector() -> void:
-	_search.close()
 	# Include a seed that has been typed but not confirmed with Enter.
 	_seed.apply()
 	_seed_entered = false
-	sim = Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
+	var new_sim := Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
 			_regime.selected as Government.Regime)
 	if not repeatable:
-		sim.vary_luck(randi())
+		new_sim.vary_luck(randi())
+	_show_sim(new_sim)
+	_save_name = ""
+	open_council()
+	_kept = SaveGame.fingerprint(sim)
+
+
+# Puts another game on every screen, and forgets what they knew of the last one.
+func _show_sim(new_sim: Simulation) -> void:
+	sim = new_sim
+	_autosave = null
+	_autosaved_year = int(sim.now / Economy.YEAR)
+	_search.close()
 	_maps.show_sim(sim)
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()
 	_groups.clear()
 	_attention.clear()
+	_mandates.clear()
+	_system.clear()
 	_log.clear()
 	show_list(List.FLEET)
 	_selected_ship = 0
@@ -354,10 +421,128 @@ func new_sector() -> void:
 	_selected_body = null
 	_shown_reviews = 0
 	_told_the_end = false
-	_readiness.visible = false
-	_budget.visible = false
-	_threats.visible = false
-	open_council()
+	_battle.stop()
+	for screen: Control in [_battle, _council, _readiness, _budget, _threats, _saves, _confirm]:
+		screen.visible = false
+
+
+# ---------- Saving and loading ----------
+
+## Shows the saved games, to save this one or to load another. The clock stops while it is open.
+func open_saves(saving: bool) -> void:
+	set_speed(0.0)
+	_search.close()
+	_notice.hide()
+	_saves.open(saving, _save_name if _save_name else "%s, Year %d" % [sim.government.regime_name(), int(sim.now / Economy.YEAR) + 1])
+
+
+## Saves the game under a name, in place of an old save if a path is given.
+func save_as(its_name: String, path := "") -> void:
+	if _save(SaveGame.Kind.NAMED, its_name, path):
+		_save_name = its_name
+		_saves.close()
+		_notice.tell("Saved as “%s”" % its_name)
+
+
+func quick_save() -> void:
+	if _save(SaveGame.Kind.QUICK, "Quick save"):
+		_notice.tell("Quick save made · %s · F9 goes back to it" % SaveScreen.date(sim.now))
+
+
+## Goes back to the quick save, asking first if that would lose anything.
+func quick_load() -> void:
+	var info := SaveGame.quick_save()
+	if info == null:
+		_notice.tell("There is no quick save yet. F5 makes one.")
+	elif info.error:
+		_notice.tell(info.error, true)
+	else:
+		_unless_unsaved("Go back to the quick save, %s" % SaveScreen.date(info.day), open_save.bind(info.path))
+
+
+func _save(kind: SaveGame.Kind, its_name: String, path := "") -> bool:
+	var job := SaveGame.Job.new(sim, kind, its_name, _view(), path)
+	job.finish()
+	if job.error:
+		_saves.show_note(job.error)
+		_notice.tell(job.error, true)
+		return false
+	_kept = job.fingerprint
+	return true
+
+
+func _go_on_autosaving(seconds: float) -> void:
+	if seconds == INF:
+		_autosave.finish()
+	if _autosave.step(seconds):
+		if _autosave.error:
+			_notice.tell("The yearly save failed. " + _autosave.error, true)
+		_autosave = null
+
+
+# Does something that ends this game, once the player agrees to lose what isn't saved.
+func _unless_unsaved(what: String, then: Callable) -> void:
+	if _kept == SaveGame.fingerprint(sim):
+		then.call()
+		return
+	set_speed(0.0)
+	_confirm.ask("%s? This game, at %s, has gone on since you last saved it. What you have done since then will be lost." % [
+			what, SaveScreen.date(sim.now)], "Load", then)
+
+
+## Opens a saved game, with the clock stopped. If it can't be opened, this game goes on.
+func open_save(path: String) -> void:
+	var loaded := SaveGame.open(path)
+	if loaded.sim == null:
+		if _saves.visible:
+			_saves.show_note(loaded.error)
+		else:
+			_notice.tell(loaded.error, true)
+		return
+	_show_sim(loaded.sim)
+	_seed.set_value_no_signal(sim.seed_value)
+	_seed.get_line_edit().text = str(sim.seed_value)
+	_seed_entered = false
+	_era.select(Era.NAMES.find(sim.era.name))
+	_regime.select(sim.starting_regime)
+	_shown_reviews = sim.government.reviews.size()
+	_told_the_end = sim.is_over()
+	_save_name = loaded.info.name if loaded.info.kind == SaveGame.Kind.NAMED else ""
+	_set_view(loaded.view)
+	set_speed(0.0)
+	_kept = SaveGame.fingerprint(sim)
+	_notice.tell("Loaded “%s” · %s" % [loaded.info.name, SaveScreen.date(sim.now)])
+	if sim.is_over():
+		open_council()
+
+
+# What the player was looking at.
+func _view() -> Dictionary:
+	return {
+		"star": _selected_star, "ship": _selected_ship, "list": _shown_list, "maps": _maps.view(),
+		"body": sim.stars[_selected_star].known_bodies().find(_selected_body) if _selected_star >= 0 else -1,
+	}
+
+
+# Goes back to it. This is from a file, so none of it is certain.
+func _set_view(view: Dictionary) -> void:
+	var number := func(key: String, size: int, otherwise: int) -> int:
+		var value: Variant = view.get(key)
+		return value if value is int and value >= 0 and value < size else otherwise
+	show_list(number.call("list", List.size(), List.FLEET))
+	_selected_ship = number.call("ship", sim.ships.size(), 0)
+	_selected_star = number.call("star", sim.stars.size(), -1)
+	if view.get("maps") is Dictionary:
+		_maps.set_view(view.maps, _selected_star)
+	if _selected_star >= 0:
+		var bodies := sim.stars[_selected_star].known_bodies()
+		var body: int = number.call("body", bodies.size(), -1)
+		_selected_body = bodies[body] if body >= 0 else null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _autosave:
+		_go_on_autosaving(INF)
 
 
 ## Stops the clock and shows the council chamber.
@@ -631,6 +816,7 @@ func toggle_service(ship: Ship) -> void:
 
 ## Switches the left-hand list between the fleet, groups, colonies, surveyed systems and officers.
 func show_list(list: List) -> void:
+	_shown_list = list
 	%FleetTab.set_pressed_no_signal(list == List.FLEET)
 	%ColoniesTab.set_pressed_no_signal(list == List.COLONIES)
 	%SurveysTab.set_pressed_no_signal(list == List.SURVEYS)

@@ -64,7 +64,9 @@ var joined := 0
 var _rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 73 + 43)
 
 
@@ -143,7 +145,7 @@ func consider(sim: Simulation, uprising: Uprisings.Uprising, held_back: bool, da
 		if colony.loyalty < WARN_BELOW:
 			uprising.warned = day
 			sim.uprisings._tell(sim, uprising, day, "WARNING: the leaders at %s say that Sol has until about Day %d to settle with them. After that they will declare independence." % [
-					colony.name, roundi(day + NOTICE_DAYS)], "hos", func() -> void: uprising.warning_heard = true)
+					colony.name, roundi(day + NOTICE_DAYS)], "hos").then(_heard_warning.bind(uprising))
 	elif not held_back and colony.loyalty < LEAVE_BELOW and day >= uprising.warned + NOTICE_DAYS:
 		declare(sim, uprising, day)
 
@@ -158,10 +160,14 @@ func declare(sim: Simulation, uprising: Uprisings.Uprising, day: int, let_go := 
 	var suitor := courtship.rival if courtship and not let_go and may_court(sim, courtship.rival, uprising.star) else null
 	var text := "INDEPENDENCE: %s has broken with Sol and joined %s." % [uprising.colony.name, suitor.name] if suitor else \
 			"INDEPENDENCE: %s has declared itself a free state, in a broadcast to every world." % uprising.colony.name
-	sim.uprisings._tell(sim, uprising, day, text, "hos", func() -> void: _leave(sim, uprising, suitor))
+	sim.uprisings._tell(sim, uprising, day, text, "hos").then(_heard_departure.bind(sim, uprising, suitor))
 
 
-func _leave(sim: Simulation, uprising: Uprisings.Uprising, suitor: Rival) -> void:
+func _heard_warning(uprising: Uprisings.Uprising) -> void:
+	uprising.warning_heard = true
+
+
+func _heard_departure(sim: Simulation, uprising: Uprisings.Uprising, suitor: Rival) -> void:
 	var colony := uprising.colony
 	# It may have been lost some other way while the news was on its way.
 	if not uprising.is_active() or not sim.economy.colonies.has(colony):

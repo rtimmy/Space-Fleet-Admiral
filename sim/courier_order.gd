@@ -50,7 +50,7 @@ var applied := false
 var acknowledged := false
 
 
-func _init(p_sent: float, p_delivered: float, p_dest: int, p_body: SystemBody = null) -> void:
+func _init(p_sent := 0.0, p_delivered := 0.0, p_dest := -1, p_body: SystemBody = null) -> void:
 	sent = p_sent
 	delivered = p_delivered
 	dest = p_dest

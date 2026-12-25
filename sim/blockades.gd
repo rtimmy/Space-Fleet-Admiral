@@ -65,7 +65,9 @@ var list: Array[Blockade] = []
 var _rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 67 + 41)
 
 
@@ -252,7 +254,7 @@ func _report_end(sim: Simulation, blockade: Blockade, day: int) -> void:
 			text = "The warships of %s have left %s, and the blockade is over." % [who, blockade.colony_name]
 	var report := sim.send_report(day + sim.courier_delay(blockade.star, 0.0), text,
 			"hos" if blockade.outcome == Outcome.SEIZED else "rep", true)
-	report.on_arrival = heard_end.bind(sim, blockade)
+	report.then(heard_end.bind(sim, blockade))
 
 
 ## News of a blockade reached headquarters.

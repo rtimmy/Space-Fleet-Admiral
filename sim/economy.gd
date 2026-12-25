@@ -198,7 +198,9 @@ var _last_raid_colony := ""
 var _ships_named := {}
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_numbers = ERA_NUMBERS[sim.era.name]
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	_name_rng = SimRng.new(sim.seed_value * 61 + 41)
@@ -844,10 +846,13 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
 	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
 	if news:
-		report.on_arrival = func() -> void:
-			var uprising := sim.uprisings.known_at(sim, colony.star.id)
-			if uprising == null or uprising.briefed:
-				sim.news.post(sim, news, null, colony.star.id)
+		report.then(_heard_news.bind(sim, colony.star.id, news))
+
+
+func _heard_news(sim: Simulation, star: int, news: String) -> void:
+	var uprising := sim.uprisings.known_at(sim, star)
+	if uprising == null or uprising.briefed:
+		sim.news.post(sim, news, null, star)
 
 
 ## Sol has the fleet's yard. Colonies that have reached the Colony stage have an orbital
@@ -1076,18 +1081,20 @@ func raid_shipyard(sim: Simulation, star: int, day: int) -> Array:
 			"forward shipyard" if finished else "half-built shipyard", closed_until]
 	if not hit.is_empty():
 		text += " Damaged in the yard: %s." % ", ".join(hit.map(func(s: Ship) -> String: return s.name))
-	var heard := func() -> void:
-		yard.known_closed_until = maxi(yard.known_closed_until, closed_until)
-		yard.ready_day += yard.unheard
-		yard.unheard = 0
-		for order in construction:
-			if order.yard == star:
-				order.ready_day += order.unheard
-				order.days += order.unheard
-				order.unheard = 0
-		for i in hit.size():
-			hit[i].known_hull = hulls[i]
-	return [text, heard]
+	return [text, _heard_shipyard_raid.bind(yard, star, closed_until, hit, hulls)]
+
+
+func _heard_shipyard_raid(yard: Shipyard, star: int, closed_until: int, hit: Array[Ship], hulls: Array[float]) -> void:
+	yard.known_closed_until = maxi(yard.known_closed_until, closed_until)
+	yard.ready_day += yard.unheard
+	yard.unheard = 0
+	for order in construction:
+		if order.yard == star:
+			order.ready_day += order.unheard
+			order.days += order.unheard
+			order.unheard = 0
+	for i in hit.size():
+		hit[i].known_hull = hulls[i]
 
 
 func _lose_shipyard(sim: Simulation, star: int) -> void:
@@ -1317,7 +1324,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 					% ["the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo, ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
 					else "It had no frigate to protect it."], "hos", true)
-			report.on_arrival = func() -> void: sim.news.post(sim, "raid", null, place.star)
+			report.then(sim.news.heard_headline.bind(sim, "raid", place.star))
 			report.effect = Simulation.Effect.RAIDER_SIGHTED
 			report.raider = raider
 			report.star = place.star

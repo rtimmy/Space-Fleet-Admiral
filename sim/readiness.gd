@@ -283,7 +283,9 @@ var _events: Array[Array] = []
 var _causes := {}
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 31 + 7)
 
 

@@ -127,7 +127,9 @@ var _rng: SimRng
 var _council_rng: SimRng
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 71 + 41)
 	_council_rng = SimRng.new(sim.seed_value * 83 + 53)
 
@@ -171,9 +173,12 @@ func rise(sim: Simulation, colony: Colony, day: int) -> Uprising:
 	list.append(uprising)
 	colony.unrest = 100.0
 	_tell(sim, uprising, day, "UPRISING at %s: its people have taken the port. Nothing leaves it until they are heard. They want %s." % [
-			colony.name, demand_text(uprising)], "hos", func() -> void:
-		uprising.heard = sim.now)
+			colony.name, demand_text(uprising)], "hos").then(_heard_uprising.bind(sim, uprising))
 	return uprising
+
+
+func _heard_uprising(sim: Simulation, uprising: Uprising) -> void:
+	uprising.heard = sim.now
 
 
 # The council and the news media learn of an uprising, and the council says what it wants.
@@ -419,19 +424,25 @@ func _settle_charter(sim: Simulation, uprising: Uprising, day: int) -> void:
 	var colony := uprising.colony
 	if _rng.next() >= charter_chance(colony.loyalty, uprising.envoy_ship):
 		uprising.turned_away = true
-		_tell(sim, uprising, day, "%s has turned down the charter. The port stays shut. You can offer again." % colony.name, "hos",
-				func() -> void:
-			if uprising.turned_away:
-				uprising.choice = Choice.NONE)
+		_tell(sim, uprising, day, "%s has turned down the charter. The port stays shut. You can offer again." % colony.name, "hos").then(
+				_heard_refusal.bind(uprising))
 		return
 	_calm(colony)
 	colony.has_say = true
 	colony.quota = CHARTER_QUOTA
 	sim.separatism.move(colony, CHARTER_LOYALTY)
 	_end(sim, uprising, Outcome.CHARTER, day, "%s has accepted a charter. It governs itself from now on, and sends home half of what it makes." % colony.name,
-			"charter", func() -> void:
-		sim.government.factions_feel(CHARTER_FEELINGS)
-		sim.government.drift.shift(RegimeDrift.CHARTER, sim.now, "gave a colony a charter"))
+			"charter").then(_heard_charter.bind(sim))
+
+
+func _heard_refusal(uprising: Uprising) -> void:
+	if uprising.turned_away:
+		uprising.choice = Choice.NONE
+
+
+func _heard_charter(sim: Simulation) -> void:
+	sim.government.factions_feel(CHARTER_FEELINGS)
+	sim.government.drift.shift(RegimeDrift.CHARTER, sim.now, "gave a colony a charter")
 
 
 # ---------- A show of force ----------
@@ -480,10 +491,13 @@ func _use_force(sim: Simulation, uprising: Uprising, day: int) -> void:
 			_crush(sim, uprising, ship, day)
 			return
 		_tell(sim, uprising, day, "REFUSED: %s of %s will not fire on the people of %s. Another ship must do it, or you must find another way." % [
-				captain.name if captain else "the first officer", ship.name, uprising.colony.name], "hos",
-				func() -> void:
-			come_out(sim, uprising, "A captain at %s refused to fire on its people." % uprising.colony.name)
-			sim.news.post(sim, "refused_fire", null, uprising.star, {"ship": ship.name}))
+				captain.name if captain else "the first officer", ship.name, uprising.colony.name], "hos").then(
+				_heard_refused_fire.bind(sim, uprising, ship.name))
+
+
+func _heard_refused_fire(sim: Simulation, uprising: Uprising, ship_name: String) -> void:
+	come_out(sim, uprising, "A captain at %s refused to fire on its people." % uprising.colony.name)
+	sim.news.post(sim, "refused_fire", null, uprising.star, {"ship": ship_name})
 
 
 func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
@@ -497,12 +511,15 @@ func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
 	colony.crushed = day
 	colony.petitioned = day
 	_end(sim, uprising, Outcome.CRUSHED, day, "%s has taken the port of %s by force. About %s people are dead. The port is open." % [
-			ship.name, colony.name, Colony.people_text(dead)], "crushed", func() -> void:
-		sim.government.factions_feel(FORCE_FEELINGS)
-		sim.government.drift.shift(RegimeDrift.CRUSHED, sim.now, "crushed an uprising")
-		for other in sim.economy.colonies:
-			if other != colony:
-				shock(sim, other, ELSEWHERE))
+			ship.name, colony.name, Colony.people_text(dead)], "crushed").then(_heard_crushed.bind(sim, colony))
+
+
+func _heard_crushed(sim: Simulation, colony: Colony) -> void:
+	sim.government.factions_feel(FORCE_FEELINGS)
+	sim.government.drift.shift(RegimeDrift.CRUSHED, sim.now, "crushed an uprising")
+	for other in sim.economy.colonies:
+		if other != colony:
+			shock(sim, other, ELSEWHERE)
 
 
 # ---------- How it ends ----------
@@ -512,25 +529,30 @@ static func _calm(colony: Colony) -> void:
 	colony.turned_down = 0
 
 
-func _end(sim: Simulation, uprising: Uprising, outcome: Outcome, day: int, text: String, headline: String, then := Callable()) -> void:
+func _end(sim: Simulation, uprising: Uprising, outcome: Outcome, day: int, text: String, headline: String) -> Simulation.Report:
 	uprising.outcome = outcome
 	uprising.colony.petitioned = maxf(uprising.colony.petitioned, day)
 	uprising.colony.record(day)
 	uprising.ended_heard = day + sim.courier_delay(uprising.star, 0.0)
-	_tell(sim, uprising, day, text, "hos" if outcome == Outcome.CRUSHED else "rep", func() -> void:
-		if outcome == Outcome.CRUSHED:
-			come_out(sim, uprising, "The fleet fired on %s." % uprising.colony.name, false)
-		# What nobody heard of can't be over.
-		if uprising.briefed or headline == "charter":
-			sim.news.post(sim, headline, null, uprising.star)
-		if then.is_valid():
-			then.call())
+	var report := _tell(sim, uprising, day, text, "hos" if outcome == Outcome.CRUSHED else "rep")
+	report.then(_heard_end.bind(sim, uprising, outcome, headline))
+	return report
+
+
+func _heard_end(sim: Simulation, uprising: Uprising, outcome: Outcome, headline: String) -> void:
+	if outcome == Outcome.CRUSHED:
+		come_out(sim, uprising, "The fleet fired on %s." % uprising.colony.name, false)
+	# What nobody heard of can't be over.
+	if uprising.briefed or headline == "charter":
+		sim.news.post(sim, headline, null, uprising.star)
 
 
 # News from the colony, by courier.
-func _tell(sim: Simulation, uprising: Uprising, day: float, text: String, type: String, then := Callable()) -> void:
+func _tell(sim: Simulation, uprising: Uprising, day: float, text: String, type: String) -> Simulation.Report:
 	var report := sim.send_report(day + sim.courier_delay(uprising.star, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
-	report.on_arrival = func() -> void:
-		uprising.news += 1
-		if then.is_valid():
-			then.call()
+	report.then(_heard_more.bind(uprising))
+	return report
+
+
+func _heard_more(uprising: Uprising) -> void:
+	uprising.news += 1

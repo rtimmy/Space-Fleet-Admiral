@@ -227,7 +227,9 @@ func fit_council(sim: Simulation, day: int, quiet := false) -> void:
 					government_name(), member.name, Councillor.FACTION_NAMES[toward], councillors.size()], "rep", false)
 
 
-func _init(sim: Simulation) -> void:
+func _init(sim: Simulation = null) -> void:
+	if sim == null:
+		return
 	_rng = SimRng.new(sim.seed_value * 17 + 3)
 	admiral = _new_name()
 	# Two seats for each faction and one more for whichever leads.
@@ -452,6 +454,15 @@ func factions_feel(changes: Dictionary) -> void:
 
 
 func lose_confidence(sim: Simulation, amount: float) -> void:
+	_lose_confidence(sim, amount)
+
+
+## What a report brings with it: the factions' feelings about it, or Confidence lost over it.
+func heard_feelings(changes: Dictionary) -> void:
+	factions_feel(changes)
+
+
+func heard_lost_confidence(sim: Simulation, amount: float) -> void:
 	_lose_confidence(sim, amount)
 
 

@@ -75,13 +75,20 @@ class Report:
 	## Where a ship that was told to explore says it will be next, or -1.
 	var next_star := -1
 	var stopped_exploring := false
-	## Anything else that happens when it arrives.
-	var on_arrival := Callable()
+	## Anything else that happens when it arrives, in order. Add to it with then().
+	var on_arrival: Array[Callable] = []
 	## How the mission of the ship went, if that is news.
 	var mishap := false
 	var success := false
 	## The ship is on its way home for repairs.
 	var turned_back := false
+
+	## Adds something to happen when it arrives. A saved game has to be able to name it, so it is a
+	## method of a part of the game whose name starts with "heard_" or "_heard_", with everything
+	## it needs bound to it, and never a function written on the spot.
+	func then(effect: Callable) -> void:
+		assert(SaveGame.can_keep(effect), "A saved game can't keep this: use a method named heard_...")
+		on_arrival.append(effect)
 
 
 ## Latest position headquarters has heard for a ship.
@@ -156,8 +163,11 @@ var _patrol_rng: SimRng
 ## prototype_sector builds the original prototype's 40-star sector whatever the era,
 ## for checking against the prototype; games use the era's own sector.
 ## `regime` is where the state starts on the Force/Diplomacy axis: a Government.Regime.
-func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector := false,
+## Like every class here, it can be made with no arguments: that gives an empty one for SaveGame to fill.
+func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector := false,
 		regime := Government.Regime.REPUBLIC) -> void:
+	if era_name == "":
+		return
 	seed_value = p_seed
 	_patrol_rng = SimRng.new(seed_value * 61 + 7)
 	era = Era.by_name(era_name)
@@ -1309,8 +1319,8 @@ func _deliver_reports() -> bool:
 			Effect.RIVAL_CLAIM:
 				stars[report.star].rival_claim_known = report.rival.id
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLAIMS, 0, null, report.star)
-		if report.on_arrival.is_valid():
-			report.on_arrival.call()
+		for effect in report.on_arrival:
+			effect.call()
 		if report.effect != Effect.OUTPOST_KNOWN and report.mishap:
 			roster.heard_of_mishap(report.ship, report.arrives)
 		elif report.effect != Effect.OUTPOST_KNOWN and report.success:

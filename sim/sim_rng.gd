@@ -8,7 +8,7 @@ const MASK := 0xFFFFFFFF
 var _state: int
 
 
-func _init(seed_value: int) -> void:
+func _init(seed_value := 0) -> void:
 	_state = seed_value & MASK
 
 

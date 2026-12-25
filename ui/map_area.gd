@@ -8,7 +8,7 @@ signal body_picked(body: SystemBody)
 signal view_changed
 
 const OPEN_SECONDS := 0.45
-const SECTOR_HINT := "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Double-click a star to open it\n"\
+const SECTOR_HINT := "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Double-click a star to open it · F5 to save · F9 to load\n"\
 		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · F to find anything by name · M to fold the mandates"
 const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press Esc for the sector map"
 
@@ -47,6 +47,24 @@ func show_sim(sim: Simulation) -> void:
 	if _tween:
 		_tween.kill()
 	_set_opening(0.0)
+
+
+## What the maps show, for a saved game.
+func view() -> Dictionary:
+	return {"in_system": in_system, "sector": _sector.camera(), "system": _system.camera()}
+
+
+## Goes back to what view() gave, with a star selected, or -1.
+func set_view(to: Dictionary, star_id: int) -> void:
+	_sector.set_camera(to.get("sector"))
+	if to.get("in_system") is bool and to.in_system and star_id >= 0:
+		in_system = true
+		var star := _sector.sim.stars[star_id]
+		_system.open(star)
+		_system.set_camera(to.get("system"))
+		_opened_from = _sector.star_position(star)
+		_title.text = star.full_name()
+		_set_opening(1.0)
 
 
 ## Brings a star into view on the sector map.
