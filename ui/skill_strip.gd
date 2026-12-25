@@ -1,7 +1,8 @@
 class_name SkillStrip
 extends Control
 ## An officer's skills: short bars side by side on a compact card, where there is no room to
-## count pips, and rows of pips with full names when there is.
+## count pips, and rows of pips with full names when there is. The weakest are red and the
+## strongest green; the officer's best skills have brighter names.
 
 const FULL_CELL := Vector2(12, 9)
 const FONT_SIZE := 11
@@ -27,11 +28,17 @@ func show_skills(officer: Officer) -> void:
 	queue_redraw()
 
 
+static func color_of(skill: int) -> Color:
+	if skill <= 1:
+		return ConsoleTheme.HOSTILE
+	return ConsoleTheme.SURVEYED if skill >= Officer.MAX_SKILL else ConsoleTheme.CHROME
+
+
 func _draw() -> void:
 	var font := get_theme_default_font()
 	var best: int = _skills.max() if not _skills.is_empty() else 0
 	for i in _skills.size():
-		var color := ConsoleTheme.FRIENDLY if _skills[i] == best else ConsoleTheme.CHROME
+		var color := color_of(_skills[i])
 		var ink := ConsoleTheme.INK if _skills[i] == best else ConsoleTheme.DIM
 		var at := Vector2(0.0, i * ROW) if full else Vector2(i * size.x / _skills.size(), 0.0)
 		var its_name := Officer.SKILL_NAMES[i] if full else Officer.SKILL_NAMES[i].left(2)

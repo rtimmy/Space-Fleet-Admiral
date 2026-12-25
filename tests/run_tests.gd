@@ -26,6 +26,8 @@ func _initialize() -> void:
 	_test_portraits()
 	_test_emblems()
 	_test_rooms()
+	_test_readiness_room()
+	await _test_liking_lines_up()
 	_test_council_votes()
 	_test_luck()
 	await _test_barren_site()
@@ -1973,12 +1975,15 @@ func _test_training_and_promotion() -> void:
 	officer.skills[Officer.Skill.TACTICS] = 2
 	roster.train(sim, officer, Officer.Skill.TACTICS)
 	_check(not roster.can_assign(sim, officer, sim.ships[1]), "no recall from a course")
-	sim.advance(367.0, false)
-	_check(officer.status == Officer.Status.IDLE and officer.skills[0] == 3, "a year later, better at it")
+	sim.advance(180.0, false)
+	_check(officer.status == Officer.Status.TRAINING and officer.skills[0] == 2, "still studying just before six months")
+	sim.advance(4.0, false)
+	_check(officer.status == Officer.Status.IDLE and officer.skills[0] == 3, "six months later, better at it")
 	_check(not officer.restless, "and not restless yet")
 	roster.train(sim, officer, Officer.Skill.TACTICS)
-	sim.advance(367.0, false)
-	_check(not officer.can_train(), "two courses at most")
+	sim.advance(184.0, false)
+	_check(officer.skills[0] == 4 and not officer.can_train(), "two courses at most")
+	sim.advance(734.0 - sim.now, false)
 
 	var captain := roster.officers[0]
 	_check(captain.years_in_command == 2 and captain.traits_known == captain.traits.size(), "service shows their traits")
@@ -6010,6 +6015,8 @@ func _test_bars() -> void:
 	person.selected = true
 	person.show_officer(sim, officer)
 	_check(person._strip.visible and person._strip.full and not person._status.visible, "and spells them out when selected")
+	_check(range(1, 6).map(SkillStrip.color_of) == [ConsoleTheme.HOSTILE, ConsoleTheme.CHROME, ConsoleTheme.CHROME,
+			ConsoleTheme.CHROME, ConsoleTheme.SURVEYED], "red for the weakest, green for the best, plain between")
 	person.queue_free()
 	var chips := AreaChips.new()
 	var its_rating := Readiness.Rating.new()
@@ -7777,20 +7784,61 @@ func _test_emblems() -> void:
 
 
 func _test_rooms() -> void:
-	_check(CouncilScreen.ROOMS.size() == Government.REGIME_NAMES.size(), "every kind of government has a council room")
+	_check(CouncilRoom.PAINTINGS.size() == Government.REGIME_NAMES.size(), "every kind of government has a council room")
 	for regime in Government.REGIME_NAMES.size():
 		var sim := Simulation.new(1977, "Middle", true, false, regime)
 		var screen := CouncilScreen.new()
 		screen.show_council(sim)
-		_check(sim.government.regime() == regime and screen._room.texture == CouncilScreen.ROOMS[regime],
+		_check(sim.government.regime() == regime and screen._room.texture == CouncilRoom.PAINTINGS[regime],
 				"the council of the %s meets in its own room" % Government.REGIME_NAMES[regime])
 		var path: String = Emblem.path_for(Government.REGIME_NAMES[regime].replace(" ", "_"))
 		var tone: Color = screen._room.material.get_shader_parameter("middle")
 		_check((tone.r > tone.b) == (regime == Government.Regime.MARTIAL_HEGEMONY)
-				and (regime != Government.Regime.REPUBLIC or tone == CouncilScreen.ROOM_TONES["middle"][1]),
+				and (regime != Government.Regime.REPUBLIC or tone == CouncilRoom.TONES["middle"][1]),
 				"lit red under a Hegemony, and the plain blue under a Republic")
 		_check(screen._emblem.texture != null and screen._emblem.texture.resource_path == path, "under its own emblem")
 		screen.free()
+
+
+# The readiness report is briefed in the council's room, which hides the map.
+func _test_readiness_room() -> void:
+	for regime: Government.Regime in [Government.Regime.MARTIAL_HEGEMONY, Government.Regime.CONCORD]:
+		var sim := Simulation.new(1977, "Middle", true, false, regime)
+		while not sim.readiness.draft():
+			sim.advance(1.0, false)
+		var screen := ReadinessScreen.new()
+		var council := CouncilScreen.new()
+		screen.open(sim, sim.readiness.draft())
+		council.show_council(sim)
+		_check(screen._room.texture == CouncilRoom.PAINTINGS[sim.government.regime()] and screen._room.get_index() == 0,
+				"the report lies over the council's room")
+		for tone in CouncilRoom.TONES:
+			_check(screen._room.material.get_shader_parameter(tone) == council._room.material.get_shader_parameter(tone),
+					"lit as it is for the council")
+		screen.free()
+		council.free()
+
+
+# The pips come after the word, so they start at one place whatever its length.
+func _test_liking_lines_up() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	for i in sim.government.councillors.size():
+		sim.government.councillors[i].relationship = 10.0 + 20.0 * (i % 5)
+	var screen := CouncilScreen.new()
+	root.add_child(screen)
+	screen.open(sim)
+	await process_frame
+	await process_frame
+	var starts := {}
+	var words := {}
+	for pips: Pips in screen._members.find_children("Liking", "", true, false):
+		starts[roundi(pips.global_position.x)] = true
+		var word: Label = pips.get_parent().get_child(pips.get_index() - 1)
+		words[word.text] = true
+	_check(starts.size() == 1 and words.size() > 2 and words.keys().all(func(w: String) -> bool: return w in Councillor.BAND_NAMES),
+			"pips line up after words of any length: %s %s" % [starts.keys(), words.keys()])
+	screen.queue_free()
+	await process_frame
 
 
 # After a review, each councillor's row says how they voted.

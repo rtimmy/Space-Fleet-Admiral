@@ -15,25 +15,12 @@ const GRADE_COLORS: Array[Color] = [
 ]
 const FACTION_COLORS: Array[Color] = [Color("ff8a5c"), Color("7fb2ff"), Color("ffd75e")]
 const FACE := 52
-## The tones of the room's painting at full Force, in the center and at full Diplomacy.
-const ROOM_TONES: Dictionary[String, Array] = {
-	"shadow": [Color(0.045, 0.012, 0.018), Color(0.012, 0.035, 0.065), Color(0.025, 0.055, 0.085)],
-	"middle": [Color(0.50, 0.15, 0.17), Color(0.20, 0.42, 0.60), Color(0.30, 0.52, 0.67)],
-	"light": [Color(0.94, 0.72, 0.63), Color(0.72, 0.86, 0.96), Color(0.84, 0.93, 0.98)],
-}
 const EMBLEM := 48
-## The room behind the panel, by Government.Regime.
-const ROOMS: Array[Texture2D] = [
-	preload("res://art/rooms/martial_hegemony.jpg"), preload("res://art/rooms/expansionist_state.jpg"),
-	preload("res://art/rooms/republic.jpg"), preload("res://art/rooms/commonwealth.jpg"),
-	preload("res://art/rooms/concord.jpg"),
-]
-const ROOM_SHADER := preload("res://ui/chamber_room.gdshader")
 const BAND_COLORS: Array[Color] = [
 	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
 ]
 
-var _room := TextureRect.new()
+var _room := CouncilRoom.new()
 var _emblem := Emblem.new(EMBLEM)
 var _title := _label("", "Title")
 var _state := _label("", "Note")
@@ -45,13 +32,6 @@ var _close := Button.new()
 func _init() -> void:
 	color = Color(ConsoleTheme.BACKGROUND, 0.8)
 	visible = false
-	_room.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_room.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_room.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tint := ShaderMaterial.new()
-	tint.shader = ROOM_SHADER
-	_room.material = tint
 	add_child(_room)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -105,11 +85,7 @@ func close() -> void:
 
 func show_council(sim: Simulation) -> void:
 	var government := sim.government
-	_room.texture = ROOMS[government.regime()]
-	for tone in ROOM_TONES:
-		var colors: Array[Color] = []
-		colors.assign(ROOM_TONES[tone])
-		_room.material.set_shader_parameter(tone, ConsoleTheme.shifted(colors, government.alignment))
+	_room.show_government(government)
 	_emblem.show_government(government.regime())
 	_state.text = "Council of " + government.government_name()
 	var review: Review = null if government.reviews.is_empty() else government.reviews.back()
@@ -352,8 +328,9 @@ func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 	var liking := Pips.new(Councillor.BAND_NAMES.size(), Vector2(10, 7))
 	liking.name = "Liking"
 	liking.show_count(member.band() + 1, BAND_COLORS[member.band()])
-	top.add_child(liking)
+	# The word first, so that the pips line up down the panel.
 	top.add_child(band)
+	top.add_child(liking)
 	var under := HBoxContainer.new()
 	lines.add_child(under)
 	var wants := _label("Wants: " + member.project.describe(sim) if member.project

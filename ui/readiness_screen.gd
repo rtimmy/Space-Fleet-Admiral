@@ -2,7 +2,8 @@ class_name ReadinessScreen
 extends ColorRect
 ## The quarterly readiness report. A draft can be changed before the Admiral approves it
 ## and briefs the council: any rating can be reported differently and any problem left
-## out. An approved report is shown as it was briefed.
+## out. An approved report is shown as it was briefed. It lies over the council's room, where
+## the briefing takes place.
 
 signal approved
 signal closed
@@ -15,6 +16,7 @@ const RATING_COLORS: Array[Color] = [
 
 var report: Readiness.Report
 
+var _room := CouncilRoom.new()
 var _title := _label("", "Title")
 var _approve := Button.new()
 var _close := Button.new()
@@ -30,6 +32,7 @@ func _init() -> void:
 	color = Color(ConsoleTheme.BACKGROUND, 0.8)
 	visible = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_room)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
@@ -82,6 +85,7 @@ func close() -> void:
 
 func show_report(sim: Simulation) -> void:
 	_sim = sim
+	_room.show_government(sim.government)
 	if _request.get_parent():
 		_body.remove_child(_request)
 	for child in _body.get_children():

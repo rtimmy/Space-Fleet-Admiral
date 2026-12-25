@@ -63,6 +63,7 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 	_face.show_person(sim, officer)
 	_show_person(officer)
 	_kind.text = "age %d" % officer.age
+	tooltip_text = _skills_text(officer)
 	_strip.full = false
 	_status.visible = false
 	_band.visible = false
@@ -90,14 +91,16 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	tooltip_text += ", joined on Day %d" % roundi(officer.joined) if officer.joined > 0.0 else ", here since before you took command"
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
+	var skills := "\n" + _skills_text(officer)
 	if not selected:
 		# There isn't room for the usual relationship beside the rank, so only others are shown.
 		_band.visible = _band.text != Councillor.BAND_NAMES[2]
 		tooltip_text += "\nRelationship: " + _band.text
-		tooltip_text += "\n" + _skills_text(officer)
+		tooltip_text += skills
 		_show_compact(true, _doing(sim, officer), "", "Restless" if officer.restless else "")
 		_strip.visible = true
 		return
+	tooltip_text += skills
 	_show_compact(false)
 	_status.visible = false
 	_show_actions(sim, officer)
@@ -123,7 +126,7 @@ static func _skills_text(officer: Officer) -> String:
 	var skills: Array[String] = []
 	for i in officer.skills.size():
 		skills.append("%s %d" % [Officer.SKILL_NAMES[i], officer.skills[i]])
-	return ", ".join(skills)
+	return ", ".join(skills) + "\nSkills run from 1 (red) to %d (green)." % Officer.MAX_SKILL
 
 
 func _show_person(officer: Officer) -> void:
@@ -155,7 +158,7 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	var course_bar := sim.roster.training_bar(sim, officer)
 	_train.disabled = course_bar != ""
 	_train.tooltip_text = (course_bar if _train.disabled
-			else "Takes a year at Sol and raises the skill by 1. There is no calling them back early.")
+			else "Takes %d days at Sol and raises the skill by 1. There is no calling them back early." % Roster.COURSE_DAYS)
 	var menu := _train.get_popup()
 	for i in COURSES.size():
 		var level := officer.skills[COURSES[i]]

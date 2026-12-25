@@ -19,7 +19,7 @@ const RECRUITS_PER_YEAR := 2
 ## in their specialty and officers ashore wait a quarter longer before growing restless.
 const GENEROUS_SHARE := 30
 const EXTRA_PATIENCE := 91.0
-const COURSE_DAYS := 365
+const COURSE_DAYS := 182
 ## Years in command needed for each rank.
 const RANK_YEARS: Array[int] = [0, 1, 3, 6]
 ## A first officer who brings a ship through this many days alone earns it.
