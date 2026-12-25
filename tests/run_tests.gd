@@ -5129,6 +5129,16 @@ func _test_find_ship() -> void:
 	click.call(at)
 	click.call(at, true)
 	_check(map._flashed_star == star.id and main._selected_star == star.id, "and a colony at its star")
+	var barren: StarSystem = main.sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s != star)[-1]
+	barren.survey_known = true
+	main.show_list(main.List.SURVEYS)
+	main.refresh()
+	for i in 4:
+		await process_frame
+	at = main._surveys.card_of(barren)._name.get_global_rect().get_center()
+	click.call(at)
+	click.call(at, true)
+	_check(map._flashed_star == barren.id and main._selected_star == barren.id, "so is a surveyed system")
 	main.free()
 
 

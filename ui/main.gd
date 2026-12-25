@@ -43,7 +43,7 @@ var _autosaved_year := 0
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
 var _attention := AttentionPanel.new()
-# The ship, colony or officer whose card or row the last click was on, or null.
+# The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
 var _search := SearchBox.new()
 ## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
@@ -223,7 +223,9 @@ func _ready() -> void:
 		list.load_choices()
 		list.changed.connect(refresh)
 	_council.successor_picked.connect(retire)
-	_surveys.star_picked.connect(open_star)
+	_surveys.star_picked.connect(func(id: int) -> void:
+		_clicked = sim.stars[id]
+		open_star(id))
 	_maps.add_child(_attention)
 	_attention.picked.connect(go_to)
 	_log.picked.connect(go_to)
@@ -660,7 +662,7 @@ func _pick_ship(ship: Ship) -> void:
 	select_ship(ship.id)
 
 
-# A double-click on a ship, colony or officer in a list finds it on the map. The first click opens its card and folds
+# A double-click on a ship, colony, officer or system in a list finds it on the map. The first click opens its card and folds
 # another, so by the second one something else may be under the mouse: it must not get the click.
 func _find_double_clicked(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed):
@@ -677,6 +679,8 @@ func _find(target: Object) -> void:
 		_find_ship(target)
 	elif target is Colony:
 		_maps.focus_star(target.star.id)
+	elif target is StarSystem:
+		_maps.focus_star(target.id)
 	elif target is Officer and target.status == Officer.Status.COMMAND:
 		_find_ship(sim.ships[target.ship])
 	elif target is Officer and target in sim.roster.serving():

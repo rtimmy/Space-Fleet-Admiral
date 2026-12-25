@@ -25,7 +25,7 @@ func show_star(sim: Simulation, star: StarSystem) -> void:
 	_marks.marks = SystemMarks.of(star)
 	modulate.a = 1.0 if selected or worth(star) > 0.0 else 0.6
 	_status.text = " · ".join(_describe(sim, star))
-	tooltip_text = "Found: " + star.find if star.find else ""
+	tooltip_text = ("Found: %s\n" % star.find if star.find else "") + "Double-click to find it on the map"
 
 
 static func _describe(sim: Simulation, star: StarSystem) -> Array[String]:
