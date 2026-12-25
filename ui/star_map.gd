@@ -198,6 +198,17 @@ func _draw() -> void:
 		_draw_patrol(ship)
 		_draw_planned_route(ship)
 	_draw_order_preview()
+	# Ship names are placed before star names, which keep clear of them, and the selected ship's
+	# before the rest. The markers come last, over everything, with the selected ship's on top.
+	var ships := sim.ships.filter(func(s: Ship) -> bool:
+		return not s.gone and not s.laid_up and s.id != selected_ship)
+	var chosen := sim.ships.filter(func(s: Ship) -> bool:
+		return not s.gone and not s.laid_up and s.id == selected_ship)
+	var crowded := (chosen + ships).filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
+	for ship: Ship in chosen + ships:
+		var named := ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
+		_draw_ship(ship, named or ship.id == selected_ship)
+	ships.append_array(chosen)
 	_draw_stars()
 	if show_coverage and sim.watch:
 		_draw_coverage()
@@ -209,14 +220,7 @@ func _draw() -> void:
 			for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
 				if detachment.is_known() and sim.now - detachment.known_day < CONTACT_FADE_DAYS:
 					_draw_rival_contact(detachment)
-	var ships := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
-	var crowded := ships.filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
-	# The selected ship's name gets the best place, and its marker goes on top of the others.
-	var chosen := ships.filter(func(s: Ship) -> bool: return s.id == selected_ship)
-	for ship: Ship in chosen + ships.filter(func(s: Ship) -> bool: return s.id != selected_ship):
-		var named := ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
-		_draw_ship(ship, named or ship.id == selected_ship)
-	for ship: Ship in chosen:
+	for ship: Ship in ships:
 		_draw_ship(ship, false)
 	if show_truth:
 		_draw_truth()
