@@ -61,7 +61,7 @@ const PETITION_TIPS: Array[String] = [
 	"It speaks in the council from now on, and its loyalty rises by 15. The Hawks think less of you.",
 ]
 const PETITION_REFUSE_TIP := "Its loyalty falls by 10, and it may work slowly. Leaving it unanswered costs 15."
-## Kept clear at the bottom of the map, for the zoom buttons.
+## Kept clear at the bottom of the map, for the zoom buttons and the bar saying what needs the Admiral.
 const CLEAR_BELOW := 106.0
 
 # The cards scroll when there are too many to fit above the zoom buttons.
