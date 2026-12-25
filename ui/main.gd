@@ -1,7 +1,7 @@
 extends Control
 ## The sector command screen: connects the controls, map and panels to the simulation.
 
-enum List { FLEET, COLONIES, SURVEYS, OFFICERS }
+enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 
 ## Game days per real second.
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
@@ -47,6 +47,7 @@ var _seed_entered := false
 @onready var _building: BuildingList = %Building
 @onready var _surveys: SurveyList = %Surveys
 @onready var _officers: OfficerList = %Officers
+@onready var _groups: GroupList = %Groups
 @onready var _mandates: MandatesPanel = %MandatesPanel
 @onready var _battle: BattleScreen = %BattleScreen
 @onready var _council: CouncilScreen = %CouncilScreen
@@ -192,6 +193,10 @@ func _ready() -> void:
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
 	%OfficersTab.pressed.connect(show_list.bind(List.OFFICERS))
+	%GroupsTab.pressed.connect(show_list.bind(List.GROUPS))
+	_groups.changed.connect(refresh)
+	_groups.ship_picked.connect(func(ship: Ship) -> void: select_ship(ship.id))
+	_groups.orders_requested.connect(go_to)
 	_officers.auto_assign_requested.connect(auto_assign)
 	_officers.recruited.connect(recruit)
 	_officers.training_picked.connect(train)
@@ -339,6 +344,7 @@ func new_sector() -> void:
 	_maps.show_sim(sim)
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()
+	_groups.clear()
 	_attention.clear()
 	_log.clear()
 	show_list(List.FLEET)
@@ -623,12 +629,14 @@ func toggle_service(ship: Ship) -> void:
 	refresh()
 
 
-## Switches the left-hand list between the fleet, colonies, surveyed systems and officers.
+## Switches the left-hand list between the fleet, groups, colonies, surveyed systems and officers.
 func show_list(list: List) -> void:
 	%FleetTab.set_pressed_no_signal(list == List.FLEET)
 	%ColoniesTab.set_pressed_no_signal(list == List.COLONIES)
 	%SurveysTab.set_pressed_no_signal(list == List.SURVEYS)
 	%OfficersTab.set_pressed_no_signal(list == List.OFFICERS)
+	%GroupsTab.set_pressed_no_signal(list == List.GROUPS)
+	_groups.visible = list == List.GROUPS
 	_officers.visible = list == List.OFFICERS
 	%Ships.visible = list == List.FLEET
 	_freight.visible = list == List.COLONIES
@@ -734,6 +742,7 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 	card.engage_toggled.connect(toggle_engage.bind(ship))
 	card.formation_picked.connect(set_formation.bind(ship))
 	card.fleet_named.connect(name_fleet.bind(ship))
+	card.groups_pressed.connect(show_list.bind(List.GROUPS))
 	card.envoy_embarked.connect(func() -> void:
 		sim.diplomacy.embark(sim, ship)
 		refresh())
@@ -763,6 +772,8 @@ func _show_lists() -> void:
 	var waiting := sim.roster.idle().size()
 	%OfficersTab.text = "Officers (%d)" % sim.roster.serving().size() if waiting == 0 else "Officers · %d idle" % waiting
 	_officers.show_officers(sim)
+	var groups := _groups.show_groups(sim, sim.ships[_selected_ship], _selected_star)
+	%GroupsTab.text = "Groups (%d)" % groups if groups else "Groups"
 
 
 func _update_clock() -> void:

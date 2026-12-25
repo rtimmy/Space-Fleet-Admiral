@@ -548,6 +548,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	order.to_squadron = order.is_stance or ship.ordered_leader < 0
 	if not order.is_stance:
 		# Given orders of its own, a frigate leaves its squadron.
+		order.leaves = ship.ordered_leader
 		ship.ordered_leader = -1
 		if roster:
 			for mate in Combat.known_squadron(self, ship):

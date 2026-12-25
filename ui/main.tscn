@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://ui/building_list.gd" id="building"]
 [ext_resource type="Script" path="res://ui/ship_list.gd" id="ships"]
 [ext_resource type="Script" path="res://ui/colony_list.gd" id="colonies"]
+[ext_resource type="Script" path="res://ui/group_list.gd" id="groups"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -190,11 +191,16 @@ theme_type_variation = &"Link"
 alignment = 0
 autowrap_mode = 3
 
-[node name="Tabs" type="GridContainer" parent="Layout/Body/Roster/Column"]
-columns = 2
+[node name="Tabs" type="VBoxContainer" parent="Layout/Body/Roster/Column"]
 layout_mode = 2
 
-[node name="FleetTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+[node name="Upper" type="HBoxContainer" parent="Layout/Body/Roster/Column/Tabs"]
+layout_mode = 2
+
+[node name="Lower" type="HBoxContainer" parent="Layout/Body/Roster/Column/Tabs"]
+layout_mode = 2
+
+[node name="FleetTab" type="Button" parent="Layout/Body/Roster/Column/Tabs/Upper"]
 unique_name_in_owner = true
 theme_type_variation = &"Tab"
 clip_text = true
@@ -205,7 +211,18 @@ toggle_mode = true
 button_pressed = true
 text = "Fleet"
 
-[node name="ColoniesTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+[node name="GroupsTab" type="Button" parent="Layout/Body/Roster/Column/Tabs/Upper"]
+unique_name_in_owner = true
+theme_type_variation = &"Tab"
+clip_text = true
+size_flags_stretch_ratio = 0.75
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Frigates that sail and fight together"
+text = "Groups"
+
+[node name="ColoniesTab" type="Button" parent="Layout/Body/Roster/Column/Tabs/Upper"]
 unique_name_in_owner = true
 theme_type_variation = &"Tab"
 clip_text = true
@@ -215,7 +232,7 @@ size_flags_horizontal = 3
 toggle_mode = true
 text = "Colonies"
 
-[node name="SurveysTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+[node name="SurveysTab" type="Button" parent="Layout/Body/Roster/Column/Tabs/Lower"]
 unique_name_in_owner = true
 theme_type_variation = &"Tab"
 clip_text = true
@@ -225,7 +242,7 @@ size_flags_horizontal = 3
 toggle_mode = true
 text = "Surveyed"
 
-[node name="OfficersTab" type="Button" parent="Layout/Body/Roster/Column/Tabs"]
+[node name="OfficersTab" type="Button" parent="Layout/Body/Roster/Column/Tabs/Lower"]
 unique_name_in_owner = true
 theme_type_variation = &"Tab"
 clip_text = true
@@ -278,6 +295,13 @@ unique_name_in_owner = true
 layout_mode = 2
 visible = false
 script = ExtResource("officers")
+
+[node name="Groups" type="VBoxContainer" parent="Layout/Body/Roster/Column/Scroll/Rows"]
+unique_name_in_owner = true
+theme_override_constants/separation = 8
+layout_mode = 2
+visible = false
+script = ExtResource("groups")
 
 [node name="Note" type="Label" parent="Layout/Body/Roster/Column/Scroll/Rows"]
 theme_type_variation = &"Note"

@@ -86,6 +86,8 @@ func _initialize() -> void:
 	_test_squadron_drill()
 	_test_groups()
 	_test_group_reorganizing()
+	_test_group_changes()
+	await _test_groups_tab()
 	_test_group_readiness()
 	_test_clans_grow()
 	_test_clans_join()
@@ -2712,6 +2714,128 @@ func _test_squadron_drill() -> void:
 	battle.add_frigate(head, leader, false, 1)
 	battle.add_frigate(second, null)
 	_check(battle.units[0].drill == 1 and battle.units[1].drill == 0, "each ship carries its own bonus")
+
+
+# Taking ships out of a formation, at Sol and by courier, and handing over the lead.
+func _test_group_changes() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var head := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var mate := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var third := _frigate_with(sim, Officer.Rank.COMMANDER)
+	sim.combat.join(sim, mate, head)
+	sim.combat.join(sim, third, head)
+	sim.combat.take_out(sim, third)
+	_check(third.leader < 0 and third.ordered_leader < 0 and third.orders.is_empty(), "at Sol a ship leaves at once, without a courier")
+	_check(Combat.departing(sim, head).is_empty(), "so nothing is on its way")
+	sim.combat.join(sim, third, head)
+	head.posture = Ship.Posture.AGGRESSIVE
+	head.ordered_posture = Ship.Posture.AGGRESSIVE
+	_check(Combat.can_change_lead(sim, head), "the lead can change hands at Sol")
+	sim.combat.change_lead(sim, mate)
+	_check(mate.leader < 0 and mate.ordered_leader < 0 and head.leader == mate.id and head.ordered_leader == mate.id
+			and third.leader == mate.id and third.ordered_leader == mate.id, "all now follow the new lead ship")
+	_check(mate.posture == Ship.Posture.AGGRESSIVE and mate.ordered_posture == Ship.Posture.AGGRESSIVE, "which keeps the group's orders")
+	sim.combat.change_lead(sim, head)
+
+	var there := sim.lanes[0][0]
+	sim.order_ship(head, there)
+	_check(not Combat.can_change_lead(sim, head), "but not with orders on the way")
+	sim.advance(400.0, false)
+	_check(Combat.known_together(sim, head, third), "they arrive together")
+	sim.combat.change_lead(sim, mate)
+	_check(mate.ordered_leader == head.id, "nor away from Sol")
+	sim.combat.take_out(sim, third)
+	_check(third.ordered_leader < 0 and third.leader == head.id, "away from Sol a courier has to tell it")
+	_check(Combat.departing(sim, head) == ([third] as Array[Ship]) and Combat.known_squadron(sim, head).size() == 2,
+			"until it answers it is leaving")
+	sim.combat.hand_over_known(sim, head)
+	_check(Combat.departing(sim, mate) == ([third] as Array[Ship]), "whoever leads by then")
+	sim.combat._hand_over_known(sim, mate, head)
+	sim.advance(200.0, false)
+	_check(third.leader < 0 and Combat.departing(sim, head).is_empty(), "then it is gone")
+	_check(third.track.state_at(sim.now).star == there and third.track.state_at(sim.now).kind == Leg.Kind.STAY, "and holds where it was")
+	mate.damage_known = true
+	_check(not Combat.can_take_out(sim, mate), "a ship away for repairs takes no orders")
+
+
+# The groups tab: empty, creating, a card's lines and a departure on its way.
+func _test_groups_tab() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var list: GroupList = main.get_node("%Groups")
+	main.get_node("%GroupsTab").pressed.emit()
+	_check(list.visible and not main.get_node("%Ships").visible, "the tab shows the groups")
+	_check(list._about.visible and list._create.visible and list._have.text.begins_with("You have 1 frigate, 1 free"),
+			"with none, it says what they are for: %s" % list._have.text)
+	var head := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var mate := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var third := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var laid := _frigate_with(sim, Officer.Rank.COMMANDER)
+	laid.laid_up = true
+	list._create.pressed.emit()
+	var picker := list._picker
+	_check(picker.visible and picker._create.disabled, "creating starts with nobody picked")
+	_check(picker._blocked_rows[laid].note().contains("Laid up"), "a ship that can't join says why")
+	picker.choose_lead(head)
+	picker.toggle(mate)
+	_check(picker._outlook.text.begins_with("No bonus yet") and not picker._create.disabled, "two make a group without a bonus")
+	picker.toggle(third)
+	_check(picker._outlook.text.begins_with("Bonus in battle"), "three under a Captain earn one")
+	picker._create.pressed.emit()
+	_check(Combat.known_squadron(sim, head) == ([head, mate, third] as Array[Ship]) and not picker.visible, "the group is formed")
+	_check(main._selected_ship == head.id, "and its lead ship selected")
+	var card := list.card_of(head)
+	_check(card.title() == "%s's squadron" % head.name and card._bonus.get_child(0).text.begins_with("Bonus"), "its card has its name and bonus")
+	_check(not list._about.visible and main.get_node("%GroupsTab").text == "Groups (1)", "the tab counts it")
+	card._member_rows[mate].picked.emit()
+	_check(main._selected_ship == mate.id and card.selected, "clicking a member selects it")
+	card._member_rows[mate].button("Lead").pressed.emit()
+	card = list.card_of(mate)
+	_check(card != null and list.card_of(head) == null and card._bonus.get_child(0).text.contains("is a Commander"),
+			"under a Commander the bonus goes, and it says why")
+	card._member_rows[head].button("Lead").pressed.emit()
+	card = list.card_of(head)
+	card._add.button_pressed = true
+	_check(card._add_box.visible and card._joiner_rows[laid].note().contains("Laid up")
+			and not card._joiner_rows[laid].button("Add").visible, "adding lists those that can't join too")
+	var first: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate")[0]
+	card._joiner_rows[first].button("Add").pressed.emit()
+	_check(first.ordered_leader == head.id, "and adds those that can")
+	card._member_rows[first].button("Remove").pressed.emit()
+	_check(first.ordered_leader < 0, "removing works at once at Sol")
+
+	var there: int = sim.lanes[0][0]
+	main.select_star(there)
+	_check(not card._send.disabled and card._send.text.ends_with(sim.stars[there].short_name()), "the group can be sent from its card")
+	card._send.pressed.emit()
+	_check(head.ordered_star == there and card._note.text.begins_with("Orders on the way: go to") and card._add.disabled,
+			"and shows the order on its way: %s" % card._note.text)
+	main.select_ship(head.id)
+	main.show_list(0)
+	var ship_card: ShipCard = main.get_node("%Ships").card_of(head)
+	_check(ship_card._squadron_note.visible and not ship_card._squadron.visible, "the ship's card says why it can't be regrouped")
+	ship_card._squadron_note.pressed.emit()
+	_check(list.visible, "and leads to the tab")
+	sim.advance(400.0, false)
+	main.refresh()
+	card._member_rows[third].button("Remove").pressed.emit()
+	_check(card._member_rows[third].note().begins_with("Leaving the group"), "a departure on its way stays on the card")
+	_check(card._bonus.get_child(0).text.begins_with("No bonus yet"), "without counting toward the bonus")
+	card._disband.pressed.emit()
+	_check(mate.ordered_leader == head.id, "disbanding away from Sol asks again")
+	card._disband.pressed.emit()
+	_check(mate.ordered_leader < 0 and list.card_of(head) == card and card.title().ends_with("breaking up"), "then it breaks up")
+	sim.advance(300.0, false)
+	main.refresh()
+	_check(list.card_of(head) == null and list._about.visible, "and is gone once they have answered")
+	for wide: Control in [list, picker]:
+		_check(wide.get_combined_minimum_size().x <= 250.0, "it fits the panel: %s" % wide.get_combined_minimum_size().x)
+	main.queue_free()
+	await process_frame
 
 
 # A frigate at Sol with a captain of a rank.

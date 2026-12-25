@@ -29,6 +29,8 @@ signal repair_pressed
 signal carry_on_pressed
 ## The ship's name was clicked: show where it is.
 signal find_pressed
+## Show the tab where frigates are grouped.
+signal groups_pressed
 ## The Admiral puts the council's envoy aboard.
 signal envoy_embarked
 
@@ -54,6 +56,8 @@ var _envoy := Button.new()
 var _posture := OptionButton.new()
 var _withdraw := OptionButton.new()
 var _squadron := OptionButton.new()
+# Why there is nobody to sail with, in place of the menu.
+var _squadron_note := Button.new()
 # The frigates listed, after "On its own".
 var _options: Array[Combat.Option] = []
 var _listed_options := ""
@@ -95,6 +99,12 @@ func _init() -> void:
 	_squadron.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_squadron.item_selected.connect(func(index: int) -> void:
 		formation_picked.emit(_options[index]))
+	_squadron_note.theme_type_variation = "Link"
+	_squadron_note.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_squadron_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_squadron_note.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_squadron_note.tooltip_text = "Open the Groups tab"
+	_squadron_note.pressed.connect(groups_pressed.emit)
 	_fleet_name.placeholder_text = "Name this fleet"
 	_fleet_name.tooltip_text = "The fleet's name, in reports and on its ships' cards"
 	_fleet_name.text_submitted.connect(func(text: String) -> void:
@@ -111,7 +121,7 @@ func _init() -> void:
 	_carry_on.text = "Carry on"
 	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
-	for control: Control in [_repair, _carry_on, _squadron, _fleet_name, _posture, _withdraw, _hunt, _patrol,
+	for control: Control in [_repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
 			_patrol_clear, _engage]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
@@ -375,6 +385,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_show_patrol(sim, ship, leads)
 	_show_engage(sim, ship, leads)
 	_squadron.visible = false
+	_squadron_note.visible = false
 	_fleet_name.visible = false
 	if not shown:
 		return
@@ -445,6 +456,9 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 		_fleet_name.text = ship.formation_name
 	var options := sim.combat.options(sim, ship)
 	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
+	_squadron_note.visible = not _squadron.visible
+	_squadron_note.text = ("No other frigate at Sol is free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
+			else "Groups form at Sol, between orders. See Groups.")
 	if not _squadron.visible or _squadron.get_popup().visible:
 		return
 	var leads := ship.ordered_leader < 0 and Combat.known_squadron(sim, ship).size() > 1

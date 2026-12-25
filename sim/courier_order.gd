@@ -32,6 +32,8 @@ var is_carry_on := false
 var refuses := false
 ## Meant for the whole squadron, whoever leads it when the courier arrives.
 var to_squadron := false
+## The lead ship whose squadron this order takes the ship out of, or -1.
+var leaves := -1
 ## Orders that leave the ship's course, squadron and duty as they are.
 func keeps_course() -> bool:
 	return is_stance or is_repair or is_carry_on

@@ -309,6 +309,72 @@ func join(sim: Simulation, ship: Ship, head: Ship) -> void:
 	sim.add_log(sim.now, "%s joins %s's squadron." % [ship.name, head.name], "cmd")
 
 
+## Whether headquarters last heard of two ships side by side.
+static func known_together(sim: Simulation, a: Ship, b: Ship) -> bool:
+	return _together(sim.last_known(a).state, sim.last_known(b).state)
+
+
+## Frigates told to leave a lead ship's formation that haven't confirmed it yet.
+static func departing(sim: Simulation, head: Ship) -> Array[Ship]:
+	var result: Array[Ship] = []
+	for ship in sim.ships:
+		if not ship.gone and leaving_order(sim, ship, head) != null:
+			result.append(ship)
+	return result
+
+
+## The order still on its way that takes a ship out of a lead ship's formation, or null.
+static func leaving_order(sim: Simulation, ship: Ship, head: Ship) -> CourierOrder:
+	for order in ship.orders:
+		if order.acknowledged or order.leaves < 0:
+			continue
+		var led_by := sim.ships[order.leaves]
+		if led_by.ordered_leader >= 0:
+			# Another ship has taken the lead since.
+			led_by = sim.ships[led_by.ordered_leader]
+		if led_by == head and ship != head and ship.ordered_leader != head.id:
+			return order
+	return null
+
+
+## Whether a frigate that follows another can be told to leave: not while it is away for
+## repairs, when it takes no orders.
+static func can_take_out(sim: Simulation, ship: Ship) -> bool:
+	return ship.ordered_leader >= 0 and not ship.gone and (sim.economy.can_lay_up(sim, ship) or not ship.damage_known)
+
+
+## Takes a frigate out of its formation: at once at Sol, and elsewhere by a courier telling it to
+## go on by itself to where the formation is bound, or to hold where it is.
+func take_out(sim: Simulation, ship: Ship) -> void:
+	if not can_take_out(sim, ship):
+		return
+	if sim.economy.can_lay_up(sim, ship):
+		join(sim, ship, null)
+		return
+	var bound := sim.ships[ship.ordered_leader].ordered_star
+	sim.order_ship(ship, bound if bound >= 0 else sim.last_known(ship).state.next_star())
+
+
+## The lead can change hands at Sol, with the whole formation there and no orders on the way.
+static func can_change_lead(sim: Simulation, head: Ship) -> bool:
+	return head.ordered_leader < 0 and known_squadron(sim, head).all(func(s: Ship) -> bool:
+		return sim.economy.can_lay_up(sim, s) and (s == head or s.leader == head.id))
+
+
+## Another frigate of the formation becomes its lead ship. Each stays in its own squadron.
+func change_lead(sim: Simulation, to: Ship) -> void:
+	if to.ordered_leader < 0:
+		return
+	var from := sim.ships[to.ordered_leader]
+	if not can_change_lead(sim, from):
+		return
+	_hand_over(sim, from, to)
+	_hand_over_known(sim, from, to)
+	to.engage_rivals = from.engage_rivals
+	to.ordered_engage_rivals = from.ordered_engage_rivals
+	sim.add_log(sim.now, "%s takes the lead from %s." % [to.name, from.name], "cmd")
+
+
 static func _follow(ship: Ship, head: Ship, group_no: int, squadron_no: int) -> void:
 	ship.leader = head.id
 	ship.ordered_leader = head.id
