@@ -937,8 +937,7 @@ func _days_to_gather(sim: Simulation, count: int) -> float:
 
 
 # A forward shipyard at the Colony-stage world nearest a rival, if there is none there yet and
-# fewer than two in all: a year to build, the news back, and a year's wait if the building funds
-# can't cover it now.
+# fewer than two in all: a year to build, the news back, and the wait for the money.
 func _add_basing_option(sim: Simulation, add: Callable) -> void:
 	var eco := sim.economy
 	if eco.shipyards.size() >= MOST_SHIPYARDS_ASKED:
@@ -957,7 +956,7 @@ func _add_basing_option(sim: Simulation, add: Callable) -> void:
 				best = star
 	if best < 0:
 		return
-	var days: float = Economy.SHIPYARD_DAYS + sim.courier_delay(best, 0.0) + (0.0 if eco.funds >= Economy.SHIPYARD_COST else Economy.YEAR)
+	var days: float = Economy.SHIPYARD_DAYS + sim.courier_delay(best, 0.0) + _days_to_save(sim, Economy.SHIPYARD_COST)
 	add.call(Mandate.new(Mandate.Kind.BASING, best), 1.5, days)
 
 
@@ -1059,13 +1058,58 @@ func _days_to_settle(sim: Simulation, exotic: bool) -> float:
 	var promised := mandates.filter(func(m: Mandate) -> bool:
 		return m.kind in [Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH]).size()
 	if ready <= promised:
-		nearest += _days_to_build(sim, "colony") * (promised - ready + 1)
+		nearest += _days_to_build(sim, "colony") + sim.economy.build_days("colony") * (promised - ready)
 	return nearest
 
 
-# Days until a new ship could be ready. Short of funds means waiting for next year's budget.
+# Days until a new ship could be ready, with the wait for the money.
 func _days_to_build(sim: Simulation, role: String) -> float:
-	return sim.economy.build_days(role) + (0.0 if sim.economy.can_build(role) else float(Economy.YEAR))
+	return sim.economy.build_days(role) + _days_to_save(sim, sim.economy.cost(role))
+
+
+# Days until there is money for something new on top of what the council has already asked
+# for: none if the building funds cover it all, otherwise the years of saving it takes.
+func _days_to_save(sim: Simulation, cost: float) -> float:
+	var eco := sim.economy
+	var short := cost + _money_promised(sim) + eco.shortfall - eco.funds
+	if short <= 0.0:
+		return 0.0
+	# A year brings the Procurement money and whatever O&M money is left over.
+	var yearly := eco.budget * eco.split[Economy.Priority.PROCUREMENT] / 100.0 + eco.om_funds
+	return float(Economy.YEAR * clampi(ceili(short / maxf(yearly, 1.0)), 1, LONGEST_MANDATE))
+
+
+# What the ships and the shipyard that open mandates call for would still cost to order.
+func _money_promised(sim: Simulation) -> float:
+	var eco := sim.economy
+	var being_built := {"colony": 0, "frigate": 0, "envoy": 0}
+	for order in eco.construction:
+		if being_built.has(order.role):
+			being_built[order.role] += 1
+	var settlers := 0
+	var guards := 0
+	var frigates := 0
+	var total := 0.0
+	for mandate in mandates:
+		if mandate.state != Mandate.State.OPEN:
+			continue
+		match mandate.kind:
+			Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH:
+				settlers += 1
+			Mandate.Kind.GUARD:
+				guards += int(not Mandate.is_guarded(sim, mandate.star) and not _has_free_frigate(sim))
+			Mandate.Kind.FRIGATES:
+				frigates = int(mandate.goal) - Mandate.frigates(sim)
+			Mandate.Kind.ENVOY_SHIP:
+				total += eco.cost("envoy") * maxi(0, 1 - Mandate.envoy_ships(sim) - being_built.envoy)
+			Mandate.Kind.BASING:
+				total += 0.0 if eco.shipyards.has(mandate.star) else Economy.SHIPYARD_COST
+	var colony_ships := sim.ships.filter(func(s: Ship) -> bool:
+		return s.role == "colony" and not s.gone and not s.laid_up).size()
+	total += eco.cost("colony") * maxi(0, settlers - colony_ships - being_built.colony)
+	# A frigate built to make up the numbers can stand guard too.
+	total += eco.cost("frigate") * maxi(0, maxi(guards, frigates) - being_built.frigate)
+	return total
 
 
 # A frigate with nothing to do: at home or somewhere without a colony, and not escorting.

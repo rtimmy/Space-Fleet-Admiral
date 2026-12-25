@@ -49,6 +49,8 @@ func _initialize() -> void:
 	_test_stop_exploring()
 	_test_budget()
 	_test_ledger()
+	_test_ships_a_year()
+	_test_mandates_count_the_money()
 	_test_build_plans()
 	_test_home_condition()
 	_test_economy_repeats()
@@ -863,6 +865,48 @@ func _test_budget() -> void:
 	_check(eco.budget >= Economy.MINIMUM_BUDGET, "there is always a minimum budget")
 
 
+# What is left of a year's budget after 20% for Personnel and the upkeep buys two or three ships
+# while the fleet is small, but not everything at once, and fewer as the fleet grows.
+func _test_ships_a_year() -> void:
+	for era_name in Era.NAMES:
+		var eco := Simulation.new(7, era_name).economy
+		var free := eco.budget * 0.8 - eco.upkeep
+		var pair := eco.cost("frigate") + eco.cost("colony")
+		_check(free >= pair - 0.01, "%s: a frigate and a colony ship in a year (%.1f of %.1f)" % [era_name, free, pair])
+		_check(free < pair + eco.cost("frigate"), "%s: but not another frigate too" % era_name)
+		_check(eco.funds >= eco.cost("colony"), "%s: the first year can start with a colony ship" % era_name)
+		# Four frigates, three freighters, two survey ships and four colonies.
+		var grown := eco.budget * 0.8 - 16.0
+		_check(grown < pair and grown > 0.0, "%s: a grown fleet leaves less to build with (%.1f)" % [era_name, grown])
+
+
+# Deadlines allow for the money that other open mandates already call for.
+func _test_mandates_count_the_money() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var gov := sim.government
+	var eco := sim.economy
+	var fleet := sim.ships.filter(func(s: Ship) -> bool: return s.role != "colony" and s.role != "frigate")
+	sim.ships.assign(fleet)
+	gov.mandates.clear()
+	eco.funds = 10.0
+	var alone := gov._days_to_build(sim, "frigate")
+	_check_near(alone, eco.build_days("frigate"), "with the money in hand a frigate takes only its building")
+	var settle := Mandate.new(Mandate.Kind.SETTLE_WORLD)
+	gov.mandates.append(settle)
+	_check_near(gov._money_promised(sim), eco.cost("colony"), "a settlement mandate calls for a colony ship")
+	_check_near(gov._days_to_build(sim, "frigate"), alone + Economy.YEAR, "so the frigate waits a year for its money")
+	eco.funds = 14.0
+	_check_near(gov._days_to_build(sim, "frigate"), alone, "unless there is enough for both")
+	eco.build(sim, "colony")
+	_check(gov._money_promised(sim) == 0.0, "a colony ship being built is paid for")
+	_check_near(gov._days_to_build(sim, "frigate"), alone, "and the rest still buys the frigate")
+	eco.funds = 0.0
+	eco.om_funds = 0.0
+	eco.split.assign([80, 20, 0])
+	_check_near(gov._days_to_build(sim, "frigate"), alone + Economy.YEAR * Government.LONGEST_MANDATE,
+			"with nothing coming in to build with, it is years away")
+
+
 # Every year's money adds up: what came in equals what went out, what is left and what is unpaid.
 func _test_ledger() -> void:
 	var sim := Simulation.new(7, "Middle")
@@ -903,7 +947,7 @@ func _test_ledger() -> void:
 			"savings carry over, less any over the limit")
 
 	# A shortfall: lay up a ship, then the council covers the rest.
-	for i in 20:
+	for i in 30:
 		sim.ships.append(Ship.new(sim.ships.size(), "Extra %d" % i, "frigate"))
 	while sim.now < 731.0:
 		sim.advance(1.0, false)
@@ -940,19 +984,20 @@ func _test_build_plans() -> void:
 	var frigate_plan := eco.plan_build(sim, "frigate", sim.now)
 	var second := eco.plan_build(sim, "frigate", sim.now)
 	var third := eco.plan_build(sim, "frigate", sim.now)
+	var fourth := eco.plan_build(sim, "frigate", sim.now)
 	var gaps := eco.plan_gaps(sim, 3)
 	_check(gaps[frigate_plan] == 0.0 and gaps[third] > 0.0, "the staff see which plans the money won't reach: %s" % [gaps.values()])
 	var warnings := func() -> int:
 		return sim.log_entries.filter(func(e) -> bool: return e.text.begins_with("A planned frigate")).size()
 	sim.advance(5.0, false)
-	_check(eco.plans.size() >= 1 and eco.plans.has(third) and third.waiting, "the last waits for money")
+	_check(eco.plans.size() >= 1 and eco.plans.has(fourth) and fourth.waiting, "the last waits for money")
 	var told: int = warnings.call()
 	sim.advance(30.0, false)
 	_check(warnings.call() == told and told >= 1, "told once")
 	var waiting := eco.plans.size()
 	while sim.now < 370.0:
 		sim.advance(1.0, false)
-	_check(eco.plans.size() == waiting - 1, "next year's budget starts the next one")
+	_check(eco.plans.size() == waiting - 2 and eco.plans.has(fourth), "next year's budget starts the next two, not the last")
 
 	# Plans count in the projection: money the year they are ordered, upkeep once ready.
 	sim = Simulation.new(7, "Middle")

@@ -80,16 +80,17 @@ const PRIORITY_AIMS: Array[String] = [
 ## Shares move in steps of this many percent.
 const SPLIT_STEP := 5
 ## The budget pays the fleet's people too. At the usual Personnel share of 20% the rest
-## is what the fleet had to spend before there was a Personnel share.
+## is the era's budget below.
 const PAY_SCALE := 1.25
 
-## Per era: yearly budget, yearly growth of home's needs, millions more people who
+## Per era: yearly budget without the fleet's pay, enough for two or three new ships a year while the
+## fleet is small and fewer as its upkeep grows; yearly growth of home's needs, millions more people who
 ## want to settle each year, days of supplies a
 ## freighter brings, and how much a freighter carries.
 const ERA_NUMBERS := {
-	"Early": {"budget": 14.0, "growth": 0.03, "settlers": 0.3, "supplies": 1100.0, "cargo": 12.0},
-	"Middle": {"budget": 15.0, "growth": 0.05, "settlers": 0.4, "supplies": 600.0, "cargo": 9.0},
-	"Late": {"budget": 18.0, "growth": 0.07, "settlers": 0.5, "supplies": 200.0, "cargo": 5.0},
+	"Early": {"budget": 20.0, "growth": 0.03, "settlers": 0.3, "supplies": 1100.0, "cargo": 12.0},
+	"Middle": {"budget": 22.0, "growth": 0.05, "settlers": 0.4, "supplies": 600.0, "cargo": 9.0},
+	"Late": {"budget": 23.0, "growth": 0.07, "settlers": 0.5, "supplies": 200.0, "cargo": 5.0},
 }
 ## Materials the home system produces itself, and what it needs in year 1.
 const HOME_PRODUCTION := 23.0
