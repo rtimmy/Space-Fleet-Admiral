@@ -70,6 +70,48 @@ var restless := false
 var courses := 0
 var studying := Skill.TACTICS
 var back_from_course := 0
+## Commands and courses behind them, oldest first. Games saved before this was kept have none.
+var record: Array[Posting] = []
+
+
+## A finished command or course.
+class Posting:
+	var status := Status.COMMAND
+	## The ship commanded, or -1 for a course.
+	var ship := -1
+	## The skill studied on a course.
+	var studied := Skill.TACTICS
+	var from := 0.0
+	var to := 0.0
+
+
+## The commands and courses behind them, and the one they are in now, which for a command
+## runs up to the day given and for a course to the day it ends.
+func postings(now: float) -> Array[Posting]:
+	var all := record.duplicate()
+	if status == Status.COMMAND:
+		all.append(_posting(took_command, maxf(now, took_command)))
+	elif status == Status.TRAINING:
+		all.append(_posting(back_from_course - Roster.COURSE_DAYS, back_from_course))
+	return all
+
+
+## Puts the command or course they are in now on their record, as it ends.
+func close_posting(day: float) -> void:
+	if status == Status.COMMAND and day > took_command:
+		record.append(_posting(took_command, day))
+	elif status == Status.TRAINING:
+		record.append(_posting(back_from_course - Roster.COURSE_DAYS, back_from_course))
+
+
+func _posting(from: float, to: float) -> Posting:
+	var posting := Posting.new()
+	posting.status = status
+	posting.ship = ship
+	posting.studied = studying
+	posting.from = from
+	posting.to = to
+	return posting
 
 
 func titled_name() -> String:

@@ -20,6 +20,8 @@ const RECRUITS_PER_YEAR := 2
 const GENEROUS_SHARE := 30
 const EXTRA_PATIENCE := 91.0
 const COURSE_DAYS := 182
+## How long the staff recommend leaving an officer on one ship.
+const TOUR_YEARS := 3
 ## Years in command needed for each rank.
 const RANK_YEARS: Array[int] = [0, 1, 3, 6]
 ## A first officer who brings a ship through this many days alone earns it.
@@ -241,6 +243,7 @@ func assign(sim: Simulation, officer: Officer, ship: Ship) -> void:
 	if officer.status == Officer.Status.COMMAND:
 		if sim.now - officer.took_command > Economy.YEAR:
 			officer.feel(-4.0)
+		officer.close_posting(sim.now)
 		sim.ships[officer.ship].captain = -1
 	var before := captain_of(ship)
 	if before:
@@ -486,6 +489,7 @@ func change_admiral(removed: bool) -> void:
 func run_day(sim: Simulation, day: int) -> void:
 	for officer in officers:
 		if officer.status == Officer.Status.TRAINING and officer.back_from_course <= day:
+			officer.close_posting(day)
 			officer.status = Officer.Status.IDLE
 			officer.idle_since = day
 			officer.skills[officer.studying] += 1
@@ -578,6 +582,7 @@ func _take_command(officer: Officer, ship: Ship, t: float) -> void:
 
 
 func _put_ashore(officer: Officer, ship: Ship, t: float) -> void:
+	officer.close_posting(t)
 	ship.captain = -1
 	officer.status = Officer.Status.IDLE
 	officer.ship = -1

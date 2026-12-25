@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_auto_explore()
 	_test_stop_exploring()
 	_test_budget()
+	_test_personnel_report()
 	_test_ledger()
 	_test_ships_a_year()
 	_test_mandates_count_the_money()
@@ -971,6 +972,51 @@ func _test_ledger() -> void:
 	_check(extra.laid_up and eco.shortfall < short and balanced.call(), "laying up cuts the upkeep owed")
 	eco.ask_council(sim)
 	_check(eco.this_year().covered > 0.0 and balanced.call(), "the council's cover is counted")
+
+
+func _test_personnel_report() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var roster := sim.roster
+	var ship: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.captain >= 0 and Roster.is_open(sim, s))[0]
+	var officer := roster.captain_of(ship)
+	_check(officer.postings(0.0).size() == 1 and officer.record.is_empty(), "a first command, not yet over")
+	sim.advance(20.0, false)
+	var ashore := sim.now
+	roster.relieve(sim, officer)
+	_check(officer.record.size() == 1 and officer.record[0].ship == ship.id and officer.record[0].from == 0.0
+			and officer.record[0].to == ashore, "a finished command goes on the record")
+	sim.advance(10.0, false)
+	roster.train(sim, officer, Officer.Skill.LOGISTICS)
+	var back := officer.back_from_course
+	var screen := PersonnelScreen.new()
+	root.add_child(screen)
+	screen.show_personnel(sim)
+	_check(screen._next.text.contains(officer.name) and screen._next.text.contains("Day %d" % back),
+			"the report says who is back next: %s" % screen._next.text)
+	_check(screen._table.get_child_count() == (roster.serving().size() + 1) * PersonnelScreen.COLUMNS.size(), "one line per officer")
+	var own: Dictionary = screen._officers.rows.filter(func(r: Dictionary) -> bool: return r.officer == officer)[0]
+	_check(own.bars.map(func(b: Dictionary) -> String: return b.kind) == ["command", "wait", "course"]
+			and own.bars[2].to == back and own.bars[2].text == "back Day %d" % back, "their command, wait and course: %s" % [own.bars])
+	var its_row: Dictionary = screen._ships.rows.filter(func(r: Dictionary) -> bool: return r.ship == ship)[0]
+	_check(its_row.bars.size() == 1 and its_row.bars[0].to == ashore and its_row.bars[0].tour < 0.0, "the ship remembers its captain")
+	sim.advance(back - sim.now + 1.0, false)
+	_check(officer.record.size() == 2 and officer.record[1].studied == Officer.Skill.LOGISTICS and officer.record[1].to == back,
+			"so does the course")
+	# Moving straight from one ship to another.
+	roster.assign(sim, officer, ship)
+	var took := sim.now
+	sim.advance(5.0, false)
+	var other: Array = sim.ships.filter(func(s: Ship) -> bool: return s != ship and Roster.is_open(sim, s))
+	if not other.is_empty():
+		roster.assign(sim, officer, other[0])
+		_check(officer.record.size() == 3 and officer.record[2].from == took and officer.record[2].ship == ship.id
+				and officer.postings(sim.now).size() == 4, "a move ends one command and starts another")
+	_check_saved(sim, "officers' records", 30)
+	_clear_saves()
+	screen.show_personnel(sim)
+	_check(PersonnelScreen.span(1.0) == "1 day" and PersonnelScreen.span(364.0) == "364 days"
+			and PersonnelScreen.span(Economy.YEAR * 3.0) == "3.0 years", "spans in words")
+	screen.queue_free()
 
 
 func _test_build_plans() -> void:

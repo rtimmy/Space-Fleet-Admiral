@@ -3,6 +3,7 @@ extends GroupedList
 ## The fleet's officers and this year's candidates.
 
 signal auto_assign_requested
+signal report_requested
 ## An officer's card was clicked.
 signal clicked(officer: Officer)
 signal recruited(candidate: Officer)
@@ -18,6 +19,7 @@ const STATUS_TITLES := {Officer.Status.IDLE: [0, "Waiting at Sol"], Officer.Stat
 
 var _count := Label.new()
 var _auto := Button.new()
+var _report := Button.new()
 var _applying := Label.new()
 var _candidates := VBoxContainer.new()
 var _candidate_cards := {}
@@ -32,13 +34,17 @@ func _init() -> void:
 	_auto.text = "Auto-assign"
 	_auto.tooltip_text = "Gives every ship at Sol without a captain the best officer who is waiting"
 	_auto.pressed.connect(auto_assign_requested.emit)
+	_report.text = "Personnel report"
+	_report.tooltip_text = "Every officer's status, tour and promotion, and when they are back from courses"
+	_report.pressed.connect(report_requested.emit)
 	_applying.theme_type_variation = "Heading"
 	_applying.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_candidates.add_theme_constant_override("separation", 6)
-	for row: Control in [_count, _auto, _applying, _candidates]:
+	for row: Control in [_count, _report, _auto, _applying, _candidates]:
 		add_child(row)
 	move_child(_count, 0)
-	move_child(_auto, 1)
+	move_child(_report, 1)
+	move_child(_auto, 2)
 
 
 func clear() -> void:
