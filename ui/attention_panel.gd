@@ -1,6 +1,6 @@
 class_name AttentionPanel
 extends PanelContainer
-## A bar over the bottom of the map saying how many things need the Admiral. It opens upward into a
+## A bar over the bottom of the map saying how many matters await the Admiral. It opens upward into a
 ## list of them, and is gone when there is nothing to do. Once the Admiral has looked at the list the
 ## bar turns small and gray, until there is something new on it. Urgent things keep it red.
 
@@ -121,11 +121,10 @@ func _show_lines() -> void:
 		_read.clear()
 		return
 	var quiet := _is_quiet()
-	_header.text = "%d thing%s waiting" % [count, "" if count == 1 else "s"] if quiet \
-			else "%d thing%s you" % [count, " needs" if count == 1 else "s need"]
+	_header.text = "%d matter%s %s" % [count, "" if count == 1 else "s", "pending" if quiet else "for your decision"]
 	if urgent:
 		_header.text += " · %d urgent" % urgent
-	_header.tooltip_text = "Fold this list" if _open else "Show what needs you"
+	_header.tooltip_text = "Fold this list" if _open else "Show these matters"
 	_color_by(_items[0].urgency, quiet)
 	_scroll.visible = _open
 	if not _scroll.visible:

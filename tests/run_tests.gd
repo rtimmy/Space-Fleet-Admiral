@@ -4977,7 +4977,7 @@ func _test_attention() -> void:
 	var went := []
 	panel.picked.connect(func(target: Variant) -> void: went.append(target))
 	panel.show_items(sim)
-	_check(panel.visible and panel._header.text.contains("2 things need you") and not panel._scroll.visible, "it starts as one line")
+	_check(panel.visible and panel._header.text.contains("2 matters for your decision") and not panel._scroll.visible, "it starts as one line")
 	_check(panel._look[0] == Attention.Urgency.LATER, "in a plain color when nothing presses")
 	root.add_child(panel)
 	panel.show_items(sim)
@@ -4989,7 +4989,7 @@ func _test_attention() -> void:
 	_check(went == [frigate, second, frigate], "clicking again goes to the next ship")
 	panel._header.pressed.emit()
 	panel.show_items(sim)
-	_check(panel.visible and panel._look[1] and panel._header.text == "2 things waiting", "once looked at, the bar goes quiet")
+	_check(panel.visible and panel._look[1] and panel._header.text == "2 matters pending", "once looked at, the bar goes quiet")
 	var fourth := _add_ship(sim, "survey")
 	panel.show_items(sim)
 	_check(not panel._look[1] and panel._pulse == null, "until another ship is waiting")
