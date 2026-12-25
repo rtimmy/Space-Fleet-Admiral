@@ -11,7 +11,7 @@ const CLICK_RADIUS := 16.0
 ## Every star is named when zoomed in past this point.
 const NAMES_ZOOM := 45.0
 ## Zooming in past this point on a star opens its system.
-const OPEN_ZOOM := 240.0
+const OPEN_ZOOM := 600.0
 const OPEN_RADIUS := 60.0
 ## Space kept around the outermost stars when the whole map is shown, in pixels.
 const MARGIN := Vector2(70.0, 50.0)
@@ -36,7 +36,7 @@ const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 const SLOT_GAPS: Array[float] = [0.0, 0.785, 0.393, 1.178]
 
 ## Finding a ship zooms in at least this far.
-const FOCUS_ZOOM := 120.0
+const FOCUS_ZOOM := 240.0
 const FOCUS_SECONDS := 0.45
 
 ## Selected star id, or -1.
@@ -57,7 +57,7 @@ var _glide: Tween
 
 func _init() -> void:
 	_min_zoom = 4.0
-	_max_zoom = 260.0
+	_max_zoom = 660.0
 	_camera_distance = 80.0
 
 
@@ -403,7 +403,7 @@ func _draw_marks(star: StarSystem, at: Vector2) -> void:
 
 # Stars grow much more slowly than the space between them.
 func _star_scale() -> float:
-	return clampf(sqrt(_zoom / 25.0), 0.8, 2.5)
+	return clampf(sqrt(_zoom / 25.0), 0.8, 4.5)
 
 
 func _draw_raider(raider: Raider) -> void:

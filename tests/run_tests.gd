@@ -5139,6 +5139,14 @@ func _test_find_ship() -> void:
 	click.call(at)
 	click.call(at, true)
 	_check(map._flashed_star == barren.id and main._selected_star == barren.id, "so is a surveyed system")
+	map._stop_gliding()
+	map._zoom = StarMap.OPEN_ZOOM * 0.8
+	map._pan += map.size / 2.0 - map.star_position(barren)
+	map._wheel_turned(1.18, map.size / 2.0)
+	_check(not main._maps.in_system, "the wheel stays on the sector map until few other stars are in view")
+	map._wheel_turned(1.18, map.size / 2.0)
+	map._wheel_turned(1.18, map.size / 2.0)
+	_check(main._maps.in_system and main._maps._system.star == barren, "and then opens the system")
 	main.free()
 
 
