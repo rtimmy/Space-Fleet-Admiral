@@ -16,6 +16,7 @@ const SHADE_TIP := ("Raise or lower the level the council sees by one step. The 
 
 var assessment: Intel.Assessment
 
+var _room := CouncilRoom.new()
 var _title := ReadinessScreen._label("", "Title")
 var _close := Button.new()
 var _body := VBoxContainer.new()
@@ -27,6 +28,7 @@ func _init() -> void:
 	color = Color(ConsoleTheme.BACKGROUND, 0.8)
 	visible = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_room)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
@@ -69,6 +71,7 @@ func close() -> void:
 
 func show_assessment(sim: Simulation) -> void:
 	_sim = sim
+	_room.show_government(sim.government)
 	for child in _body.get_children():
 		_body.remove_child(child)
 		child.queue_free()
