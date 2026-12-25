@@ -5396,9 +5396,16 @@ func _test_council_voice() -> void:
 	root.add_child(card)
 	card.show_mandate(sim, gov.mandates.back())
 	_check(card._status.text == "You will have an envoy ship in service", "and on its card")
+	_check(card._icon.heading == "Diplomacy" and card._icon.tint == Color.TRANSPARENT, "with the icon for its heading")
+	var headings := {}
+	for kind: Mandate.Kind in Mandate.INFO:
+		headings[Mandate.INFO[kind][0]] = true
+		_check(MandateIcon.DRAWINGS.has(Mandate.INFO[kind][0]), "%s mandates have an icon" % Mandate.INFO[kind][0])
+	_check(MandateIcon.DRAWINGS.size() == headings.size(), "and no icon goes unused")
 	gov.mandates.back().state = Mandate.State.MET
 	card.show_mandate(sim, gov.mandates.back())
 	_check(card._status.text == "Have an envoy ship in service", "but plainly once it is settled")
+	_check(card._icon.tint == MandateCard.OUTCOME_COLORS[Mandate.State.MET], "and its icon shows the outcome")
 	card.queue_free()
 	while gov.reviews.is_empty():
 		sim.advance(5.0, false)

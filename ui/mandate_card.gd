@@ -9,6 +9,7 @@ const OUTCOME_COLORS := {
 
 var mandate: Mandate
 var _gauge := Gauge.new()
+var _icon := MandateIcon.new()
 
 
 func _init() -> void:
@@ -21,12 +22,21 @@ func _init() -> void:
 	_gauge.custom_minimum_size.y = 6
 	_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rows.add_child(_gauge)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 10)
+	sides.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(sides)
+	sides.add_child(_icon)
+	_rows.reparent(sides, false)
 
 
 func show_mandate(sim: Simulation, shown: Mandate) -> void:
 	mandate = shown
 	var open := mandate.state == Mandate.State.OPEN
 	_name.text = mandate.type_name().to_upper()
+	_icon.heading = mandate.type_name()
+	_icon.tint = Color.TRANSPARENT if open else OUTCOME_COLORS[mandate.state]
 	_status.text = CouncilVoice.ask(sim, mandate) if open else mandate.describe(sim)
 	_kind.text = mandate.progress_text(sim)
 	if open:
