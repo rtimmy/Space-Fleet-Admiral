@@ -6,7 +6,6 @@ extends VBoxContainer
 ## The grouping, the sorting or a fold changed: redraw.
 signal changed
 
-const SETTINGS := "user://lists.cfg"
 
 
 ## One card, and where it belongs.
@@ -50,17 +49,22 @@ func _fill(menu: OptionButton, names: Array[String], what: String, tip: String) 
 	menu.size_flags_horizontal = SIZE_EXPAND_FILL
 	menu.item_selected.connect(func(index: int) -> void:
 		var file := ConfigFile.new()
-		file.load(SETTINGS)
+		file.load(settings_path())
 		file.set_value(_setting, what, index)
-		file.save(SETTINGS)
+		file.save(settings_path())
 		changed.emit())
 	_bar.add_child(menu)
+
+
+## Where the choices are kept. Tests and scripts neither read nor change the player's.
+static func settings_path() -> String:
+	return "user://lists.cfg" if SaveGame.folder.begins_with("user://") else SaveGame.folder.path_join("lists.cfg")
 
 
 ## Restores the choices of the last session.
 func load_choices() -> void:
 	var file := ConfigFile.new()
-	if file.load(SETTINGS) != OK:
+	if file.load(settings_path()) != OK:
 		return
 	for pair: Array in [[_group, "group"], [_sort, "sort"]]:
 		var index := int(file.get_value(_setting, pair[1], 0))

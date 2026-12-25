@@ -6,12 +6,12 @@ extends Control
 
 enum Mode { OFFICERS, SHIPS }
 
-const LEFT := 190.0
+const LEFT := 205.0
 const RIGHT := 14.0
 const TOP := 8.0
-const BOTTOM := 26.0
-const ROW := 24.0
-const BAR := 16.0
+const BOTTOM := 28.0
+const ROW := 28.0
+const BAR := 20.0
 const YEARS_BACK := 2
 const YEARS_AHEAD := 3
 const COURSE_COLOR := Color("8a6fc4")
@@ -104,6 +104,9 @@ func _draw() -> void:
 	if _sim == null:
 		return
 	var font := get_theme_font("font", "Label")
+	# The sizes the Officers tab uses for names and for the rest.
+	var name_size := get_theme_font_size("font_size", "LinkButton")
+	var text_size := get_theme_font_size("font_size", "Value")
 	var bottom := TOP + rows.size() * ROW
 	# Years and quarters.
 	var first := roundi(_start / Economy.YEAR)
@@ -114,19 +117,19 @@ func _draw() -> void:
 				ConsoleTheme.LINE if quarter % 4 == 0 else Color(ConsoleTheme.LINE, 0.35))
 	for year in range(first, last):
 		draw_string(font, Vector2(_x((year + 0.5) * Economy.YEAR) - 30, bottom + 18), "Year %d" % (year + 1),
-				HORIZONTAL_ALIGNMENT_CENTER, 60, 12,
+				HORIZONTAL_ALIGNMENT_CENTER, 60, text_size,
 				ConsoleTheme.INK if year + 1 == _sim.economy.this_year().year else ConsoleTheme.DIM)
 	for i in rows.size():
 		var cy := TOP + (i + 0.5) * ROW
-		draw_string(font, Vector2(4, cy + 5), rows[i].name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 12, 13, ConsoleTheme.INK)
+		draw_string(font, Vector2(4, cy + 5), rows[i].name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 12, name_size, ConsoleTheme.INK)
 		for bar: Dictionary in rows[i].bars:
-			_draw_bar(font, bar, cy)
+			_draw_bar(font, text_size, bar, cy)
 		if rows[i].has("ship") and rows[i].ship.captain < 0:
-			draw_string(font, Vector2(_x(_sim.now) + 6, cy + 4), "no captain", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ConsoleTheme.HOSTILE)
+			draw_string(font, Vector2(_x(_sim.now) + 6, cy + 5), "no captain", HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.HOSTILE)
 	draw_dashed_line(Vector2(_x(_sim.now), TOP), Vector2(_x(_sim.now), bottom), ConsoleTheme.CHROME, 1.0, 4.0)
 
 
-func _draw_bar(font: Font, bar: Dictionary, cy: float) -> void:
+func _draw_bar(font: Font, text_size: int, bar: Dictionary, cy: float) -> void:
 	var a := _x(bar.from)
 	var b := _x(bar.to)
 	if bar.to > _start:
@@ -148,12 +151,12 @@ func _draw_bar(font: Font, bar: Dictionary, cy: float) -> void:
 				ConsoleTheme.STALE)
 	# A name goes inside its bar, or else after it if the tour runs on. A return date goes after it.
 	if bar.kind == "course" and bar.text:
-		draw_string(font, Vector2(b + 6, cy + 4), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ConsoleTheme.INK)
+		draw_string(font, Vector2(b + 6, cy + 5), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.INK)
 	elif bar.kind == "command" and bar.to > _start:
-		var width := font.get_string_size(bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10.0
+		var width := font.get_string_size(bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x + 10.0
 		var at := a if width <= b - a else b
 		if at == a or tour > bar.to and width <= _x(tour) - b - 8.0:
-			draw_string(font, Vector2(at + 6, cy + 4), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ConsoleTheme.INK)
+			draw_string(font, Vector2(at + 6, cy + 5), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.INK)
 
 
 func _get_tooltip(at: Vector2) -> String:

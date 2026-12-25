@@ -342,7 +342,7 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 	if rival.envoy_killed_heard > since:
 		reason = "after its warships killed the council's envoy"
 	elif sunk > 0:
-		reason = "after its warships sank %d of the fleet's frigates" % sunk
+		reason = "after its warships destroyed %d of the fleet's frigates" % sunk
 	elif rival.blockaded_heard > since:
 		reason = "after its warships blockaded one of our colonies"
 	elif rival.raided_heard > since:
@@ -699,7 +699,7 @@ func judge(sim: Simulation, review: Review, day: int) -> void:
 		var badly := lost >= BADLY_LOSSES and lost > sunk
 		var well := sunk >= BADLY_LOSSES and sunk > lost
 		if lost + sunk > 0:
-			review.notes.append("The war against %s: %d frigate%s lost, %d of its warships sunk" % [
+			review.notes.append("The war against %s: %d frigate%s lost, %d of its warships destroyed" % [
 					rival.name, lost, "" if lost == 1 else "s", sunk])
 		if badly and motion.dissent:
 			_excused[rival.id] = true

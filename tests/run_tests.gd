@@ -12,6 +12,8 @@ var _failures := 0
 func _initialize() -> void:
 	# Nothing added to the root is in the tree before the first frame.
 	await process_frame
+	# An earlier run may have had the same process number.
+	_clear_saves()
 	_test_matches_web_prototype()
 	_test_frame_rate_does_not_matter()
 	_test_estimate_matches_arrival()
@@ -4923,7 +4925,7 @@ func _test_war_motion() -> void:
 	_check(war.motions.is_empty(), "no war motion without a reason")
 	_lose_frigate_to(sim, rival, Economy.YEAR - 10.0)
 	war.run_day(sim, Economy.YEAR)
-	_check(war.open_motions().size() == 1 and war.motions[0].reason.contains("sank 1"),
+	_check(war.open_motions().size() == 1 and war.motions[0].reason.contains("destroyed 1"),
 			"the Hawks move for war after the rival sinks a frigate")
 	war.run_day(sim, Economy.YEAR)
 	_check(war.motions.size() == 1, "one motion at a time")
@@ -9222,6 +9224,7 @@ func _clear_saves() -> void:
 # Games the bots have played, in each era and under several governments.
 func _test_saves_of_played_games() -> void:
 	_check(not SaveGame.folder.begins_with("user://"), "tests keep their saves away from the player's")
+	_check(not GroupedList.settings_path().begins_with("user://"), "and don't go by the player's choices for lists")
 	for game: Array in [
 			[1977, "Early", Government.Regime.REPUBLIC, "dutiful", 5], [42, "Middle", Government.Regime.REPUBLIC, "group", 6],
 			[7, "Late", 0, "patrol", 4], [99, "Middle", 4, "convoy", 4], [5150, "Late", 1, "hunter", 5]]:

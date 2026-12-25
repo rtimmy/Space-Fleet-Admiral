@@ -252,9 +252,9 @@ func _ready() -> void:
 	faces.tooltip_text = "The typeface used everywhere. Kept between sessions."
 	faces.item_selected.connect(func(index: int) -> void:
 		var file := ConfigFile.new()
-		file.load(GroupedList.SETTINGS)
+		file.load(GroupedList.settings_path())
 		file.set_value("display", "face", index)
-		file.save(GroupedList.SETTINGS)
+		file.save(GroupedList.settings_path())
 		_choose_face(index as ConsoleTheme.Face))
 	find.get_parent().add_child(faces)
 	var save := Button.new()
@@ -290,7 +290,7 @@ func _choose_face(face: ConsoleTheme.Face) -> void:
 
 static func _saved_face() -> ConsoleTheme.Face:
 	var file := ConfigFile.new()
-	file.load(GroupedList.SETTINGS)
+	file.load(GroupedList.settings_path())
 	return clampi(int(file.get_value("display", "face", ConsoleTheme.Face.WORKBENCH_TITLES)), 0, ConsoleTheme.FACE_NAMES.size() - 1) as ConsoleTheme.Face
 
 
