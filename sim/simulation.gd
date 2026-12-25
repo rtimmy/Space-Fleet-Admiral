@@ -165,6 +165,7 @@ func _init(p_seed: int, era_name: String, with_economy := true, prototype_sector
 		stars = SectorGenerator.generate(seed_value)
 	else:
 		stars = SectorGenerator.generate(seed_value, era.star_count, era.sector_radius)
+	SystemGenerator.settle_mars(stars[0], era.name)
 	for a in stars:
 		var near := PackedInt32Array()
 		for b in stars:
@@ -1134,7 +1135,11 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 	var body := ship.target_body
 	if body == null and star.world != "none":
 		body = star.main_body
-	if star.outpost:
+	if star.id == 0:
+		# Earth is full, and Mars has long been settled and is governed from Earth.
+		send_report(heard, "%s is back at Sol with its settlers still aboard (dated Day %d). Awaiting orders."
+				% [ship.name, day], "rep", true)
+	elif star.outpost:
 		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
 				% [ship.name, star.full_name(), day], "rep", true)
 	elif star.rival >= 0 or star.rival_claim >= 0:
@@ -1275,14 +1280,14 @@ func _deliver_reports() -> bool:
 			Effect.BATTLE:
 				combat.heard(self, report.battle, report.arrives)
 			Effect.RIVAL_SIGHTED:
-				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, report.identified)
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, report.identified, report.count)
 				if report.identified:
 					var scouting := report.detachment.kind == Rival.Kind.SCOUT
 					intel.note(report.rival, report.arrives, report.day,
 							Rival.Step.PROBES if scouting else Rival.Step.SHADOWING, 0 if scouting else report.detachment.count,
 							null, report.star)
 			Effect.RIVAL_HARASSED:
-				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true, report.count)
 				rivals.heard_of_harassment(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.HARASSMENT, report.detachment.count, null,
 						report.star)
@@ -1292,12 +1297,12 @@ func _deliver_reports() -> bool:
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.ULTIMATUM, 0,
 						demand.demand if demand else Rivals.Demand.PULL_BACK, demand.star if demand else -1)
 			Effect.RIVAL_ATTACK:
-				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true, report.count)
 				rivals.heard_of_attack(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
 						"raid", report.star)
 			Effect.RIVAL_BLOCKADE:
-				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true)
+				Rivals.sighted(report.detachment, report.star, report.day, report.arrives, true, report.count)
 				rivals.blockades.heard_start(self, report.rival, report.star, report.arrives)
 				intel.note(report.rival, report.arrives, report.day, Rival.Step.CLASHES, report.detachment.count,
 						"blockade", report.star)

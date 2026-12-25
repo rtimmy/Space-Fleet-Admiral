@@ -112,6 +112,8 @@ class Detachment:
 	var known_star := -1
 	var known_day := 0
 	var known_heard := 0.0
+	## How many ships were seen then.
+	var known_count := 0
 	## Latest sighting by anyone, to avoid repeat reports.
 	var seen_star := -1
 	var seen_day := -1000
@@ -125,12 +127,14 @@ class Detachment:
 		var state := track.state_at(t)
 		return not state.is_jumping() and state.star == rival.home and t >= home_by
 
+	## What headquarters calls it, going by its latest sighting.
 	func label() -> String:
+		var seen := known_count if known_count > 0 else count
 		if not known_identified:
-			return "%d unidentified ship%s" % [count, "" if count == 1 else "s"]
+			return "%d unidentified ship%s" % [seen, "" if seen == 1 else "s"]
 		if kind == Kind.SCOUT:
 			return "%s scout" % rival.tag
-		return "%d %s warship%s" % [count, rival.tag, "" if count == 1 else "s"]
+		return "%d %s warship%s" % [seen, rival.tag, "" if seen == 1 else "s"]
 
 	## What it is, as its own captains or the fleet would say it.
 	func what() -> String:

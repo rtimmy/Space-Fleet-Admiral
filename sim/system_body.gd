@@ -27,6 +27,8 @@ var resources := "common"
 var output := 1
 ## Settlers it could hold, in millions.
 var capacity := 0.0
+## People living there as part of the home world, governed from Earth. Not one of the fleet's colonies.
+var home_people := 0.0
 
 
 func is_belt() -> bool:

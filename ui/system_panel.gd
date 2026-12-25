@@ -132,6 +132,9 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	if star.survey_known:
 		facts.append(["Best world", star.best_world()])
 		facts.append(["Resources", star.resources])
+		for settled in star.bodies:
+			if settled.home_people > 0.0:
+				facts.append([settled.name, "Settled: about %s people, governed from Earth" % Colony.people_text(settled.home_people)])
 		if star.find:
 			facts.append(["Found", star.find])
 	var colony := sim.economy.colony_at(star.id)
@@ -362,6 +365,8 @@ func _list_worlds(bodies: Array[SystemBody], selected: SystemBody) -> void:
 			button.text = body.label if body.is_belt() else "%s · %s" % [body.label, KIND_NAMES[body.kind].to_lower()]
 			if body.world != "none":
 				button.text += " · %s world" % body.world
+			if body.home_people > 0.0:
+				button.text += " · settled"
 			if body.resources != "common":
 				button.text += " · " + body.resources
 			button.pressed.connect(body_picked.emit.bind(body))
@@ -386,7 +391,12 @@ func _show_body(body: SystemBody) -> void:
 		if body.moons:
 			facts.append(["Moons", str(body.moons)])
 	facts.append(["Resources", "%s · output %d of 10" % [body.resources.capitalize(), body.output]])
-	facts.append(["Room for", _people(body)])
+	if body.home_people > 0.0:
+		facts.append(["People", "About %s" % Colony.people_text(body.home_people)])
+		facts.append(["Governed", "From Earth, as part of the home world. What it makes and needs is counted there, "
+				+ "so it takes no colony ships."])
+	else:
+		facts.append(["Room for", _people(body)])
 	_fill(_body_facts, facts, "Dim", "Value", false)
 
 
@@ -414,6 +424,15 @@ func _show_landing(star: StarSystem, ship: Ship) -> void:
 				ship.name, _site_body.name, _site_body.resources, _site_body.output]
 		_site.text = "Choose %s" % _site_body.name
 		_site.visible = not star.outpost_known and star.rival < 0 and star.rival_claim_known < 0
+
+
+# Why the fleet founds no colonies in the home system.
+static func _why_not_sol(sol: StarSystem, body: SystemBody) -> String:
+	for settled in sol.bodies:
+		if settled.home_people > 0.0 and (body == null or body == settled):
+			return "%s is already settled: about %s people live there, governed from Earth. The fleet founds no colonies at Sol." % [
+					settled.name, Colony.people_text(settled.home_people)]
+	return "%s is part of the home system, which is governed from Earth. The fleet founds no colonies here." % body.name
 
 
 static func _people(body: SystemBody) -> String:
@@ -559,10 +578,19 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.gone:
 		_order_note.text = "Select a ship in the fleet list to give orders."
 		return
+	var settlers_home := ship.role == "colony" and star.id == 0
+	# A colony ship waiting at Sol has nowhere to go here, unless it is to take back an order.
+	if settlers_home and Roster.is_at_sol(sim, ship) and ship.ordered_star <= 0:
+		_order_note.text = "%s Pick another star for %s." % [_why_not_sol(star, body), ship.name]
+		_estimate_box.visible = false
+		_send.disabled = true
+		return
 	if plan == null:
 		_order_note.text = "No jump route from this ship's last known position."
 		return
 	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
+	if settlers_home:
+		_order_note.text = "%s %s would come home with its settlers still aboard." % [_why_not_sol(star, body), ship.name]
 	if ship.role == "colony" and body == null and star.id != 0:
 		_show_landing(star, ship)
 	if ship.ordered_exploring:

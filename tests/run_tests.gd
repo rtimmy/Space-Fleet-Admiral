@@ -21,6 +21,12 @@ func _initialize() -> void:
 	_test_ship_sides()
 	_test_last_known_shortcut()
 	_test_red_dwarfs_are_quicker()
+	_test_crossings_are_pinned()
+	_test_jump_limit_is_outside()
+	_test_ships_climb_to_the_limit()
+	_test_map_labels_leave()
+	_test_contacts_on_system_map()
+	await _test_mars_is_settled()
 	_test_colony_life()
 	_test_colony_names()
 	_test_portraits()
@@ -438,6 +444,164 @@ func _test_red_dwarfs_are_quicker() -> void:
 		var days := sim.crossing_days(star.id)
 		_check(days < 35.0 if star.type == "M" else days <= 90.0, star.name + ": crossing time")
 	_check_near(sim.crossing_days(0), 90.0, "Sol crossing time")
+
+
+# Travel times go by the star's type alone, wherever its jump limit is drawn.
+func _test_crossings_are_pinned() -> void:
+	var pinned := {"M": 0.3548387096774194, "K": 0.7526881720430108, "G": 1.0, "F": 1.0, "A": 1.0, "D": 0.3225806451612903}
+	var seen := {}
+	for seed_value in 12:
+		for era_name in Era.NAMES:
+			for star in Simulation.new(seed_value, era_name).stars:
+				seen[star.type] = true
+				_check(absf(star.crossing - pinned[star.type]) < 1e-12, "%s: crossing of a %s star" % [star.name, star.type])
+	_check(seen.size() == pinned.size(), "every type of star is checked")
+
+
+func _system_map(sim: Simulation, star: StarSystem) -> SystemMap:
+	var map := SystemMap.new()
+	root.add_child(map)
+	map.size = Vector2(900, 700)
+	map.sim = sim
+	map.open(star)
+	map._set_scale()
+	return map
+
+
+func _test_jump_limit_is_outside() -> void:
+	for seed_value in 20:
+		for star in Simulation.new(seed_value, "Middle").stars:
+			_check(star.jump_limit_au >= star.main_body.orbit_au * 2.1, "%s: the jump limit is well outside the main world" % star.name)
+	# Before a survey, the map shows only what the star's type tells.
+	var sim := Simulation.new(1977, "Middle")
+	for star in sim.stars:
+		if star.id == 0 or star.survey_known or star.outpost_known:
+			continue
+		var map := _system_map(sim, star)
+		var place := map._port_place()
+		star.main_body = SystemBody.new()
+		star.main_body.orbit_au = 50.0
+		star.jump_limit_au = 90.0
+		map._set_scale()
+		_check(map._limit_au() == SystemGenerator.usual_limit(star.type) and map._port_place() == place,
+				star.name + ": the map gives nothing away before a survey")
+		map.free()
+
+
+# From the main world a ship goes up out of the plane, meets the sphere of the jump limit, and
+# never comes near the star on the way.
+func _test_ships_climb_to_the_limit() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	for star in sim.stars:
+		star.survey_known = true
+		var map := _system_map(sim, star)
+		var radius := map._spread(star.jump_limit_au)
+		var port := map._port_place()
+		var good := true
+		for gate: int in sim.lanes[star.id]:
+			var toward := map._on_circle(map._gate_angle(gate), 1.0)
+			for slot in 7:
+				var state := TrackState.new()
+				state.kind = Leg.Kind.CROSS
+				state.star = star.id
+				state.gate_from = -1
+				state.gate_to = gate
+				state.f = 1.0
+				var limit := map._ship_place(state, slot)
+				var climb := limit - port
+				good = good and absf(limit.length() - radius) < 1e-4
+				good = good and climb.z > Vector2(climb.x, climb.y).length() * 0.8
+				for i in 21:
+					state.f = i / 20.0
+					var place := map._ship_place(state, slot)
+					good = good and Vector2(place.x, place.y).length() > port.length() * 0.25 and place.length() <= radius + 1e-4
+				if slot == 3:
+					good = good and climb.dot(toward) > 0.0
+		_check(good, star.name + ": ships climb out to the jump limit")
+		map.free()
+
+
+# A label may be nudged to stay whole while the thing it names is in view, and leaves with it.
+func _test_map_labels_leave() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	var map := _system_map(sim, sim.stars[0])
+	var view := Rect2(Vector2.ZERO, map.size)
+	var label := func(thing: Vector2) -> Rect2: return map._free_area(thing, Rect2(thing + Vector2(10, -12), Vector2(120, 15)))
+	_check(view.encloses(label.call(Vector2(800, 300))), "a label is nudged into view beside its star")
+	_check(label.call(Vector2(890, 300)).end.x > 940.0, "but doesn't stick to the edge")
+	for thing: Vector2 in [Vector2(-150, 300), Vector2(910, 300), Vector2(400, -20), Vector2(400, 730)]:
+		_check(not view.intersects(label.call(thing)), "a label leaves the map with its star, at %s" % thing)
+	map.free()
+
+
+# The system map lists every sighting headquarters has heard of, and no more than the reports said.
+func _test_contacts_on_system_map() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	sim.raiders.resize(1)
+	var star := sim.stars[5]
+	var rival: Rival = sim.rivals.list[0]
+	var map := _system_map(sim, star)
+	_check(map.contacts().is_empty(), "nothing has been reported yet")
+	sim.now = 100.0
+	sim.raiders[0].sighted(star.id, 95, 98.0, 2)
+	rival.shadow.count = 2
+	Rivals.sighted(rival.shadow, star.id, 90, 98.0, false, 2)
+	Rivals.sighted(rival.scout, star.id, 80, 98.0, true, 1)
+	var seen := map.contacts()
+	_check(seen.size() == 3 and seen[0].text == "2 RAIDERS · 5d old", "raiders and rivals' ships are listed together")
+	_check(seen[1].text == "2 UNIDENTIFIED SHIPS · 10d old" and Color(seen[1].color, 1.0) == StarMap.UNIDENTIFIED,
+			"unidentified ships don't show whose they are")
+	_check(seen[2].text == "%s SCOUT · 20d old" % rival.tag.to_upper()
+			and Color(seen[2].color, 1.0).is_equal_approx(Color(Rivals.color(rival), 1.0)), "a known scout has its state's color")
+	rival.shadow.count = 3
+	_check(map.contacts()[1].text.begins_with("2 "), "the count stays as it was reported")
+	Rivals.sighted(rival.shadow, star.id, 96, 99.0, true, 3)
+	_check(map.contacts()[0].text == "3 %s WARSHIPS · 4d old" % rival.tag.to_upper(), "until there is newer word")
+	var blockade := Blockades.Blockade.new()
+	blockade.rival = rival
+	blockade.star = star.id
+	blockade.heard = 99.0
+	sim.rivals.blockades.list.append(blockade)
+	_check(map.contacts().size() == 2, "warships blockading the colony are drawn at it, not twice")
+	map.star = sim.stars[6]
+	_check(map.contacts().is_empty(), "other systems show nothing")
+	map.free()
+
+
+# Mars is part of the home world from the start: it is shown as settled, and is no place for a colony ship.
+func _test_mars_is_settled() -> void:
+	var people := 0.0
+	for era_name in Era.NAMES:
+		var early := Simulation.new(1977, era_name)
+		var world: SystemBody = early.stars[0].bodies.filter(func(b: SystemBody) -> bool: return b.name == "Mars")[0]
+		_check(world.home_people > people and world.home_people < world.capacity * 1e6, era_name + ": Mars is settled, more so in later eras")
+		_check(early.economy.colony_at(0) == null, era_name + ": and is not one of the fleet's colonies")
+		people = world.home_people
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var mars: SystemBody = sim.stars[0].bodies.filter(func(b: SystemBody) -> bool: return b.name == "Mars")[0]
+	var ship := _ship_of(sim, "colony")
+	var note: Label = main.get_node("%OrderNote")
+	var send: Button = main.get_node("%SendButton")
+	main.select_ship(ship.id)
+	main.select_star(0)
+	_check(send.disabled and note.text.contains("Mars is already settled"), "a colony ship at Sol is told why it can't settle there")
+	main.select_body(mars)
+	_check(send.disabled and note.text.contains("governed from Earth"), "and the same with Mars selected")
+	sim.raiders.clear()
+	sim.rivals.list.clear()
+	sim.order_ship(ship, 5)
+	sim.advance(20.0, false)
+	main.refresh()
+	_check(not send.disabled and note.text.contains("settlers still aboard"), "one on its way can be called home")
+	sim.order_ship(ship, 0, mars)
+	sim.advance(300.0, false)
+	_check(ship.alive and sim.economy.colony_at(0) == null and ship.track.state_at(sim.now).star == 0, "and founds nothing at Sol")
+	main.queue_free()
+	await process_frame
 
 
 func _first_site(sim: Simulation) -> StarSystem:

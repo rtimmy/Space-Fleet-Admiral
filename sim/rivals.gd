@@ -1820,15 +1820,17 @@ static func _mark_sighting(report: Simulation.Report, detachment: Rival.Detachme
 	report.rival = detachment.rival
 	report.star = star
 	report.day = day
+	report.count = detachment.count
 	report.identified = detachment.identified
 
 
 ## News of a rival's ships reached headquarters.
-static func sighted(detachment: Rival.Detachment, star: int, day: int, heard: float, identified := true) -> void:
+static func sighted(detachment: Rival.Detachment, star: int, day: int, heard: float, identified := true, count := 0) -> void:
 	if detachment.known_star >= 0 and (detachment.known_day > day or detachment.known_day == day
 			and (detachment.known_identified or not identified)):
 		return
 	detachment.known_star = star
 	detachment.known_day = day
 	detachment.known_heard = heard
+	detachment.known_count = count
 	detachment.known_identified = identified

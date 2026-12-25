@@ -5,6 +5,8 @@ extends Control
 
 const DRAG_THRESHOLD := 5.0
 const WHEEL_STEP := 1.18
+## How far a label may be moved from its place to keep it from being cut off, in pixels.
+const MOST_NUDGE := 40.0
 
 const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C", "envoy": "E"}
 
@@ -32,6 +34,8 @@ var _max_zoom := 100.0
 var _camera_distance := 80.0
 var _yaw := -0.5
 var _pitch := 0.95
+## How flat the view may be turned: 0 looks straight down.
+var _min_pitch := 0.0
 ## Pixels per map unit.
 var _zoom := 1.0
 var _pan := Vector2.ZERO
@@ -101,7 +105,7 @@ func _gui_input(event: InputEvent) -> void:
 			_pan += event.relative
 		else:
 			_yaw += event.relative.x * 0.006
-			_pitch = clampf(_pitch + event.relative.y * 0.004, 0.0, 1.35)
+			_pitch = clampf(_pitch + event.relative.y * 0.004, _min_pitch, 1.35)
 		queue_redraw()
 		accept_event()
 
@@ -200,19 +204,36 @@ func _text(text: String, at: Vector2, color: Color, font_size: int) -> void:
 	draw_string(ConsoleTheme.mono, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size + ConsoleTheme.map_extra, color)
 
 
-# Like _text, but keeps the text on screen and moves it down if it would cover an
-# earlier label. Clear _label_areas before each drawing.
-func _label(text: String, at: Vector2, color: Color, font_size: int) -> void:
+# Names the thing at a point on screen, with the text starting at an offset from it. Moves the
+# text down if it would cover an earlier label. Clear _label_areas before each drawing.
+func _label(text: String, thing: Vector2, offset: Vector2, color: Color, font_size: int) -> void:
 	var height := font_size + ConsoleTheme.map_extra
-	var area := Rect2(at - Vector2(0, height), Vector2(_text_width(text, font_size), height + 3))
-	area.position.x = clampf(area.position.x, 4.0, maxf(4.0, size.x - area.size.x - 4.0))
+	var area := _free_area(thing, Rect2(thing + offset - Vector2(0, height),
+			Vector2(_text_width(text, font_size), height + 3)))
+	if not area.intersects(Rect2(Vector2.ZERO, size)):
+		return
+	_label_areas.append(area)
+	_text(text, area.position + Vector2(0, height), color, font_size)
+
+
+# Where there is room for something belonging to a point on screen. While the point is in view, the
+# area is moved a little to keep it from being cut off at the sides; otherwise it scrolls off too.
+func _free_area(thing: Vector2, area: Rect2) -> Rect2:
+	if Rect2(Vector2.ZERO, size).has_point(thing):
+		var whole := clampf(area.position.x, 4.0, maxf(4.0, size.x - area.size.x - 4.0))
+		area.position.x = move_toward(area.position.x, whole, MOST_NUDGE)
 	for attempt in 8:
 		var blocked := _label_areas.filter(func(other: Rect2) -> bool: return other.intersects(area))
 		if blocked.is_empty():
 			break
 		area.position.y = blocked.map(func(other: Rect2) -> float: return other.end.y).max() + 0.5
-	_label_areas.append(area)
-	_text(text, area.position + Vector2(0, height), color, font_size)
+	return area
+
+
+# How a band of raiders is named on the maps, as headquarters last heard of it.
+func _raider_text(raider: Raider) -> String:
+	var count := "RAIDER" if raider.known_count <= 1 else "%d RAIDERS" % raider.known_count
+	return "%s%s · %dd old" % [count, " · DAMAGED" if raider.known_damaged else "", roundi(sim.now - raider.known_day)]
 
 
 func _text_width(text: String, font_size: int) -> float:

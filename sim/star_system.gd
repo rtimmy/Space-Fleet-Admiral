@@ -30,7 +30,7 @@ var main_body: SystemBody
 var mass := 1.0
 ## Middle of the habitable zone, in AU.
 var habitable_au := 1.0
-## Ships can't jump closer to the star than this, in AU.
+## Ships can't jump closer to the star than this, in AU, in any direction.
 var jump_limit_au := 1.0
 ## How long it takes to cross between the jump limit and orbit, compared with Sol.
 var crossing := 1.0

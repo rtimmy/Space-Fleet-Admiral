@@ -7,16 +7,23 @@ extends RefCounted
 ## Each system has its own random numbers. Changing this file never changes the
 ## sector map, or any other system.
 
-## Brightness and mass compared with the Sun, and the jump limit in AU.
-## The limit is about 100 star-diameters, except for white dwarfs, which are tiny
-## but too massive to jump near.
+## Brightness and mass compared with the Sun, and the usual jump limit in AU: the edge of
+## the star's gravity well, a sphere between two and three times as far out as its habitable zone.
 const STAR_TRAITS := {
-	"M": [0.02, 0.3, 0.33], "K": [0.3, 0.75, 0.7], "G": [1.0, 1.0, 0.93],
-	"F": [3.0, 1.3, 1.3], "A": [15.0, 2.0, 1.7], "D": [0.002, 0.6, 0.3],
+	"M": [0.02, 0.3, 0.33], "K": [0.3, 0.75, 1.4], "G": [1.0, 1.0, 2.5],
+	"F": [3.0, 1.3, 4.3], "A": [15.0, 2.0, 9.5], "D": [0.002, 0.6, 0.3],
 }
+## How long it takes to cross between the jump limit and orbit, compared with Sol. Small stars
+## let ships jump in close. Big ones are no slower than Sol, as ships there fall faster.
+const CROSSINGS := {"M": 0.33 / 0.93, "K": 0.7 / 0.93, "G": 1.0, "F": 1.0, "A": 1.0, "D": 0.3 / 0.93}
+## The jump limit is at least this many times as far out as the main world.
+const LIMIT_CLEARANCE := 2.2
 const DAYS_PER_YEAR := 365.25
 ## Giant planets form beyond this many times the habitable distance.
 const FROST_LINE := 2.7
+## People living on Mars when the game starts, by era. It was settled long before, and is
+## governed from Earth as a part of the home world.
+const MARS_PEOPLE := {"Early": 60000.0, "Middle": 450000.0, "Late": 1600000.0}
 const TIERS: Array[String] = ["common", "strategic", "exotic"]
 
 ## Name, kind, orbit, size, moons, world, resources, output, capacity.
@@ -37,9 +44,8 @@ static func fill(star: StarSystem, sector_seed: int) -> void:
 	var traits: Array = STAR_TRAITS[star.type]
 	star.mass = traits[1]
 	star.habitable_au = sqrt(traits[0])
-	star.jump_limit_au = traits[2]
-	# Small stars let ships jump in close. Big ones are no slower than Sol.
-	star.crossing = minf(1.0, star.jump_limit_au / STAR_TRAITS["G"][2])
+	star.jump_limit_au = usual_limit(star.type)
+	star.crossing = CROSSINGS[star.type]
 	var rng := SimRng.new(sector_seed * 1009 + star.id * 31 + 77)
 	if star.id == 0:
 		_add_sol(star, rng)
@@ -55,6 +61,19 @@ static func fill(star: StarSystem, sector_seed: int) -> void:
 	_add_resources(star, rng)
 	# Ships and outposts go to the best world, or else to the richest solid body.
 	star.main_body = main_body if main_body else _richest_solid(star)
+	star.jump_limit_au = maxf(star.jump_limit_au, star.main_body.orbit_au * LIMIT_CLEARANCE)
+
+
+## The jump limit of a star nobody has surveyed, in AU, going by its type alone.
+static func usual_limit(type: String) -> float:
+	return STAR_TRAITS[type][2]
+
+
+## Mars has been lived on since long before the game starts.
+static func settle_mars(sol: StarSystem, era_name: String) -> void:
+	for body in sol.bodies:
+		if body.name == "Mars":
+			body.home_people = MARS_PEOPLE[era_name]
 
 
 static func _add_planets(star: StarSystem, main: int, rng: SimRng) -> void:

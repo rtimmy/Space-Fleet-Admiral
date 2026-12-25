@@ -345,7 +345,7 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	if blockade:
 		for i in 4:
 			draw_arc(at, 19.0, i * TAU / 4.0 + 0.2, (i + 1) * TAU / 4.0 - 0.2, 12, Rivals.color(blockade.rival), 3.0, true)
-		_label("Blockaded: falls Day %d" % roundi(blockade.falls), at + Vector2(10, -24), ConsoleTheme.HOSTILE, 11)
+		_label("Blockaded: falls Day %d" % roundi(blockade.falls), at, Vector2(10, -24), ConsoleTheme.HOSTILE, 11)
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""
@@ -362,7 +362,7 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	if not Rect2(Vector2.ZERO, size).has_point(at):
 		return
 	if star.id == 0 or star.id == selected_star or star.short_name() != star.name or star.survey_known or _zoom > NAMES_ZOOM:
-		_label(star.short_name(), at + Vector2(10, -8),
+		_label(star.short_name(), at, Vector2(10, -8),
 				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.9 if star.survey_known else 0.5), 11)
 
 
@@ -393,10 +393,7 @@ func _draw_raider(raider: Raider) -> void:
 		_draw_ring(_star_place(star.id), reach, Color(ConsoleTheme.HOSTILE, 0.35 * fade), true)
 	var at := star_position(star) + Vector2(23, 13)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
-	var count := "RAIDER" if raider.known_count <= 1 else "%d RAIDERS" % raider.known_count
-	if raider.known_damaged:
-		count += " · DAMAGED"
-	_label("%s · %dd old" % [count, age], at + Vector2(11, 18), Color("ff8080"), 11)
+	_label(_raider_text(raider), at, Vector2(11, 18), Color("ff8080"), 11)
 
 
 # A system a rival holds has a diamond in its color, with its tag; one it has claimed, as far
@@ -412,7 +409,7 @@ func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
 				at + Vector2(-14, 0), at + Vector2(0, -14)])
 		draw_polyline(corners, Color(color, 0.85), 1.4, true)
 		if star.id == holder.home:
-			_label(holder.tag, at + Vector2(-12 - _text_width(holder.tag, 10), 16), color, 10)
+			_label(holder.tag, at, Vector2(-12 - _text_width(holder.tag, 10), 16), color, 10)
 		return
 	# A system the fleet has promised to keep its frigates out of gets a faint ring.
 	for rival in sim.rivals.list:
@@ -447,7 +444,7 @@ func _draw_rival_contact(detachment: Rival.Detachment) -> void:
 	var color := Rivals.color(detachment.rival) if detachment.known_identified else UNIDENTIFIED
 	var at := star_position(star) + Vector2(23, -15 if detachment.kind == Rival.Kind.SCOUT else -27)
 	_diamond(at, 6.0 if detachment.kind == Rival.Kind.SCOUT else 8.0, Color(color, fade))
-	_label("%s · %dd old" % [detachment.label().to_upper(), age], at + Vector2(11, 4), Color(color, fade), 11)
+	_label("%s · %dd old" % [detachment.label().to_upper(), age], at, Vector2(11, 4), Color(color, fade), 11)
 
 
 func _is_docked_at_sol(ship: Ship) -> bool:
@@ -466,7 +463,7 @@ func _draw_ship(ship: Ship, named: bool) -> void:
 	# The name goes on the side away from the star.
 	var text := ship.name + (" · %dd old" % age if age else "")
 	var on_left := not known.state.is_jumping() and at.x < star_position(sim.stars[known.state.star]).x
-	_label(text, at + Vector2(-12.0 - _text_width(text, 11) if on_left else 12.0, 4), Color("9feeff"), 11)
+	_label(text, at, Vector2(-12.0 - _text_width(text, 11) if on_left else 12.0, 4), Color("9feeff"), 11)
 
 
 func _draw_truth() -> void:
