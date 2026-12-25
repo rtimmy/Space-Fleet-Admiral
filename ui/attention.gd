@@ -133,13 +133,27 @@ static func _ships(sim: Simulation, items: Array[Item]) -> void:
 
 
 ## Ships waiting for orders. Those that sail with another follow its orders, an envoy ship waits
-## for an envoy, and a freighter for a colony that needs it.
+## for an envoy, a freighter for a colony that needs it, and a colony ship for a world to settle.
 static func idle_ships(sim: Simulation) -> Array[Ship]:
 	var short_of_freight := sim.freight.total_wanted(sim) > sim.freight.in_service(sim).filter(
 			func(s: Ship) -> bool: return s.ordered_duty != null).size()
+	var can_settle := has_world_to_settle(sim)
 	return sim.ships.filter(func(s: Ship) -> bool:
 		return (not s.gone and s.ordered_leader < 0 and s.role != "envoy" and (s.role != "freighter" or short_of_freight)
+				and (s.role != "colony" or can_settle)
 				and ShipList.status(sim, s) == ShipList.Status.IDLE))
+
+
+## True if headquarters knows of a livable world that is free, and that no colony ship is bound for.
+## Barren systems don't count: mining one is a choice, not something that waits to be done.
+static func has_world_to_settle(sim: Simulation) -> bool:
+	var bound := {}
+	for ship in sim.ships:
+		if ship.role == "colony" and not ship.gone:
+			bound[ship.ordered_star] = true
+	return sim.stars.any(func(s: StarSystem) -> bool:
+		return (s.id != 0 and s.survey_known and s.world != "none" and not s.outpost_known and s.rival < 0
+				and s.rival_claim_known < 0 and not bound.has(s.id)))
 
 
 static func _add_ships(items: Array[Item], urgency: Urgency, kind: String, ships: Array[Ship], one: String, many: String) -> void:

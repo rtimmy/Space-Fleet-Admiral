@@ -1,7 +1,8 @@
 class_name AttentionPanel
 extends PanelContainer
 ## A bar over the bottom of the map saying how many things need the Admiral. It opens upward into a
-## list of them, and is gone when there is nothing to do.
+## list of them, and is gone when there is nothing to do. Once the Admiral has looked at the list the
+## bar turns small and gray, until there is something new on it. Urgent things keep it red.
 
 ## A line was clicked: go to a ship, colony, officer, mandate, decision or screen.
 signal picked(target: Variant)
@@ -12,6 +13,8 @@ const MOST_HEIGHT := 240.0
 const LIST_WIDTH := 380.0
 ## Room below for the map's hint.
 const BOTTOM := 54.0
+const LOUD_SIZE := 17
+const QUIET_SIZE := 13
 const PULSES := 3
 const PULSE_SECONDS := 0.5
 
@@ -26,6 +29,8 @@ var _next := {}
 # What was pressing last time, to notice anything new. Null before the first look.
 var _seen: Variant = null
 var _look := []
+# What was on the list when the Admiral last had it open.
+var _read := {}
 var _pulse: Tween
 
 
@@ -55,6 +60,7 @@ func _init() -> void:
 func clear() -> void:
 	_next.clear()
 	_seen = null
+	_read.clear()
 	_open = false
 
 
@@ -71,8 +77,7 @@ func _notice_new() -> void:
 	var pressing := {}
 	for item in _items:
 		if item.urgency != Attention.Urgency.LATER:
-			for target: Variant in item.targets:
-				pressing[[item.kind, target.get_instance_id() if target is Object else target]] = true
+			pressing.merge(_keys(item))
 	var is_new: bool = _seen != null and pressing.keys().any(func(k: Array) -> bool: return not _seen.has(k))
 	_seen = pressing
 	if not is_new or not is_inside_tree():
@@ -85,18 +90,43 @@ func _notice_new() -> void:
 	_pulse.tween_property(self, "modulate", Color.WHITE, PULSE_SECONDS / 2.0)
 
 
+# What tells the things on a line apart from others, however the list changes.
+static func _keys(item: Attention.Item) -> Dictionary:
+	var keys := {}
+	for target: Variant in item.targets:
+		keys[[item.kind, target.get_instance_id() if target is Object else target]] = true
+	return keys
+
+
+# Whether everything on the list has been looked at and none of it is urgent. Things that are gone
+# are forgotten, so that they count as new if they come back.
+func _is_quiet() -> bool:
+	var listed := {}
+	for item in _items:
+		listed.merge(_keys(item))
+	if _open:
+		_read = listed
+	for key: Array in _read.keys():
+		if not listed.has(key):
+			_read.erase(key)
+	return _items[0].urgency != Attention.Urgency.URGENT and _read.size() == listed.size()
+
+
 func _show_lines() -> void:
 	var urgent := _items.filter(func(i: Attention.Item) -> bool: return i.urgency == Attention.Urgency.URGENT).size()
 	var count := _items.size()
 	visible = count > 0
 	if count == 0:
 		_open = false
+		_read.clear()
 		return
-	_header.text = "%d thing%s you" % [count, " needs" if count == 1 else "s need"]
+	var quiet := _is_quiet()
+	_header.text = "%d thing%s waiting" % [count, "" if count == 1 else "s"] if quiet \
+			else "%d thing%s you" % [count, " needs" if count == 1 else "s need"]
 	if urgent:
 		_header.text += " · %d urgent" % urgent
 	_header.tooltip_text = "Fold this list" if _open else "Show what needs you"
-	_color_by(_items[0].urgency)
+	_color_by(_items[0].urgency, quiet)
 	_scroll.visible = _open
 	if not _scroll.visible:
 		return
@@ -112,16 +142,17 @@ func _show_lines() -> void:
 	_fit()
 
 
-# The bar takes the color of the most pressing thing on it.
-func _color_by(urgency: Attention.Urgency) -> void:
-	var look := [urgency, ConsoleTheme.panel]
+# The bar takes the color of the most pressing thing on it, or gray once it has been looked at.
+func _color_by(urgency: Attention.Urgency, quiet: bool) -> void:
+	var look := [urgency, quiet, ConsoleTheme.panel, ConsoleTheme.title_extra]
 	if look == _look:
 		return
 	_look = look
-	var box := ConsoleTheme._box(ConsoleTheme.panel, COLORS[urgency], 4, 8, 4)
-	box.set_border_width_all(1 if urgency == Attention.Urgency.LATER else 2)
+	var box := ConsoleTheme._box(ConsoleTheme.panel, ConsoleTheme.line if quiet else COLORS[urgency], 4, 8, 1 if quiet else 4)
+	box.set_border_width_all(1 if quiet or urgency == Attention.Urgency.LATER else 2)
 	add_theme_stylebox_override("panel", box)
-	_header.add_theme_color_override("font_color", COLORS[urgency])
+	_header.add_theme_color_override("font_color", ConsoleTheme.DIM if quiet else COLORS[urgency])
+	_header.add_theme_font_size_override("font_size", (QUIET_SIZE if quiet else LOUD_SIZE) + ConsoleTheme.title_extra)
 
 
 func _new_line(index: int) -> Button:

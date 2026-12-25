@@ -4987,6 +4987,36 @@ func _test_attention() -> void:
 	for i in 3:
 		panel._pick(0)
 	_check(went == [frigate, second, frigate], "clicking again goes to the next ship")
+	panel._header.pressed.emit()
+	panel.show_items(sim)
+	_check(panel.visible and panel._look[1] and panel._header.text == "2 things waiting", "once looked at, the bar goes quiet")
+	var fourth := _add_ship(sim, "survey")
+	panel.show_items(sim)
+	_check(not panel._look[1] and panel._pulse == null, "until another ship is waiting")
+	fourth.laid_up = true
+	panel.show_items(sim)
+	_check(panel._look[1], "and is quiet again once that ship is seen to")
+	fourth.laid_up = false
+	panel.show_items(sim)
+	_check(not panel._look[1], "though the same ship waiting again is new")
+	fourth.laid_up = true
+	var settler := _add_ship(sim, "colony")
+	settler.captain = 0
+	for other in sim.stars:
+		other.survey_known = false
+	_check(not Attention.idle_ships(sim).has(settler), "a colony ship with no world to settle isn't waiting for orders")
+	var world: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.rival < 0 and s.rival_claim_known < 0)[0]
+	world.survey_known = true
+	world.world = "none"
+	_check(not Attention.idle_ships(sim).has(settler), "nor for a barren system")
+	world.world = "marginal"
+	_check(Attention.idle_ships(sim).has(settler), "but it is once a livable world is known")
+	settler.ordered_star = world.id
+	var settler_two := _add_ship(sim, "colony")
+	_check(not Attention.idle_ships(sim).has(settler_two), "unless another ship is bound for the only one")
+	settler.laid_up = true
+	settler_two.laid_up = true
+	world.survey_known = false
 	frigate.request_known = true
 	frigate.known_hull = 3.0
 	var ultimatum := Rivals.Ultimatum.new()
@@ -5003,6 +5033,9 @@ func _test_attention() -> void:
 	panel.show_items(sim)
 	_check(panel._header.text.contains("2 urgent"), "the heading counts the urgent ones")
 	_check(panel._look[0] == Attention.Urgency.URGENT and panel._pulse != null, "turns red, and pulses for something new")
+	panel._header.pressed.emit()
+	panel._header.pressed.emit()
+	_check(not panel._open and not panel._look[1], "and stays red after a look, while something is urgent")
 	panel._pulse.kill()
 	panel._pulse = null
 	panel.show_items(sim)
