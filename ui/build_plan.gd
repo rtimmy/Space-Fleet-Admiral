@@ -8,12 +8,12 @@ extends Control
 ## A plan was moved or removed.
 signal changed
 
-const LEFT := 150.0
+const LEFT := 165.0
 const RIGHT := 14.0
 const TOP := 8.0
-const BOTTOM := 26.0
-const ROW := 22.0
-const BAR := 12.0
+const BOTTOM := 28.0
+const ROW := 26.0
+const BAR := 15.0
 const YEARS_BACK := 2
 const YEARS_AHEAD := 3
 ## Planned builds move in steps of this many days.
@@ -79,7 +79,9 @@ func _draw() -> void:
 	if _sim == null:
 		return
 	var font := get_theme_font("font", "Label")
-	var font_size := 12
+	# The sizes the personnel report uses.
+	var name_size := get_theme_font_size("font_size", "LinkButton")
+	var text_size := get_theme_font_size("font_size", "Value")
 	var bottom := TOP + _rows.size() * ROW
 	# Years and quarters.
 	var day := ceilf(_start / 91.25) * 91.25
@@ -91,7 +93,7 @@ func _draw() -> void:
 	var year := floori(_start / Economy.YEAR) + 1
 	while (year - 1) * Economy.YEAR < _end:
 		var mid := ((year - 1) + 0.5) * Economy.YEAR
-		draw_string(font, Vector2(_x(mid) - 30, size.y - 8), "Year %d" % year, HORIZONTAL_ALIGNMENT_CENTER, 60, font_size,
+		draw_string(font, Vector2(_x(mid) - 30, size.y - 8), "Year %d" % year, HORIZONTAL_ALIGNMENT_CENTER, 60, text_size,
 				ConsoleTheme.INK if year == _sim.economy.this_year().year else ConsoleTheme.DIM)
 		year += 1
 
@@ -99,11 +101,11 @@ func _draw() -> void:
 		var row := _rows[i]
 		var cy := TOP + i * ROW + ROW / 2.0
 		if row.kind == "header":
-			draw_string(font, Vector2(4, cy + 5), row.name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 8, font_size, ConsoleTheme.CHROME)
+			draw_string(font, Vector2(4, cy + 5), row.name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 8, name_size, ConsoleTheme.CHROME)
 			draw_line(Vector2(LEFT, cy + ROW / 2.0 - 1), Vector2(size.x - RIGHT, cy + ROW / 2.0 - 1), Color(ConsoleTheme.LINE, 0.6))
 			continue
 		var color: Color = MoneyBar.COLORS[row.role]
-		draw_string(font, Vector2(12, cy + 5), row.name, HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 20, font_size,
+		draw_string(font, Vector2(12, cy + 5), row.name, HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 20, name_size,
 				ConsoleTheme.DIM if row.kind == "plan" else ConsoleTheme.INK)
 		match row.kind:
 			"ship":
@@ -113,7 +115,7 @@ func _draw() -> void:
 				var until := ship.gone_day if ship.gone else _end
 				_arrow(ship.ready_day, until, cy, Color(color, 0.45) if ship.laid_up else color, false, not ship.gone)
 				if ship.laid_up:
-					draw_string(font, Vector2(_x(_sim.now) + 6, cy + 4), "laid up", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ConsoleTheme.DIM)
+					draw_string(font, Vector2(_x(_sim.now) + 6, cy + 5), "laid up", HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.DIM)
 			"order":
 				var order: Economy.Construction = row.order
 				_bar(order.ready_day - order.days, order.ready_day, cy, BUILD_COLOR, false)
