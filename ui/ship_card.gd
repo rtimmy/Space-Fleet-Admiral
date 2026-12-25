@@ -143,7 +143,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _get_tooltip(at: Vector2) -> String:
-	return "Show %s on the map" % _name.text if _name.get_global_rect().has_point(get_global_transform() * at) else ""
+	return "Show %s on the map" % _name.text if _name.get_global_rect().has_point(get_global_transform() * at) \
+			else "Double-click to find it on the map"
 
 
 func show_ship(sim: Simulation, ship: Ship) -> void:

@@ -5,6 +5,10 @@ extends Control
 
 const DRAG_THRESHOLD := 5.0
 const WHEEL_STEP := 1.18
+## A ring closes in on a ship this many times, from this far out, to show where it is.
+const FLASHES := 3
+const FLASH_SECONDS := 0.6
+const FLASH_RADIUS := 46.0
 ## How far a label may be moved from its place to keep it from being cut off, in pixels.
 const MOST_NUDGE := 40.0
 
@@ -42,6 +46,10 @@ var _pan := Vector2.ZERO
 var _dragging := false
 var _drag_pans := false
 var _drag_distance := 0.0
+# The ship being pointed out, or -1, and how far its ring has closed in, from 0 to 1.
+var _flashed_ship := -1
+var _flash := 0.0
+var _flash_tween: Tween
 # Screen areas already holding text in the current drawing.
 var _label_areas: Array[Rect2] = []
 
@@ -59,6 +67,20 @@ func zoom_by(factor: float, anchor := size / 2.0) -> void:
 	var offset := anchor - size / 2.0
 	_pan = offset + (_pan - offset) * (_zoom / before)
 	queue_redraw()
+
+
+## Draws the eye to a ship for a moment.
+func point_out(ship: Ship) -> void:
+	if _flash_tween:
+		_flash_tween.kill()
+	_flashed_ship = ship.id
+	_flash_tween = create_tween().set_loops(FLASHES)
+	_flash_tween.tween_method(func(amount: float) -> void:
+		_flash = amount
+		queue_redraw(), 0.0, 1.0, FLASH_SECONDS)
+	_flash_tween.finished.connect(func() -> void:
+		_flashed_ship = -1
+		queue_redraw())
 
 
 ## How the map is turned, zoomed and moved, for a saved game.
@@ -194,6 +216,8 @@ func _draw_ring(center: Vector3, radius: float, color: Color, dashed: bool, widt
 func _draw_ship_marker(ship: Ship, at: Vector2, fade: float) -> void:
 	draw_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, 0.12 * fade), true, -1.0, true)
 	_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, fade), 2.2 if ship.id == selected_ship else 1.4)
+	if ship.id == _flashed_ship:
+		_circle(at, lerpf(FLASH_RADIUS, 10.0, ease(_flash, 0.5)), Color(ConsoleTheme.FRIENDLY, 0.3 + 0.7 * _flash), 2.5)
 	var letter: String = SHIP_LETTERS[ship.role]
 	_text(letter, at + Vector2(-_text_width(letter, 10) / 2.0, 4), Color(ConsoleTheme.FRIENDLY, fade), 10)
 

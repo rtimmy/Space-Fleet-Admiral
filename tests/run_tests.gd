@@ -135,6 +135,7 @@ func _initialize() -> void:
 	_test_ship_list()
 	_test_other_lists()
 	_test_attention()
+	await _test_find_ship()
 	await _test_shortcuts()
 	_test_saves_of_played_games()
 	_test_saves_of_busy_games()
@@ -5057,6 +5058,51 @@ func _test_attention() -> void:
 	colony.unrest = 60.0
 	colony.record(0.0)
 	_check(kinds.call().has("colony") and not kinds.call().has("mandate"), "so is a colony in trouble, and a mandate that is met is not")
+
+
+# A double-click on a ship's card finds it on the map, whatever the first click left under the mouse.
+func _test_find_ship() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	main.custom_minimum_size = Vector2(1440, 900)
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	main.select_ship(0)
+	for i in 4:
+		await process_frame
+	var click := func(at: Vector2, double := false) -> void:
+		for down: bool in [true, false]:
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.position = at
+			event.global_position = at
+			event.pressed = down
+			event.double_click = double and down
+			root.push_input(event, true)
+	var map: StarMap = main._maps._sector
+	var ship: Ship = main.sim.ships[1]
+	var card: ShipCard = main._ships.card_of(ship)
+	var at := card.get_global_rect().end - Vector2(12, 8)
+	click.call(at)
+	_check(main._selected_ship == 1 and map._flashed_ship == -1, "one click on a card only selects the ship")
+	for i in 4:
+		await process_frame
+	click.call(at, true)
+	_check(map._flashed_ship == 1 and map._glide != null, "a double-click finds it on the map")
+	_check(main._selected_ship == 1, "and nothing else gets the second click")
+	map._flashed_ship = -1
+	click.call(Vector2(700, 20))
+	click.call(at, true)
+	_check(map._flashed_ship == -1, "a click elsewhere in between starts over")
+	var places := {}
+	for slot in 16:
+		places[map._ship_at(main.sim.last_known(ship).state, slot).round()] = true
+	_check(places.size() == 16, "ships at one star don't cover each other: %d places" % places.size())
+	main._maps.enter_system(0)
+	main._find_ship(ship)
+	_check(main._maps.in_system and main._maps._system._flashed_ship == 1, "a ship in the open system is pointed out there")
+	main.free()
 
 
 # The keys work whatever was clicked last, and leave typing and open screens alone.

@@ -43,6 +43,8 @@ var _autosaved_year := 0
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
 var _attention := AttentionPanel.new()
+# The ship whose card or row the last click was on, or null.
+var _clicked_ship: Ship
 var _search := SearchBox.new()
 ## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
 var repeatable := false
@@ -209,7 +211,7 @@ func _ready() -> void:
 	%OfficersTab.pressed.connect(show_list.bind(List.OFFICERS))
 	%GroupsTab.pressed.connect(show_list.bind(List.GROUPS))
 	_groups.changed.connect(refresh)
-	_groups.ship_picked.connect(func(ship: Ship) -> void: select_ship(ship.id))
+	_groups.ship_picked.connect(_pick_ship)
 	_groups.orders_requested.connect(go_to)
 	_officers.auto_assign_requested.connect(auto_assign)
 	_officers.recruited.connect(recruit)
@@ -309,6 +311,7 @@ func _process(delta: float) -> void:
 # The shortcuts come before the focused control, or Space would press whatever button was
 # clicked last. They wait while a screen is open or something is being typed.
 func _input(event: InputEvent) -> void:
+	_find_double_clicked(event)
 	if _autosave and not event is InputEventMouseMotion:
 		# Whatever this does to the game comes after the save.
 		_go_on_autosaving(INF)
@@ -402,6 +405,7 @@ func new_sector() -> void:
 # Puts another game on every screen, and forgets what they knew of the last one.
 func _show_sim(new_sim: Simulation) -> void:
 	sim = new_sim
+	_clicked_ship = null
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)
 	_search.close()
@@ -647,6 +651,23 @@ func select_ship(id: int) -> void:
 	_selected_ship = id
 	refresh()
 	_ships.reveal(sim.ships[id])
+
+
+# A ship was clicked in a list.
+func _pick_ship(ship: Ship) -> void:
+	_clicked_ship = ship
+	select_ship(ship.id)
+
+
+# A double-click on a ship in a list finds it on the map. The first click opens its card and folds
+# another, so by the second one something else may be under the mouse: it must not get the click.
+func _find_double_clicked(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	if _clicked_ship and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+		_find_ship(_clicked_ship)
+		get_viewport().set_input_as_handled()
+	_clicked_ship = null
 
 
 func _find_ship(ship: Ship) -> void:
@@ -910,7 +931,7 @@ func _rewrite_log() -> void:
 
 func _new_ship_card(ship: Ship) -> ShipCard:
 	var card := ShipCard.new()
-	card.picked.connect(select_ship.bind(ship.id))
+	card.picked.connect(_pick_ship.bind(ship))
 	card.find_pressed.connect(_find_ship.bind(ship))
 	card.service_toggled.connect(toggle_service.bind(ship))
 	card.escort_picked.connect(set_escort.bind(ship))

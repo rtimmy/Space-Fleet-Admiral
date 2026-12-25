@@ -33,6 +33,8 @@ const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
 const MAX_NAMED_AT_SOL := 5
 const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 
+const SLOT_GAPS: Array[float] = [0.0, 0.785, 0.393, 1.178]
+
 ## Finding a ship zooms in at least this far.
 const FOCUS_ZOOM := 60.0
 const FOCUS_SECONDS := 0.45
@@ -170,11 +172,12 @@ func _star_place(id: int) -> Vector3:
 
 
 # Where a ship is drawn. Ships inside a system sit around their star, farther out
-# near the jump limit. The distance is in pixels, so they never reach the next star.
+# near the jump limit. The distance is in pixels, so they never reach the next star. After the first
+# four, ships go into the gaps between them, so that 16 have places of their own.
 func _ship_at(state: TrackState, slot: int) -> Vector2:
 	if state.is_jumping():
 		return _flat(_star_place(state.from_star).lerp(_star_place(state.to_star), state.progress))
-	return star_position(sim.stars[state.star]) + Vector2.from_angle(slot * 1.57 + 0.6) * (20.0 + state.f * 10.0)
+	return star_position(sim.stars[state.star]) + Vector2.from_angle(slot * 1.57 + 0.6 + SLOT_GAPS[(slot / 4) % 4]) * (20.0 + state.f * 10.0)
 
 
 # ---------- Drawing ----------
@@ -208,9 +211,13 @@ func _draw() -> void:
 					_draw_rival_contact(detachment)
 	var ships := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
 	var crowded := ships.filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
-	for ship: Ship in ships:
+	# The selected ship's name gets the best place, and its marker goes on top of the others.
+	var chosen := ships.filter(func(s: Ship) -> bool: return s.id == selected_ship)
+	for ship: Ship in chosen + ships.filter(func(s: Ship) -> bool: return s.id != selected_ship):
 		var named := ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
 		_draw_ship(ship, named or ship.id == selected_ship)
+	for ship: Ship in chosen:
+		_draw_ship(ship, false)
 	if show_truth:
 		_draw_truth()
 
