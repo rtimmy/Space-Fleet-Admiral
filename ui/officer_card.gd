@@ -107,6 +107,12 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 		return
 	tooltip_text += skills
 	_show_compact(false)
+	if officer.status == Officer.Status.COMMAND:
+		var role := sim.ships[officer.ship].role
+		var skill := officer.next_skill(role)
+		if skill >= 0:
+			_note.text += "\n%s %d in %d days of command" % [Officer.SKILL_NAMES[skill], officer.skills[skill] + 1,
+					officer.learning_left(role)]
 	tooltip_text += FIND_TIP
 	_status.visible = false
 	_show_actions(sim, officer)

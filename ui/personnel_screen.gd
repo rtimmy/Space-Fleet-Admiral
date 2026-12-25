@@ -31,7 +31,7 @@ func _init() -> void:
 	var frame := PanelContainer.new()
 	center.add_child(frame)
 	var rows := VBoxContainer.new()
-	rows.custom_minimum_size.x = 960
+	rows.custom_minimum_size.x = 1080
 	rows.add_theme_constant_override("separation", 10)
 	frame.add_child(rows)
 	var top := HBoxContainer.new()
@@ -141,6 +141,7 @@ func _add_officer(sim: Simulation, officer: Officer) -> void:
 	var since := officer.idle_since
 	var ink := ConsoleTheme.STALE if officer.restless else ConsoleTheme.INK
 	var training := 0
+	var better := ""
 	match officer.status:
 		Officer.Status.TRAINING:
 			status = "Course in %s, back Day %d" % [Officer.SKILL_NAMES[officer.studying].to_lower(), officer.back_from_course]
@@ -150,6 +151,8 @@ func _add_officer(sim: Simulation, officer: Officer) -> void:
 			status = "Commands %s" % sim.ships[officer.ship].name
 			since = officer.took_command
 			training = Readiness.rate(sim, sim.ships[officer.ship], true).areas[Readiness.Area.TRAINING]
+			if training > 1:
+				better = " · T%d in %d days" % [training - 1, officer.learning_left(sim.ships[officer.ship].role)]
 	if officer.restless:
 		status += ", restless"
 	_cell(status, ink)
@@ -160,7 +163,9 @@ func _add_officer(sim: Simulation, officer: Officer) -> void:
 		time.tooltip_text = "Past the end of a %d-year tour: they worry about promotion, and think less of you every %d days" % [
 				Roster.TOUR_YEARS, Roster.OVERDUE_DAYS]
 		time.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cell("T%d" % training if training else "–", ReadinessScreen.RATING_COLORS[training] if training else ConsoleTheme.DIM)
+	var level := _cell("T%d%s" % [training, better] if training else "–", ReadinessScreen.RATING_COLORS[training] if training else ConsoleTheme.DIM)
+	level.tooltip_text = "Set by the captain's main skill for the ship. Captains learn in command, beginners fastest; a course is faster still."
+	level.mouse_filter = Control.MOUSE_FILTER_STOP
 	var courses := _cell("%d of %d" % [officer.courses, Officer.MAX_COURSES], ConsoleTheme.INK)
 	courses.tooltip_text = "Courses at their present rank"
 	courses.mouse_filter = Control.MOUSE_FILTER_STOP

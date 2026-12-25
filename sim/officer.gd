@@ -21,6 +21,8 @@ const FIT_SCORES: Array[float] = [0.0, 35.0, 50.0, 65.0]
 const MAX_SKILL := 5
 const NEUTRAL := 50.0
 const RETIREMENT_AGE := 60
+## Years in command it takes to learn the next point of a skill, from 1, 2, 3 and 4.
+const LEARNING_YEARS: Array[int] = [1, 2, 3, 3]
 ## At each rank.
 const MAX_COURSES := 2
 
@@ -73,6 +75,9 @@ var courses := 0
 ## The day they reached their rank.
 var promoted := 0.0
 var studying := Skill.TACTICS
+## The skill they are picking up in command, and the days they have put into it.
+var learning := Skill.TACTICS
+var learned := 0.0
 var back_from_course := 0
 ## Commands and courses behind them, oldest first. Games saved before this was kept have none.
 var record: Array[Posting] = []
@@ -172,6 +177,23 @@ func command_days(now: float) -> float:
 ## Courses finished since they reached their rank.
 func courses_done() -> int:
 	return courses - (1 if status == Status.TRAINING and courses > 0 else 0)
+
+
+## The skill that commanding this kind of ship teaches them next: its main one, then its second.
+## -1 when they are at their best in both.
+func next_skill(role: String) -> int:
+	for skill: Skill in ROLE_SKILLS[role]:
+		if skills[skill] < MAX_SKILL:
+			return skill
+	return -1
+
+
+## Days in command of this kind of ship until they learn that skill's next point.
+func learning_left(role: String) -> int:
+	var skill := next_skill(role)
+	if skill < 0:
+		return 0
+	return maxi(1, ceili(LEARNING_YEARS[skills[skill] - 1] * Economy.YEAR - (learned if skill == learning else 0.0)))
 
 
 ## The day the tour they are on ends.

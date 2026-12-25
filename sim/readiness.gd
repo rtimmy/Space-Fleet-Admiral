@@ -7,7 +7,7 @@ extends RefCounted
 ## counts at the annual review.
 
 enum Area { PERSONNEL, SUPPLY, EQUIPMENT, TRAINING }
-enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES }
+enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES, UNTRAINED }
 enum Kept { OPEN, MET, MISSED }
 
 const AREA_NAMES: Array[String] = ["Personnel", "Supply", "Equipment", "Training"]
@@ -625,6 +625,11 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 						else "It sailed without one.")
 			_add_issue(report, Problem.NO_CAPTAIN, ship.id,
 					"%s has no captain; its first officer is in command." % ship.name, why)
+		elif is_untrained(sim, ship):
+			var captain := sim.roster.captain_of(ship)
+			_add_issue(report, Problem.UNTRAINED, ship.id, "%s's captain is undertrained: %s has %s 1." % [
+					ship.name, captain.name, Officer.SKILL_NAMES[Officer.ROLE_SKILLS[ship.role][0]]],
+					_training_advice(sim, ship, captain))
 	_find_unguarded(sim, report)
 	for mandate in sim.government.mandates:
 		if mandate.kind == Mandate.Kind.FRIGATES and mandate.state == Mandate.State.OPEN:
@@ -638,6 +643,40 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 						else "The budget can't pay for another." if not sim.economy.can_build("frigate")
 						else "None is being built.")
 				issue.goal = mandate.goal
+
+
+## Is the ship rated T4 because its captain is a beginner in the skill it calls for most?
+static func is_untrained(sim: Simulation, ship: Ship) -> bool:
+	var captain := sim.roster.captain_of(ship)
+	return captain != null and Officer.ROLE_SKILLS.has(ship.role) and captain.skills[Officer.ROLE_SKILLS[ship.role][0]] <= 1
+
+
+# What the staff suggest for a captain who is a beginner: someone who is waiting, an exchange with
+# another captain that leaves neither ship worse off, or a course.
+func _training_advice(sim: Simulation, ship: Ship, captain: Officer) -> String:
+	var skill: int = Officer.ROLE_SKILLS[ship.role][0]
+	var its_name := Officer.SKILL_NAMES[skill]
+	var best: Officer
+	for officer in sim.roster.idle():
+		if officer.skills[skill] > 1 and (best == null or officer.skills[skill] > best.skills[skill]):
+			best = officer
+	if best:
+		return "The staff suggest %s, who is waiting at Sol with %s %d." % [best.titled_name(), its_name, best.skills[skill]]
+	var swap: Ship
+	for other in sim.ships:
+		if other == ship or not Roster.needs_captain(other) or other.captain < 0:
+			continue
+		var theirs := sim.roster.captain_of(other)
+		var main: int = Officer.ROLE_SKILLS[other.role][0]
+		if (theirs.skills[skill] > 1 and captain.skills[main] >= theirs.skills[main]
+				and (best == null or theirs.skills[skill] > best.skills[skill])):
+			best = theirs
+			swap = other
+	if best:
+		return "The staff suggest an exchange with %s of %s, who has %s %d, when both ships are at Sol." % [
+				best.titled_name(), swap.name, its_name, best.skills[skill]]
+	return "Nobody better is free. A course in %s at Sol takes %d days; in command they will learn it in %d." % [
+			its_name.to_lower(), Roster.COURSE_DAYS, captain.learning_left(ship.role)]
 
 
 func _repair_cause(sim: Simulation, ship: Ship, cause: String) -> String:
@@ -778,7 +817,7 @@ func evidence(after: float, until: float) -> Array[bool]:
 			match issue.kind:
 				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
 					result[Economy.Priority.OM] = true
-				Problem.NO_CAPTAIN:
+				Problem.NO_CAPTAIN, Problem.UNTRAINED:
 					result[Economy.Priority.PERSONNEL] = true
 				Problem.FRIGATES:
 					result[Economy.Priority.PROCUREMENT] = true
@@ -797,7 +836,7 @@ func problems_backing(after: float, until: float) -> Array[int]:
 			match issue.kind:
 				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
 					result[Economy.Priority.OM] += 1
-				Problem.NO_CAPTAIN:
+				Problem.NO_CAPTAIN, Problem.UNTRAINED:
 					result[Economy.Priority.PERSONNEL] += 1
 				Problem.FRIGATES:
 					result[Economy.Priority.PROCUREMENT] += 1
@@ -913,6 +952,13 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 			issue.estimate = _days_to(sim, ship, 0, day)
 			if sim.roster.idle().is_empty():
 				issue.estimate = maxi(issue.estimate, to_year_end + roundi(NEWS_MARGIN))
+		Problem.UNTRAINED:
+			issue.fix = "Raise %s above T4 in training." % ship.name
+			var home := _days_to(sim, ship, 0, day)
+			var skill: int = Officer.ROLE_SKILLS[ship.role][0]
+			var free := sim.roster.idle().any(func(o: Officer) -> bool: return o.skills[skill] > 1)
+			issue.estimate = home if free else mini(home + Roster.COURSE_DAYS,
+					sim.roster.captain_of(ship).learning_left(ship.role) + roundi(NEWS_MARGIN))
 		Problem.UNGUARDED:
 			issue.fix = "Post a frigate on guard at %s." % sim.stars[issue.star].full_name()
 			issue.estimate = roundi(2.0 * sim.courier_delay(issue.star, 1.0) + NEWS_MARGIN)
@@ -978,6 +1024,8 @@ func _delivered(sim: Simulation, commitment: Commitment) -> bool:
 			return ship.known_salvos > 3
 		Problem.NO_CAPTAIN:
 			return ship.captain >= 0
+		Problem.UNTRAINED:
+			return ship.captain >= 0 and not is_untrained(sim, ship)
 		Problem.UNGUARDED:
 			return Mandate.is_guarded(sim, commitment.star)
 		Problem.FRIGATES:

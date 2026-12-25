@@ -85,6 +85,8 @@ func _initialize() -> void:
 	_test_waiting_ashore()
 	_test_training_and_promotion()
 	_test_tours()
+	_test_learning_in_command()
+	_test_untrained_captain()
 	_test_retiring_as_admiral()
 	_test_captains_for_new_ships()
 	_test_readiness_ratings()
@@ -2349,6 +2351,81 @@ func _test_tours() -> void:
 		one.courses = 1
 	roster.promote(sim, rivals[1])
 	_check(rivals[0].relationship == 45.0, "with one, they mind")
+
+
+func _test_learning_in_command() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var roster := sim.roster
+	var frigate := _ship_of(sim, "frigate")
+	var officer := roster.captain_of(frigate)
+	officer.skills.assign([1, 4, 1, 1, 1])
+	_check(officer.next_skill("frigate") == Officer.Skill.TACTICS and officer.learning_left("frigate") == 365, "a beginner needs a year")
+	var levels := {}
+	for day in range(1, 365 * 13):
+		roster._learn(sim, day)
+		var level: int = officer.skills[Officer.Skill.TACTICS]
+		if not levels.has(level):
+			levels[level] = day
+	_check(levels == {1: 1, 2: 365, 3: 365 * 3, 4: 365 * 6, 5: 365 * 9}, "then two years and three: %s" % [levels])
+	_check(officer.skills[Officer.Skill.LOGISTICS] == 5, "after the main skill comes the second")
+	_check(officer.next_skill("frigate") == -1 and officer.learning_left("frigate") == 0, "until there is no more to learn")
+	# A different kind of ship teaches something else, from the start.
+	officer.skills.assign([1, 1, 1, 1, 1])
+	officer.learned = 0.0
+	for day in 100:
+		roster._learn(sim, day)
+	_check(officer.learning_left("frigate") == 265 and officer.learning_left("survey") == 365, "progress is in one skill")
+	roster.relieve(sim, officer)
+	roster._learn(sim, 101)
+	_check(officer.learned == 100.0, "and none is made ashore")
+	_check(_reports_with(sim, "has improved in tactics, to 2") == 1, "headquarters says so")
+
+
+func _test_untrained_captain() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var roster := sim.roster
+	var frigate := _ship_of(sim, "frigate")
+	var captain := roster.captain_of(frigate)
+	var issues := func() -> Array:
+		var report := Readiness.Report.new()
+		report.day = 91
+		sim.readiness._find_problems(sim, report)
+		for issue in report.issues:
+			sim.readiness._plan_fix(sim, issue, 91)
+		return report.issues.filter(func(i: Readiness.Issue) -> bool: return i.kind == Readiness.Problem.UNTRAINED and i.ship == frigate.id)
+	captain.skills[Officer.Skill.TACTICS] = 2
+	_check(issues.call().is_empty(), "a captain with some training is no problem")
+	captain.skills[Officer.Skill.TACTICS] = 1
+	for other in roster.serving():
+		if other != captain:
+			other.skills.assign([1, 1, 1, 1, 1])
+	var issue: Readiness.Issue = issues.call()[0]
+	_check(issue.text.contains(frigate.name) and issue.text.contains("Tactics 1") and issue.cause.contains("A course in tactics"),
+			"a beginner is, and a course is the last resort: %s %s" % [issue.text, issue.cause])
+	_check(issue.estimate > Roster.COURSE_DAYS and issue.estimate <= 370, "which takes a while: %d" % issue.estimate)
+	# A captain who would do as well on the other's ship.
+	var survey := _ship_of(sim, "survey")
+	var other := roster.captain_of(survey)
+	other.skills.assign([3, 1, 1, 2, 1])
+	captain.skills[Officer.Skill.EXPLORATION] = 1
+	_check(issues.call()[0].cause.contains("A course"), "no exchange that leaves the other ship worse off")
+	captain.skills[Officer.Skill.EXPLORATION] = 2
+	_check(issues.call()[0].cause.contains("exchange with %s" % other.titled_name()), "but a fair one: %s" % issues.call()[0].cause)
+	roster.recruit(sim, roster.candidates[0])
+	var fresh: Officer = roster.officers.back()
+	fresh.skills[Officer.Skill.TACTICS] = 2
+	issue = issues.call()[0]
+	_check(issue.cause.contains(fresh.name) and issue.cause.contains("waiting at Sol") and issue.estimate < 60,
+			"someone waiting comes first: %s, %d days" % [issue.cause, issue.estimate])
+	# A promise to fix it.
+	issue.due = 182
+	sim.readiness._commit(sim, issue, 91.0)
+	var promise: Readiness.Commitment = sim.readiness.commitments.back()
+	_check(not sim.readiness._delivered(sim, promise), "not yet done")
+	roster.relieve(sim, captain)
+	_check(not sim.readiness._delivered(sim, promise), "nor by leaving the ship without a captain")
+	roster.assign(sim, fresh, frigate)
+	_check(sim.readiness._delivered(sim, promise), "done once a better captain has the ship")
 
 
 func _test_retiring_as_admiral() -> void:

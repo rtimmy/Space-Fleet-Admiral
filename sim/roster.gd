@@ -38,7 +38,6 @@ const YEARS_PER_RANK := 2
 const PROVING_DAYS := 730.0
 ## Confidence lost with a ship that had no captain.
 const LOSS_COST := 10.0
-const YEARS_PER_SKILL := 3
 ## Battles an officer has to come through to get better at tactics.
 const BATTLES_PER_SKILL := 3
 
@@ -534,6 +533,7 @@ func run_day(sim: Simulation, day: int) -> void:
 			officer.feel(3.0)
 			sim.send_report(day, "%s has finished a course in %s and awaits a command." % [
 					officer.titled_name(), Officer.SKILL_NAMES[officer.studying].to_lower()], "rep", true)
+	_learn(sim, day)
 	_watch_tours(sim, day)
 	if day % 10 == 0:
 		for officer in idle():
@@ -541,6 +541,26 @@ func run_day(sim: Simulation, day: int) -> void:
 		_retire_the_old(sim, day)
 	if day % Economy.YEAR == 0:
 		_end_year(sim, day)
+
+
+# Captains learn on the job, beginners fastest.
+func _learn(sim: Simulation, day: int) -> void:
+	for officer in serving():
+		if officer.status != Officer.Status.COMMAND:
+			continue
+		var role := sim.ships[officer.ship].role
+		var skill := officer.next_skill(role)
+		if skill < 0:
+			continue
+		if skill != officer.learning:
+			officer.learning = skill as Officer.Skill
+			officer.learned = 0.0
+		officer.learned += 1.0
+		if officer.learned >= Officer.LEARNING_YEARS[officer.skills[skill] - 1] * Economy.YEAR:
+			officer.skills[skill] += 1
+			officer.learned = 0.0
+			sim.send_report(day, "%s has improved in %s, to %d, in command of %s." % [officer.titled_name(),
+					Officer.SKILL_NAMES[skill].to_lower(), officer.skills[skill], sim.ships[officer.ship].name], "rep", false)
 
 
 # The staff give notice of a tour's end. Those kept on after it worry about promotion, unless
@@ -603,7 +623,6 @@ func _retire_the_old(sim: Simulation, day: int) -> void:
 
 
 func _end_year(sim: Simulation, day: int) -> void:
-	var news: Array[String] = []
 	for officer in serving():
 		officer.age += 1
 		if officer.status != Officer.Status.COMMAND:
@@ -612,19 +631,12 @@ func _end_year(sim: Simulation, day: int) -> void:
 		officer.traits_known = officer.traits.size()
 		var role := sim.ships[officer.ship].role
 		officer.feel([-4.0, 3.0, 6.0, 6.0][officer.fit(role, false)])
-		if officer.years_in_command % YEARS_PER_SKILL == 0:
-			for skill: Officer.Skill in Officer.ROLE_SKILLS[role]:
-				if officer.skills[skill] < Officer.MAX_SKILL:
-					officer.skills[skill] += 1
-					news.append("%s has improved in %s" % [officer.name, Officer.SKILL_NAMES[skill].to_lower()])
-					break
 	for ship in sim.ships:
 		_prove_first_officer(sim, ship, day)
 	var share := _personnel_share(sim)
 	_find_candidates(share >= GENEROUS_SHARE)
 	recruits_left = recruits_for(share)
-	news.push_front("%d candidates are applying" % candidates.size())
-	sim.send_report(day, "Personnel: %s." % "; ".join(news), "rep", false)
+	sim.send_report(day, "Personnel: %d candidates are applying." % candidates.size(), "rep", false)
 
 
 # ---------- People ----------
