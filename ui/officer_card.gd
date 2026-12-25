@@ -87,19 +87,22 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	_band.add_theme_color_override("font_color", BAND_COLORS[officer.band()])
 	_note.text = _whereabouts(sim, officer)
 	_note.add_theme_color_override("font_color",
-			ConsoleTheme.STALE if officer.restless else ConsoleTheme.FRIENDLY)
+			ConsoleTheme.STALE if officer.restless or officer.is_overdue(sim.now) else ConsoleTheme.FRIENDLY)
 	tooltip_text = "%s, age %d, %d year%s in command" % [
 			Officer.RANK_NAMES[officer.rank], officer.age, officer.years_in_command, "" if officer.years_in_command == 1 else "s"]
 	tooltip_text += ", joined on Day %d" % roundi(officer.joined) if officer.joined > 0.0 else ", here since before you took command"
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
+	if officer.status == Officer.Status.COMMAND and officer.rank < Officer.Rank.COMMODORE:
+		tooltip_text += "\nTheir tour on this ship %s on Day %d" % [
+				"ended" if officer.is_overdue(sim.now) else "ends", ceili(officer.tour_end())]
 	var skills := "\n" + _skills_text(officer)
 	if not selected:
 		# There isn't room for the usual relationship beside the rank, so only others are shown.
 		_band.visible = _band.text != Councillor.BAND_NAMES[2]
 		tooltip_text += "\nRelationship: " + _band.text
 		tooltip_text += skills + FIND_TIP
-		_show_compact(true, _doing(sim, officer), "", "Restless" if officer.restless else "")
+		_show_compact(true, _doing(sim, officer), "", "Restless" if officer.restless else "Tour over" if officer.is_overdue(sim.now) else "")
 		_strip.visible = true
 		return
 	tooltip_text += skills
@@ -146,7 +149,8 @@ static func _whereabouts(sim: Simulation, officer: Officer) -> String:
 	match officer.status:
 		Officer.Status.COMMAND:
 			var ship := sim.ships[officer.ship]
-			return "Commands %s · %s fit" % [ship.name, Officer.FIT_NAMES[officer.fit(ship.role, true)].to_lower()]
+			return "Commands %s · %s fit%s" % [ship.name, Officer.FIT_NAMES[officer.fit(ship.role, true)].to_lower(),
+					" · tour over" if officer.is_overdue(sim.now) else ""]
 		Officer.Status.TRAINING:
 			return "Studying %s until Day %d" % [
 					Officer.SKILL_NAMES[officer.studying].to_lower(), officer.back_from_course]
@@ -173,9 +177,11 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	if _promote.visible:
 		_promote.text = "Promote to " + Officer.RANK_NAMES[officer.rank + 1]
 	_promote.disabled = bar != ""
-	_promote.tooltip_text = bar if bar else "They will think better of you. Others with longer service may not."
+	_promote.tooltip_text = bar if bar else "They will think better of you. Others who qualify and have served longer won't."
 	var can_relieve := (officer.status == Officer.Status.COMMAND and Roster.is_open(sim, sim.ships[officer.ship]))
 	_remove.visible = selected and (idle or can_relieve)
-	_remove.text = "Discharge" if idle else "Relieve of command"
+	var served := officer.has_served_tour(sim.now)
+	_remove.text = "Discharge" if idle else "End their tour" if served else "Relieve of command"
 	_remove.tooltip_text = ("Frees a place in the fleet. The other officers will notice." if idle
+			else "Puts them ashore at Sol after a full tour. Nobody will mind." if served
 			else "Puts them ashore at Sol. They will resent it, and the others will notice.")

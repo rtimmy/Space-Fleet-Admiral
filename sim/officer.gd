@@ -21,6 +21,7 @@ const FIT_SCORES: Array[float] = [0.0, 35.0, 50.0, 65.0]
 const MAX_SKILL := 5
 const NEUTRAL := 50.0
 const RETIREMENT_AGE := 60
+## At each rank.
 const MAX_COURSES := 2
 
 ## The skill each kind of ship calls for most, and the one that also helps.
@@ -67,7 +68,10 @@ var took_command := 0.0
 var idle_since := 0.0
 ## Whether the player has been warned that waiting is wearing on them.
 var restless := false
+## Courses started since they reached their rank.
 var courses := 0
+## The day they reached their rank.
+var promoted := 0.0
 var studying := Skill.TACTICS
 var back_from_course := 0
 ## Commands and courses behind them, oldest first. Games saved before this was kept have none.
@@ -148,8 +152,45 @@ func patience() -> float:
 	if traits.has(Trait.BY_THE_BOOK):
 		days *= 1.5
 	# With a course behind them, they expect a ship.
-	return days * 0.6 if courses else days
+	var schooled := courses > 0 or record.any(func(p: Posting) -> bool: return p.status == Status.TRAINING)
+	return days * 0.6 if schooled else days
 
 
 func can_train() -> bool:
 	return status == Status.IDLE and courses < MAX_COURSES
+
+
+## Days in command since they reached their rank.
+func command_days(now: float) -> float:
+	var days := 0.0
+	for posting in postings(now):
+		if posting.status == Status.COMMAND:
+			days += maxf(0.0, posting.to - maxf(posting.from, promoted))
+	return days
+
+
+## Courses finished since they reached their rank.
+func courses_done() -> int:
+	return courses - (1 if status == Status.TRAINING and courses > 0 else 0)
+
+
+## The day the tour they are on ends.
+func tour_end() -> float:
+	return took_command + Roster.TOUR_YEARS * Economy.YEAR
+
+
+## Long enough on this ship to leave it with nobody thinking the worse of anyone.
+func has_served_tour(now: float) -> bool:
+	return status == Status.COMMAND and now - took_command >= Roster.SHORT_TOUR_YEARS * Economy.YEAR
+
+
+## Too long on this ship. A Commodore has no higher rank to worry about.
+func is_overdue(now: float) -> bool:
+	return status == Status.COMMAND and rank < Rank.COMMODORE and now > tour_end()
+
+
+## A stretch of days in words.
+static func span(days: float) -> String:
+	if days < Economy.YEAR:
+		return "%d day%s" % [floori(days), "" if floori(days) == 1 else "s"]
+	return "%.1f years" % (floorf(days / Economy.YEAR * 10.0) / 10.0)

@@ -22,8 +22,18 @@ const EXTRA_PATIENCE := 91.0
 const COURSE_DAYS := 182
 ## How long the staff recommend leaving an officer on one ship.
 const TOUR_YEARS := 3
-## Years in command needed for each rank.
-const RANK_YEARS: Array[int] = [0, 1, 3, 6]
+## From this many years on, a tour can end with no hard feelings.
+const SHORT_TOUR_YEARS := 2
+## Days' notice the staff give before a tour ends.
+const TOUR_NOTICE := 182
+## After that an officer worries about promotion: every so many days they think this much less
+## of the Admiral.
+const OVERDUE_DAYS := 60
+const OVERDUE_FEELING := 3.0
+## The first captains took their ships this many days apart, so their tours don't end together.
+const STAGGER := 120.0
+## Years in command at one rank, with a course finished there, before the next.
+const YEARS_PER_RANK := 2
 ## A first officer who brings a ship through this many days alone earns it.
 const PROVING_DAYS := 730.0
 ## Confidence lost with a ship that had no captain.
@@ -66,7 +76,13 @@ func _init(sim: Simulation = null) -> void:
 		if needs_captain(ship):
 			var officer := _new_officer(Officer.ROLE_SKILLS[ship.role][0])
 			_enlist(officer)
-			_take_command(officer, ship, 0.0)
+			_take_command(officer, ship, -STAGGER * (officer.id % 6))
+	# Some already have a step behind them, frigate captains first: they will lead squadrons.
+	var seniors := serving()
+	seniors.sort_custom(func(a: Officer, b: Officer) -> bool:
+		return [int(sim.ships[a.ship].role != "frigate"), a.id] < [int(sim.ships[b.ship].role != "frigate"), b.id])
+	for officer in seniors.slice(0, maxi(1, seniors.size() / 6)):
+		officer.rank = Officer.Rank.COMMANDER
 	_find_candidates()
 
 
@@ -94,10 +110,10 @@ func idle() -> Array[Officer]:
 	return officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.IDLE)
 
 
-## The most officers the service will pay for: one for each ship and a small bench.
+## The most officers the service will pay for: one for each ship and a bench, for courses and tours.
 func capacity(sim: Simulation) -> int:
 	var ships := _ships(sim)
-	return ships + maxi(2, ceili(ships / 3.0))
+	return ships + maxi(3, ceili(ships / 3.0) + 1)
 
 
 func _ships(sim: Simulation) -> int:
@@ -156,8 +172,14 @@ func promotion_bar(sim: Simulation, officer: Officer) -> String:
 	if officer.rank == Officer.Rank.COMMODORE:
 		return "Already at the highest rank"
 	var next := (officer.rank + 1) as Officer.Rank
-	if officer.years_in_command < RANK_YEARS[next]:
-		return "Needs %d year%s in command" % [RANK_YEARS[next], "" if RANK_YEARS[next] == 1 else "s"]
+	var needs: Array[String] = []
+	var short := YEARS_PER_RANK * Economy.YEAR - officer.command_days(sim.now)
+	if short > 0.0:
+		needs.append("%s more in command" % Officer.span(ceilf(short)))
+	if officer.courses_done() == 0:
+		needs.append("to finish the course" if officer.status == Officer.Status.TRAINING and officer.courses else "a course")
+	if not needs.is_empty():
+		return "Needs " + " and ".join(needs)
 	if rank_slots(sim, next) <= 0:
 		return "No %s's post is free in a fleet this size" % Officer.RANK_NAMES[next].to_lower()
 	return ""
@@ -241,14 +263,18 @@ func assign(sim: Simulation, officer: Officer, ship: Ship) -> void:
 		return
 	var waited := sim.now - officer.idle_since if officer.status == Officer.Status.IDLE else 0.0
 	if officer.status == Officer.Status.COMMAND:
-		if sim.now - officer.took_command > Economy.YEAR:
+		if sim.now - officer.took_command > Economy.YEAR and not officer.has_served_tour(sim.now):
 			officer.feel(-4.0)
 		officer.close_posting(sim.now)
 		sim.ships[officer.ship].captain = -1
 	var before := captain_of(ship)
 	if before:
+		var served := before.has_served_tour(sim.now)
+		if served:
+			_log_tour(sim, before, ship)
 		_put_ashore(before, ship, sim.now)
-		before.feel(-8.0)
+		if not served:
+			before.feel(-8.0)
 	for other in idle():
 		# Those who have waited longer feel passed over.
 		if (other != officer and other != before and sim.now - other.idle_since > waited + 90.0
@@ -279,10 +305,19 @@ func relieve(sim: Simulation, officer: Officer) -> void:
 	if officer.status != Officer.Status.COMMAND or not is_open(sim, sim.ships[officer.ship]):
 		return
 	var ship := sim.ships[officer.ship]
+	if officer.has_served_tour(sim.now):
+		_log_tour(sim, officer, ship)
+		_put_ashore(officer, ship, sim.now)
+		return
 	_put_ashore(officer, ship, sim.now)
 	officer.feel(-12.0)
 	_everyone_notices(officer)
 	sim.add_log(sim.now, "%s is relieved of command of %s." % [officer.titled_name(), ship.name], "cmd")
+
+
+func _log_tour(sim: Simulation, officer: Officer, ship: Ship) -> void:
+	sim.add_log(sim.now, "%s ends a tour of %s in command of %s." % [officer.titled_name(),
+			Officer.span(sim.now - officer.took_command), ship.name], "cmd")
 
 
 ## Lets an idle officer go, which frees their place.
@@ -316,7 +351,7 @@ func _personnel_share(sim: Simulation) -> int:
 ## Why an officer can't start a course now, or "" if they can.
 func training_bar(sim: Simulation, officer: Officer) -> String:
 	if not officer.can_train():
-		return "%s has taken every course allowed" % officer.name
+		return "%s has taken both courses open to a %s" % [officer.name, Officer.RANK_NAMES[officer.rank]]
 	var places := course_places(_personnel_share(sim))
 	if officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.TRAINING).size() >= places:
 		return "All %d course places are taken. The Personnel share pays for one place per 10%%." % places
@@ -338,11 +373,14 @@ func train(sim: Simulation, officer: Officer, skill: Officer.Skill) -> void:
 func promote(sim: Simulation, officer: Officer) -> void:
 	if promotion_bar(sim, officer) != "":
 		return
+	# Those who qualified too, and have served longer, feel passed over.
 	for other in serving():
 		if (other != officer and other.rank == officer.rank
-				and other.years_in_command > officer.years_in_command):
+				and other.years_in_command > officer.years_in_command and promotion_bar(sim, other) == ""):
 			other.feel(-5.0)
 	officer.rank = (officer.rank + 1) as Officer.Rank
+	officer.promoted = sim.now
+	officer.courses = 0
 	officer.feel(15.0)
 	sim.add_log(sim.now, "%s is promoted to %s." % [
 			officer.name, Officer.RANK_NAMES[officer.rank]], "cmd")
@@ -496,12 +534,37 @@ func run_day(sim: Simulation, day: int) -> void:
 			officer.feel(3.0)
 			sim.send_report(day, "%s has finished a course in %s and awaits a command." % [
 					officer.titled_name(), Officer.SKILL_NAMES[officer.studying].to_lower()], "rep", true)
+	_watch_tours(sim, day)
 	if day % 10 == 0:
 		for officer in idle():
 			_wait(sim, officer, day)
 		_retire_the_old(sim, day)
 	if day % Economy.YEAR == 0:
 		_end_year(sim, day)
+
+
+# The staff give notice of a tour's end. Those kept on after it worry about promotion, unless
+# their ship is on its way home.
+func _watch_tours(sim: Simulation, day: int) -> void:
+	var soon: Array[String] = []
+	var over: Array[String] = []
+	for officer in serving():
+		if officer.status != Officer.Status.COMMAND or officer.rank == Officer.Rank.COMMODORE:
+			continue
+		var ship := sim.ships[officer.ship]
+		var past := day - ceili(officer.tour_end())
+		if past == -TOUR_NOTICE:
+			soon.append("%s of %s" % [officer.titled_name(), ship.name])
+		elif past == 0:
+			over.append("%s of %s" % [officer.titled_name(), ship.name])
+		elif past > 0 and past % OVERDUE_DAYS == 0 and not (ship.ordered_star == 0 and not is_at_sol(sim, ship)):
+			officer.feel(-OVERDUE_FEELING)
+	if not soon.is_empty():
+		sim.send_report(day, "TOURS: %d years in command end on Day %d for %s. Plan who takes over." % [
+				TOUR_YEARS, day + TOUR_NOTICE, " and ".join(soon)], "rep", true)
+	if not over.is_empty():
+		sim.send_report(day, "TOURS: the tour is over for %s. Longer on the same ship could cost them a promotion, and they know it."
+				% " and ".join(over), "rep", true)
 
 
 # Waiting too long sours an officer, and in the end they resign.

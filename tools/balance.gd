@@ -351,9 +351,38 @@ func _staff(sim: Simulation, style: String) -> void:
 	if best:
 		roster.recruit(sim, best)
 	roster.auto_assign(sim)
+	_rotate(sim)
+	for officer in roster.serving():
+		roster.promote(sim, officer)
 	for officer in roster.idle():
-		if sim.now - officer.idle_since > 100.0:
+		if officer.courses == 0 or sim.now - officer.idle_since > 100.0:
 			roster.train(sim, officer, [Officer.Skill.TACTICS, Officer.Skill.LEADERSHIP][officer.id % 2])
+
+
+# Whoever has done a full tour hands over at Sol to someone waiting who suits the ship, or
+# changes places with another captain in the same position.
+func _rotate(sim: Simulation) -> void:
+	var roster := sim.roster
+	var due: Array[Officer] = []
+	for officer in roster.serving():
+		if (officer.status != Officer.Status.COMMAND or officer.rank == Officer.Rank.COMMODORE
+				or not Roster.is_open(sim, sim.ships[officer.ship]) or officer.tour_end() - sim.now > Roster.TOUR_NOTICE):
+			continue
+		var role := sim.ships[officer.ship].role
+		var next: Officer
+		for other in roster.idle():
+			if other.fit(role, true) >= Officer.Fit.FAIR and (next == null or other.fit(role, true) > next.fit(role, true)):
+				next = other
+		if next:
+			roster.assign(sim, next, sim.ships[officer.ship])
+		else:
+			due.append(officer)
+	if due.size() >= 2 and due[0].fit(sim.ships[due[1].ship].role, true) >= Officer.Fit.FAIR \
+			and due[1].fit(sim.ships[due[0].ship].role, true) >= Officer.Fit.FAIR:
+		var first := sim.ships[due[0].ship]
+		var second := sim.ships[due[1].ship]
+		roster.assign(sim, due[0], second)
+		roster.assign(sim, due[1], first)
 
 
 # Once there are five colonies, keeps a formation of `target` frigates hunting raiders: one
@@ -388,6 +417,9 @@ func _raise_hunters(sim: Simulation, target: int) -> Dictionary:
 	for ship: Ship in docked.slice(0, maxi(0, short)):
 		held[ship.id] = true
 	var crewed := docked.filter(func(s: Ship) -> bool: return held.has(s.id) and s.captain >= 0)
+	# The most senior captain leads.
+	crewed.sort_custom(func(a: Ship, b: Ship) -> bool:
+		return [-sim.roster.captain_of(a).rank, a.id] < [-sim.roster.captain_of(b).rank, b.id])
 	if head == null:
 		if crewed.size() >= HUNTERS:
 			for ship: Ship in crewed.slice(1, HUNTERS):

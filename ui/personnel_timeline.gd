@@ -2,7 +2,7 @@ class_name PersonnelTimeline
 extends Control
 ## Who commands what, and until when: one row per officer, or one per ship. A solid bar is a
 ## course, an outlined one a command. A dashed outline runs on from a command to the end of the
-## recommended tour, which a diamond marks.
+## tour, which a diamond marks.
 
 enum Mode { OFFICERS, SHIPS }
 
@@ -88,11 +88,11 @@ func _bar_of(officer: Officer, posting: Officer.Posting, text: String) -> Dictio
 	var current := officer.status == Officer.Status.COMMAND and officer.ship == ship.id and posting.from == officer.took_command
 	var tip := "%s commanding %s, " % [officer.name, ship.name]
 	if current:
-		tip += "since Day %d (%s)\nThe recommended %d-year tour ends on Day %d" % [posting.from,
-				PersonnelScreen.span(_sim.now - posting.from), Roster.TOUR_YEARS, posting.from + TOUR]
+		tip += "%s (%s)\nA %d-year tour ends on Day %d" % ["since Day %d" % posting.from if posting.from >= 0.0 else "since before Day 1",
+				Officer.span(_sim.now - posting.from), Roster.TOUR_YEARS, posting.from + TOUR]
 	else:
-		tip += "Day %d to Day %d (%s)" % [posting.from, posting.to, PersonnelScreen.span(posting.to - posting.from)]
-	return {"kind": "command", "from": posting.from, "to": posting.to, "tour": posting.from + TOUR if current else -1.0,
+		tip += "Day %d to Day %d (%s)" % [posting.from, posting.to, Officer.span(posting.to - posting.from)]
+	return {"kind": "command", "from": posting.from, "to": posting.to, "tour": posting.from + TOUR if current and officer.rank < Officer.Rank.COMMODORE else -1.0,
 			"color": MoneyBar.COLORS[ship.role], "text": text, "tip": tip}
 
 

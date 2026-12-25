@@ -10,6 +10,8 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	# Nothing added to the root is in the tree before the first frame.
+	await process_frame
 	_test_matches_web_prototype()
 	_test_frame_rate_does_not_matter()
 	_test_estimate_matches_arrival()
@@ -82,6 +84,7 @@ func _initialize() -> void:
 	_test_forecast()
 	_test_waiting_ashore()
 	_test_training_and_promotion()
+	_test_tours()
 	_test_retiring_as_admiral()
 	_test_captains_for_new_ships()
 	_test_readiness_ratings()
@@ -979,11 +982,12 @@ func _test_personnel_report() -> void:
 	var roster := sim.roster
 	var ship: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.captain >= 0 and Roster.is_open(sim, s))[0]
 	var officer := roster.captain_of(ship)
+	var began := officer.took_command
 	_check(officer.postings(0.0).size() == 1 and officer.record.is_empty(), "a first command, not yet over")
 	sim.advance(20.0, false)
 	var ashore := sim.now
 	roster.relieve(sim, officer)
-	_check(officer.record.size() == 1 and officer.record[0].ship == ship.id and officer.record[0].from == 0.0
+	_check(officer.record.size() == 1 and officer.record[0].ship == ship.id and officer.record[0].from == began
 			and officer.record[0].to == ashore, "a finished command goes on the record")
 	sim.advance(10.0, false)
 	roster.train(sim, officer, Officer.Skill.LOGISTICS)
@@ -1014,8 +1018,8 @@ func _test_personnel_report() -> void:
 	_check_saved(sim, "officers' records", 30)
 	_clear_saves()
 	screen.show_personnel(sim)
-	_check(PersonnelScreen.span(1.0) == "1 day" and PersonnelScreen.span(364.0) == "364 days"
-			and PersonnelScreen.span(Economy.YEAR * 3.0) == "3.0 years", "spans in words")
+	_check(Officer.span(1.0) == "1 day" and Officer.span(364.0) == "364 days"
+			and Officer.span(Economy.YEAR * 3.0) == "3.0 years", "spans in words")
 	screen.queue_free()
 
 
@@ -1550,7 +1554,7 @@ func _test_captains() -> void:
 	var roster := sim.roster
 	for ship in sim.ships:
 		_check((ship.captain >= 0) == (ship.role != "freighter"), ship.name + ": freighters have civilian crews")
-	_check(roster.capacity(sim) == 6, "four ships and a bench of two")
+	_check(roster.capacity(sim) == 7, "four ships and a bench of three")
 	_check(roster.candidates.size() in [3, 4, 5], "3 to 5 candidates")
 	roster.recruit(sim, roster.candidates[0])
 	roster.recruit(sim, roster.candidates[0])
@@ -2256,14 +2260,95 @@ func _test_training_and_promotion() -> void:
 
 	var captain := roster.officers[0]
 	_check(captain.years_in_command == 2 and captain.traits_known == captain.traits.size(), "service shows their traits")
-	_check(roster.promotion_bar(sim, captain) == "", "a year in command is enough for Commander")
+	_check(roster.promotion_bar(sim, captain) == "Needs a course", "two years in command aren't enough: %s" % roster.promotion_bar(sim, captain))
+	captain.courses = 1
+	_check(roster.promotion_bar(sim, captain) == "", "with a course they are, for Commander")
 	var before := captain.relationship
 	roster.promote(sim, captain)
 	_check(captain.rank == Officer.Rank.COMMANDER and captain.relationship > before, "promotion pleases")
-	_check(roster.promotion_bar(sim, captain) != "", "Captain takes longer")
+	_check(captain.courses == 0 and roster.promotion_bar(sim, captain) == "Needs 2.0 years more in command and a course",
+			"each rank asks for both again: %s" % roster.promotion_bar(sim, captain))
 	captain.age = Officer.RETIREMENT_AGE
 	sim.advance(11.0, false)
 	_check(captain.status == Officer.Status.GONE and sim.ships[0].captain < 0, "the old retire")
+
+
+func _test_tours() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var roster := sim.roster
+	var starts := roster.serving().map(func(o: Officer) -> float: return o.took_command)
+	_check(starts == [0.0, -120.0, -240.0, -360.0], "the first tours don't all end together: %s" % [starts])
+	_check(roster.officers.all(func(o: Officer) -> bool: return o.command_days(100.0) == 100.0),
+			"but time before the game began doesn't count toward promotion")
+	# The third officer's tour, with the ship kept at Sol.
+	var officer := roster.officers[3]
+	var ship := sim.ships[officer.ship]
+	officer.rank = Officer.Rank.LT_COMMANDER
+	var ends := ceili(officer.tour_end())
+	for day in range(ends - 200, ends + 130):
+		officer.relationship = 50.0 if day <= ends else officer.relationship
+		roster._watch_tours(sim, day)
+	_check(officer.relationship == 50.0 - 2.0 * Roster.OVERDUE_FEELING, "past it, they mind every 60 days: %s" % officer.relationship)
+	officer.rank = Officer.Rank.COMMODORE
+	roster._watch_tours(sim, ends + 180)
+	_check(officer.relationship == 44.0 and not officer.is_overdue(ends + 180.0), "a Commodore doesn't")
+	officer.rank = Officer.Rank.LT_COMMANDER
+	var words := sim._reports.filter(func(r: Simulation.Report) -> bool:
+		return r.text.begins_with("TOURS:") and r.text.contains(officer.name))
+	_check(words.size() == 2 and words[0].arrives == ends - Roster.TOUR_NOTICE and words[1].arrives == ends,
+			"one notice, and one word when it is over")
+	# On the way home nobody is to blame.
+	var kestrel := sim.ships[0]
+	sim.order_ship(kestrel, sim.lanes[0][0])
+	sim.advance(8.0, false)
+	kestrel.ordered_star = 0
+	var captain := roster.captain_of(kestrel)
+	captain.relationship = 50.0
+	roster._watch_tours(sim, ceili(captain.tour_end()) + 60)
+	_check(captain.relationship == 50.0, "nor does one on the way home")
+
+	# Ending a tour, early and after two years.
+	var others := func() -> Array: return roster.serving().filter(func(o: Officer) -> bool: return o != officer).map(
+			func(o: Officer) -> float: return o.relationship)
+	officer.took_command = sim.now - 1.9 * Economy.YEAR
+	_check(not officer.has_served_tour(sim.now), "not quite two years")
+	officer.took_command = sim.now - 2.1 * Economy.YEAR
+	officer.relationship = 50.0
+	var was: Array = others.call()
+	roster.relieve(sim, officer)
+	_check(officer.status == Officer.Status.IDLE and officer.relationship == 50.0 and others.call() == was,
+			"after two years nobody minds")
+	_check(sim.log_entries[0].text.contains("ends a tour of 2.1 years"), "and the log says so: %s" % sim.log_entries[0].text)
+	roster.assign(sim, officer, ship)
+	officer.took_command = sim.now - 2.1 * Economy.YEAR
+	roster.recruit(sim, roster.candidates[0])
+	roster.assign(sim, roster.officers.back(), ship)
+	_check(officer.status == Officer.Status.IDLE and officer.relationship == 50.0, "nor when someone else takes over")
+	# Passed over: only by those who qualified as well.
+	var rivals := [roster.officers[0], officer]
+	for one: Officer in rivals:
+		one.rank = Officer.Rank.LT_COMMANDER
+		one.record.clear()
+		one.took_command = sim.now
+		one.relationship = 50.0
+		one.years_in_command = 5
+		one.courses = 0
+	rivals[1].years_in_command = 1
+	var past := Officer.Posting.new()
+	past.to = sim.now
+	past.from = sim.now - 800.0
+	for one: Officer in rivals:
+		one.promoted = past.from
+		one.record.append(past)
+	rivals[1].courses = 1
+	roster.promote(sim, rivals[1])
+	_check(rivals[1].rank == Officer.Rank.COMMANDER and rivals[0].relationship == 50.0, "nobody is passed over without a course")
+	rivals[1].rank = Officer.Rank.LT_COMMANDER
+	rivals[1].promoted = past.from
+	for one: Officer in rivals:
+		one.courses = 1
+	roster.promote(sim, rivals[1])
+	_check(rivals[0].relationship == 45.0, "with one, they mind")
 
 
 func _test_retiring_as_admiral() -> void:
@@ -2271,6 +2356,9 @@ func _test_retiring_as_admiral() -> void:
 	var gov := sim.government
 	_check(gov.retirement_bar(sim) != "", "too soon")
 	gov.admiral_since = -5
+	_check(sim.roster.serving().filter(func(o: Officer) -> bool: return o.rank == Officer.Rank.COMMANDER).size() == 1
+			and sim.roster.captain_of(_ship_of(sim, "frigate")).rank == Officer.Rank.COMMANDER, "the frigate's captain starts a rank up")
+	sim.roster.captain_of(_ship_of(sim, "frigate")).rank = Officer.Rank.LT_COMMANDER
 	_check(gov.retirement_bar(sim) != "", "nobody senior enough")
 	var heir := sim.roster.officers[0]
 	heir.rank = Officer.Rank.COMMANDER

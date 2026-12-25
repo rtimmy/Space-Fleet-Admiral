@@ -64,7 +64,7 @@ func _init() -> void:
 		_legend.add_child(BudgetScreen._swatch(MoneyBar.COLORS[role], "Commands a %s" % ("frigate" if role == "frigate" else role + " ship")))
 	_legend.add_child(BudgetScreen._swatch(PersonnelTimeline.COURSE_COLOR, "On a course"))
 	_legend.add_child(BudgetScreen._swatch(ConsoleTheme.DIM, "Waiting at Sol", true))
-	_legend.add_child(BudgetScreen._swatch(ConsoleTheme.STALE, "End of the recommended %d-year tour" % Roster.TOUR_YEARS))
+	_legend.add_child(BudgetScreen._swatch(ConsoleTheme.STALE, "End of a %d-year tour" % Roster.TOUR_YEARS))
 	rows.add_child(_legend)
 	_show_tab(0)
 
@@ -100,13 +100,6 @@ static func in_order(sim: Simulation) -> Array[Officer]:
 		return [2, officer.took_command, officer.id]
 	all.sort_custom(func(a: Officer, b: Officer) -> bool: return key.call(a) < key.call(b))
 	return all
-
-
-## A stretch of days in words.
-static func span(days: float) -> String:
-	if days < Economy.YEAR:
-		return "%d day%s" % [floori(days), "" if floori(days) == 1 else "s"]
-	return "%.1f years" % (floorf(days / Economy.YEAR * 10.0) / 10.0)
 
 
 func show_personnel(sim: Simulation) -> void:
@@ -161,13 +154,16 @@ func _add_officer(sim: Simulation, officer: Officer) -> void:
 		status += ", restless"
 	_cell(status, ink)
 	var days := sim.now - since
-	var over := officer.status == Officer.Status.COMMAND and days > PersonnelTimeline.TOUR
-	var time := _cell(span(days), ConsoleTheme.STALE if over else ConsoleTheme.INK)
+	var over := officer.is_overdue(sim.now)
+	var time := _cell(Officer.span(days), ConsoleTheme.STALE if over else ConsoleTheme.INK)
 	if over:
-		time.tooltip_text = "Past the recommended %d-year tour" % Roster.TOUR_YEARS
+		time.tooltip_text = "Past the end of a %d-year tour: they worry about promotion, and think less of you every %d days" % [
+				Roster.TOUR_YEARS, Roster.OVERDUE_DAYS]
 		time.mouse_filter = Control.MOUSE_FILTER_STOP
 	_cell("T%d" % training if training else "–", ReadinessScreen.RATING_COLORS[training] if training else ConsoleTheme.DIM)
-	_cell("%d of %d" % [officer.courses, Officer.MAX_COURSES], ConsoleTheme.INK)
+	var courses := _cell("%d of %d" % [officer.courses, Officer.MAX_COURSES], ConsoleTheme.INK)
+	courses.tooltip_text = "Courses at their present rank"
+	courses.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bar := sim.roster.promotion_bar(sim, officer)
 	_cell(bar if bar else "Ready for promotion", ConsoleTheme.DIM if bar else ConsoleTheme.SURVEYED)
 
