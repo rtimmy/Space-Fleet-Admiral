@@ -46,8 +46,9 @@ var _pan := Vector2.ZERO
 var _dragging := false
 var _drag_pans := false
 var _drag_distance := 0.0
-# The ship being pointed out, or -1, and how far its ring has closed in, from 0 to 1.
+# The ship or star being pointed out, or -1, and how far its ring has closed in, from 0 to 1.
 var _flashed_ship := -1
+var _flashed_star := -1
 var _flash := 0.0
 var _flash_tween: Tween
 # Screen areas already holding text in the current drawing.
@@ -69,17 +70,19 @@ func zoom_by(factor: float, anchor := size / 2.0) -> void:
 	queue_redraw()
 
 
-## Draws the eye to a ship for a moment.
-func point_out(ship: Ship) -> void:
+## Draws the eye to a ship or a star for a moment.
+func point_out(target: Object) -> void:
 	if _flash_tween:
 		_flash_tween.kill()
-	_flashed_ship = ship.id
+	_flashed_ship = target.id if target is Ship else -1
+	_flashed_star = target.id if target is StarSystem else -1
 	_flash_tween = create_tween().set_loops(FLASHES)
 	_flash_tween.tween_method(func(amount: float) -> void:
 		_flash = amount
 		queue_redraw(), 0.0, 1.0, FLASH_SECONDS)
 	_flash_tween.finished.connect(func() -> void:
 		_flashed_ship = -1
+		_flashed_star = -1
 		queue_redraw())
 
 
@@ -217,9 +220,13 @@ func _draw_ship_marker(ship: Ship, at: Vector2, fade: float) -> void:
 	draw_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, 0.12 * fade), true, -1.0, true)
 	_circle(at, 8.0, Color(ConsoleTheme.FRIENDLY, fade), 2.2 if ship.id == selected_ship else 1.4)
 	if ship.id == _flashed_ship:
-		_circle(at, lerpf(FLASH_RADIUS, 10.0, ease(_flash, 0.5)), Color(ConsoleTheme.FRIENDLY, 0.3 + 0.7 * _flash), 2.5)
+		_draw_flash(at, 10.0)
 	var letter: String = SHIP_LETTERS[ship.role]
 	_text(letter, at + Vector2(-_text_width(letter, 10) / 2.0, 4), Color(ConsoleTheme.FRIENDLY, fade), 10)
+
+
+func _draw_flash(at: Vector2, radius: float) -> void:
+	_circle(at, lerpf(FLASH_RADIUS, radius, ease(_flash, 0.5)), Color(ConsoleTheme.FRIENDLY, 0.3 + 0.7 * _flash), 2.5)
 
 
 func _draw_star_glow(type: String, at: Vector2, radius: float, strength := 1.0) -> void:

@@ -107,11 +107,20 @@ func show_star(id: int) -> void:
 
 ## Glides to where a ship was last reported, zooming in if the map is zoomed out.
 func focus_ship(ship: Ship) -> void:
-	_stop_gliding()
 	var state := sim.last_known(ship).state
 	var place := _star_place(state.next_star())
 	if state.is_jumping():
 		place = _star_place(state.from_star).lerp(_star_place(state.to_star), state.progress)
+	_glide_to(place)
+
+
+## Glides to a star, zooming in if the map is zoomed out.
+func focus_star(id: int) -> void:
+	_glide_to(_star_place(id))
+
+
+func _glide_to(place: Vector3) -> void:
+	_stop_gliding()
 	_glide = create_tween().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	_glide.tween_method(_glide_step.bind(place, _flat(place), _zoom, maxf(_zoom, FOCUS_ZOOM)), 0.0, 1.0, FOCUS_SECONDS)
 
@@ -370,6 +379,8 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 		_draw_marks(star, at + Vector2(0, 21))
 	if star.id == selected_star:
 		_circle(at, 16.0, Color.WHITE, 1.5)
+	if star.id == _flashed_star:
+		_draw_flash(at, 18.0)
 	if not Rect2(Vector2.ZERO, size).has_point(at):
 		return
 	if star.id == 0 or star.id == selected_star or star.short_name() != star.name or star.survey_known or _zoom > NAMES_ZOOM:

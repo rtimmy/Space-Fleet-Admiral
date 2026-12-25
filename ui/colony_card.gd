@@ -5,6 +5,11 @@ extends RosterCard
 const OUT_OF_REACH := "Out of reach: costly to hold."
 
 
+func _init() -> void:
+	super()
+	tooltip_text = "Double-click to find it on the map"
+
+
 func show_colony(sim: Simulation, colony: Colony) -> void:
 	var known := colony.last_known(sim.now)
 	_name.text = colony.name

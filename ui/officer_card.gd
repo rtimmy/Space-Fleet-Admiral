@@ -16,6 +16,8 @@ const COURSES: Array[Officer.Skill] = [
 	Officer.Skill.TACTICS, Officer.Skill.LOGISTICS, Officer.Skill.EXPLORATION, Officer.Skill.LEADERSHIP,
 ]
 
+const FIND_TIP := "\nDouble-click to find them on the map"
+
 const FACE := 44
 const FACE_SELECTED := 76
 
@@ -96,12 +98,13 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 		# There isn't room for the usual relationship beside the rank, so only others are shown.
 		_band.visible = _band.text != Councillor.BAND_NAMES[2]
 		tooltip_text += "\nRelationship: " + _band.text
-		tooltip_text += skills
+		tooltip_text += skills + FIND_TIP
 		_show_compact(true, _doing(sim, officer), "", "Restless" if officer.restless else "")
 		_strip.visible = true
 		return
 	tooltip_text += skills
 	_show_compact(false)
+	tooltip_text += FIND_TIP
 	_status.visible = false
 	_show_actions(sim, officer)
 

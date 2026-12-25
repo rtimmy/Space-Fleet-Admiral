@@ -3,6 +3,8 @@ extends GroupedList
 ## The fleet's officers and this year's candidates.
 
 signal auto_assign_requested
+## An officer's card was clicked.
+signal clicked(officer: Officer)
 signal recruited(candidate: Officer)
 signal training_picked(officer: Officer, skill: Officer.Skill)
 signal promoted(officer: Officer)
@@ -112,7 +114,9 @@ func _drop_candidates(shown: Array) -> void:
 
 func _new_card(officer: Officer) -> OfficerCard:
 	var card := OfficerCard.new()
-	card.picked.connect(pick.bind(officer))
+	card.picked.connect(func() -> void:
+		clicked.emit(officer)
+		pick(officer))
 	card.recruit_pressed.connect(recruited.emit.bind(officer))
 	card.training_picked.connect(func(skill: Officer.Skill) -> void: training_picked.emit(officer, skill))
 	card.promote_pressed.connect(promoted.emit.bind(officer))

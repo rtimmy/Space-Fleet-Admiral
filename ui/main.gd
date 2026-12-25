@@ -43,8 +43,8 @@ var _autosaved_year := 0
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
 var _attention := AttentionPanel.new()
-# The ship whose card or row the last click was on, or null.
-var _clicked_ship: Ship
+# The ship, colony or officer whose card or row the last click was on, or null.
+var _clicked: Object
 var _search := SearchBox.new()
 ## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
 var repeatable := false
@@ -214,6 +214,7 @@ func _ready() -> void:
 	_groups.ship_picked.connect(_pick_ship)
 	_groups.orders_requested.connect(go_to)
 	_officers.auto_assign_requested.connect(auto_assign)
+	_officers.clicked.connect(func(officer: Officer) -> void: _clicked = officer)
 	_officers.recruited.connect(recruit)
 	_officers.training_picked.connect(train)
 	_officers.promoted.connect(promote)
@@ -405,7 +406,7 @@ func new_sector() -> void:
 # Puts another game on every screen, and forgets what they knew of the last one.
 func _show_sim(new_sim: Simulation) -> void:
 	sim = new_sim
-	_clicked_ship = null
+	_clicked = null
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)
 	_search.close()
@@ -655,19 +656,31 @@ func select_ship(id: int) -> void:
 
 # A ship was clicked in a list.
 func _pick_ship(ship: Ship) -> void:
-	_clicked_ship = ship
+	_clicked = ship
 	select_ship(ship.id)
 
 
-# A double-click on a ship in a list finds it on the map. The first click opens its card and folds
+# A double-click on a ship, colony or officer in a list finds it on the map. The first click opens its card and folds
 # another, so by the second one something else may be under the mouse: it must not get the click.
 func _find_double_clicked(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed):
 		return
-	if _clicked_ship and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
-		_find_ship(_clicked_ship)
+	if _clicked and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+		_find(_clicked)
 		get_viewport().set_input_as_handled()
-	_clicked_ship = null
+	_clicked = null
+
+
+# Officers are found aboard the ship they command. The rest of those serving are at Sol.
+func _find(target: Object) -> void:
+	if target is Ship:
+		_find_ship(target)
+	elif target is Colony:
+		_maps.focus_star(target.star.id)
+	elif target is Officer and target.status == Officer.Status.COMMAND:
+		_find_ship(sim.ships[target.ship])
+	elif target is Officer and target in sim.roster.serving():
+		_maps.focus_star(0)
 
 
 func _find_ship(ship: Ship) -> void:
@@ -958,6 +971,7 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 func _new_colony_card(colony: Colony) -> ColonyCard:
 	var card := ColonyCard.new()
 	card.picked.connect(func() -> void:
+		_clicked = colony
 		open_star(colony.star.id)
 		_colonies.reveal(colony))
 	return card

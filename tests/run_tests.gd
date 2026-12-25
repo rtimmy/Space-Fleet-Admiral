@@ -5102,6 +5102,33 @@ func _test_find_ship() -> void:
 	main._maps.enter_system(0)
 	main._find_ship(ship)
 	_check(main._maps.in_system and main._maps._system._flashed_ship == 1, "a ship in the open system is pointed out there")
+	var captain: Officer = main.sim.roster.serving().filter(func(o: Officer) -> bool: return o.status == Officer.Status.COMMAND)[0]
+	main._maps.leave_system()
+	main.show_list(main.List.OFFICERS)
+	for i in 4:
+		await process_frame
+	var officer_card: OfficerCard = main._officers.card_of(captain)
+	at = officer_card._name.get_global_rect().get_center()
+	click.call(at)
+	click.call(at, true)
+	_check(map._flashed_ship == captain.ship and main._officers._selected == captain, "an officer is found aboard their ship")
+	captain.status = Officer.Status.IDLE
+	main._find(captain)
+	_check(map._flashed_star == 0 and map._flashed_ship == -1, "or at Sol without one")
+	var star: StarSystem = main.sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.main_body and s.rival < 0)[0]
+	var colony: Colony = main.sim.economy.found_colony(main.sim, star, star.main_body, 0.0)
+	star.outpost = true
+	star.outpost_known = true
+	colony.news_delay = 0.0
+	_check(colony.is_known(main.sim.now), "headquarters knows of the colony")
+	main.show_list(main.List.COLONIES)
+	main.refresh()
+	for i in 4:
+		await process_frame
+	at = main._colonies.card_of(colony)._name.get_global_rect().get_center()
+	click.call(at)
+	click.call(at, true)
+	_check(map._flashed_star == star.id and main._selected_star == star.id, "and a colony at its star")
 	main.free()
 
 
