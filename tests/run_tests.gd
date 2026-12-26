@@ -5419,7 +5419,7 @@ func _test_sounds() -> void:
 	for stream in Sounds.STREAMS + [Sounds.HUM]:
 		_check(stream.get_length() > 0.04, "%s has a sound in it" % stream.resource_path)
 	var ends: AudioStreamWAV = sounds._hum.stream
-	_check(ends.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(ends.loop_end / float(ends.mix_rate) - 24.0) < 0.01, "the hum goes round without a gap")
+	_check(ends.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(ends.loop_end / float(ends.mix_rate) - 64.0) < 0.01, "the pad goes round without a gap")
 
 	# The player's levels are kept, and a damaged file does no harm.
 	DirAccess.make_dir_recursive_absolute(GroupedList.settings_path().get_base_dir())

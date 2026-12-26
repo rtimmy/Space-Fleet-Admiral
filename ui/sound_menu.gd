@@ -19,7 +19,7 @@ func _init(sounds: Sounds) -> void:
 	rows.add_theme_constant_override("v_separation", 8)
 	_panel.add_child(rows)
 	add_child(_panel)
-	for line: Array in [["Alerts and clicks", _effects], ["Background hum", _hum]]:
+	for line: Array in [["Alerts and clicks", _effects], ["Background pad", _hum]]:
 		var label := Label.new()
 		label.theme_type_variation = "Value"
 		label.text = line[0]

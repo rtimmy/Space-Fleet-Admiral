@@ -5,7 +5,15 @@ extends SceneTree
 
 const RATE := 44100
 const HUM_RATE := 22050
-const HUM_SECONDS := 24
+const HUM_SECONDS := 64
+const TABLE := 8192
+## The pad's chords, low to high: A minor 9, F major 7, D minor 9, E minor 7.
+const CHORDS := [
+	[110.0, 164.81, 246.94, 261.63],
+	[87.31, 130.81, 220.0, 329.63],
+	[73.42, 110.0, 174.61, 329.63],
+	[82.41, 123.47, 196.0, 293.66],
+]
 
 var _rng := RandomNumberGenerator.new()
 
@@ -14,7 +22,7 @@ func _initialize() -> void:
 	_rng.seed = 11
 	_save("click", _click(), 0.35)
 	_save("report", _report(), 0.5)
-	_save("decision", _decision(), 0.45)
+	_save("decision", _decision(), 0.55)
 	_save("grave", _grave(), 0.8)
 	_save_hum()
 	quit()
@@ -42,9 +50,9 @@ func _report() -> PackedFloat32Array:
 # Three rising notes with an edge to them, the last held. Something waits for an answer.
 func _decision() -> PackedFloat32Array:
 	var out := _silence(1.7)
-	_horn(out, 0.0, 440.0, 0.16, 0.8)
-	_horn(out, 0.17, 587.33, 0.16, 0.9)
-	_horn(out, 0.34, 880.0, 0.50, 1.0)
+	_horn(out, 0.0, 220.0, 0.16, 0.8)
+	_horn(out, 0.17, 293.66, 0.16, 0.9)
+	_horn(out, 0.34, 440.0, 0.50, 1.0)
 	_echo(out, 0.24, 0.30)
 	return out
 
@@ -88,39 +96,67 @@ func _echo(out: PackedFloat32Array, after: float, share: float) -> void:
 		out[i] += out[i - gap] * share
 
 
-# The hum of a command center, in stereo. Every wave in it runs a whole number of times, and the
-# noise is filtered round and round, so the end meets the beginning.
+# The background: a synth pad that drifts between four chords, in stereo. The notes of a chord come
+# in one after another and fade across the next, while each one slowly opens and closes. Every wave
+# and swell runs a whole number of times, so the end meets the beginning.
 func _save_hum() -> void:
 	var count := HUM_RATE * HUM_SECONDS
+	var dull := _wave_table(3, 2.0)
+	var bright := _wave_table(9, 1.15)
+	var span := count / CHORDS.size()
 	var sides: Array[PackedFloat32Array] = []
 	for side in 2:
 		var out := PackedFloat32Array()
 		out.resize(count)
-		for tone: Array in [[55.0, 0.50, 1], [82.5, 0.28, 2], [110.0, 0.30, 3], [165.0, 0.13, 2], [220.0, 0.07, 5], [331.0, 0.025, 7]]:
-			var turns: float = roundf((tone[0] + (side * 2 - 1) * 0.0834) * HUM_SECONDS)
-			var swell: float = TAU * tone[2] / count
-			var shift := _rng.randf() * TAU
-			for i in count:
-				out[i] += tone[1] * sin(TAU * fmod(turns * i / count, 1.0)) * (0.72 + 0.28 * sin(swell * i + shift))
-		var noise := PackedFloat32Array()
-		noise.resize(count)
-		for i in count:
-			noise[i] = _rng.randf_range(-1.0, 1.0)
-		var low := 0.0
-		var lower := 0.0
-		for lap in 2:
-			for i in count:
-				low += (noise[i] - low) * 0.06
-				lower += (low - lower) * 0.06
-				if lap == 1:
-					out[i] += lower * 2.4 * (0.8 + 0.2 * sin(TAU * 2.0 * i / count + side))
 		sides.append(out)
+	for c in CHORDS.size():
+		for n in CHORDS[c].size():
+			var from: int = c * span + n * span / 8
+			var opens := _rng.randi_range(3, 7)
+			var shift := _rng.randf() * TAU
+			var loud: float = [1.0, 0.75, 0.55, 0.42][n]
+			for side in 2:
+				# Two strings a little apart, and differently so in each ear, make it shimmer.
+				for detune: float in [-0.0021 - side * 0.0007, 0.0017 + side * 0.0009]:
+					var turns := roundi(CHORDS[c][n] * (1.0 + detune) * HUM_SECONDS)
+					_add_string(sides[side], from, span * 2, turns, loud, dull, bright, opens, shift + side * 0.9)
+	for side in 2:
+		var drone := roundi((55.0 + side * 0.06) * HUM_SECONDS)
+		var out := sides[side]
+		for i in count:
+			out[i] += 0.7 * sin(TAU * fmod(float(drone) * i / count, 1.0)) * (0.75 + 0.25 * sin(TAU * 3.0 * i / count + side))
 	var both := PackedFloat32Array()
 	both.resize(count * 2)
 	for i in count:
 		both[i * 2] = sides[0][i]
 		both[i * 2 + 1] = sides[1][i]
-	_save("hum", both, 0.5, HUM_RATE, true)
+	_save("hum", both, 0.45, HUM_RATE, true)
+
+
+# Adds one note that swells and fades over `length` samples, going round past the end.
+func _add_string(out: PackedFloat32Array, from: int, length: int, turns: int, loud: float,
+		dull: PackedFloat32Array, bright: PackedFloat32Array, opens: int, shift: float) -> void:
+	var count := out.size()
+	var step := float(turns) * TABLE / count
+	var level := 0.0
+	var open := 0.0
+	for k in length:
+		var i := (from + k) % count
+		if k % 32 == 0:
+			level = loud * sin(PI * k / length)
+			open = 0.5 + 0.5 * sin(TAU * opens * i / count + shift)
+		var at := int(step * i) % TABLE
+		out[i] += level * lerpf(dull[at], bright[at], open)
+
+
+# One turn of a wave with this many overtones, each weaker than the last.
+func _wave_table(overtones: int, falloff: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(TABLE)
+	for h in range(1, overtones + 1):
+		for i in TABLE:
+			out[i] += sin(TAU * h * i / TABLE) / pow(h, falloff)
+	return out
 
 
 func _silence(seconds: float) -> PackedFloat32Array:
@@ -135,7 +171,7 @@ func _save(its_name: String, samples: PackedFloat32Array, peak: float, rate := R
 		most = maxf(most, absf(s))
 	var data := PackedByteArray()
 	data.resize(samples.size() * 2)
-	# The last hundredth of a second fades, so that a sound never ends with a tick. The hum doesn't end.
+	# The last hundredth of a second fades, so that a sound never ends with a tick. The pad doesn't end.
 	var tail := 0 if stereo else rate / 100
 	for i in samples.size():
 		var level := samples[i] / most * peak
