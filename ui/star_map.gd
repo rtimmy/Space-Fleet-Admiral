@@ -31,7 +31,6 @@ const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
 ## With more ships than this in orbit at Sol, only the selected one is named.
 const MAX_NAMED_AT_SOL := 5
-const DROP_LINE := Color(0.47, 0.67, 0.86, 0.28)
 
 ## Ships at a star spread out when zoomed in past this point.
 const SPREAD_ZOOM := 60.0
@@ -347,16 +346,6 @@ func _draw_stars() -> void:
 
 
 func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
-	# A drop line to the reference plane shows height; dashed means below it.
-	var base := _point(star.x, star.y, 0.0)
-	if star.z >= 0.0:
-		draw_line(at, base, DROP_LINE, 1.0, true)
-	elif at.distance_to(base) > 1.0:
-		draw_dashed_line(at, base, Color(DROP_LINE, 0.2), 1.0, 2.5, true, true)
-	draw_set_transform(base, 0.0, Vector2(1.0, 0.5))
-	draw_arc(Vector2.ZERO, 3.0, 0.0, TAU, 16, Color(DROP_LINE, 0.35), 1.0, true)
-	draw_set_transform(Vector2.ZERO)
-
 	# Unsurveyed systems are faint. Surveyed ones have a ring: green if there is
 	# something useful there, gray if not.
 	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale(),
