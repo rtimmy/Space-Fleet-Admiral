@@ -176,6 +176,12 @@ static func _duties(sim: Simulation, items: Array[Item]) -> void:
 	if not restless.is_empty():
 		_add(items, Urgency.SOON, "restless", "%s is restless without a command" % restless[0].name if restless.size() == 1
 				else "%d officers are restless without a command" % restless.size(), restless)
+	# Once the ship is called home there is nothing more to do until it arrives.
+	var overdue := sim.roster.serving().filter(func(o: Officer) -> bool:
+		return o.is_overdue(sim.now) and not Roster.is_coming_home(sim, sim.ships[o.ship]))
+	if not overdue.is_empty():
+		_add(items, Urgency.SOON, "tour", "%s's tour is over: time for a new captain" % overdue[0].name if overdue.size() == 1
+				else "%d captains are past the end of their tours" % overdue.size(), overdue)
 
 
 # When a mandate must be met, or INF if there is nothing left to do for it.

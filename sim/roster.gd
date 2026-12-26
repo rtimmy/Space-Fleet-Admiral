@@ -577,7 +577,7 @@ func _watch_tours(sim: Simulation, day: int) -> void:
 			soon.append("%s of %s" % [officer.titled_name(), ship.name])
 		elif past == 0:
 			over.append("%s of %s" % [officer.titled_name(), ship.name])
-		elif past > 0 and past % OVERDUE_DAYS == 0 and not (ship.ordered_star == 0 and not is_at_sol(sim, ship)):
+		elif past > 0 and past % OVERDUE_DAYS == 0 and not is_coming_home(sim, ship):
 			officer.feel(-OVERDUE_FEELING)
 	if not soon.is_empty():
 		sim.send_report(day, "TOURS: %d years in command end on Day %d for %s. Plan who takes over." % [
@@ -585,6 +585,11 @@ func _watch_tours(sim: Simulation, day: int) -> void:
 	if not over.is_empty():
 		sim.send_report(day, "TOURS: the tour is over for %s. Longer on the same ship could cost them a promotion, and they know it."
 				% " and ".join(over), "rep", true)
+
+
+## True while a ship is on its way to Sol, as ordered. Its captain can't be relieved any sooner.
+static func is_coming_home(sim: Simulation, ship: Ship) -> bool:
+	return ship.ordered_star == 0 and not is_at_sol(sim, ship)
 
 
 # Waiting too long sours an officer, and in the end they resign.

@@ -5271,6 +5271,24 @@ func _test_attention() -> void:
 	colony.unrest = 60.0
 	colony.record(0.0)
 	_check(kinds.call().has("colony") and not kinds.call().has("mandate"), "so is a colony in trouble, and a mandate that is met is not")
+	var captain := sim.roster.serving()[0]
+	captain.status = Officer.Status.COMMAND
+	captain.rank = Officer.Rank.COMMANDER
+	captain.ship = frigate.id
+	frigate.captain = captain.id
+	captain.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR + 1.0
+	_check(not kinds.call().has("tour"), "a captain still on their tour is not listed")
+	captain.took_command -= 2.0
+	var tour: Array = Attention.gather(sim).filter(func(i: Attention.Item) -> bool: return i.kind == "tour")
+	_check(tour.size() == 1 and tour[0].targets == [captain] and tour[0].urgency == Attention.Urgency.SOON, "one past the end of it is")
+	frigate.ordered_star = 0
+	_check(kinds.call().has("tour"), "also while their ship lies at Sol")
+	frigate.track.legs.assign([Leg.stay(star.id, 0.0, 0.0, Leg.FOREVER)])
+	_check(not kinds.call().has("tour"), "but not once their ship is called home")
+	frigate.ordered_star = 1
+	_check(kinds.call().has("tour"), "though they are if it is sent elsewhere")
+	captain.rank = Officer.Rank.COMMODORE
+	_check(not kinds.call().has("tour"), "and a Commodore has no tour to end")
 
 
 # A double-click on a ship's card finds it on the map, whatever the first click left under the mouse.
