@@ -46,6 +46,7 @@ var _frigates: Array[Ship] = []
 var _listed := ""
 var _captain_line := Label.new()
 var _captain := OptionButton.new()
+var _tour := TourMark.new()
 var _hunt := Button.new()
 var _patrol := Button.new()
 var _patrol_clear := Button.new()
@@ -80,6 +81,9 @@ func _init() -> void:
 	_captain_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rows.add_child(_captain_line)
 	_rows.move_child(_captain_line, _status.get_index() + 1)
+	_rows.add_child(_tour)
+	_rows.move_child(_tour, _captain_line.get_index() + 1)
+	_ignore_mouse(_tour)
 	_captain.fit_to_longest_item = false
 	_captain.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_captain.item_selected.connect(func(index: int) -> void:
@@ -154,11 +158,13 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	if not selected:
 		_show_compact(true, brief(sim, ship),
 				"" if ship.laid_up else "%d d" % roundi(sim.now - sim.last_known(ship).time), " · ".join(alerts(ship)))
+		_tour.show_tour(sim, ship)
 		return
 	_show_compact(false)
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
+	_tour.show_tour(sim, ship)
 	_show_frigate(sim, ship)
 	_show_repairs(sim, ship)
 	_envoy.visible = selected and sim.diplomacy != null and sim.diplomacy.can_embark(sim, ship)

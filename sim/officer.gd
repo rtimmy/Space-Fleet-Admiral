@@ -211,6 +211,11 @@ func is_overdue(now: float) -> bool:
 	return status == Status.COMMAND and rank < Rank.COMMODORE and now > tour_end()
 
 
+## In the last months of a tour, or past the end of it.
+func is_due_to_rotate(now: float) -> bool:
+	return status == Status.COMMAND and rank < Rank.COMMODORE and now >= tour_end() - Roster.TOUR_NOTICE
+
+
 ## A stretch of days in words.
 static func span(days: float) -> String:
 	if days < Economy.YEAR:

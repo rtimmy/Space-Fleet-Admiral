@@ -2353,6 +2353,34 @@ func _test_tours() -> void:
 		one.courses = 1
 	roster.promote(sim, rivals[1])
 	_check(rivals[0].relationship == 45.0, "with one, they mind")
+	_test_tour_mark()
+
+
+# A ship's card says when its captain is due to rotate, whether the card is open or not.
+func _test_tour_mark() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var ship := sim.ships[0]
+	var captain := sim.roster.captain_of(ship)
+	captain.rank = Officer.Rank.LT_COMMANDER
+	var card := ShipCard.new()
+	var shown := func(days_left: float) -> String:
+		captain.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR + days_left
+		card.show_ship(sim, ship)
+		return card._tour._label.text if card._tour.visible else ""
+	for open: bool in [false, true]:
+		card.selected = open
+		_check(shown.call(Roster.TOUR_NOTICE + 1.0) == "", "no mark before the staff give notice")
+		_check(shown.call(120.0) == "Captain's tour ends in 120 days" and not card._tour._over, "then the days left")
+		_check(shown.call(-1.0) == "Tour over: change captain now" and card._tour._over, "and once it is over, that they can go")
+		captain.rank = Officer.Rank.COMMODORE
+		_check(shown.call(-1.0) == "", "but not for a Commodore")
+		captain.rank = Officer.Rank.LT_COMMANDER
+	sim.order_ship(ship, sim.lanes[0][0])
+	sim.advance(8.0, false)
+	_check(shown.call(-1.0) == "Tour over: change captain at Sol", "away from Sol, it says where")
+	ship.captain = -1
+	_check(shown.call(-1.0) == "", "and it goes with the captain")
+	card.free()
 
 
 func _test_learning_in_command() -> void:
