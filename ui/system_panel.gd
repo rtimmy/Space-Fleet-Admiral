@@ -29,7 +29,7 @@ var route_start := -1
 
 var _listed: Array[SystemBody] = []
 var _starts: Array[int] = []
-# What sending this ship risks, when it has no captain.
+# What sending this ship risks, when it has no captain or one whose tour is over.
 var _warning := Label.new()
 ## What the order would break: a treaty, a promise, or the envoy's talks.
 var _breaks := Label.new()
@@ -550,6 +550,29 @@ func _show_warning(sim: Simulation, ship: Ship) -> void:
 	_warning.text = "\n".join(lines)
 
 
+# Sending ships out from Sol is the last chance for a while to relieve a captain whose tour is over.
+func _show_tours(sim: Simulation, ship: Ship) -> void:
+	var over: Array[Ship] = []
+	var leaving := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
+	for one in leaving:
+		var captain := sim.roster.captain_of(one)
+		if captain and captain.is_overdue(sim.now) and Roster.is_open(sim, one):
+			over.append(one)
+	if over.is_empty():
+		return
+	var lines: Array[String] = ["TOUR OVER"]
+	for one in over:
+		lines.append("%s's tour on %s is over, and this sends them out again." % [
+				sim.roster.captain_of(one).titled_name(), one.name])
+	var waiting := sim.roster.best_for(over[0], Officer.Status.IDLE)
+	lines.append("Nobody is waiting at Sol to take over." if waiting == null
+			else "Waiting at Sol: %s, %s. Change captains on the ship's card." % [waiting.name, _fit_and_risk(waiting, over[0])])
+	_warning.text = "\n".join(lines)
+	_warning.visible = true
+	_send.theme_type_variation = "Danger"
+	_send.text = "Send with the same captain" if over.size() == 1 else "Send with the same captains"
+
+
 static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
 	var fit := officer.fit(ship.role, true)
 	if ship.role == "frigate":
@@ -622,6 +645,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_show_warning(sim, ship)
 		_send.theme_type_variation = "Danger"
 		_send.text = "Send without a captain"
+	elif star.id != 0:
+		_show_tours(sim, ship)
 	_show_patrol(sim, star, ship)
 	var breaks := sim.diplomacy.order_warnings(sim, ship, star.id) if sim.diplomacy else ([] as Array[String])
 	if not breaks.is_empty():

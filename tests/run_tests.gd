@@ -86,7 +86,7 @@ func _initialize() -> void:
 	_test_forecast()
 	_test_waiting_ashore()
 	_test_training_and_promotion()
-	_test_tours()
+	await _test_tours()
 	_test_learning_in_command()
 	_test_untrained_captain()
 	_test_retiring_as_admiral()
@@ -2353,7 +2353,7 @@ func _test_tours() -> void:
 		one.courses = 1
 	roster.promote(sim, rivals[1])
 	_check(rivals[0].relationship == 45.0, "with one, they mind")
-	_test_tour_mark()
+	await _test_tour_mark()
 
 
 # A ship's card says when its captain is due to rotate, whether the card is open or not.
@@ -2381,6 +2381,45 @@ func _test_tour_mark() -> void:
 	ship.captain = -1
 	_check(shown.call(-1.0) == "", "and it goes with the captain")
 	card.free()
+	await _test_tour_warning()
+
+
+# The order form warns before a captain whose tour is over is sent out from Sol again.
+func _test_tour_warning() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var panel: SystemPanel = main._system
+	var ship: Ship = _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(ship)
+	var target: int = sim.lanes[0][0]
+	var show := func(days_left: float) -> void:
+		captain.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR + days_left
+		panel._show_order_form(sim, sim.stars[target], ship, null)
+	captain.rank = Officer.Rank.COMMANDER
+	show.call(5.0)
+	_check(not panel._warning.visible and panel._send.text.begins_with("Send " + ship.name), "no warning while the tour runs")
+	show.call(-5.0)
+	_check(panel._warning.visible and panel._warning.text.contains(captain.name) and panel._warning.text.contains("Nobody is waiting")
+			and panel._send.text == "Send with the same captain" and not panel._send.disabled, "a warning once it is over, but the ship can go")
+	sim.roster.recruit(sim, sim.roster.candidates[0])
+	show.call(-5.0)
+	_check(panel._warning.text.contains("Waiting at Sol: " + sim.roster.idle()[0].name), "with who could take over")
+	var lead := _add_ship(sim, "frigate")
+	lead.captain = sim.roster.idle()[0].id
+	sim.roster.idle()[0].ship = lead.id
+	ship.ordered_leader = lead.id
+	panel._show_order_form(sim, sim.stars[target], lead, null)
+	_check(panel._warning.visible and panel._warning.text.contains(ship.name), "a captain sailing with the ship counts too")
+	ship.ordered_leader = -1
+	sim.order_ship(ship, target)
+	sim.advance(8.0, false)
+	show.call(-5.0)
+	_check(not panel._warning.visible, "away from Sol there is nothing to change")
+	main.queue_free()
+	await process_frame
 
 
 func _test_learning_in_command() -> void:
@@ -9751,6 +9790,25 @@ func _test_save_screen() -> void:
 	main._regime.select(0)
 	main.new_sector()
 	_check(not main._confirm.visible and main._kept == SaveGame.fingerprint(main.sim), "a new sector has nothing to lose yet")
+	var fresh: Simulation = main.sim
+	main.get_node("%NewSector").pressed.emit()
+	_check(main.sim != fresh and not main._confirm.visible, "so New sector starts another at once")
+	main.sim.advance(5.0, false)
+	fresh = main.sim
+	main.get_node("%NewSector").pressed.emit()
+	_check(main.sim == fresh and main._confirm.visible and main._confirm._yes.text == "Start a new game", "but it asks once the game has moved on")
+	main._confirm._no.pressed.emit()
+	_check(main.sim == fresh and not main._confirm.visible, "and Cancel keeps it")
+	for menu: OptionButton in [main._era, main._regime]:
+		var was := menu.selected
+		menu.select(1)
+		menu.item_selected.emit(1)
+		_check(main.sim == fresh and main._confirm.visible and menu.selected == was, "so does another era or government, and the menu waits")
+		main._confirm._no.pressed.emit()
+	main._era.select(1)
+	main._era.item_selected.emit(1)
+	main._confirm._yes.pressed.emit()
+	_check(main.sim != fresh and main.sim.era.name == Era.NAMES[1] and main._era.selected == 1, "which it then starts")
 	main.open_save(SaveGame.quick_save().path)
 	_check(main._era.selected == 1 and main._regime.selected == Government.Regime.REPUBLIC and int(main._seed.value) == main.sim.seed_value,
 			"the header shows the loaded game")

@@ -93,7 +93,7 @@ func _ready() -> void:
 	for era_name in Era.NAMES:
 		_era.add_item(era_name)
 	_era.select(Era.NAMES.find("Middle"))
-	_era.item_selected.connect(func(_index: int) -> void: new_sector())
+	_era.item_selected.connect(func(_index: int) -> void: _start_over())
 	var regime_label := Label.new()
 	regime_label.theme_type_variation = "Dim"
 	regime_label.text = "Government"
@@ -105,8 +105,8 @@ func _ready() -> void:
 	_regime.select(Government.Regime.REPUBLIC)
 	_regime.tooltip_text = ("Where the state starts, from Force to Diplomacy. Rivals take a warlike state's threats "
 			+ "more seriously and a peaceable one's less: their read of your resolve starts higher or lower.")
-	_regime.item_selected.connect(func(_index: int) -> void: new_sector())
-	%NewSector.pressed.connect(_new_map)
+	_regime.item_selected.connect(func(_index: int) -> void: _start_over())
+	%NewSector.pressed.connect(func() -> void: _unless_dropped(_new_map))
 	%NewSector.tooltip_text = "A random sector, or the one for a seed you have typed"
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
 	var coverage := CheckBox.new()
@@ -390,6 +390,27 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_maps.leave_system()
 
 
+# Another era or government was chosen, which takes a new game. Until the player agrees to lose
+# this one the menus go on showing what it is.
+func _start_over() -> void:
+	var era := _era.selected
+	var regime := _regime.selected
+	_era.select(Era.NAMES.find(sim.era.name))
+	_regime.select(sim.starting_regime)
+	_unless_dropped(func() -> void:
+		_era.select(era)
+		_regime.select(regime)
+		new_sector())
+
+
+# Starts a new game, asking first if this one isn't saved. One that is over has nothing left to lose.
+func _unless_dropped(then: Callable) -> void:
+	if sim.is_over():
+		then.call()
+	else:
+		_unless_unsaved("Start a new game", then, "Start a new game")
+
+
 # Starts a random sector, unless the player has entered a seed.
 func _new_map() -> void:
 	if not repeatable and not _seed_entered:
@@ -495,13 +516,13 @@ func _go_on_autosaving(seconds: float) -> void:
 
 
 # Does something that ends this game, once the player agrees to lose what isn't saved.
-func _unless_unsaved(what: String, then: Callable) -> void:
+func _unless_unsaved(what: String, then: Callable, yes := "Load") -> void:
 	if _kept == SaveGame.fingerprint(sim):
 		then.call()
 		return
 	set_speed(0.0)
 	_confirm.ask("%s? This game, at %s, has gone on since you last saved it. What you have done since then will be lost." % [
-			what, SaveScreen.date(sim.now)], "Load", then)
+			what, SaveScreen.date(sim.now)], yes, then)
 
 
 ## Opens a saved game, with the clock stopped. If it can't be opened, this game goes on.

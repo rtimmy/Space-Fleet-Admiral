@@ -62,6 +62,8 @@ func _run() -> void:
 	main.get_node("%Seed").get_line_edit().text = "42"
 	main.get_node("%Era").select(2)
 	await _click(main.get_node("%NewSector"))
+	# The first game has moved on, so it asks.
+	await _click(main._confirm._yes)
 	main.get_node("%CouncilScreen").close()
 	var sim: Simulation = main.sim
 	print("new sector: seed %d, %s, day %d" % [sim.seed_value, sim.era.name, sim.now])
