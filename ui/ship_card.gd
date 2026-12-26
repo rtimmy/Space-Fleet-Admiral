@@ -212,6 +212,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Hunting raiders")
 	elif not ship.ordered_patrol.is_empty():
 		notes.append("Patrolling " + SystemPanel.patrol_names(sim, ship.ordered_patrol))
+	elif ship.ordered_join:
+		notes.append(joining(sim, ship))
 	elif ship.role == "freighter":
 		notes.append("No route")
 	elif ship.role == "envoy":
@@ -240,6 +242,15 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
 	_note.visible = not notes.is_empty()
+
+
+## For example "Joining Resolute at Wolf 4877, about Day 240".
+static func joining(sim: Simulation, ship: Ship) -> String:
+	var text := "Joining " + sim.ships[ship.ordered_join.join].name
+	if ship.ordered_star >= 0:
+		text += " at " + sim.stars[ship.ordered_star].short_name()
+	return text + (", about Day %d" % roundi(ship.ordered_join.join_day) if ship.ordered_join.join_day > sim.now
+			else ". Waiting for word")
 
 
 ## What a ship is doing and where, in one line.
@@ -341,8 +352,10 @@ static func _frigate_notes(sim: Simulation, ship: Ship) -> Array[String]:
 		notes.append("%s drill: +%d%% to hit, +%d%% torpedoes stopped" % [
 				"Group" if drill == Battle.GROUP_DRILL else "Squadron",
 				roundi(drill * Battle.HIT_PER_SKILL * 100), roundi(drill * Battle.STOP_PER_SKILL * 100)])
-	elif squadron.level == Combat.Level.SQUADRON:
+	elif squadron.level == Combat.Level.SQUADRON and not Combat.well_led(sim, squadron):
 		notes.append("No squadron drill: a Captain or above must lead %s" % squadron.name())
+	elif squadron.level == Combat.Level.SQUADRON:
+		notes.append("Squadron drill from Day %d" % GroupCard.drill_day(squadron.ships, ship))
 	if drill and group.level == Combat.Level.GROUP and drill != Battle.GROUP_DRILL:
 		notes.append("No group drill: a Commodore must lead %s" % group.name())
 	return notes
@@ -473,7 +486,7 @@ func _show_engage(sim: Simulation, ship: Ship, leads: bool) -> void:
 				% ", ".join(limited))
 
 
-# The formation menu at Sol, and the fleet's name for the ship that leads one.
+# The formation menu, and the fleet's name for the ship that leads one.
 func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 	var leads_fleet := (ship.ordered_leader < 0
 			and Combat.formation(sim, ship, true).level == Combat.Level.FLEET)
@@ -483,8 +496,12 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 	var options := sim.combat.options(sim, ship)
 	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
 	_squadron_note.visible = not _squadron.visible
-	_squadron_note.text = ("No other frigate at Sol is free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
-			else "Groups form at Sol, between orders. See Groups.")
+	_squadron_note.text = ("There is no other frigate free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
+			else "It takes no orders until it is repaired" if ship.damage_known
+			else "It leads a group, which others can join. See Groups." if ship.ordered_leader < 0
+			and Combat.known_squadron(sim, ship).size() > 1
+			else "To join another, it must leave its group first. See Groups." if ship.ordered_leader >= 0
+			else "There is no other frigate it can join now. See Groups.")
 	if not _squadron.visible or _squadron.get_popup().visible:
 		return
 	var leads := ship.ordered_leader < 0 and Combat.known_squadron(sim, ship).size() > 1

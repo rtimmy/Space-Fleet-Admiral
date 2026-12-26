@@ -85,9 +85,12 @@ func show_group(sim: Simulation, head: Ship, selected_ship: Ship, star: int) -> 
 	_star = star
 	var members := Combat.known_squadron(sim, head)
 	var leaving := Combat.departing(sim, head)
+	var coming := Combat.incoming(sim, head)
+	leaving.assign(leaving.filter(func(s: Ship) -> bool: return s not in coming))
 	var top := Combat.organize(sim, members, head)
 	selected = selected_ship in members
-	_name.text = top.whole().name() if members.size() > 1 else head.name + ", breaking up"
+	_name.text = (top.whole().name() if members.size() > 1 else head.name + ", forming up" if not coming.is_empty()
+			else head.name + ", breaking up")
 	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_kind.visible = false
@@ -97,7 +100,7 @@ func show_group(sim: Simulation, head: Ship, selected_ship: Ship, star: int) -> 
 	_note.text = pending_orders(sim, head)
 	_note.visible = _note.text != ""
 	_note.add_theme_color_override("font_color", ConsoleTheme.STALE)
-	_show_members(top, leaving, selected_ship)
+	_show_members(top, leaving, coming, selected_ship)
 	_show_bonus(top)
 	_show_buttons(members)
 	_show_joiners()
@@ -115,6 +118,8 @@ static func pending_orders(sim: Simulation, head: Ship) -> String:
 static func _what(sim: Simulation, order: CourierOrder) -> String:
 	if order.is_stance:
 		return "how to fight"
+	if order.is_join:
+		return "join " + sim.ships[order.join].name
 	if order.is_hunt:
 		return "hunt raiders" if order.hunt else "stop hunting"
 	if order.is_patrol:
@@ -134,7 +139,7 @@ static func _progress(sim: Simulation, order: CourierOrder) -> String:
 	return "Waiting for the ship to confirm"
 
 
-func _show_members(top: Combat.Unit, leaving: Array[Ship], selected_ship: Ship) -> void:
+func _show_members(top: Combat.Unit, leaving: Array[Ship], coming: Array[Ship], selected_ship: Ship) -> void:
 	var shown: Array[Ship] = []
 	var titled: Array[String] = []
 	var place := 0
@@ -160,6 +165,14 @@ func _show_members(top: Combat.Unit, leaving: Array[Ship], selected_ship: Ship) 
 				ship == selected_ship, true)
 		row.show_button("Lead", false)
 		row.show_button("Remove", false)
+		_members.move_child(row, place)
+		place += 1
+	for ship in coming:
+		shown.append(ship)
+		var row := _row(ship)
+		row.show_row(ship, "%s · %s" % [GroupRow.commander(_sim, ship), ShipCard.joining(_sim, ship)], ship == selected_ship, true)
+		row.show_button("Lead", false)
+		row.show_button("Remove", true, "Call it off: %s holds where it is or is bound" % ship.name, not ship.damage_known)
 		_members.move_child(row, place)
 		place += 1
 	GroupPicker._drop(_member_rows, shown)
@@ -192,7 +205,7 @@ func _show_member(ship: Ship, is_selected: bool, can_lead: bool) -> GroupRow:
 	if not can_leave:
 		tip = "It takes no orders until it has been repaired"
 	elif not _sim.economy.can_lay_up(_sim, ship):
-		tip += ". A courier has to reach it, and it can rejoin only at Sol."
+		tip += ". A courier has to reach it."
 	row.show_button("Remove", ship != _head, tip, can_leave)
 	return row
 
@@ -205,7 +218,10 @@ func _row(ship: Ship) -> GroupRow:
 			_sim.combat.change_lead(_sim, ship)
 			changed.emit())
 		row.add_button("Remove", func() -> void:
-			_sim.combat.take_out(_sim, ship)
+			if ship.ordered_join:
+				_sim.combat.stop_joining(_sim, ship)
+			else:
+				_sim.combat.take_out(_sim, ship)
 			changed.emit())
 		_member_rows[ship] = row
 		_members.add_child(row)
@@ -242,6 +258,15 @@ static func bonus(sim: Simulation, lead: Ship, count: int, together: int) -> Arr
 	return ["Bonus in battle: " + _gain(Battle.SQUADRON_DRILL), true]
 
 
+## The day a ship's squadron earns its drill bonus with it: when it has been there long enough itself,
+## and so have enough of the others.
+static func drill_day(ships: Array[Ship], ship: Ship = null) -> int:
+	var days: Array = ships.map(func(s: Ship) -> float: return Combat.drilled_from(s, true))
+	days.sort()
+	var day: float = days[mini(Combat.SQUADRON_SIZE, days.size()) - 1]
+	return ceili(maxf(day, Combat.drilled_from(ship, true)) if ship else day)
+
+
 static func _gain(drill: int) -> String:
 	return "+%d%% to hit, +%d%% torpedoes stopped" % [roundi(drill * Battle.HIT_PER_SKILL * 100),
 			roundi(drill * Battle.STOP_PER_SKILL * 100)]
@@ -267,7 +292,15 @@ static func bonuses(sim: Simulation, top: Combat.Unit) -> Array[Array]:
 			var lead := unit.lead()
 			var beside := unit.ships.filter(func(s: Ship) -> bool: return Combat.known_together(sim, s, lead)).size()
 			var line := bonus(sim, lead, unit.ships.size(), beside)
-			if full and line[1]:
+			var fresh := unit.ships.filter(func(s: Ship) -> bool: return Combat.drilled_from(s, true) > sim.now)
+			if line[1] and not fresh.is_empty():
+				if unit.ships.size() - fresh.size() < Combat.SQUADRON_SIZE:
+					line = ["No bonus until Day %d: ships that join away from Sol need %d days together first." % [
+							drill_day(unit.ships), roundi(Combat.FIELD_DRILL_DAYS)], false]
+				else:
+					line[0] += ". Not yet for " + ", ".join(fresh.map(func(s: Ship) -> String:
+						return "%s (Day %d)" % [s.name, ceili(Combat.drilled_from(s, true))]))
+			if full and line[1] and fresh.is_empty():
 				continue
 			if top.tier == 2 or group.parts.size() > 1:
 				line[0] = "%s · %s" % [unit.name(), line[0].left(1).to_lower() + line[0].substr(1)]
@@ -321,12 +354,14 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.tooltip_text = "\n".join(risks) if not risks.is_empty() else "One order, carried to %s, moves the whole group." % _head.name
 	_home.visible = together and not at_sol and _head.ordered_star != 0 and not _head.damage_known
 	_more.visible = together
-	_adding = _adding and ready and together
-	_add.visible = together
-	_add.disabled = not ready
+	var open := Combat.can_be_joined(_sim, _head)
+	var forming := together or not Combat.incoming(_sim, _head).is_empty()
+	_adding = _adding and open and forming
+	_add.visible = forming
+	_add.disabled = not open
 	_add.set_pressed_no_signal(_adding)
-	_add.text = "Done adding" if _adding else "Add a ship" if ready else "Add (at Sol)"
-	_add.tooltip_text = "" if ready else "Ships join only at Sol, while %s is there with no orders on the way." % _head.name
+	_add.text = "Done adding" if _adding else "Add a ship"
+	_add.tooltip_text = ("Ships at Sol join at once" if ready else "A courier sends the ship to join %s" % _head.name) if open else "%s can't be joined while it is going for repairs" % _head.name
 	var can_go := members.filter(func(s: Ship) -> bool: return Combat.can_take_out(_sim, s))
 	_asks_disband = _asks_disband and not can_go.is_empty() and not ready
 	_disband.visible = together
@@ -334,7 +369,7 @@ func _show_buttons(members: Array[Ship]) -> void:
 	_disband.text = "Really disband" if _asks_disband else "Disband"
 	_disband.theme_type_variation = "Danger" if _asks_disband else ""
 	_disband.tooltip_text = ("Every ship sails on its own again" if ready
-			else "Couriers tell each ship to go on by itself. They can regroup only at Sol.")
+			else "Couriers tell each ship to go on by itself")
 
 
 # Scrolls to a part of the card once it has been laid out.
@@ -348,7 +383,7 @@ func _reveal(part: Control) -> void:
 		scroll.ensure_control_visible(part)
 
 
-# Away from Sol a group can't be put together again, so it takes a second press.
+# Away from Sol it takes long to put a group together again, so it takes a second press.
 func _press_disband() -> void:
 	if not _asks_disband and not _sim.economy.can_lay_up(_sim, _head):
 		_asks_disband = true
@@ -367,11 +402,12 @@ func _show_joiners() -> void:
 	var listed: Array[Ship] = []
 	var ways := {}
 	for ship in _sim.ships:
-		if ship.role != "frigate" or ship.gone or ship == _head or ship.ordered_leader == _head.id:
+		if ship.role != "frigate" or ship.gone or ship == _head or ship.ordered_leader == _head.id \
+				or ship.ordered_join and ship.ordered_join.join == _head.id:
 			continue
 		listed.append(ship)
 		ways[ship] = _sim.combat.options(_sim, ship).filter(func(o: Combat.Option) -> bool:
-			return o.head == _head and o.move in [Combat.Move.JOIN, Combat.Move.MERGE])
+			return o.head == _head and o.move in [Combat.Move.JOIN, Combat.Move.MERGE, Combat.Move.FOLLOW])
 	listed.sort_custom(func(a: Ship, b: Ship) -> bool:
 		return [ways[a].is_empty(), a.id] < [ways[b].is_empty(), b.id])
 	_show_places(ways)
@@ -391,13 +427,16 @@ func _show_joiners() -> void:
 			if why == "":
 				why = "No room left"
 		var brings := Combat.known_squadron(_sim, ship).size() if ship.ordered_leader < 0 else 1
-		if why == "":
+		if why == "" and ways[ship][0].move == Combat.Move.FOLLOW:
+			row.show_row(ship, "%s · %s · would join %s" % [GroupRow.commander(_sim, ship), ShipCard.brief(_sim, ship),
+					ways[ship][0].label.get_slice(", ", 1)])
+		elif why == "":
 			row.show_row(ship, GroupRow.at_sol(_sim, ship) + (" · brings %d ships" % brings if brings > 1 else ""))
 		else:
 			row.show_row(ship, "%s · %s" % [GroupRow.commander(_sim, ship), why])
 		row.show_button("Add", why == "", "They come as they are, under %s" % _head.name if brings > 1 else "")
 	GroupPicker._drop(_joiner_rows, listed)
-	_nobody.text = "You have no other frigates." if listed.is_empty() else "Only frigates at Sol with no orders on the way can join."
+	_nobody.text = "You have no other frigates." if listed.is_empty() else "A frigate on its own can join from anywhere. It takes a courier, and the trip."
 
 
 # With more than one squadron to choose from, a menu says which one gets the ship.

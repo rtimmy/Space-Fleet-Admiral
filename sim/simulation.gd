@@ -556,8 +556,12 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	if order.is_repair or order.is_carry_on:
 		add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
 		return
-	order.to_squadron = order.is_stance or ship.ordered_leader < 0
+	# A ship on its way to join another may be under its lead by now, so its orders are its own.
+	order.to_squadron = (order.is_stance or ship.ordered_leader < 0) and ship.ordered_join == null and not order.is_join
 	if not order.is_stance:
+		ship.ordered_join = order if order.is_join else null
+		if ship.ordered_leader >= 0:
+			ship.known_joined_day = -1.0
 		# Given orders of its own, a frigate leaves its squadron.
 		order.leaves = ship.ordered_leader
 		ship.ordered_leader = -1
@@ -831,17 +835,23 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		return
 	if ship.damaged and not order.is_stance:
 		ship.exploring = order.is_explore and order.explore
+		if not order.is_carry_on:
+			ship.joining = null
 		var refusal := send_report(order.delivered + report_delay(ship.track.state_at(order.delivered)),
 				"%s is damaged and can't follow its new orders. It is still on its way to Sol." % ship.name, "hos", false)
 		refusal.effect = Effect.ORDER_ACKNOWLEDGED
 		refusal.order = order
+		if order.is_join:
+			refusal.then(combat.heard_join_failed.bind(ship, order, -1))
 		_turn_back(refusal, ship)
 		return
 	var what := "new orders"
 	var heading := ""
 	if not order.to_squadron and not order.keeps_course():
 		ship.leader = -1
+		ship.joined_day = -1.0
 	if not order.keeps_course():
+		ship.joining = order if order.is_join else null
 		ship.hunting = order.is_hunt and order.hunt
 		ship.patrol = order.patrol.duplicate() if order.is_patrol else ([] as Array[int])
 		ship.patrol_left = []
@@ -868,6 +878,10 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.exploring = order.explore
 		if ship.exploring:
 			heading = _explore_next(ship, order.delivered)
+	elif order.is_join:
+		ship.duty = null
+		replan(ship, order.delivered, order.dest)
+		what = "orders to join %s" % ships[order.join].name
 	elif order.is_duty:
 		freight.duty_received(self, ship, order.duty, order.delivered)
 	else:
@@ -1043,8 +1057,9 @@ func _arrive(ship: Ship) -> void:
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
 		return
-	if ship.duty or ship.leader >= 0:
-		# An escort doesn't report every stop, and a squadron's leader reports for all.
+	if ship.duty or ship.leader >= 0 or ship.joining:
+		# An escort doesn't report every stop, a squadron's leader reports for all, and a ship
+		# joining another reports once it has found it, or hasn't.
 		return
 	if not ship.patrol.is_empty():
 		# A patrol reports only when something happens.
@@ -1113,7 +1128,7 @@ func finish_repairs(ship: Ship, t: float) -> void:
 		report.text += _explore_next(ship, t)
 	elif ship.role == "frigate":
 		report.text += _resume(ship, t)
-		report.pauses = ship.leader < 0 and not ship.hunting and ship.duty == null and ship.station <= 0
+		report.pauses = ship.leader < 0 and ship.joining == null and not ship.hunting and ship.duty == null and ship.station <= 0
 		report.back_to = ship.station
 		report.ship = ship
 		return
@@ -1126,6 +1141,8 @@ func _resume(ship: Ship, t: float) -> String:
 		ship.alone_since = t
 	if ship.leader >= 0:
 		return " It is rejoining its squadron."
+	if ship.joining:
+		return " It is going on to join %s." % ships[ship.joining.join].name
 	if ship.hunting:
 		return " It is resuming the hunt."
 	if not ship.patrol.is_empty():

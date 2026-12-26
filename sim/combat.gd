@@ -98,6 +98,9 @@ const FLEET_SIZE := 2
 ## A group needs a leader of this rank for its bonus; so does a fleet in personnel.
 const GROUP_RANK := Officer.Rank.COMMODORE
 
+## Ships that join away from Sol count toward a formation's drill only after this many days in it.
+const FIELD_DRILL_DAYS := 30.0
+
 ## The rungs of the ladder. LOOSE is ships or squadrons sailing together that make no formation
 ## of their own, such as two squadrons, or a group and a squadron.
 enum Level { LOOSE, SECTION, SQUADRON, GROUP, FLEET }
@@ -244,11 +247,13 @@ static func formation(sim: Simulation, ship: Ship, as_known := false) -> Unit:
 
 ## The skill a frigate gains in a fight from its formation: something when at least three of
 ## its squadron are there, led by a Captain or above, and twice that when at least three such
-## squadrons of its group are there, led by a Commodore. With as_known, as headquarters sees it.
-static func drill(sim: Simulation, ship: Ship, present: Array[Ship], as_known := false) -> int:
+## squadrons of its group are there, led by a Commodore. Newcomers don't count yet. With as_known,
+## as headquarters sees it. The day is today unless given.
+static func drill(sim: Simulation, ship: Ship, present: Array[Ship], as_known := false, day := -1.0) -> int:
+	var today := sim.now if day < 0.0 else day
 	var all := known_squadron(sim, ship) if as_known else squadron(sim, ship)
 	var there: Array[Ship] = []
-	there.assign(all.filter(func(s: Ship) -> bool: return present.has(s)))
+	there.assign(all.filter(func(s: Ship) -> bool: return present.has(s) and drilled_from(s, as_known) <= today))
 	if not there.has(ship):
 		return 0
 	var top := organize(sim, there, all[0])
@@ -259,6 +264,12 @@ static func drill(sim: Simulation, ship: Ship, present: Array[Ship], as_known :=
 	if group.level == Level.GROUP and well_led(sim, group):
 		return Battle.GROUP_DRILL
 	return Battle.SQUADRON_DRILL
+
+
+## The day from which a ship counts toward its formation's drill, or -1 if it always has.
+static func drilled_from(ship: Ship, as_known := false) -> float:
+	var joined := ship.known_joined_day if as_known else ship.joined_day
+	return joined + FIELD_DRILL_DAYS if joined >= 0.0 else -1.0
 
 
 ## The frigates that act together with this one, the leader first.
@@ -382,6 +393,7 @@ static func _follow(ship: Ship, head: Ship, group_no: int, squadron_no: int) -> 
 	ship.ordered_leader = head.id
 	ship.group_no = group_no
 	ship.squadron_no = squadron_no
+	_forget_joining(ship)
 	ship.station = -1
 	ship.ordered_star = -1
 
@@ -391,18 +403,182 @@ static func _leave(ship: Ship) -> void:
 	ship.ordered_leader = -1
 	ship.group_no = 0
 	ship.squadron_no = 0
+	_forget_joining(ship)
 
 
-# ---------- Reorganizing at Sol ----------
+static func _forget_joining(ship: Ship) -> void:
+	ship.joining = null
+	ship.ordered_join = null
+	ship.joined_day = -1.0
+	ship.known_joined_day = -1.0
 
-enum Move { LEAVE, JOIN, MERGE, DETACH }
+
+# ---------- Joining away from Sol ----------
+
+## Whether a frigate on its own can be sent to join another, wherever the two are. When both are
+## free at Sol there is no need: see can_join.
+static func can_send_to_join(sim: Simulation, ship: Ship, head: Ship) -> bool:
+	return (_can_go(sim, ship) and can_be_joined(sim, head) and ship != head
+			and not (sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head))
+			and _squadron_size(sim, head, head.group_no, head.squadron_no)
+			+ incoming(sim, head).filter(func(s: Ship) -> bool: return s != ship).size() < SQUADRON_MAX
+			and sim.estimate(ship, _meeting_place(sim, head)) != null)
+
+
+static func _can_go(sim: Simulation, ship: Ship) -> bool:
+	return (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
+			and not ship.request_known and ship.ordered_leader < 0 and known_squadron(sim, ship).size() == 1
+			and incoming(sim, ship).is_empty() and not (sim.diplomacy and sim.diplomacy.carrier(sim) == ship))
+
+
+## Whether other frigates can be sent to join this one.
+static func can_be_joined(sim: Simulation, head: Ship) -> bool:
+	return (head.role == "frigate" and not head.gone and not head.laid_up and not head.damage_known
+			and head.ordered_leader < 0 and head.ordered_join == null)
+
+
+## Frigates on their way to join a lead ship, as far as headquarters knows.
+static func incoming(sim: Simulation, head: Ship) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return s.ordered_join != null and s.ordered_join.join == head.id and not s.gone)
+
+
+# Where headquarters expects to find a lead ship.
+static func _meeting_place(sim: Simulation, head: Ship) -> int:
+	return head.ordered_star if head.ordered_star >= 0 else sim.last_known(head).state.next_star()
+
+
+## Sends a courier telling a frigate to join another where that was last known to be, or bound for.
+func send_to_join(sim: Simulation, ship: Ship, head: Ship) -> void:
+	if not can_send_to_join(sim, ship, head):
+		return
+	sim.freight.release_convoy(sim, ship)
+	var order := CourierOrder.new(sim.now, sim.now + sim.report_delay(ship.track.state_at(sim.now)), _meeting_place(sim, head))
+	order.is_join = true
+	order.join = head.id
+	order.join_day = sim.estimate(ship, order.dest).arrival_day
+	ship.ordered_star = order.dest
+	ship.ordered_hunting = false
+	ship.ordered_patrol = []
+	sim._send_order(ship, order, "%s to join %s at %s" % [ship.name, head.name, sim.stars[order.dest].full_name()])
+
+
+## Calls off an order to join: the frigate holds where it is or is bound.
+func stop_joining(sim: Simulation, ship: Ship) -> void:
+	if ship.ordered_join == null:
+		return
+	if sim.economy.can_lay_up(sim, ship):
+		_leave(ship)
+		ship.ordered_star = -1
+		sim.add_log(sim.now, "%s is no longer to join another ship." % ship.name, "cmd")
+	else:
+		sim.order_ship(ship, sim.last_known(ship).state.next_star())
+
+
+# A frigate told to join another has reached a stop. It falls in if the lead ship is there, follows
+# if that has moved on, and otherwise holds and says why.
+func _seek_lead(sim: Simulation, ship: Ship, day: int) -> void:
+	var state := ship.track.state_at(day)
+	if ship.arrival_pending or state.kind != Leg.Kind.STAY:
+		return
+	var order := ship.joining
+	var head := sim.ships[order.join]
+	while head.leader >= 0:
+		# Someone else has taken the lead since.
+		head = sim.ships[head.leader]
+	var here := sim.stars[state.star].full_name()
+	var heard := day + sim.report_delay(state)
+	if head == ship:
+		ship.joining = null
+		sim.send_report(heard, "%s has the lead itself." % ship.name, "rep", false).then(
+				heard_join_failed.bind(ship, order, state.star))
+	elif head.alive and _together(head.track.state_at(day), state):
+		_fall_in(sim, ship, head, day)
+		sim.send_report(heard, "%s has joined %s at %s (dated Day %d)." % [ship.name, head.name, here, day], "rep", true).then(
+				heard_joined.bind(sim, ship, order, head, ship.joined_day))
+	elif not head.alive or head.damaged or head.laid_up:
+		ship.joining = null
+		ship.station = state.star
+		var why := ("found no sign of %s at %s" if not head.alive else "could not join %s from %s, as it is going for repairs"
+				if head.damaged else "could not join %s from %s, as it is laid up") % [head.name, here]
+		sim.send_report(heard, "%s %s. It is holding there (dated Day %d)." % [ship.name, why, day], "rep", true).then(
+				heard_join_failed.bind(ship, order, state.star))
+	else:
+		var last: Leg = head.track.legs.back()
+		if last.star == state.star and absf(last.f0 - state.f) < 1e-6:
+			# The lead ship is on its way here.
+			return
+		sim.replan(ship, day, last.star, last.f0)
+		sim.send_report(heard, "%s is following %s from %s to %s (dated Day %d)." % [ship.name, head.name, here,
+				sim.stars[last.star].full_name(), day], "rep", false).then(
+				heard_following.bind(ship, order, last.star, ship.arrival_time))
+
+
+# The frigate takes its place in the lead ship's squadron, or in a new one if that has filled up,
+# and moves with it from now on. At Sol there is time to drill before they sail.
+func _fall_in(sim: Simulation, ship: Ship, head: Ship, day: int) -> void:
+	var mates := squadron(sim, head)
+	var numbered := mates.filter(func(s: Ship) -> bool:
+		return s.group_no == head.group_no and s.squadron_no == head.squadron_no)
+	ship.group_no = head.group_no
+	ship.squadron_no = head.squadron_no
+	if numbered.size() >= SQUADRON_MAX:
+		for mate in mates:
+			if mate.group_no == head.group_no:
+				ship.squadron_no = maxi(ship.squadron_no, mate.squadron_no + 1)
+	for other in sim.ships:
+		if other.leader == ship.id:
+			other.leader = head.id
+	ship.leader = head.id
+	ship.joining = null
+	ship.station = -1
+	ship.joined_day = -1.0 if head.track.state_at(day).star == 0 else float(day)
+	ship.track.legs.resize(ship.track.leg_index_at(day) + 1)
+	ship.track.legs.append_array(head.track.legs.slice(head.track.leg_index_at(day) + 1))
+	ship.arrival_pending = head.arrival_pending
+	ship.arrival_star = head.arrival_star
+	ship.arrival_time = head.arrival_time
+
+
+## Headquarters hears that a frigate has joined, unless it has given it other orders since.
+func heard_joined(sim: Simulation, ship: Ship, order: CourierOrder, head: Ship, joined: float) -> void:
+	if ship.ordered_join != order:
+		return
+	var lead := head
+	while lead.ordered_leader >= 0:
+		lead = sim.ships[lead.ordered_leader]
+	ship.ordered_join = null
+	ship.ordered_leader = lead.id
+	ship.ordered_star = -1
+	ship.known_joined_day = joined
+
+
+## Headquarters hears that a frigate couldn't join, and where it holds, or -1.
+func heard_join_failed(ship: Ship, order: CourierOrder, star: int) -> void:
+	if ship.ordered_join != order:
+		return
+	ship.ordered_join = null
+	if star >= 0:
+		ship.ordered_star = star
+
+
+## Headquarters hears where a frigate is following the ship it is to join.
+func heard_following(ship: Ship, order: CourierOrder, star: int, arrives: float) -> void:
+	if ship.ordered_join == order:
+		ship.ordered_star = star
+		order.join_day = arrives
+
+
+# ---------- Reorganizing ----------
+
+enum Move { LEAVE, JOIN, MERGE, DETACH, FOLLOW }
 
 
 ## One way to reorganize a frigate's formation, as the ship card offers it.
 class Option:
 	var move := Move.JOIN
 	var label := ""
-	## The lead ship it would sail under, for JOIN and MERGE.
+	## The lead ship it would sail under, for JOIN, MERGE and FOLLOW.
 	var head: Ship
 	## Where it would go, for JOIN; a squadron_no of -1 is a new squadron.
 	var group_no := 0
@@ -415,10 +591,16 @@ class Option:
 
 ## The ways a frigate at Sol can be reorganized: on its own, into a squadron of another
 ## formation (or of its own), bringing its whole formation under another lead ship, or
-## taking the squadron or group it leads off on its own.
+## taking the squadron or group it leads off on its own. One on its own anywhere can be sent to
+## join another.
 func options(sim: Simulation, ship: Ship) -> Array[Option]:
 	var result: Array[Option] = []
-	if ship.role != "frigate" or not sim.economy.can_lay_up(sim, ship):
+	if ship.role != "frigate":
+		return result
+	if not sim.economy.can_lay_up(sim, ship):
+		if _can_go(sim, ship):
+			result.append(_alone_option(ship, true))
+			result.append_array(_follow_options(sim, ship))
 		return result
 	var own := known_squadron(sim, ship)
 	var own_head := own[0]
@@ -426,11 +608,7 @@ func options(sim: Simulation, ship: Ship) -> Array[Option]:
 		for head in _heads(sim, ship):
 			result.append(_merge_option(sim, ship, head))
 		return result
-	var alone := Option.new()
-	alone.move = Move.LEAVE
-	alone.label = "On its own"
-	alone.current = own.size() == 1
-	result.append(alone)
+	result.append(_alone_option(ship, own.size() == 1))
 	var heads := _heads(sim, ship)
 	if own_head != ship:
 		heads.assign([own_head])
@@ -446,6 +624,45 @@ func options(sim: Simulation, ship: Ship) -> Array[Option]:
 				detach.ships = unit.ships
 				detach.label = "Takes %s off on its own" % ("its squadron" if tier == 0 else "its group")
 				result.append(detach)
+	if own.size() == 1:
+		result.append_array(_follow_options(sim, ship))
+	return result
+
+
+func _alone_option(ship: Ship, alone: bool) -> Option:
+	var option := Option.new()
+	option.move = Move.LEAVE
+	option.label = "On its own"
+	option.current = alone and ship.ordered_join == null
+	return option
+
+
+# The lead ships elsewhere that it could be sent to join, the quickest to reach first.
+func _follow_options(sim: Simulation, ship: Ship) -> Array[Option]:
+	var result: Array[Option] = []
+	var days := {}
+	var risk := ""
+	if ship.captain < 0:
+		risk = " · no captain"
+	elif not Roster.overdue_to_leave(sim, ship).is_empty():
+		risk = " · captain's tour is over"
+	for head in sim.ships:
+		var current := ship.ordered_join != null and ship.ordered_join.join == head.id
+		if not current and not can_send_to_join(sim, ship, head):
+			continue
+		var option := Option.new()
+		option.move = Move.FOLLOW
+		option.head = head
+		option.current = current
+		if current:
+			days[option] = -1.0
+			option.label = "Joining %s" % head.name
+		else:
+			var place := _meeting_place(sim, head)
+			days[option] = sim.estimate(ship, place).arrival_day
+			option.label = "Join %s · %s, Day %d%s" % [head.name, sim.stars[place].short_name(), roundi(days[option]), risk]
+		result.append(option)
+	result.sort_custom(func(a: Option, b: Option) -> bool: return [days[a], a.head.id] < [days[b], b.head.id])
 	return result
 
 
@@ -513,7 +730,15 @@ func _merge_option(sim: Simulation, ship: Ship, head: Ship) -> Option:
 
 ## Carries out one of options().
 func reorganize(sim: Simulation, ship: Ship, option: Option) -> void:
-	if option.current or not sim.economy.can_lay_up(sim, ship):
+	if option.current:
+		return
+	if option.move == Move.FOLLOW:
+		send_to_join(sim, ship, option.head)
+		return
+	if option.move == Move.LEAVE and ship.ordered_join:
+		stop_joining(sim, ship)
+		return
+	if not sim.economy.can_lay_up(sim, ship):
 		return
 	match option.move:
 		Move.LEAVE:
@@ -667,6 +892,8 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	for other in sim.ships:
 		if other.ordered_leader == from.id:
 			other.ordered_leader = to.id
+		if other.ordered_join and other.ordered_join.join == from.id:
+			other.ordered_join.join = to.id
 	from.ordered_leader = to.id
 	to.ordered_leader = -1
 	to.ordered_duty = from.ordered_duty
@@ -856,7 +1083,9 @@ func run_day(sim: Simulation, day: int) -> void:
 			_await_answer(sim, ship, day)
 			if ship.damaged:
 				continue
-		if ship.leader >= 0:
+		if ship.joining:
+			_seek_lead(sim, ship, day)
+		elif ship.leader >= 0:
 			_catch_up(sim, ship, day)
 		elif ship.hunting:
 			_hunt(sim, ship, day)
@@ -903,7 +1132,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	battle.clan = raider
 	battle.pursuing = pursuing
 	for ship in frigates:
-		battle.add_frigate(ship, sim.roster.captain_of(ship), false, drill(sim, ship, frigates))
+		battle.add_frigate(ship, sim.roster.captain_of(ship), false, drill(sim, ship, frigates, false, day))
 		for mate in squadron(sim, ship):
 			battle.leaders_before[mate.id] = mate.leader
 	for hull in raider.hulls:

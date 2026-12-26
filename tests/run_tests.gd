@@ -104,6 +104,7 @@ func _initialize() -> void:
 	_test_groups()
 	_test_group_reorganizing()
 	_test_group_changes()
+	_test_joining()
 	await _test_groups_tab()
 	_test_group_readiness()
 	_test_clans_grow()
@@ -3335,6 +3336,146 @@ func _test_group_changes() -> void:
 	_check(not Combat.can_take_out(sim, mate), "a ship away for repairs takes no orders")
 
 
+# A frigate is sent to join others away from Sol. It finds them, follows them or gives up, and
+# counts toward their drill only after a month.
+func _test_joining() -> void:
+	var sim := _with_clan(1)
+	sim.raiders.clear()
+	var head := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	var mate := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var third := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var fourth := _frigate_with(sim, Officer.Rank.COMMANDER)
+	var combat := sim.combat
+	_check(not Combat.can_send_to_join(sim, third, head), "at Sol there is no need for a courier")
+	combat.join(sim, mate, head)
+	var there := sim.lanes[0][0]
+	sim.order_ship(head, there)
+	sim.advance(400.0, false)
+	var ways := combat.options(sim, third).filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.FOLLOW)
+	_check(ways.size() == 1 and ways[0].head == head, "one at Sol can be sent to join them: %s" % [ways.map(func(o: Combat.Option) -> String: return o.label)])
+	_check(combat.options(sim, head).is_empty() and combat.options(sim, mate).is_empty(), "those in a group can't")
+	combat.reorganize(sim, third, ways[0])
+	_check(third.ordered_join.join == head.id and third.ordered_leader < 0 and third.ordered_star == there, "it has its orders")
+	_check(Combat.incoming(sim, head) == ([third] as Array[Ship]) and ShipList.mission(sim, third) == "Joining " + head.name, "and shows as joining")
+	_check(combat.options(sim, third).any(func(o: Combat.Option) -> bool: return o.head == head and o.current), "in its menu too")
+	var expected := third.ordered_join.join_day
+	while third.leader < 0 and sim.now < expected + 5.0:
+		sim.advance(1.0, false)
+	_check(third.leader == head.id and absf(sim.now - expected) < 2.5, "it falls in when expected: Day %.1f, %.1f" % [sim.now, expected])
+	_check(third.ordered_leader < 0 and Combat.known_squadron(sim, head).size() == 2, "headquarters hasn't heard")
+	var all: Array[Ship] = [head, mate, third]
+	_check(Combat.drill(sim, head, all) == 0, "a newcomer makes no drill")
+	var joined := third.joined_day
+	_check(Combat.drill(sim, head, all, false, joined + 29.0) == 0 and Combat.drill(sim, head, all, false, joined + 30.0) > 0,
+			"until 30 days have gone by")
+	var heard := joined + sim.courier_delay(there, 0.0)
+	sim.advance(heard - 1.0 - sim.now, false)
+	_check(third.ordered_leader < 0, "news of it takes a courier")
+	sim.advance(2.0, false)
+	print("heard after %d days" % roundi(heard - joined))
+	_check(third.ordered_leader == head.id and third.ordered_join == null and third.known_joined_day == joined, "now it has")
+	third.known_joined_day = sim.now - 10.0
+	_check(Combat.drill(sim, head, all, true) == 0 and GroupCard.drill_day(all) == ceili(sim.now + 20.0), "but they haven't drilled yet")
+	_check("No bonus until Day" in GroupCard.bonuses(sim, Combat.formation(sim, head, true))[0][0], "and the card says so")
+	_check("Squadron drill from Day" in "\n".join(ShipCard._frigate_notes(sim, third)), "as does the ship's")
+	third.known_joined_day = joined
+	sim.advance(maxf(1.0, joined + 31.0 - sim.now), false)
+	_check(Combat.drill(sim, head, all) == Battle.SQUADRON_DRILL and Combat.drill(sim, third, all, true) == Battle.SQUADRON_DRILL,
+			"after 30 days together they have")
+
+	# A fourth finds them gone and follows. The rest keep their drill.
+	combat.send_to_join(sim, fourth, head)
+	_check(fourth.ordered_star == there, "it is sent where they were")
+	sim.advance(2.0, false)
+	sim.order_ship(head, 0)
+	var start := sim.now
+	while fourth.leader < 0 and sim.now < start + 400.0:
+		sim.advance(1.0, false)
+	_check(fourth.leader == head.id and _together_now(sim, fourth, head), "it catches up with them")
+	sim.advance(100.0, false)
+	_check(fourth.ordered_leader == head.id and Roster.is_at_sol(sim, fourth) and Roster.is_at_sol(sim, head), "and is home with them")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with(fourth.name + " is following")), "having said so")
+	_check(fourth.joined_day < 0.0, "at Sol they drill before they sail")
+
+	# They move as one afterward.
+	sim.order_ship(head, there)
+	for day in 60:
+		sim.advance(1.0, false)
+		_check(_together_now(sim, fourth, head) and _together_now(sim, third, head), "one order moves them all")
+	sim.advance(200.0, false)
+
+	# Orders sent to it before headquarters hears that it has joined are its own.
+	var fifth := _frigate_with(sim, Officer.Rank.COMMANDER)
+	combat.send_to_join(sim, fifth, head)
+	while fifth.leader < 0 and sim.now < 3000.0:
+		sim.advance(1.0, false)
+	_check(fifth.ordered_join != null, "it has just joined")
+	sim.order_ship(fifth, 0)
+	sim.advance(300.0, false)
+	_check(fifth.leader < 0 and fifth.ordered_leader < 0 and Roster.is_at_sol(sim, fifth), "it goes home")
+	_check(head.track.state_at(sim.now).star == there and Combat.squadron(sim, head).size() == 4, "and the others stay")
+
+	# Called off on the way, it holds where it is bound.
+	combat.send_to_join(sim, fifth, head)
+	sim.advance(3.0, false)
+	combat.stop_joining(sim, fifth)
+	sim.advance(300.0, false)
+	_check(fifth.joining == null and fifth.leader < 0 and fifth.ordered_join == null, "it can be called off")
+
+	# The lead ship is lost, with nobody to take over.
+	var lone := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	sim.order_ship(lone, there)
+	sim.advance(200.0, false)
+	var last := _frigate_with(sim, Officer.Rank.COMMANDER)
+	combat.send_to_join(sim, last, lone)
+	sim.advance(2.0, false)
+	lone.alive = false
+	sim.advance(200.0, false)
+	_check(last.joining == null and last.ordered_join == null and last.leader < 0 and last.station == there
+			and last.ordered_star == there, "with nobody to join it holds there")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return "found no sign of " + lone.name in e.text), "and says so")
+
+	# One lead ship hands over to another while a frigate is on its way.
+	var late := _frigate_with(sim, Officer.Rank.COMMANDER)
+	combat.send_to_join(sim, late, head)
+	sim.advance(2.0, false)
+	combat.go_home(sim, head, sim.now)
+	var lead := sim.ships[head.leader]
+	sim.advance(200.0, false)
+	_check(lead != head and late.leader == lead.id, "it joins whoever leads by then")
+
+	# A saved game keeps a frigate that is on its way.
+	var saved := _frigate_with(sim, Officer.Rank.COMMANDER)
+	combat.send_to_join(sim, saved, last)
+	sim.advance(3.0, false)
+	var loaded := _check_saved(sim, "joining", 200)
+	_check(loaded != null and loaded.ships[saved.id].leader == saved.leader and saved.leader == last.id, "it joins there too")
+
+	# A patrol can be joined, and a full squadron can't.
+	var roving := _frigate_with(sim, Officer.Rank.CAPTAIN)
+	sim.set_patrol(roving, [there, sim.lanes[0][1]] as Array[int])
+	sim.advance(100.0, false)
+	var chaser := _frigate_with(sim, Officer.Rank.COMMANDER)
+	combat.send_to_join(sim, chaser, roving)
+	start = sim.now
+	while chaser.leader < 0 and sim.now < start + 400.0:
+		sim.advance(1.0, false)
+	_check(chaser.leader == roving.id, "a patrol is caught")
+	print("caught a patrol after %d days" % roundi(sim.now - start))
+	var apart := 0
+	for day in 200:
+		sim.advance(1.0, false)
+		apart += int(not _together_now(sim, chaser, roving))
+	_check(apart == 0, "and they patrol together: %d days apart" % apart)
+	for i in 4:
+		combat.send_to_join(sim, _frigate_with(sim, Officer.Rank.COMMANDER), roving)
+	_check(not Combat.can_send_to_join(sim, _frigate_with(sim, Officer.Rank.COMMANDER), roving), "ships on their way take up room")
+
+
+func _together_now(sim: Simulation, a: Ship, b: Ship) -> bool:
+	return Combat._together(a.track.state_at(sim.now), b.track.state_at(sim.now))
+
+
 # The groups tab: empty, creating, a card's lines and a departure on its way.
 func _test_groups_tab() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
@@ -3388,7 +3529,7 @@ func _test_groups_tab() -> void:
 	main.select_star(there)
 	_check(not card._send.disabled and card._send.text.ends_with(sim.stars[there].short_name()), "the group can be sent from its card")
 	card._send.pressed.emit()
-	_check(head.ordered_star == there and card._note.text.begins_with("Orders on the way: go to") and card._add.disabled,
+	_check(head.ordered_star == there and card._note.text.begins_with("Orders on the way: go to") and not card._add.disabled,
 			"and shows the order on its way: %s" % card._note.text)
 	main.select_ship(head.id)
 	main.show_list(0)
@@ -3598,7 +3739,7 @@ func _test_group_reorganizing() -> void:
 	# Away from Sol, nothing changes.
 	sim.order_ship(flag, sim.lanes[0][0])
 	sim.advance(1.0, false)
-	_check(sim.combat.options(sim, others[2]).is_empty(), "formations change only at Sol")
+	_check(sim.combat.options(sim, others[2]).is_empty(), "a group on its way isn't reorganized")
 
 
 func _test_group_readiness() -> void:

@@ -88,6 +88,13 @@ var ordered_leader := -1
 ## Ships with the same numbers under the same lead ship are one squadron. Set at Sol, by orders.
 var group_no := 0
 var squadron_no := 0
+## The order to join another frigate away from Sol that this one is carrying out, or null, and the
+## one headquarters last gave and hasn't heard the end of.
+var joining: CourierOrder
+var ordered_join: CourierOrder
+## When it joined its formation away from Sol, or -1 if that was at Sol, and as headquarters heard.
+var joined_day := -1.0
+var known_joined_day := -1.0
 ## The name the Admiral gave the fleet this ship leads, or "".
 var formation_name := ""
 ## Where a frigate has been told to stand guard, or -1. It returns there after repairs.

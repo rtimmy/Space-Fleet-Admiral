@@ -28,6 +28,11 @@ var engage_rivals := false
 var is_repair := false
 ## The order tells a ship to carry on despite its damage.
 var is_carry_on := false
+## The order sends a frigate to join this one's formation, last known to be at or bound for dest.
+var is_join := false
+var join := -1
+## When headquarters expects it there.
+var join_day := 0.0
 ## Sent while a request to come home was waiting for an answer, so it refuses it.
 var refuses := false
 ## Meant for the whole squadron, whoever leads it when the courier arrives.

@@ -1332,7 +1332,7 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	if cause == Battle.Cause.THEY_FIRED and not in_earnest:
 		battle.max_rounds = CLASH_ROUNDS
 	for ship in frigates:
-		battle.add_frigate(ship, sim.roster.captain_of(ship), false, Combat.drill(sim, ship, frigates))
+		battle.add_frigate(ship, sim.roster.captain_of(ship), false, Combat.drill(sim, ship, frigates, false, day))
 		for mate in Combat.squadron(sim, ship):
 			battle.leaders_before[mate.id] = mate.leader
 	for hull in detachment.hulls:

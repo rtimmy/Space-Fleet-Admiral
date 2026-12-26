@@ -648,6 +648,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if not ship.ordered_patrol.is_empty():
 		_order_note.text = "%s is patrolling %s. Sending it here ends that." % [
 				ship.name, patrol_names(sim, ship.ordered_patrol)]
+	if ship.ordered_join:
+		_order_note.text = "%s is on its way to join %s. Sending it here ends that." % [
+				ship.name, sim.ships[ship.ordered_join.join].name]
 	if ship.request_known:
 		_order_note.text = ("%s has asked to come home for repairs. Sending it here refuses the request, "
 				+ "and its captain will take that badly.") % ship.name

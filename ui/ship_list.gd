@@ -97,4 +97,6 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 		return "Exploring"
 	if ship.ordered_hunting:
 		return "Hunting"
+	if ship.ordered_join:
+		return "Joining " + sim.ships[ship.ordered_join.join].name
 	return "" if ship.ordered_patrol.is_empty() else "Patrolling"

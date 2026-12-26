@@ -10,7 +10,8 @@ signal orders_requested(ship: Ship)
 signal changed
 
 const ABOUT := ("Frigates in a group sail and fight as one: a single order moves them all, and %d or more under "
-		+ "a Captain or above fight better.\n\nTo make one, have two or more frigates at Sol with no orders on the way.")
+		+ "a Captain or above fight better.\n\nTo make one, have two or more frigates at Sol with no orders on the way. "
+		+ "Elsewhere, choose which ship a frigate joins on its own card.")
 const SIZES := ("By size: 2 frigates are a section, %d to %d a squadron. %d squadrons under one lead ship "
 		+ "are a full group, and %d full groups a fleet.")
 
@@ -59,12 +60,13 @@ func clear() -> void:
 	_cards.clear()
 
 
-## Lead ships of every formation headquarters knows of, and of those still breaking up.
+## Lead ships of every formation headquarters knows of, and of those still forming or breaking up.
 static func heads(sim: Simulation) -> Array[Ship]:
 	var result: Array[Ship] = []
 	for ship in sim.ships:
 		if ship.role == "frigate" and not ship.gone and ship.ordered_leader < 0 and (
-				Combat.known_squadron(sim, ship).size() > 1 or not Combat.departing(sim, ship).is_empty()):
+				Combat.known_squadron(sim, ship).size() > 1 or not Combat.departing(sim, ship).is_empty()
+				or not Combat.incoming(sim, ship).is_empty()):
 			result.append(ship)
 	return result
 
