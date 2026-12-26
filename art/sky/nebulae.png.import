@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://blkuw530qedd4"
-path="res://.godot/imported/milky_way.png-830042ac0def8171ee68f9df2ca50d69.ctex"
+uid="uid://bwhj6nllx4ld"
+path="res://.godot/imported/nebulae.png-7a783cfa283759a57210158844c36867.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/sky/milky_way.png"
-dest_files=["res://.godot/imported/milky_way.png-830042ac0def8171ee68f9df2ca50d69.ctex"]
+source_file="res://art/sky/nebulae.png"
+dest_files=["res://.godot/imported/nebulae.png-7a783cfa283759a57210158844c36867.ctex"]
 
 [params]
 

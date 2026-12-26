@@ -48,6 +48,7 @@ func _process(_delta: float) -> void:
 
 func show_sim(sim: Simulation) -> void:
 	_sector.sim = sim
+	_sky.hang(sim.seed_value)
 	_system.sim = sim
 	_system.star = null
 	_sector.fit()

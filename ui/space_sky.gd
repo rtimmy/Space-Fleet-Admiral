@@ -1,20 +1,16 @@
 class_name SpaceSky
 extends ColorRect
-## The Milky Way behind the maps. It turns with the camera, but is too far away to pan or zoom.
+## Dark nebulae and faint stars behind the maps. They turn with the camera, but are too far away to
+## pan or zoom. tools/paint_sky.gd paints the nebulae.
 
 ## The eye's distance from the view, as a share of the view's height.
 const FOCAL := 0.8
-## The view the galaxy is hung for, which is how the sector map opens.
-const HUNG_YAW := -0.5
-const HUNG_PITCH := 0.95
-## Where its bright center is in that view, and which way the band runs from there.
-const CENTER := Vector3(-0.42, -0.20, -1.0)
-const ALONG := Vector3(0.88, 0.47, 0.0)
 ## Units of the interface between scanlines.
 const LINE_STEP := 3.0
 
 var _look := Vector2(INF, INF)
-var _galaxy: Basis
+# How the painting is turned for this sector.
+var _hung := Basis.IDENTITY
 
 
 func _init() -> void:
@@ -22,13 +18,9 @@ func _init() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("space_sky.gdshader")
-	sky.set_shader_parameter("milky_way", preload("../art/sky/milky_way.png"))
+	sky.set_shader_parameter("nebulae", preload("../art/sky/nebulae.png"))
 	sky.set_shader_parameter("ground", ConsoleTheme.BACKGROUND)
 	material = sky
-	var x := CENTER.normalized()
-	var z := x.cross(ALONG).normalized()
-	# The galaxy's axes as columns, turned from the camera's view into the map's.
-	_galaxy = camera_basis(HUNG_YAW, HUNG_PITCH) * Basis(x, z.cross(x), z)
 	resized.connect(_measure)
 
 
@@ -44,12 +36,20 @@ static func camera_basis(yaw: float, pitch: float) -> Basis:
 			Vector3(-sin(yaw) * sin(pitch), -cos(yaw) * sin(pitch), cos(pitch)))
 
 
+## Gives a sector a sky of its own, by turning the painting some way that its seed decides.
+func hang(seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	_hung = Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
+	_look = Vector2(INF, INF)
+
+
 ## Turns the sky to face the way a map's camera does.
 func look(yaw: float, pitch: float) -> void:
 	if _look == Vector2(yaw, pitch):
 		return
 	_look = Vector2(yaw, pitch)
-	material.set_shader_parameter("to_galaxy", _galaxy.transposed() * camera_basis(yaw, pitch))
+	material.set_shader_parameter("to_painting", _hung * camera_basis(yaw, pitch))
 
 
 # Stars and scanlines are sized in screen pixels, to stay sharp when the interface is scaled.

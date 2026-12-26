@@ -5407,6 +5407,11 @@ func _test_sky() -> void:
 	await process_frame
 	var sky := maps._sky
 	_check(sky.get_index() == 0 and sky.mouse_filter == Control.MOUSE_FILTER_IGNORE, "it is behind everything and out of the way")
+	var painting := func(seed_value: int) -> Basis:
+		sky.hang(seed_value)
+		sky.look(0.0, 1.0)
+		return sky.material.get_shader_parameter("to_painting")
+	_check(painting.call(5) == painting.call(5) and painting.call(5) != painting.call(6), "each sector has a sky of its own, and keeps it")
 	maps._sector._yaw = 2.0
 	maps._process(0.0)
 	_check(sky._look == Vector2(2.0, maps._sector._pitch), "it follows the sector map")
@@ -9829,10 +9834,12 @@ func _test_save_screen() -> void:
 	main.open_save(SaveGame.folder.path_join("bad.save"))
 	_check(main.sim == old and saves.visible and saves._note.text == SaveGame.DAMAGED, "a bad save is refused and this game stays")
 	_check(saves._list.get_child_count() == 3 and saves.find_children("Load", "Button", true, false).size() == 2, "it has no Load button")
-	(saves.find_children("Delete", "Button", true, false)[0] as Button).pressed.emit()
+	# A bad save goes by its file's date, in whole seconds, so its place in the list varies.
+	var place := SaveGame.list().find_custom(func(i: SaveGame.Info) -> bool: return i.error != "")
+	(saves.find_children("Delete", "Button", true, false)[place] as Button).pressed.emit()
 	_check(main._confirm.visible and SaveGame.list().size() == 3, "deleting asks first")
 	main._confirm._yes.pressed.emit()
-	_check(SaveGame.list().size() == 2, "then deletes")
+	_check(SaveGame.list().size() == 2 and SaveGame.list().all(func(i: SaveGame.Info) -> bool: return i.error == ""), "then deletes")
 	saves.load_requested.emit(SaveGame.list()[1])
 	_check(main.sim != old and main.sim.now == day and not saves.visible, "loading from the list")
 
