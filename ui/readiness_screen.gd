@@ -98,7 +98,7 @@ func show_report(sim: Simulation) -> void:
 	_close.tooltip_text = "The clock stays stopped until you approve the report" if draft else ""
 	if draft:
 		_body.add_child(_label(("Your staff drafted this from what headquarters knows on Day %d, reporting the worse "
-				+ "of their rating and the commander's. You can report any ship differently or leave a problem out. "
+				+ "of their rating and the commanding officer's. You can report any ship differently or leave a problem out. "
 				+ "Nobody can tell at the briefing, but news that contradicts the report will come out, and the "
 				+ "council counts it at the annual review.")
 				% report.day, "Value"))
@@ -112,7 +112,7 @@ func show_report(sim: Simulation) -> void:
 
 	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
 	if not changes.is_empty():
-		_body.add_child(_heading("COMMANDERS' CHANGES TO THEIR OWN RATINGS"))
+		_body.add_child(_heading("COMMANDING OFFICERS' CHANGES TO THEIR OWN RATINGS"))
 		for entry: Readiness.Entry in changes:
 			var captain := sim.roster.officers[entry.captain_id]
 			_body.add_child(_label("%s, %s: %s to %s. “%s”" % [captain.titled_name(),
@@ -230,10 +230,10 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control
 	own.custom_minimum_size.x = 150
 	if entry.captain:
 		own.add_theme_color_override("font_color", RATING_COLORS[entry.captain.overall()])
-		own.tooltip_text = "How %s's commander rates it: %s" % [
+		own.tooltip_text = "How %s's commanding officer rates it: %s" % [
 				"the " + Combat.LEVEL_NAMES[entry.level] if entry.is_formation() else "the ship", entry.captain.text()]
 	else:
-		own.tooltip_text = "No commander has rated it"
+		own.tooltip_text = "No commanding officer has rated it"
 	own.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(own)
 
@@ -264,7 +264,7 @@ func _column_headings(draft: bool) -> Control:
 	var columns := [["Element", 210, ""], ["Type", 80, ""],
 			["Staff's rating", 210, "Your staff's rating, from what headquarters knows"],
 			["By area", 220, "Personnel, supply, equipment and training, from 1 (ready) to 4 (not ready)"],
-			["Commander's rating", 150, "How the ship's captain, or the formation's leader, rates it"],
+			["CO's rating", 150, "How the ship's commanding officer, or the formation's leader, rates it"],
 			["Your report" if draft else "Reported", 120, "What you tell the council"]]
 	for column in columns:
 		var heading := _label(column[0], "Note")

@@ -93,7 +93,7 @@ func show_choices(sim: Simulation) -> void:
 	if free.size() < 2:
 		_step.text = "It takes two frigates free at Sol, and there %s." % ("is only one" if free.size() == 1 else "are none")
 	elif lead == null:
-		_step.text = "1. Pick the lead ship. Its captain commands: a Captain or above earns a bonus with %d or more ships." % Combat.SQUADRON_SIZE
+		_step.text = "1. Pick the lead ship. Its commanding officer leads: a Captain or above earns a bonus with %d or more ships." % Combat.SQUADRON_SIZE
 	else:
 		_step.text = "2. Add the ships that sail with it."
 	_lead_row.visible = lead != null

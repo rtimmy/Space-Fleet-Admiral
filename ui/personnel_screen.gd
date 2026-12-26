@@ -163,7 +163,7 @@ func _add_officer(sim: Simulation, officer: Officer) -> void:
 				Roster.TOUR_YEARS, Roster.OVERDUE_DAYS]
 		time.mouse_filter = Control.MOUSE_FILTER_STOP
 	var level := _cell("T%d%s" % [training, better] if training else "–", ReadinessScreen.RATING_COLORS[training] if training else ConsoleTheme.DIM)
-	level.tooltip_text = "Set by the captain's main skill for the ship. Captains learn in command, beginners fastest; a course is faster still."
+	level.tooltip_text = "Set by the commanding officer's main skill for the ship. Commanding officers learn in command, beginners fastest; a course is faster still."
 	level.mouse_filter = Control.MOUSE_FILTER_STOP
 	var courses := _cell("%d of %d" % [officer.courses, Officer.MAX_COURSES], ConsoleTheme.INK)
 	courses.tooltip_text = "Courses at their present rank"

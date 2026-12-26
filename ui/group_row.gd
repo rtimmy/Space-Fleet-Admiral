@@ -62,11 +62,11 @@ func note() -> String:
 ## A ship that is free to join: its captain, that it is at Sol, and any damage.
 static func at_sol(sim: Simulation, ship: Ship) -> String:
 	var parts: Array[String] = [commander(sim, ship), sim.stars[0].short_name()]
-	parts.append_array(ShipCard.alerts(ship).filter(func(a: String) -> bool: return a != "No captain"))
+	parts.append_array(ShipCard.alerts(ship).filter(func(a: String) -> bool: return a != "No commanding officer"))
 	return " · ".join(parts)
 
 
-## For example "Capt. Ito", or "No captain".
+## For example "Capt. Ito", or "No CO".
 static func commander(sim: Simulation, ship: Ship) -> String:
 	var captain := sim.roster.captain_of(ship)
-	return "%s %s" % [Officer.RANK_SHORT[captain.rank], captain.name] if captain else "No captain"
+	return "%s %s" % [Officer.RANK_SHORT[captain.rank], captain.name] if captain else "No CO"

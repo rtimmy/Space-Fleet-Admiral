@@ -109,7 +109,7 @@ const HEADLINES := {
 	],
 	"found": [
 		["The state recovers its own: the fate of {place} is known."],
-		["Survey ship learns what became of {place}."],
+		["The fleet learns what became of {place}."],
 		["Descendants of {place}'s settlers gather to hear what became of them."],
 	],
 	"home_worse": [

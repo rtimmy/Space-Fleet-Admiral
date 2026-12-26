@@ -130,6 +130,8 @@ static func _what(sim: Simulation, order: CourierOrder) -> String:
 		return "carry on"
 	if order.is_duty:
 		return "escort freighters" if order.duty else "end the escort"
+	if order.is_investigate:
+		return "investigate " + sim.stars[order.dest].short_name()
 	return "go to " + sim.stars[order.dest].short_name() if order.dest >= 0 else "new orders"
 
 
@@ -195,7 +197,7 @@ func _show_member(ship: Ship, is_selected: bool, can_lead: bool) -> GroupRow:
 		var place := _sim.stars[state.next_star()].short_name()
 		parts.append("apart, %s %s, %s" % ["bound for" if state.kind != Leg.Kind.STAY else "at", place,
 				"away for repairs" if ship.damage_known else "will rejoin"])
-	parts.append_array(ShipCard.alerts(ship).filter(func(a: String) -> bool: return a != "No captain"))
+	parts.append_array(ShipCard.alerts(ship).filter(func(a: String) -> bool: return a != "No commanding officer"))
 	if is_selected and ship != _head:
 		parts.append("orders sent to it alone take it out of the group")
 	row.show_row(ship, " · ".join(parts), is_selected, not with_lead)
@@ -248,7 +250,7 @@ static func bonus(sim: Simulation, lead: Ship, count: int, together: int) -> Arr
 		return ["No bonus yet: that takes %d frigates%s." % [Combat.SQUADRON_SIZE,
 				" and a %s or above on %s" % [needs, lead.name] if low else ""], false]
 	if captain == null:
-		return ["No bonus: %s has no captain. It needs a %s or above." % [lead.name, needs], false]
+		return ["No bonus: %s has no commanding officer. It needs a %s or above." % [lead.name, needs], false]
 	if low:
 		return ["No bonus: %s of %s is a %s. It takes a %s or above." % [captain.name, lead.name,
 				Officer.RANK_NAMES[captain.rank], needs], false]
@@ -345,7 +347,7 @@ func _show_buttons(members: Array[Ship]) -> void:
 	else:
 		var risks := _sim.diplomacy.order_warnings(_sim, _head, _star) if _sim.diplomacy else ([] as Array[String])
 		if _head.captain < 0:
-			risks.append("%s has no captain." % _head.name)
+			risks.append("%s has no commanding officer." % _head.name)
 		if _head.request_known:
 			risks.append("%s has asked to come home for repairs. This refuses the request." % _head.name)
 		_send.disabled = false

@@ -532,7 +532,7 @@ func _find_reason() -> void:
 	elif not won and ours().all(func(u: Unit) -> bool: return u.salvos_before == 0):
 		reason = "the frigates had no torpedoes left"
 	elif not won and commander == null:
-		reason = "no captain was aboard to lead the fight"
+		reason = "no commanding officer was aboard to lead the fight"
 	elif won and skill_gap >= 1.0:
 		reason = "%s's handling of the fight" % commander.titled_name() if commander else "better gunnery"
 	elif not won and skill_gap <= -1.0:

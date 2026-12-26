@@ -97,6 +97,10 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 		return "Exploring"
 	if ship.ordered_hunting:
 		return "Hunting"
+	if ship.ordered_investigation >= 0:
+		var state := sim.last_known(ship).state
+		# Until it is there it is under way like any other.
+		return "Investigating" if state.kind == Leg.Kind.STAY and state.star == ship.ordered_investigation else ""
 	if ship.ordered_join:
 		return "Joining " + sim.ships[ship.ordered_join.join].name
 	return "" if ship.ordered_patrol.is_empty() else "Patrolling"

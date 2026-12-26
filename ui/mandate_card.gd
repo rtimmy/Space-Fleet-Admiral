@@ -38,6 +38,8 @@ func show_mandate(sim: Simulation, shown: Mandate) -> void:
 	_icon.heading = mandate.type_name()
 	_icon.tint = Color.TRANSPARENT if open else OUTCOME_COLORS[mandate.state]
 	_status.text = CouncilVoice.ask(sim, mandate) if open else mandate.describe(sim)
+	_note.text = mandate.needs_text() if open else ""
+	_note.visible = _note.text != ""
 	_kind.text = mandate.progress_text(sim)
 	if open:
 		_kind.text += " · end of Year %d" % mandate.deadline_year

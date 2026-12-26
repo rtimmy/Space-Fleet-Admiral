@@ -30,10 +30,10 @@ func show_tour(sim: Simulation, ship: Ship) -> void:
 		return
 	_over = captain.is_overdue(sim.now)
 	if _over:
-		_label.text = "Tour over: change captain " + ("now" if Roster.is_open(sim, ship) else "at Sol")
+		_label.text = "Tour over: change CO " + ("now" if Roster.is_open(sim, ship) else "at Sol")
 	else:
 		var days := ceili(captain.tour_end() - sim.now)
-		_label.text = "Captain's tour ends in %d day%s" % [days, "" if days == 1 else "s"]
+		_label.text = "CO's tour ends in %d day%s" % [days, "" if days == 1 else "s"]
 	_label.add_theme_color_override("font_color", ConsoleTheme.STALE if _over else ConsoleTheme.DIM)
 	_diamond.queue_redraw()
 

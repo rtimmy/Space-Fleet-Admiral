@@ -496,7 +496,7 @@ func _use_force(sim: Simulation, uprising: Uprising, day: int) -> void:
 
 
 func _heard_refused_fire(sim: Simulation, uprising: Uprising, ship_name: String) -> void:
-	come_out(sim, uprising, "A captain at %s refused to fire on its people." % uprising.colony.name)
+	come_out(sim, uprising, "An officer at %s refused to fire on its people." % uprising.colony.name)
 	sim.news.post(sim, "refused_fire", null, uprising.star, {"ship": ship_name})
 
 

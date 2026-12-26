@@ -128,6 +128,7 @@ func _ready() -> void:
 	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
 	_system.patrol_toggled.connect(toggle_patrol_stop)
+	_system.investigate_requested.connect(send_to_investigate)
 	_system.red_line_toggled.connect(func() -> void:
 		var line := sim.credibility.line_at(_selected_star)
 		if line:
@@ -753,6 +754,11 @@ func send_order() -> void:
 		sim.freight.assign(sim, ship, _system.route_start, _selected_star)
 	else:
 		sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
+	refresh()
+
+
+func send_to_investigate() -> void:
+	sim.order_ship(sim.ships[_selected_ship], _selected_star, null, true)
 	refresh()
 
 

@@ -643,9 +643,9 @@ func _follow_options(sim: Simulation, ship: Ship) -> Array[Option]:
 	var days := {}
 	var risk := ""
 	if ship.captain < 0:
-		risk = " · no captain"
+		risk = " · no CO"
 	elif not Roster.overdue_to_leave(sim, ship).is_empty():
-		risk = " · captain's tour is over"
+		risk = " · CO's tour is over"
 	for head in sim.ships:
 		var current := ship.ordered_join != null and ship.ordered_join.join == head.id
 		if not current and not can_send_to_join(sim, ship, head):
@@ -875,6 +875,9 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.posture = from.posture
 	to.withdraw = from.withdraw
 	to.station = from.station
+	to.investigating = from.investigating
+	to.investigated_days = from.investigated_days
+	to.investigated_star = from.investigated_star
 	to.searched = from.searched.duplicate()
 	if from.duty:
 		for id in from.duty.convoy:
@@ -885,6 +888,7 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	from.patrol = []
 	from.patrol_left = []
 	from.station = -1
+	from.investigating = -1
 
 
 # The same once headquarters has heard.
@@ -902,6 +906,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.ordered_posture = from.ordered_posture
 	to.ordered_withdraw = from.ordered_withdraw
 	to.ordered_star = from.ordered_star
+	to.ordered_investigation = from.ordered_investigation
 	if from.ordered_duty:
 		for id in from.ordered_duty.convoy:
 			if sim.ships[id].ordered_duty and sim.ships[id].ordered_duty.escort == from.id:
@@ -910,6 +915,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	from.ordered_hunting = false
 	from.ordered_patrol = []
 	from.ordered_star = -1
+	from.ordered_investigation = -1
 
 
 # ---------- Clans grow and join ----------

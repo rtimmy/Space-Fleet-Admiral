@@ -99,6 +99,12 @@ var known_joined_day := -1.0
 var formation_name := ""
 ## Where a frigate has been told to stand guard, or -1. It returns there after repairs.
 var station := -1
+## The system a frigate has been told to investigate, or -1, and what headquarters last ordered.
+var investigating := -1
+var ordered_investigation := -1
+## Days of work done so far, and where.
+var investigated_days := 0
+var investigated_star := -1
 ## Systems a frigate patrols, visiting them in a new random order each circuit; empty if
 ## it isn't patrolling. ordered_patrol is what headquarters last ordered.
 var patrol: Array[int] = []

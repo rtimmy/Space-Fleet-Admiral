@@ -610,7 +610,7 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 				damage.append("point defense knocked out")
 			var text := "%s needs repairs: %s." % [ship.name, ", ".join(damage)]
 			if ship.request_known:
-				text += " Its captain has asked to come home."
+				text += " Its commanding officer has asked to come home."
 			_add_issue(report, Problem.REPAIRS, ship.id, text, _repair_cause(sim, ship, cause))
 		if ship.role == "frigate" and ship.known_salvos <= 3:
 			var restock := Ship.FULL_SALVOS - ship.known_salvos
@@ -624,10 +624,10 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 				why = ("An officer is free at Sol but hasn't been given the ship." if Roster.is_at_sol(sim, ship)
 						else "It sailed without one.")
 			_add_issue(report, Problem.NO_CAPTAIN, ship.id,
-					"%s has no captain; its first officer is in command." % ship.name, why)
+					"%s has no commanding officer; its first officer is in command." % ship.name, why)
 		elif is_untrained(sim, ship):
 			var captain := sim.roster.captain_of(ship)
-			_add_issue(report, Problem.UNTRAINED, ship.id, "%s's captain is undertrained: %s has %s 1." % [
+			_add_issue(report, Problem.UNTRAINED, ship.id, "%s's commanding officer is undertrained: %s has %s 1." % [
 					ship.name, captain.name, Officer.SKILL_NAMES[Officer.ROLE_SKILLS[ship.role][0]]],
 					_training_advice(sim, ship, captain))
 	_find_unguarded(sim, report)
@@ -952,7 +952,7 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 			issue.cost = (Ship.FULL_SALVOS - ship.known_salvos) * Economy.SALVO_COST
 			issue.estimate = _days_to(sim, ship, yard, day)
 		Problem.NO_CAPTAIN:
-			issue.fix = "Give %s a captain." % ship.name
+			issue.fix = "Give %s a commanding officer." % ship.name
 			issue.estimate = _days_to(sim, ship, 0, day)
 			if sim.roster.idle().is_empty():
 				issue.estimate = maxi(issue.estimate, to_year_end + roundi(NEWS_MARGIN))

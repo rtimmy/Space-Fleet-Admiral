@@ -8,6 +8,8 @@ signal body_picked(body: SystemBody)
 signal route_start_picked
 ## The selected system was added to the frigate's patrol plan, or taken off it.
 signal patrol_toggled
+## Send the selected frigate to survey the system.
+signal investigate_requested
 ## Draw a red line around the selected colony, or withdraw the one there.
 signal red_line_toggled
 ## Begin a forward shipyard at the selected colony.
@@ -59,6 +61,7 @@ var _patrol := Button.new()
 var _red_line := Button.new()
 # Chooses the richest place to mine where nothing is livable.
 var _site := Button.new()
+var _investigate := Button.new()
 var _site_body: SystemBody
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
@@ -94,6 +97,9 @@ func _ready() -> void:
 	_patrol.name = "PatrolButton"
 	_patrol.pressed.connect(patrol_toggled.emit)
 	_send.add_sibling(_patrol)
+	_investigate.name = "InvestigateButton"
+	_investigate.pressed.connect(investigate_requested.emit)
+	_send.add_sibling(_investigate)
 	_warning.name = "Warning"
 	_warning.theme_type_variation = "Value"
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -133,7 +139,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	var facts: Array[Array] = [
 		["Star", "%s (%s)" % [TYPE_NAMES[star.type], star.type]],
 		["From Sol", "%.1f ly · %s" % [from_sol, _jumps(sim.hops[star.id])]],
-		["Planets", str(star.planets) if star.survey_known else "Unknown — survey needed"],
+		["Planets", str(star.planets) if star.survey_known else "Unknown: send a survey ship, or a frigate to investigate"],
 	]
 	if star.survey_known:
 		facts.append(["Best world", star.best_world()])
@@ -227,7 +233,7 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 		_shipyard_build.text = "Build a forward shipyard here"
 		_shipyard_build.disabled = not eco.can_build_shipyard(sim, star.id)
 		_shipyard_build.tooltip_text = ("Builds frigates, freighters and envoy ships here at %d%% of Sol's speed, and "
-				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a captain sent from Sol. "
+				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a commanding officer sent from Sol. "
 				+ "The Industrialists like one at a world with exotic resources; the Doves dislike one within %d jumps of "
 				+ "a rival, which is stirred as by an incursion. A hostile or opportunist rival may raid it if no frigate is on guard, and "
 				+ "a rival that near may demand it be dismantled.") % [roundi(Economy.FORWARD_BUILD_SPEED * 100),
@@ -520,7 +526,7 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 func _show_warning(sim: Simulation, ship: Ship) -> void:
 	var roster := sim.roster
 	var chance := roster.risk(ship, true)
-	var lines: Array[String] = ["NO CAPTAIN ABOARD"]
+	var lines: Array[String] = ["NO COMMANDING OFFICER ABOARD"]
 	if ship.role == "frigate":
 		lines.append("In a fight the first officer shoots worse, may panic or hang on too long, and is unlikely to "
 				+ "bring a crippled ship home.")
@@ -530,7 +536,7 @@ func _show_warning(sim: Simulation, ship: Ship) -> void:
 		lines.append("%d%% risk that %s." % [
 				roundi(chance * (1.0 - roster.loss_share) * 100.0), Roster.MISHAPS[ship.role]])
 	if not Roster.is_at_sol(sim, ship):
-		lines.append("A captain can only join at Sol.")
+		lines.append("A commanding officer can only join at Sol.")
 		_warning.text = "\n".join(lines)
 		return
 	var waiting := roster.best_for(ship, Officer.Status.IDLE)
@@ -561,11 +567,11 @@ func _show_tours(sim: Simulation, ship: Ship, plan: Simulation.Estimate) -> void
 				sim.roster.captain_of(one).titled_name(), one.name])
 	var waiting := sim.roster.best_for(over[0], Officer.Status.IDLE)
 	lines.append("Nobody is waiting at Sol to take over." if waiting == null
-			else "Waiting at Sol: %s, %s. Change captains on the ship's card." % [waiting.name, _fit_and_risk(waiting, over[0])])
+			else "Waiting at Sol: %s, %s. Change commanding officers on the ship's card." % [waiting.name, _fit_and_risk(waiting, over[0])])
 	_warning.text = "\n".join(lines)
 	_warning.visible = true
 	_send.theme_type_variation = "Danger"
-	_send.text = "Send with the same captain" if over.size() == 1 else "Send with the same captains"
+	_send.text = "Send with the same CO" if over.size() == 1 else "Send with the same COs"
 
 
 # Tours that end before the ship could be back, if it turned around on arrival. A colony ship is
@@ -598,6 +604,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_warning.visible = false
 	_breaks.visible = false
 	_send.theme_type_variation = "Primary"
+	_investigate.visible = false
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
 	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
@@ -653,7 +660,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 				ship.name, sim.ships[ship.ordered_join.join].name]
 	if ship.request_known:
 		_order_note.text = ("%s has asked to come home for repairs. Sending it here refuses the request, "
-				+ "and its captain will take that badly.") % ship.name
+				+ "and its commanding officer will take that badly.") % ship.name
 	if ship.ordered_leader >= 0:
 		_order_note.text = "%s sails with %s. Sending it here takes it out of the squadron." % [
 				ship.name, sim.ships[ship.ordered_leader].name]
@@ -661,7 +668,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_warning.visible = true
 		_show_warning(sim, ship)
 		_send.theme_type_variation = "Danger"
-		_send.text = "Send without a captain"
+		_send.text = "Send without a CO"
 	elif star.id != 0:
 		_show_tours(sim, ship, plan)
 	_show_patrol(sim, star, ship)
@@ -671,6 +678,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_breaks.text = "\n".join(breaks)
 		_send.theme_type_variation = "Danger"
 		_send.text = "Send anyway"
+	_show_investigate(sim, star, ship)
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
@@ -684,6 +692,26 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	elif ship.captain >= 0:
 		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
+
+
+# A frigate can survey a system too, if it stays long enough.
+func _show_investigate(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	_investigate.visible = ship.role == "frigate" and star.id != 0 and not star.survey_known
+	if not _investigate.visible:
+		return
+	var days := sim.investigation_days(ship)
+	var under_way := ship.ordered_investigation == star.id
+	_investigate.disabled = under_way or not sim.can_investigate(ship, star.id)
+	_investigate.theme_type_variation = "Danger" if _send.theme_type_variation == &"Danger" and not _investigate.disabled else ""
+	_investigate.tooltip_text = ("It stays and surveys the system, which takes %d days, less %d for each point of its "
+			+ "commanding officer's Exploration. In a squadron the best explorer counts. A survey ship does it on arrival. "
+			+ "Sending the frigate anywhere else ends the work.") % [Simulation.INVESTIGATE_DAYS, Simulation.INVESTIGATE_SKILL_DAYS]
+	if under_way:
+		_investigate.text = "Already sent to investigate"
+	elif days == 0:
+		_investigate.text = "Can't investigate without a CO"
+	else:
+		_investigate.text = "Investigate%s · %d days there" % [" anyway" if _breaks.visible else "", days]
 
 
 # Adding the system to the frigate's patrol plan, or taking it off. The plan is sent from the ship's card.

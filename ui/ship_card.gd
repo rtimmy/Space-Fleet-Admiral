@@ -124,7 +124,7 @@ func _init() -> void:
 	_repair.text = "Send home for repairs"
 	_repair.pressed.connect(repair_pressed.emit)
 	_carry_on.text = "Carry on"
-	_carry_on.tooltip_text = "Refuse the request. The captain will take it badly."
+	_carry_on.tooltip_text = "Refuse the request. The commanding officer will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
 	for control: Control in [_repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
 			_patrol_clear, _engage]:
@@ -180,10 +180,10 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
-			else "Auto-explore without a captain" if alone else "Auto-explore")
+			else "Auto-explore without a CO" if alone else "Auto-explore")
 	_explore.theme_type_variation = "Danger" if alone and not ship.ordered_exploring else ""
 	_explore.tooltip_text = ("It finishes its current survey, then waits there for orders." if ship.ordered_exploring
-			else "The captain surveys one system after another, nearest first, and comes home when none are left.")
+			else "The commanding officer surveys one system after another, nearest first, and comes home when none are left.")
 	_warn_of_tours(sim, ship, _explore, "Explore")
 	_age.visible = not ship.laid_up
 	_note.visible = false
@@ -214,6 +214,10 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Patrolling " + SystemPanel.patrol_names(sim, ship.ordered_patrol))
 	elif ship.ordered_join:
 		notes.append(joining(sim, ship))
+	elif ship.ordered_investigation >= 0:
+		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
+				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0
+				else "Can't investigate without a commanding officer")
 	elif ship.role == "freighter":
 		notes.append("No route")
 	elif ship.role == "envoy":
@@ -284,7 +288,7 @@ static func alerts(ship: Ship) -> Array[String]:
 	if ship.laid_up:
 		return wrong
 	if Roster.needs_captain(ship) and ship.captain < 0:
-		wrong.append("No captain")
+		wrong.append("No commanding officer")
 	if ship.known_hull < Ship.FULL_HULL:
 		wrong.append("Hull %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
 	if ship.known_drive_hit:
@@ -303,7 +307,7 @@ func _show_captain(sim: Simulation, ship: Ship) -> void:
 		return
 	var captain := sim.roster.captain_of(ship)
 	# How well an officer fits is shown on the officer cards only.
-	_captain_line.text = captain.titled_name() if captain else "No captain: the first officer commands"
+	_captain_line.text = captain.titled_name() if captain else "No commanding officer: the first officer commands"
 	_captain_line.add_theme_color_override("font_color", ConsoleTheme.INK if captain else ConsoleTheme.HOSTILE)
 	if not _captain.visible:
 		return
@@ -311,7 +315,7 @@ func _show_captain(sim: Simulation, ship: Ship) -> void:
 		return o == captain or sim.roster.can_assign(sim, o, ship))
 	choices.sort_custom(func(a: Officer, b: Officer) -> bool:
 		return [a.name, a.id] < [b.name, b.id])
-	var labels: Array[String] = ["No captain"]
+	var labels: Array[String] = ["No commanding officer"]
 	for officer: Officer in choices:
 		var place := ("" if officer == captain or officer.ship < 0
 				else " · leaves " + sim.ships[officer.ship].name)
@@ -416,7 +420,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	if not _withdraw.get_popup().visible:
 		_withdraw.select(ship.ordered_withdraw)
 	var alone := ship.captain < 0 and not ship.ordered_hunting
-	_hunt.text = ("Stop hunting" if ship.ordered_hunting else "Hunt without a captain" if alone else "Hunt raiders")
+	_hunt.text = ("Stop hunting" if ship.ordered_hunting else "Hunt without a CO" if alone else "Hunt raiders")
 	_hunt.theme_type_variation = "Danger" if alone else ""
 	_hunt.tooltip_text = ("It goes into orbit where it is and waits for orders." if ship.ordered_hunting
 			else "Goes to the latest sighting, follows the trail and attacks, until you call it off.")
@@ -440,7 +444,7 @@ func _show_patrol(sim: Simulation, ship: Ship, leads: bool) -> void:
 	var alone := ship.captain < 0
 	_patrol.disabled = draft.size() < Simulation.PATROL_MIN
 	_patrol.text = ("Pick at least %d systems" % Simulation.PATROL_MIN if _patrol.disabled
-			else "Patrol without a captain" if alone else "Patrol %d systems" % draft.size())
+			else "Patrol without a CO" if alone else "Patrol %d systems" % draft.size())
 	_patrol.theme_type_variation = "Danger" if alone else "Primary"
 	_patrol.tooltip_text = ("Visits %s in a new random order each circuit, %d to %d days at each. Raiders and "
 			+ "rivals learn how often it is at each system, but not when.") % [SystemPanel.patrol_names(sim, draft),
@@ -455,7 +459,7 @@ static func _warn_of_tours(sim: Simulation, ship: Ship, button: Button, what: St
 	var over := Roster.overdue_to_leave(sim, ship)
 	if over.is_empty() or ship.captain < 0:
 		return
-	button.text = "%s with the same captain%s" % [what, "" if over.size() == 1 else "s"]
+	button.text = "%s with the same CO%s" % [what, "" if over.size() == 1 else "s"]
 	button.theme_type_variation = "Danger"
 	var names: Array[String] = []
 	for one in over:
@@ -551,7 +555,7 @@ func _show_escort(sim: Simulation, ship: Ship) -> void:
 	var labels: Array[String] = ["No escort"]
 	for frigate: Ship in frigates:
 		labels.append("Escort: %s · %s%s" % [frigate.name, _whereabouts(sim, frigate),
-				"" if frigate.captain >= 0 else " · no captain"])
+				"" if frigate.captain >= 0 else " · no CO"])
 	var chosen := 0
 	for i in frigates.size():
 		if frigates[i].id == ship.ordered_duty.escort:

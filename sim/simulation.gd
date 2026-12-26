@@ -274,6 +274,7 @@ func tick() -> bool:
 			economy.run_day(self, day)
 			combat.run_day(self, day)
 			roster.run_day(self, day)
+			_investigate(day)
 			# Before the review, so that what was found out counts.
 			readiness.run_day(self, day)
 			government.run_day(self, day)
@@ -294,7 +295,7 @@ func tick() -> bool:
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
 ## told which body to settle. Freighters are given routes instead: see Freight.
-func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
+func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false) -> void:
 	if ship.laid_up or ship.damage_known:
 		return
 	# Freighters run supply routes; only the one carrying the envoy takes a plain move order.
@@ -304,16 +305,80 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null) -> void:
 		return
 	if freight:
 		freight.release_convoy(self, ship)
-	send_move(ship, dest, body)
+	send_move(ship, dest, body, investigate and can_investigate(ship, dest))
 
 
-func send_move(ship: Ship, dest: int, body: SystemBody = null) -> void:
+func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false) -> void:
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
 	ship.ordered_hunting = false
 	ship.ordered_patrol = []
-	_send_order(ship, CourierOrder.new(now, _delivery_time(ship), dest, body),
-			"%s to proceed to %s" % [ship.name, stars[dest].full_name()])
+	var order := CourierOrder.new(now, _delivery_time(ship), dest, body)
+	order.is_investigate = investigate
+	_send_order(ship, order, "%s to %s %s" % [ship.name, "investigate" if investigate else "proceed to", stars[dest].full_name()])
+
+
+## A frigate can survey a system too, but it takes months: this many days, less so many for each
+## point of Exploration of the best explorer among the commanding officers there.
+const INVESTIGATE_DAYS := 90
+const INVESTIGATE_SKILL_DAYS := 10
+
+
+## Can headquarters have this frigate investigate a system? It takes a commanding officer.
+func can_investigate(ship: Ship, star_id: int) -> bool:
+	return (ship.role == "frigate" and star_id != 0 and not stars[star_id].survey_known and not ship.gone
+			and not ship.laid_up and not ship.damage_known and investigation_days(ship) > 0)
+
+
+## How long a frigate and the ships that sail under it would take, or 0 without a commanding officer.
+func investigation_days(ship: Ship) -> int:
+	return _days_to_investigate([ship] as Array[Ship] if ship.ordered_leader >= 0 else Combat.known_squadron(self, ship))
+
+
+func _days_to_investigate(present: Array[Ship]) -> int:
+	var best := 0
+	for ship in present:
+		var officer := roster.captain_of(ship) if roster else null
+		if officer:
+			best = maxi(best, officer.skills[Officer.Skill.EXPLORATION])
+	return INVESTIGATE_DAYS - INVESTIGATE_SKILL_DAYS * best if best > 0 else 0
+
+
+# A day's work by every frigate that is investigating the system it is in. If it has to leave for
+# repairs, it takes the work up again when it returns.
+func _investigate(day: int) -> void:
+	for ship in ships:
+		if ship.investigating < 0 or not ship.alive or ship.laid_up or ship.damaged or ship.leader >= 0:
+			continue
+		var star := stars[ship.investigating]
+		var state := ship.track.state_at(day)
+		if state.kind != Leg.Kind.STAY or state.star != star.id or state.f > 0.0:
+			continue
+		if star.surveyed:
+			ship.investigating = -1
+			continue
+		var needed := _days_to_investigate([ship] as Array[Ship] + Combat.beside(self, ship, day))
+		if needed == 0:
+			continue
+		if ship.investigated_star != star.id:
+			ship.investigated_star = star.id
+			ship.investigated_days = 0
+		ship.investigated_days += 1
+		if ship.investigated_days >= needed:
+			ship.investigating = -1
+			_report_survey(ship, star, day, day + courier_delay(star.id, 0.0))
+
+
+func _report_survey(ship: Ship, star: StarSystem, day: int, heard: float) -> Report:
+	star.surveyed = true
+	var found := "; found " + star.find if star.find else ""
+	var report := send_report(heard,
+			"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
+			% [ship.name, day, star.full_name(), star.planets, star.best_world(), star.resources, found],
+			"rep", true)
+	report.effect = Effect.SURVEY_KNOWN
+	report.star = star.id
+	return report
 
 
 ## Sends a courier with a new supply route or escort duty, or null to end it.
@@ -559,6 +624,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	# A ship on its way to join another may be under its lead by now, so its orders are its own.
 	order.to_squadron = (order.is_stance or ship.ordered_leader < 0) and ship.ordered_join == null and not order.is_join
 	if not order.is_stance:
+		ship.ordered_investigation = order.dest if order.is_investigate else -1
 		ship.ordered_join = order if order.is_join else null
 		if ship.ordered_leader >= 0:
 			ship.known_joined_day = -1.0
@@ -856,6 +922,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.patrol = order.patrol.duplicate() if order.is_patrol else ([] as Array[int])
 		ship.patrol_left = []
 		ship.station = -1
+		ship.investigating = order.dest if order.is_investigate else -1
 	if order.is_stance:
 		ship.posture = order.posture
 		ship.withdraw = order.withdraw
@@ -890,7 +957,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.target_body = order.body
 		ship.station = order.dest
 		replan(ship, order.delivered, order.dest)
-		what = "orders for " + stars[order.dest].full_name()
+		what = ("orders to investigate " if order.is_investigate else "orders for ") + stars[order.dest].full_name()
 	var heard := order.delivered + report_delay(ship.track.state_at(order.delivered))
 	var report := send_report(heard, "%s acknowledges %s (received Day %d).%s"
 			% [ship.name, what, roundi(order.delivered), heading], "cmd", false)
@@ -1082,14 +1149,7 @@ func _arrive(ship: Ship) -> void:
 		return
 	match ship.role:
 		"survey":
-			star.surveyed = true
-			var found := "; found " + star.find if star.find else ""
-			var report := send_report(heard,
-					"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
-					% [ship.name, day, star.full_name(), star.planets, star.best_world(), star.resources, found],
-					"rep", true)
-			report.effect = Effect.SURVEY_KNOWN
-			report.star = star.id
+			var report := _report_survey(ship, star, day, heard)
 			if ship.exploring:
 				report.text += _explore_next(ship, ship.arrival_time)
 				# Only news worth acting on stops the clock.
@@ -1109,8 +1169,14 @@ func _arrive(ship: Ship) -> void:
 				send_report(heard, "%s reports no suitable world at %s (dated Day %d). Awaiting orders."
 						% [ship.name, star.full_name(), day], "rep", true)
 		_:
-			send_report(heard, "%s on station at %s (dated Day %d)."
-					% [ship.name, star.full_name(), day], "rep", true)
+			var working := ship.investigating == star.id and not star.surveyed
+			var text := "%s on station at %s (dated Day %d)." % [ship.name, star.full_name(), day]
+			if working:
+				var needed := _days_to_investigate([ship] as Array[Ship] + Combat.beside(self, ship, ship.arrival_time))
+				var done := ship.investigated_days if ship.investigated_star == star.id else 0
+				text += (" It is investigating the system and expects to be done about Day %d." % (day + maxi(1, needed - done)) if needed > 0
+						else " It can't investigate the system without a commanding officer.")
+			send_report(heard, text, "rep", true)
 
 
 ## A ship sent home for repairs is fit again and goes back to what it was doing.
@@ -1279,6 +1345,9 @@ func _deliver_reports() -> bool:
 		var report: Report = _reports.pop_front()
 		match report.effect:
 			Effect.SURVEY_KNOWN:
+				for ship in ships:
+					if ship.ordered_investigation == report.star:
+						ship.ordered_investigation = -1
 				if not stars[report.star].survey_known:
 					if news and stars[report.star].claim:
 						news.post(self, "found", null, report.star)

@@ -61,6 +61,8 @@ func _initialize() -> void:
 	_test_economy_repeats()
 	_test_mandates_make_sense()
 	_test_mandates_wait_for_news()
+	_test_investigating()
+	await _test_investigate_button()
 	_test_guard_and_safe_shipping()
 	_test_votes()
 	_test_confidence_and_removal()
@@ -1427,6 +1429,120 @@ func _only_mandate(sim: Simulation, mandate: Mandate, year: int) -> Mandate:
 	return mandate
 
 
+# Other tests count the saves there are.
+func _drop_save(its_name: String) -> void:
+	for info in SaveGame.list():
+		if info.name == its_name:
+			SaveGame.delete(info.path)
+
+
+func _test_investigating() -> void:
+	var sim := Simulation.new(1977, "Late")
+	sim.raiders.clear()
+	var star := sim.stars[sim.lanes[0][0]]
+	star.surveyed = false
+	star.survey_known = false
+	var frigate := _ship_of(sim, "frigate")
+	var officer := sim.roster.captain_of(frigate)
+	officer.skills[Officer.Skill.EXPLORATION] = 3
+	_check(sim.investigation_days(frigate) == 60 and sim.can_investigate(frigate, star.id), "Exploration 3 takes 60 days")
+	_check(not sim.can_investigate(_ship_of(sim, "survey"), star.id) and not sim.can_investigate(frigate, 0), "only frigates investigate, and not at Sol")
+	var mandate := _only_mandate(sim, Mandate.new(Mandate.Kind.SURVEY_STAR, star.id), 1)
+	_check(mandate.needs_text().contains("frigate"), "the mandate says what it takes")
+	# Merely being there finds out nothing.
+	sim.order_ship(frigate, star.id)
+	while (sim.last_known(frigate).state.star != star.id or sim.last_known(frigate).state.kind != Leg.Kind.STAY) and sim.now < 300.0:
+		sim.tick()
+	_check(sim.last_known(frigate).state.star == star.id and not star.surveyed, "a frigate on station doesn't survey")
+	# Ordered to, it starts where it is.
+	sim.order_ship(frigate, star.id, null, true)
+	_check(frigate.ordered_investigation == star.id and ShipList.mission(sim, frigate) == "Investigating", "headquarters sees it investigating")
+	while frigate.investigating < 0:
+		sim.tick()
+	var began := sim.now
+	while not star.surveyed and sim.now < began + 200.0:
+		sim.tick()
+	_check(absf(sim.now - began - 60.0) <= 2.0, "it takes its 60 days: %.1f" % (sim.now - began))
+	_check(not star.survey_known, "and the news has still to travel")
+	while not star.survey_known and sim.now < began + 400.0:
+		sim.tick()
+	_check(frigate.ordered_investigation == -1 and frigate.investigating == -1, "then it is done")
+	sim.government._check_mandates(sim, floori(sim.now), false)
+	_check(mandate.state == Mandate.State.MET, "and the mandate is met")
+	_check(not sim.can_investigate(frigate, star.id), "a surveyed system needs no more of it")
+	_check(sim.last_known(frigate).state.star == star.id, "the frigate stays on station")
+
+	# Leaving stops the work, days done still count, and without a commanding officer nothing happens.
+	star.surveyed = false
+	star.survey_known = false
+	sim.order_ship(frigate, star.id, null, true)
+	while frigate.investigating < 0:
+		sim.tick()
+	frigate.investigated_star = -1
+	sim.advance(20.0, false)
+	var done := frigate.investigated_days
+	_check(done >= 18 and done <= 21, "each day counts: %d" % done)
+	var saved := SaveGame.save(sim, SaveGame.Kind.NAMED, "investigating")
+	_check(saved == "", "a game can be saved partway")
+	_drop_save("investigating")
+	frigate.captain = -1
+	sim.advance(20.0, false)
+	_check(frigate.investigated_days == done, "without a commanding officer the work stops")
+	_check(sim.investigation_days(frigate) == 0 and not sim.can_investigate(frigate, star.id), "and can't be ordered")
+	frigate.captain = officer.id
+	sim.order_ship(frigate, 0)
+	_check(frigate.ordered_investigation == -1, "orders elsewhere end it")
+	sim.advance(100.0, false)
+	done = frigate.investigated_days
+	_check(frigate.investigating == -1 and not star.surveyed, "and it leaves the work unfinished")
+	sim.order_ship(frigate, star.id, null, true)
+	sim.advance(10.0, false)
+	while (frigate.arrival_pending or frigate.investigating < 0) and sim.now < 5000.0:
+		sim.tick()
+	began = sim.now
+	while not star.surveyed and sim.now < began + 200.0:
+		sim.tick()
+	_check(absf(sim.now - began - (60.0 - done)) <= 2.0, "back again, it goes on where it left off: %.1f" % (sim.now - began))
+
+	# In a squadron the best explorer counts, and a new lead ship carries on.
+	var second := _add_ship(sim, "frigate")
+	var mate: Officer = sim.roster.serving().filter(func(o: Officer) -> bool: return o != officer)[0]
+	second.captain = mate.id
+	mate.skills[Officer.Skill.EXPLORATION] = 5
+	second.ordered_leader = frigate.id
+	_check(sim.investigation_days(frigate) == 40, "the best explorer in the squadron counts")
+	frigate.investigating = star.id
+	frigate.ordered_investigation = star.id
+	sim.combat._hand_over(sim, frigate, second)
+	sim.combat._hand_over_known(sim, frigate, second)
+	_check(second.investigating == star.id and second.ordered_investigation == star.id and frigate.investigating == -1
+			and frigate.ordered_investigation == -1, "and a new lead ship takes over the work")
+
+
+func _test_investigate_button() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var star := sim.stars[sim.lanes[0][0]]
+	star.surveyed = false
+	star.survey_known = false
+	var button: Button = main._system._investigate
+	main.select_ship(_ship_of(sim, "survey").id)
+	main.select_star(star.id)
+	_check(not button.visible, "a survey ship needs no such order")
+	var frigate := _ship_of(sim, "frigate")
+	main.select_ship(frigate.id)
+	main.select_star(star.id)
+	_check(button.visible and not button.disabled and button.text.contains("%d days" % sim.investigation_days(frigate)), "a frigate can be sent to investigate: " + button.text)
+	button.pressed.emit()
+	_check(frigate.ordered_investigation == star.id and button.disabled, "one click sends it, once")
+	star.survey_known = true
+	main.refresh()
+	_check(not button.visible, "a surveyed system has nothing to investigate")
+	main.free()
+
+
 func _test_mandates_wait_for_news() -> void:
 	var sim := Simulation.new(1977, "Late")
 	var star := sim.stars[sim.lanes[0][0]]
@@ -2375,14 +2491,14 @@ func _test_tour_mark() -> void:
 	for open: bool in [false, true]:
 		card.selected = open
 		_check(shown.call(Roster.TOUR_NOTICE + 1.0) == "", "no mark before the staff give notice")
-		_check(shown.call(120.0) == "Captain's tour ends in 120 days" and not card._tour._over, "then the days left")
-		_check(shown.call(-1.0) == "Tour over: change captain now" and card._tour._over, "and once it is over, that they can go")
+		_check(shown.call(120.0) == "CO's tour ends in 120 days" and not card._tour._over, "then the days left")
+		_check(shown.call(-1.0) == "Tour over: change CO now" and card._tour._over, "and once it is over, that they can go")
 		captain.rank = Officer.Rank.COMMODORE
 		_check(shown.call(-1.0) == "", "but not for a Commodore")
 		captain.rank = Officer.Rank.LT_COMMANDER
 	sim.order_ship(ship, sim.lanes[0][0])
 	sim.advance(8.0, false)
-	_check(shown.call(-1.0) == "Tour over: change captain at Sol", "away from Sol, it says where")
+	_check(shown.call(-1.0) == "Tour over: change CO at Sol", "away from Sol, it says where")
 	ship.captain = -1
 	_check(shown.call(-1.0) == "", "and it goes with the captain")
 	card.free()
@@ -2418,7 +2534,7 @@ func _test_tour_warning() -> void:
 	_check(not panel._warning.visible, "but not for a colony ship, which doesn't come back")
 	show.call(-5.0)
 	_check(panel._warning.visible and panel._warning.text.contains(captain.name) and panel._warning.text.contains("Nobody is waiting")
-			and panel._send.text == "Send with the same captain" and not panel._send.disabled, "a warning once it is over, but the ship can go")
+			and panel._send.text == "Send with the same CO" and not panel._send.disabled, "a warning once it is over, but the ship can go")
 	sim.roster.recruit(sim, sim.roster.candidates[0])
 	show.call(-5.0)
 	_check(panel._warning.text.contains("Waiting at Sol: " + sim.roster.idle()[0].name), "with who could take over")
@@ -2448,12 +2564,12 @@ func _test_tour_warning() -> void:
 			aboard.took_command = -Roster.TOUR_YEARS * Economy.YEAR + (-5.0 if over else 5.0)
 			card.show_ship(other, one)
 			for button: Button in buttons:
-				_check(button.visible and button.text.contains("same captain") == over and button.tooltip_text.contains(aboard.name) == over
+				_check(button.visible and button.text.contains("same CO") == over and button.tooltip_text.contains(aboard.name) == over
 						and (button.theme_type_variation == "Danger") == over, "%s warns only once the tour is over: %s" % [role, button.text])
 		aboard.took_command = -2000.0
 		one.captain = -1
 		card.show_ship(other, one)
-		_check(buttons.all(func(b: Button) -> bool: return b.text.contains("without a captain")), "no captain at all is the graver warning")
+		_check(buttons.all(func(b: Button) -> bool: return b.text.contains("without a CO")), "no captain at all is the graver warning")
 	card.free()
 	main.queue_free()
 	await process_frame
@@ -5078,6 +5194,7 @@ func _test_agents() -> void:
 	_check(found[0] < found[1] and found[1] < found[2], "and bring its values to light sooner: %s" % [found])
 	# Kept in a saved game, and a game from before there were agents still runs.
 	_check(SaveGame.save(sim, SaveGame.Kind.NAMED, "agents") == "", "a game with agents can be saved")
+	_drop_save("agents")
 	intel._agent_rng = null
 	intel._agents_count(sim, 364)
 	_check(intel._agent_rng != null, "an older game gets luck for them")
@@ -5510,7 +5627,7 @@ func _test_ship_list() -> void:
 	var open: ShipCard = list.card_of(idle)
 	var closed: ShipCard = list.card_of(guard)
 	_check(open._explore.visible and not closed._posture.visible and not closed._age.visible, "only the selected card shows its orders")
-	_check(closed._alert.text == "No captain" and closed._alert.visible, "a short card still says what is wrong")
+	_check(closed._alert.text == "No commanding officer" and closed._alert.visible, "a short card still says what is wrong")
 	_check(ShipCard.brief(sim, away).begins_with("To "), "and where a ship is bound")
 	list._header("Laid up").pressed.emit()
 	list.show_ships(sim, idle.id, make)

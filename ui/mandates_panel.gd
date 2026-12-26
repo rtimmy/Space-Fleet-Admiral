@@ -43,7 +43,7 @@ static var UPRISING_CHOICES := {
 	Uprisings.Choice.PROMISE: ["Promise it", "Give it what it asked for. It gives back the port once supplies arrive, or a frigate has stood guard for 60 days. Other colonies learn that this works, and may petition at once."],
 	Uprisings.Choice.CHARTER: ["Offer a charter", "An envoy ship or a frigate carries the offer from Sol, and talks take 30 days. The more loyal the colony, the likelier it accepts; an envoy ship helps. It then governs itself and sends home half of what it makes, for good. The Hawks object."],
 	Uprisings.Choice.PRESSURE: ["Close the port", "Frigates in orbit let nothing through. After 60 days it gives in or hardens: the more loyal it is, and the more frigates, the likelier it gives in. Its grievance remains."],
-	Uprisings.Choice.FORCE: ["Use force", "The first frigate there whose captain will fire takes the port. It ends at once, and about one person in seven dies. Its loyalty collapses, every other colony's falls by 12, the Doves turn on you and the state moves toward Force."],
+	Uprisings.Choice.FORCE: ["Use force", "The first frigate there whose commanding officer will fire takes the port. It ends at once, and about one person in seven dies. Its loyalty collapses, every other colony's falls by 12, the Doves turn on you and the state moves toward Force."],
 	Uprisings.Choice.LET_GO: ["Let it go", "The colony leaves and becomes a state of its own, which you recognize. It costs half the Confidence and review points of losing it against your will: %d and %d. The Hawks object, and it starts out trusting you more." % [
 			roundi(Independence.CONFIDENCE * Independence.LET_GO), roundi(Independence.REVIEW * Independence.LET_GO)]],
 }
@@ -506,10 +506,10 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 
 
 const CHOICE_TIPS := {
-	Rivals.Choice.STAND_BY: "Hawks approve, Doves don't. The captain is grateful, and the rival holds a grudge.",
-	Rivals.Choice.REPRIMAND: "Doves approve, Hawks don't. The rival may step back. A proud captain may resign.",
-	Rivals.Choice.RELIEVE: ("Doves approve more, Hawks mind more. The captain goes ashore when the ship reaches Sol. "
-			+ "The rival is likelier to step back. A proud captain may resign."),
+	Rivals.Choice.STAND_BY: "Hawks approve, Doves don't. The officer is grateful, and the rival holds a grudge.",
+	Rivals.Choice.REPRIMAND: "Doves approve, Hawks don't. The rival may step back. A proud officer may resign.",
+	Rivals.Choice.RELIEVE: ("Doves approve more, Hawks mind more. The officer goes ashore when the ship reaches Sol. "
+			+ "The rival is likelier to step back. A proud officer may resign."),
 	Rivals.Choice.COVER_UP: ("Nothing happens now. Even odds the rival's own account comes out: then everyone thinks "
 			+ "worse of you, and Doves count it twice at the review."),
 }
@@ -620,7 +620,7 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 		return "The news media lose interest in %d day%s" % [days, plural]
 	if item is Rivals.Ultimatum:
 		return "Answer within %d day%s, or it takes your silence as a refusal" % [days, plural]
-	return "Decide within %d day%s, or the fleet takes silence as standing by the captain" % [days, plural]
+	return "Decide within %d day%s, or the fleet takes silence as standing by the officer" % [days, plural]
 
 
 func _pick(card: MandateCard) -> void:

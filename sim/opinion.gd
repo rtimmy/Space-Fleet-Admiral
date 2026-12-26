@@ -46,7 +46,7 @@ const CAMPAIGN_DAYS := 90
 ## What voters say moved them, by what changed their appetite for a fight.
 const REASONS := {
 	"ship_lost": "crews lost", "battle_loss": "defeat in battle", "battle_won": "victories in battle", "raid": "raids on the colonies",
-	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "a captain who would not fire",
+	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "an officer who would not fire",
 	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
 	"blockade": "a blockade", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
 	"warships_home": "a rival's warships at Sol", "scout_home": "a rival's scouts at Sol", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",

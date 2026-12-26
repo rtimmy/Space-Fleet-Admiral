@@ -129,7 +129,7 @@ static func _ships(sim: Simulation, items: Array[Item]) -> void:
 			without.append(ship)
 	_add_ships(items, Urgency.URGENT, "asking", asking, "%s asks to come home for repairs", "%d ships ask to come home for repairs")
 	_add_ships(items, Urgency.LATER, "idle", idle, "%s waits for orders", "%d ships wait for orders")
-	_add_ships(items, Urgency.LATER, "captain", without, "%s has no captain", "%d ships at Sol have no captain")
+	_add_ships(items, Urgency.LATER, "captain", without, "%s has no commanding officer", "%d ships at Sol have no commanding officer")
 
 
 ## Ships waiting for orders. Those that sail with another follow its orders, an envoy ship waits
@@ -180,8 +180,8 @@ static func _duties(sim: Simulation, items: Array[Item]) -> void:
 	var overdue := sim.roster.serving().filter(func(o: Officer) -> bool:
 		return o.is_overdue(sim.now) and not Roster.is_coming_home(sim, sim.ships[o.ship]))
 	if not overdue.is_empty():
-		_add(items, Urgency.SOON, "tour", "%s's tour is over: time for a new captain" % overdue[0].name if overdue.size() == 1
-				else "%d captains are past the end of their tours" % overdue.size(), overdue)
+		_add(items, Urgency.SOON, "tour", "%s's tour is over: time for a new commanding officer" % overdue[0].name if overdue.size() == 1
+				else "%d commanding officers are past the end of their tours" % overdue.size(), overdue)
 
 
 # When a mandate must be met, or INF if there is nothing left to do for it.

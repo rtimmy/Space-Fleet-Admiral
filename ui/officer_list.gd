@@ -32,7 +32,7 @@ func _init() -> void:
 	_count.theme_type_variation = "Value"
 	_count.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_auto.text = "Auto-assign"
-	_auto.tooltip_text = "Gives every ship at Sol without a captain the best officer who is waiting"
+	_auto.tooltip_text = "Gives every ship at Sol without a commanding officer the best officer who is waiting"
 	_auto.pressed.connect(auto_assign_requested.emit)
 	_report.text = "Personnel report"
 	_report.tooltip_text = "Every officer's status, tour and promotion, and when they are back from courses"
@@ -60,7 +60,7 @@ func show_officers(sim: Simulation) -> void:
 		return Roster.needs_captain(s) and s.captain < 0).size()
 	_count.text = "%d officers, room for %d." % [serving.size(), roster.capacity(sim)]
 	if empty:
-		_count.text += " %d ship%s no captain." % [empty, " has" if empty == 1 else "s have"]
+		_count.text += " %d ship%s no commanding officer." % [empty, " has" if empty == 1 else "s have"]
 	_auto.disabled = roster.idle().is_empty() or not sim.ships.any(func(s: Ship) -> bool:
 		return s.captain < 0 and Roster.is_open(sim, s))
 	_applying.text = "CANDIDATES · YOU CAN TAKE %d MORE THIS YEAR" % roster.recruits_left

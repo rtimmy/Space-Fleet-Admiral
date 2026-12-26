@@ -223,7 +223,7 @@ class Ultimatum:
 
 
 enum Choice { NONE, STAND_BY, REPRIMAND, RELIEVE, COVER_UP }
-const CHOICE_NAMES: Array[String] = ["", "Stand by the captain", "Reprimand", "Relieve of command",
+const CHOICE_NAMES: Array[String] = ["", "Stand by the officer", "Reprimand", "Relieve of command",
 		"Report it as a raider fight"]
 
 
@@ -1190,7 +1190,7 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 		elif frigates.is_empty():
 			why = " It had no frigate to protect it."
 		if detachment.answering >= 0:
-			why += " Its captain said it answers our frigates at %s, in space %s claims." % [
+			why += " Its commanding officer said it answers our frigates at %s, in space %s claims." % [
 					sim.stars[detachment.answering].full_name(), rival.name]
 		var report := sim.send_report(day + delay, "HARASSED: %s stopped %s at %s on Day %d and impounded %s.%s" % [
 				_capitalized(detachment.what()), ship.name, sim.stars[star].full_name(), day, what, why], "hos", true)
@@ -1609,7 +1609,7 @@ func _follow_up_incidents(sim: Simulation, day: int) -> void:
 	for incident in incidents:
 		if incident.is_open() and day >= incident.deadline:
 			sim.send_report(day, "No word came from headquarters about the incident at %s, so the fleet takes "
-					% incident.battle.star.full_name() + "your silence as standing by the captain.", "hos", false)
+					% incident.battle.star.full_name() + "your silence as standing by the officer.", "hos", false)
 			decide(sim, incident, Choice.STAND_BY)
 		if incident.choice == Choice.COVER_UP and not incident.exposed and incident.exposed_day >= 0 \
 				and day >= incident.exposed_day:
@@ -1877,9 +1877,9 @@ func _ask_about(sim: Simulation, detachment: Rival.Detachment, day: int) -> void
 		text += " %s on guard there calmed some of them." % Combat.names(guards)
 	if guards.is_empty():
 		text += " A frigate at Sol identifies ships sooner%s, and calms the council." % [
-				"" if scouting else ", most of all under a captain good at tactics"]
+				"" if scouting else ", most of all under a commanding officer good at tactics"]
 	elif not known:
-		text += " A captain better at tactics identifies ships sooner."
+		text += " A commanding officer better at tactics identifies ships sooner."
 	sim.send_report(day, text, "hos", false)
 
 

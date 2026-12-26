@@ -126,7 +126,7 @@ func _draw() -> void:
 		for bar: Dictionary in rows[i].bars:
 			_draw_bar(font, text_size, bar, cy)
 		if rows[i].has("ship") and rows[i].ship.captain < 0:
-			draw_string(font, Vector2(_x(_sim.now) + 6, cy + 5), "no captain", HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.HOSTILE)
+			draw_string(font, Vector2(_x(_sim.now) + 6, cy + 5), "no CO", HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.HOSTILE)
 	draw_dashed_line(Vector2(_x(_sim.now), TOP), Vector2(_x(_sim.now), bottom), ConsoleTheme.CHROME, 1.0, 4.0)
 
 

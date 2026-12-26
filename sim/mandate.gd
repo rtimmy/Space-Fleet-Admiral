@@ -176,6 +176,11 @@ func describe(sim: Simulation) -> String:
 	return "Restore calm at %s" % place
 
 
+## What it takes, where the wording leaves that open, or "".
+func needs_text() -> String:
+	return "Takes a survey ship, or a frigate sent to investigate" if kind in [Kind.SURVEY_COUNT, Kind.SURVEY_STAR] else ""
+
+
 ## How it is going, in a few words.
 func progress_text(sim: Simulation) -> String:
 	if state == State.MET:

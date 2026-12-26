@@ -37,10 +37,10 @@ func show_order(sim: Simulation, order: Economy.Construction, captain: Officer) 
 	_captain.visible = Roster.role_needs_captain(order.role)
 	_captain.add_theme_color_override("font_color", ConsoleTheme.INK if captain else ConsoleTheme.HOSTILE)
 	if captain:
-		_captain.text = "Captain available: " + captain.name
+		_captain.text = "Commanding officer available: " + captain.name
 		if captain.status == Officer.Status.TRAINING:
 			_captain.text += ", back from a course on Day %d" % captain.back_from_course
 	else:
-		_captain.text = "No captain available."
+		_captain.text = "No commanding officer available."
 		if sim.roster.can_recruit(sim):
 			_captain.text += " You can still recruit one."

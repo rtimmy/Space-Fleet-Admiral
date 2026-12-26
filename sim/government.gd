@@ -664,7 +664,7 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 	var mishaps := sim.roster.captainless_mishaps(day - Economy.YEAR, day)
 	var lost := sim.roster.losses(day - Economy.YEAR, day)
 	if lost:
-		review.add_loss_note("%d ship%s lost without a captain aboard%s" % [lost, "" if lost == 1 else "s",
+		review.add_loss_note("%d ship%s lost without a commanding officer aboard%s" % [lost, "" if lost == 1 else "s",
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(20.0, lost * 10.0) * personnel_share)
 	if sim.intel:
 		sim.intel.judge(sim, review, day)
@@ -705,7 +705,7 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 		review.add_loss_note("%d frigate%s lost in battle%s" % [fallen, "" if fallen == 1 else "s", why],
 				-minf(12.0, (fallen - excused / 2.0) * 4.0) * om_share)
 	if mishaps:
-		review.add_note("%d mishap%s on ships sent out without a captain%s" % [mishaps, "" if mishaps == 1 else "s",
+		review.add_note("%d mishap%s on ships sent out without a commanding officer%s" % [mishaps, "" if mishaps == 1 else "s",
 				"; the council cut Personnel" if personnel_share < 1.0 else ""], -minf(15.0, mishaps * 5.0) * personnel_share)
 	if review.cuts[Economy.Priority.PROCUREMENT]:
 		review.notes.append("The council cut Procurement: frigate and settlement mandates failed count half")
