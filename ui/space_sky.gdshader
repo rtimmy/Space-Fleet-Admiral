@@ -12,7 +12,7 @@ uniform float line_step = 4.0;
 uniform vec3 ground : source_color = vec3(0.02, 0.043, 0.078);
 uniform float glow = 0.20;
 uniform float star_light = 0.42;
-uniform float line_depth = 0.30;
+uniform float line_depth = 0.55;
 
 float random(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -42,7 +42,7 @@ void fragment() {
 	vec3 ray = normalize(to_painting * vec3(at.x, -at.y, -focal));
 	vec3 sky = texture(nebulae, vec2(atan(ray.y, ray.x) / TAU + 0.5, 0.5 - asin(clamp(ray.z, -1.0, 1.0)) / PI)).rgb;
 	float light = dot(sky, vec3(0.33));
-	vec3 color = ground * 0.8 + sky * glow;
+	vec3 color = ground * 1.05 + sky * glow;
 	float seen = stars(ray, 34.0, 0.30) + 0.7 * stars(ray, 90.0, 0.07 + 0.25 * light);
 	color += vec3(0.80, 0.89, 1.0) * seen * star_light;
 	color *= 1.0 - line_depth * step(line_step * 0.5, mod(FRAGCOORD.y, line_step));

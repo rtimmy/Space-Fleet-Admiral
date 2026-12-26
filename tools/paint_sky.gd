@@ -8,8 +8,10 @@ const SEED := 7
 const COUNT := 22
 const SIZE := Vector2i(2048, 1024)
 const TILE := 256
+## Blue, teal, deep blue, slate and moss: well away from the violet, pink, orange, yellow and rose
+## that mark rivals on the map (Rivals.COLORS).
 const COLORS: Array[Color] = [
-	Color(0.22, 0.42, 0.85), Color(0.16, 0.55, 0.62), Color(0.42, 0.30, 0.78), Color(0.62, 0.26, 0.50), Color(0.62, 0.34, 0.24),
+	Color(0.20, 0.42, 0.85), Color(0.14, 0.54, 0.62), Color(0.20, 0.30, 0.80), Color(0.40, 0.49, 0.60), Color(0.27, 0.46, 0.32),
 ]
 
 
