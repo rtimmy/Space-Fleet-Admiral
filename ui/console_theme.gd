@@ -302,6 +302,10 @@ static func build() -> Theme:
 	theme.set_color("font_color", "LineEdit", INK)
 	theme.set_stylebox("background", "ProgressBar", _box(field, line, 3, 0, 0))
 	theme.set_stylebox("fill", "ProgressBar", _box(CHROME, CHROME, 3, 0, 0))
+	theme.set_stylebox("panel", "PopupPanel", _box(field, line, 4, 12, 10))
+	theme.set_stylebox("slider", "HSlider", _box(panel, line, 3, 0, 3))
+	for state: String in ["grabber_area", "grabber_area_highlight"]:
+		theme.set_stylebox(state, "HSlider", _box(CHROME, CHROME, 3, 0, 3))
 	theme.set_stylebox("panel", "TooltipPanel", _box(field, line, 4, 8, 5))
 	theme.set_color("font_color", "TooltipLabel", INK)
 	theme.set_stylebox("hover", "PopupMenu", _box(Color("123049"), Color("123049"), 3, 4, 2))

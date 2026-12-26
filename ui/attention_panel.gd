@@ -6,6 +6,8 @@ extends PanelContainer
 
 ## A line was clicked: go to a ship, colony, officer, mandate, decision or screen.
 signal picked(target: Variant)
+## Something pressing is new. Each kind is that of an Attention.Item.
+signal noticed(kinds: Array[String])
 
 const COLORS: Array[Color] = [ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK]
 ## The list scrolls once it is taller than this.
@@ -78,10 +80,15 @@ func _notice_new() -> void:
 	for item in _items:
 		if item.urgency != Attention.Urgency.LATER:
 			pressing.merge(_keys(item))
-	var is_new: bool = _seen != null and pressing.keys().any(func(k: Array) -> bool: return not _seen.has(k))
+	var kinds: Array[String] = []
+	if _seen != null:
+		for key: Array in pressing:
+			if not _seen.has(key):
+				kinds.append(key[0])
 	_seen = pressing
-	if not is_new or not is_inside_tree():
+	if kinds.is_empty() or not is_inside_tree():
 		return
+	noticed.emit(kinds)
 	if _pulse:
 		_pulse.kill()
 	modulate = Color.WHITE

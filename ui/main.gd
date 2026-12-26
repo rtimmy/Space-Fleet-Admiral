@@ -31,6 +31,9 @@ var _threats := ThreatScreen.new()
 var _confirm := ConfirmPanel.new()
 var _saves := SaveScreen.new(_confirm)
 var _notice := Notice.new()
+var _sounds := Sounds.new()
+# The newest log entry when the log was last looked at, to notice reports that come in after it.
+var _heard: Simulation.LogEntry
 # The game as it was when last saved or loaded: see SaveGame.fingerprint().
 var _kept := PackedByteArray()
 # What the player last called this game when saving it.
@@ -76,6 +79,9 @@ const MOST_SEED := 99999
 
 
 func _enter_tree() -> void:
+	# Before the rest of the screen, so that it hears of every button.
+	if not _sounds.get_parent():
+		add_child(_sounds, false, INTERNAL_MODE_FRONT)
 	_choose_face(_saved_face())
 
 
@@ -234,6 +240,8 @@ func _ready() -> void:
 		open_star(id))
 	_maps.add_child(_attention)
 	_attention.picked.connect(go_to)
+	_attention.noticed.connect(func(kinds: Array[String]) -> void:
+		_sounds.play(Sounds.Cue.GRAVE if "ultimatum" in kinds else Sounds.Cue.DECISION))
 	_log.picked.connect(go_to)
 	_search.picked.connect(go_to)
 	add_child(_search)
@@ -257,6 +265,7 @@ func _ready() -> void:
 		file.save(GroupedList.settings_path())
 		_choose_face(index as ConsoleTheme.Face))
 	find.get_parent().add_child(faces)
+	faces.add_sibling(SoundMenu.new(_sounds))
 	var save := Button.new()
 	save.name = "Save"
 	save.text = "Save"
@@ -446,6 +455,7 @@ func _show_sim(new_sim: Simulation) -> void:
 		list.clear()
 	_groups.clear()
 	_attention.clear()
+	_heard = null
 	_mandates.clear()
 	_system.clear()
 	_log.clear()
@@ -598,6 +608,7 @@ func _show_new_battle() -> void:
 	var latest := sim.combat.battles[0] if not sim.combat.battles.is_empty() else null
 	if latest == null or latest.seen or _battle.visible:
 		return
+	_sounds.play(Sounds.Cue.GRAVE)
 	if speed == 0.0:
 		open_battles()
 		_rewrite_log()
@@ -978,6 +989,18 @@ func refresh() -> void:
 func _rewrite_log() -> void:
 	_shown_revision = sim.revision
 	_log.show_log(sim)
+	_sound_reports()
+
+
+# Chimes when a courier has brought something since the last look.
+func _sound_reports() -> void:
+	if _heard:
+		for entry in sim.log_entries:
+			if entry == _heard:
+				break
+			if entry.type in ["rep", "hos"]:
+				_sounds.play(Sounds.Cue.REPORT)
+	_heard = sim.log_entries[0] if not sim.log_entries.is_empty() else null
 
 
 func _new_ship_card(ship: Ship) -> ShipCard:

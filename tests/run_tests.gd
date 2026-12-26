@@ -145,6 +145,7 @@ func _initialize() -> void:
 	_test_attention()
 	await _test_find_ship()
 	await _test_sky()
+	await _test_sounds()
 	await _test_shortcuts()
 	_test_saves_of_played_games()
 	_test_saves_of_busy_games()
@@ -5389,6 +5390,88 @@ func _test_attention() -> void:
 	_check(kinds.call().has("tour"), "though they are if it is sent elsewhere")
 	captain.rank = Officer.Rank.COMMODORE
 	_check(not kinds.call().has("tour"), "and a Commodore has no tour to end")
+
+
+# The console clicks, chimes for reports, and saves its gravest sound for battles and ultimatums.
+func _test_sounds() -> void:
+	var sounds := Sounds.new()
+	root.add_child(sounds)
+	sounds.set_process(false)
+	sounds.play(Sounds.Cue.REPORT)
+	sounds.play(Sounds.Cue.GRAVE)
+	sounds.play(Sounds.Cue.DECISION)
+	_check(sounds.latest == -1, "cues wait for the frame to end")
+	sounds._process(0.02)
+	_check(sounds.latest == Sounds.Cue.GRAVE, "and only the gravest is heard")
+	sounds.play(Sounds.Cue.DECISION)
+	sounds._process(0.02)
+	_check(sounds.latest == Sounds.Cue.GRAVE, "nothing lesser talks over it")
+	sounds._process(10.0)
+	sounds.play(Sounds.Cue.REPORT)
+	sounds._process(0.02)
+	_check(sounds.latest == Sounds.Cue.REPORT, "until it is done")
+	_check(not sounds._hum.playing and sounds._players.all(func(p: AudioStreamPlayer) -> bool: return not p.playing), "scripts make no noise")
+	var button := Button.new()
+	root.add_child(button)
+	button.pressed.emit()
+	_check(sounds.latest == Sounds.Cue.CLICK, "a new button clicks")
+	button.free()
+	for stream in Sounds.STREAMS + [Sounds.HUM]:
+		_check(stream.get_length() > 0.04, "%s has a sound in it" % stream.resource_path)
+	var ends: AudioStreamWAV = sounds._hum.stream
+	_check(ends.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(ends.loop_end / float(ends.mix_rate) - 24.0) < 0.01, "the hum goes round without a gap")
+
+	# The player's levels are kept, and a damaged file does no harm.
+	DirAccess.make_dir_recursive_absolute(GroupedList.settings_path().get_base_dir())
+	var menu := SoundMenu.new(sounds)
+	root.add_child(menu)
+	menu._effects.value = 0.25
+	menu._mute.button_pressed = true
+	_check(sounds.effects == 0.25 and sounds.muted and menu.text == "Sound off", "the controls set the levels")
+	sounds.save()
+	var again := Sounds.new()
+	root.add_child(again)
+	_check(again.effects == 0.25 and again.muted, "which are kept")
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	file.set_value("sound", "effects", "loud")
+	file.set_value("sound", "hum", 40.0)
+	file.set_value("sound", "muted", false)
+	file.save(GroupedList.settings_path())
+	var odd := Sounds.new()
+	root.add_child(odd)
+	_check(odd.effects == Sounds.EFFECTS and odd.hum == 1.0 and not odd.muted, "nonsense in the file is set right")
+	file.erase_section("sound")
+	file.save(GroupedList.settings_path())
+	for node: Node in [menu, sounds, again, odd]:
+		node.free()
+
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	await process_frame
+	main._sounds.latest = -1
+	main.sim.add_log(main.sim.now, "An order.", "cmd")
+	main.refresh()
+	main._sounds._process(10.0)
+	_check(main._sounds.latest == -1, "the player's own orders are quiet")
+	main.sim.add_log(main.sim.now, "News.", "rep")
+	main.refresh()
+	main._sounds._process(10.0)
+	_check(main._sounds.latest == Sounds.Cue.REPORT, "a report chimes")
+	main._attention.noticed.emit(["petition"] as Array[String])
+	main._sounds._process(10.0)
+	_check(main._sounds.latest == Sounds.Cue.DECISION, "a decision has its own sound")
+	main._attention.noticed.emit(["ultimatum"] as Array[String])
+	main._sounds._process(10.0)
+	_check(main._sounds.latest == Sounds.Cue.GRAVE, "an ultimatum is grave")
+	main._sounds.latest = -1
+	main.new_sector()
+	main._sounds._process(10.0)
+	_check(main._sounds.latest == -1, "a new sector starts quietly")
+	main.queue_free()
+	await process_frame
 
 
 # The sky turns exactly as the maps do, and swings over when a system opens.
