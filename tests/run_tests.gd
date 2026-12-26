@@ -5742,6 +5742,38 @@ func _test_find_ship() -> void:
 	map._wheel_turned(1.18, map.size / 2.0)
 	map._wheel_turned(1.18, map.size / 2.0)
 	_check(main._maps.in_system and main._maps._system.star == barren, "and then opens the system")
+	var wheel_out := func() -> void:
+		for i in 40:
+			if main._maps.in_system:
+				main._maps._system._wheel_turned(1.0 / 1.18, map.size / 2.0)
+	for i in 4:
+		await process_frame
+	wheel_out.call()
+	for i in 4:
+		await process_frame
+	_check(not main._maps.in_system and map._zoom >= StarMap.OPEN_ZOOM * 0.99,
+			"zooming out of a system the wheel opened stays close to its star: %.0f" % map._zoom)
+	map.fit()
+	var wide: float = map._zoom
+	main._maps.enter_system(barren.id)
+	wheel_out.call()
+	_check(not main._maps.in_system and map._zoom >= StarMap.OPEN_ZOOM * 0.99
+			and map.star_position(barren).distance_to(map.size / 2.0) < 1.0,
+			"so does zooming out of one opened from the wide view: %.0f" % map._zoom)
+	map.fit()
+	main._maps.enter_system(barren.id)
+	main._maps._back.pressed.emit()
+	_check(not main._maps.in_system and is_equal_approx(map._zoom, wide), "the back button returns to the view it was opened from")
+	for i in 4:
+		await process_frame
+	_check(is_equal_approx(map._zoom, wide), "and it still fits once the panels have settled")
+	main._maps.enter_system(barren.id)
+	for i in 4:
+		await process_frame
+	main._find_ship(ship)
+	await create_timer(StarMap.FOCUS_SECONDS + 0.3).timeout
+	_check(not main._maps.in_system and map._zoom >= StarMap.FOCUS_ZOOM * 0.99,
+			"finding a ship elsewhere while a system is open zooms all the way to it: %.0f" % map._zoom)
 	main.free()
 
 

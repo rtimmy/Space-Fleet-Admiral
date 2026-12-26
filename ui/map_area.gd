@@ -34,7 +34,7 @@ func _ready() -> void:
 	_sector.star_picked.connect(star_picked.emit)
 	_sector.star_opened.connect(enter_system)
 	_system.body_picked.connect(body_picked.emit)
-	_system.left.connect(leave_system)
+	_system.left.connect(_zoom_out_of_system)
 	_back.pressed.connect(leave_system)
 	%ZoomIn.pressed.connect(func() -> void: _active_map().zoom_by(1.25))
 	%ZoomOut.pressed.connect(func() -> void: _active_map().zoom_by(1.0 / 1.25))
@@ -144,6 +144,13 @@ func leave_system() -> void:
 	_opened_from = _sector.star_position(_system.star)
 	_animate(0.0)
 	view_changed.emit()
+
+
+# Zooming out goes on from close to the star, however wide the sector map was when the system was
+# opened. The back button and Esc return to that earlier view instead.
+func _zoom_out_of_system() -> void:
+	_sector.close_in_on(_system.star.id)
+	leave_system()
 
 
 func _active_map() -> MapView:

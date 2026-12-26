@@ -78,7 +78,13 @@ func _fit() -> void:
 	super()
 	if sim:
 		_pan = -(_star_area().get_center() - size / 2.0)
+	_remember_whole()
 	queue_redraw()
+
+
+# A glide that has only just begun still shows the whole map, but is on its way elsewhere.
+func _shows_whole() -> bool:
+	return super() and not (_glide and _glide.is_valid())
 
 
 func _fitted_zoom() -> float:
@@ -118,6 +124,16 @@ func focus_ship(ship: Ship) -> void:
 ## Glides to a star, zooming in if the map is zoomed out.
 func focus_star(id: int) -> void:
 	_glide_to(_star_place(id))
+
+
+## Puts a star in the middle, as close as the wheel gets before it opens the system. Leaves the
+## map alone if it is already that close.
+func close_in_on(id: int) -> void:
+	_stop_gliding()
+	if _zoom < OPEN_ZOOM:
+		_zoom = OPEN_ZOOM
+		_pan += size / 2.0 - star_position(sim.stars[id])
+		queue_redraw()
 
 
 func _glide_to(place: Vector3) -> void:

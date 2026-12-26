@@ -43,6 +43,9 @@ var _min_pitch := 0.0
 ## Pixels per map unit.
 var _zoom := 1.0
 var _pan := Vector2.ZERO
+# The zoom and pan that last showed the whole map.
+var _whole_zoom := 0.0
+var _whole_pan := Vector2.ZERO
 var _dragging := false
 var _drag_pans := false
 var _drag_distance := 0.0
@@ -57,7 +60,7 @@ var _label_areas: Array[Rect2] = []
 
 func _ready() -> void:
 	clip_contents = true
-	resized.connect(_fit)
+	resized.connect(_keep_view)
 	_fit()
 
 
@@ -106,7 +109,30 @@ func set_camera(to: Variant) -> void:
 
 func _fit() -> void:
 	_zoom = clampf(_fitted_zoom(), _min_zoom, _max_zoom)
+	_remember_whole()
 	queue_redraw()
+
+
+func _remember_whole() -> void:
+	_whole_zoom = _zoom
+	_whole_pan = _pan
+
+
+# The map changes size when a side panel does. It goes on showing the whole map if it was, and
+# otherwise keeps the same place in the middle at the same zoom.
+func _keep_view() -> void:
+	if _shows_whole():
+		_fit()
+		return
+	var zoom := _zoom
+	# This also sets how far the system map may zoom.
+	_fitted_zoom()
+	_zoom = clampf(zoom, _min_zoom, _max_zoom)
+	queue_redraw()
+
+
+func _shows_whole() -> bool:
+	return is_equal_approx(_zoom, _whole_zoom) and _pan.is_equal_approx(_whole_pan)
 
 
 # ---------- Override ----------
