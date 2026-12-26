@@ -2399,8 +2399,18 @@ func _test_tour_warning() -> void:
 		captain.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR + days_left
 		panel._show_order_form(sim, sim.stars[target], ship, null)
 	captain.rank = Officer.Rank.COMMANDER
-	show.call(5.0)
-	_check(not panel._warning.visible and panel._send.text.begins_with("Send " + ship.name), "no warning while the tour runs")
+	var plan := sim.estimate(ship, target)
+	var trip := (plan.arrival_day - sim.now) * 2.0
+	show.call(trip + 1.0)
+	_check(not panel._warning.visible and panel._send.text.begins_with("Send " + ship.name), "no warning if they can be back in time")
+	show.call(trip - 1.0)
+	_check(panel._warning.visible and panel._warning.text.contains("ends in %d days, before they could be back" % ceili(trip - 1.0))
+			and panel._warning.text.contains("Day %d" % roundi(sim.now + trip)), "a note if their tour ends before that")
+	_check(panel._send.text.begins_with("Send " + ship.name) and panel._send.theme_type_variation == "Primary", "with the usual button")
+	var settler := _ship_of(sim, "colony")
+	sim.roster.captain_of(settler).took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR + 5.0
+	panel._show_order_form(sim, sim.stars[target], settler, null)
+	_check(not panel._warning.visible, "but not for a colony ship, which doesn't come back")
 	show.call(-5.0)
 	_check(panel._warning.visible and panel._warning.text.contains(captain.name) and panel._warning.text.contains("Nobody is waiting")
 			and panel._send.text == "Send with the same captain" and not panel._send.disabled, "a warning once it is over, but the ship can go")

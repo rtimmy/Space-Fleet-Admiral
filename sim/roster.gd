@@ -593,12 +593,13 @@ static func is_coming_home(sim: Simulation, ship: Ship) -> bool:
 
 
 ## Which ships at Sol would leave with a captain whose tour is over, if this one were sent out with
-## those that sail with it. It is the last chance for a while to relieve them.
-static func overdue_to_leave(sim: Simulation, ship: Ship) -> Array[Ship]:
+## those that sail with it, or whose tour will be over by a later day. It is the last chance for a
+## while to relieve them.
+static func overdue_to_leave(sim: Simulation, ship: Ship, by_day := 0.0) -> Array[Ship]:
 	var over: Array[Ship] = []
 	for one in Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship]):
 		var captain := sim.roster.captain_of(one)
-		if captain and captain.is_overdue(sim.now) and is_open(sim, one):
+		if captain and captain.is_overdue(maxf(by_day, sim.now)) and is_open(sim, one):
 			over.append(one)
 	return over
 
