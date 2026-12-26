@@ -2418,6 +2418,28 @@ func _test_tour_warning() -> void:
 	sim.advance(8.0, false)
 	show.call(-5.0)
 	_check(not panel._warning.visible, "away from Sol there is nothing to change")
+	# The orders given on the ship's card.
+	var other := Simulation.new(42, "Middle")
+	var card := ShipCard.new()
+	card.selected = true
+	for role: String in ["survey", "frigate"]:
+		var one := _ship_of(other, role)
+		var aboard := other.roster.captain_of(one)
+		aboard.rank = Officer.Rank.COMMANDER
+		if role == "frigate":
+			one.patrol_draft.assign([other.lanes[0][0], other.lanes[0][1], other.lanes[0][2]])
+		var buttons: Array = [card._explore] if role == "survey" else [card._hunt, card._patrol]
+		for over: bool in [false, true, false]:
+			aboard.took_command = -Roster.TOUR_YEARS * Economy.YEAR + (-5.0 if over else 5.0)
+			card.show_ship(other, one)
+			for button: Button in buttons:
+				_check(button.visible and button.text.contains("same captain") == over and button.tooltip_text.contains(aboard.name) == over
+						and (button.theme_type_variation == "Danger") == over, "%s warns only once the tour is over: %s" % [role, button.text])
+		aboard.took_command = -2000.0
+		one.captain = -1
+		card.show_ship(other, one)
+		_check(buttons.all(func(b: Button) -> bool: return b.text.contains("without a captain")), "no captain at all is the graver warning")
+	card.free()
 	main.queue_free()
 	await process_frame
 

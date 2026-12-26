@@ -592,6 +592,17 @@ static func is_coming_home(sim: Simulation, ship: Ship) -> bool:
 	return ship.ordered_star == 0 and not is_at_sol(sim, ship)
 
 
+## Which ships at Sol would leave with a captain whose tour is over, if this one were sent out with
+## those that sail with it. It is the last chance for a while to relieve them.
+static func overdue_to_leave(sim: Simulation, ship: Ship) -> Array[Ship]:
+	var over: Array[Ship] = []
+	for one in Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship]):
+		var captain := sim.roster.captain_of(one)
+		if captain and captain.is_overdue(sim.now) and is_open(sim, one):
+			over.append(one)
+	return over
+
+
 # Waiting too long sours an officer, and in the end they resign.
 func _wait(sim: Simulation, officer: Officer, day: int) -> void:
 	var overdue := day - officer.idle_since - officer.patience() - (

@@ -550,14 +550,8 @@ func _show_warning(sim: Simulation, ship: Ship) -> void:
 	_warning.text = "\n".join(lines)
 
 
-# Sending ships out from Sol is the last chance for a while to relieve a captain whose tour is over.
 func _show_tours(sim: Simulation, ship: Ship) -> void:
-	var over: Array[Ship] = []
-	var leaving := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
-	for one in leaving:
-		var captain := sim.roster.captain_of(one)
-		if captain and captain.is_overdue(sim.now) and Roster.is_open(sim, one):
-			over.append(one)
+	var over := Roster.overdue_to_leave(sim, ship)
 	if over.is_empty():
 		return
 	var lines: Array[String] = ["TOUR OVER"]

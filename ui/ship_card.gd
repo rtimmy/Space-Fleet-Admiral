@@ -183,6 +183,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_explore.theme_type_variation = "Danger" if alone and not ship.ordered_exploring else ""
 	_explore.tooltip_text = ("It finishes its current survey, then waits there for orders." if ship.ordered_exploring
 			else "The captain surveys one system after another, nearest first, and comes home when none are left.")
+	_warn_of_tours(sim, ship, _explore, "Explore")
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
@@ -405,6 +406,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_hunt.theme_type_variation = "Danger" if alone else ""
 	_hunt.tooltip_text = ("It goes into orbit where it is and waits for orders." if ship.ordered_hunting
 			else "Goes to the latest sighting, follows the trail and attacks, until you call it off.")
+	_warn_of_tours(sim, ship, _hunt, "Hunt")
 	_show_squadrons(sim, ship)
 
 
@@ -429,6 +431,22 @@ func _show_patrol(sim: Simulation, ship: Ship, leads: bool) -> void:
 	_patrol.tooltip_text = ("Visits %s in a new random order each circuit, %d to %d days at each. Raiders and "
 			+ "rivals learn how often it is at each system, but not when.") % [SystemPanel.patrol_names(sim, draft),
 			roundi(Simulation.PATROL_STAY[0]), roundi(Simulation.PATROL_STAY[1])]
+	if not _patrol.disabled:
+		_warn_of_tours(sim, ship, _patrol, "Patrol")
+
+
+# Marks a button that would send the ship out from Sol again under a captain whose tour is over.
+# A ship without any captain has a graver warning on it already.
+static func _warn_of_tours(sim: Simulation, ship: Ship, button: Button, what: String) -> void:
+	var over := Roster.overdue_to_leave(sim, ship)
+	if over.is_empty() or ship.captain < 0:
+		return
+	button.text = "%s with the same captain%s" % [what, "" if over.size() == 1 else "s"]
+	button.theme_type_variation = "Danger"
+	var names: Array[String] = []
+	for one in over:
+		names.append("%s's tour on %s is over, and this sends them out again." % [sim.roster.captain_of(one).titled_name(), one.name])
+	button.tooltip_text = "\n".join(names) + "\n" + button.tooltip_text
 
 
 # The order to fire on rival warships, which breaks the council's rules toward any rival
