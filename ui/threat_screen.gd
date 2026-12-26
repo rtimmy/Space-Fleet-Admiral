@@ -108,7 +108,7 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
 	rows.add_child(top)
-	var name := ReadinessScreen._label(estimate.rival.name.trim_prefix("the ").to_upper(), "Heading")
+	var name := ReadinessScreen._label(estimate.rival.name.trim_prefix("the ").to_upper(), "Category")
 	name.add_theme_color_override("font_color", Rivals.color(estimate.rival))
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name)

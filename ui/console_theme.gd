@@ -47,6 +47,8 @@ const WORKBENCH_SCALE := 1.1
 const BLOCKY_MAP_EXTRA := 3
 ## Its scanlines only show well when large, so titles and the date in it grow by this.
 const WORKBENCH_TITLE_EXTRA := 5
+## Names in VT323 stand beside Electrolize, whose letters are wider, so they grow by this.
+const VT323_NAME_EXTRA := 2
 
 ## For running text and headings.
 static var sans: Font = PLEX_SANS
@@ -57,8 +59,12 @@ static var mono_bold: Font = PLEX_MONO_BOLD
 ## For titles, and for the date and the grade.
 static var title: Font = sans_bold
 static var clock: Font = mono
+## For the names of ships, people, worlds and states, and the kinds of mandate.
+static var named: Font = sans_bold
 ## Added to the size of titles and the date.
 static var title_extra := 0
+## Added to the size of names.
+static var name_extra := 0
 ## Added to the size of every map label.
 static var map_extra := 0
 
@@ -151,6 +157,8 @@ static func use_face(face: Face) -> void:
 	title = _with_fallback(WORKBENCH) if titles else sans_bold
 	clock = title if titles else mono
 	title_extra = WORKBENCH_TITLE_EXTRA if titles else 0
+	named = mono_bold if titles else sans_bold
+	name_extra = VT323_NAME_EXTRA if titles else 0
 
 
 static func _heavier(font: Font, face: Face) -> Font:
@@ -201,15 +209,17 @@ static func build() -> Theme:
 	theme.set_color("default_color", "RichTextLabel", INK)
 	_label(theme, "Heading", chrome, 12, sans_bold)
 	_label(theme, "Title", chrome, 15 + title_extra, title)
-	_label(theme, "SystemName", INK, 16, sans_bold)
+	_label(theme, "Condition", INK, 16, sans_bold)
+	_label(theme, "SystemName", INK, 16 + name_extra, named)
+	_label(theme, "Category", chrome, 12 + name_extra, named)
 	_label(theme, "Note", DIM, 12, sans)
 	_label(theme, "Dim", DIM, 13, sans)
 	_label(theme, "Value", INK, 13, sans)
 	_label(theme, "Clock", Color.WHITE, 16 + title_extra, clock)
 	_label(theme, "Data", INK, 13, mono)
 	_label(theme, "DataBold", INK, 13, mono_bold)
-	_label(theme, "ShipName", FRIENDLY, 14, sans_bold)
-	_label(theme, "SystemEntry", INK, 14, sans_bold)
+	_label(theme, "ShipName", FRIENDLY, 14 + name_extra, named)
+	_label(theme, "SystemEntry", INK, 14 + name_extra, named)
 	_label(theme, "Age", STALE, 12, mono)
 
 	var normal := _box(field, line, 4, 10, 5)
@@ -239,6 +249,18 @@ static func build() -> Theme:
 	theme.set_color("font_color", "Link", chrome)
 	theme.set_color("font_hover_color", "Link", FRIENDLY)
 	theme.set_font_size("font_size", "Link", 12)
+	# Names that can be clicked, and rows that begin with one.
+	theme.set_type_variation("NameLink", "Link")
+	theme.set_type_variation("NameRow", "Row")
+	theme.set_type_variation("NamePicker", "OptionButton")
+	theme.set_type_variation("NameEntry", "LinkButton")
+	theme.set_color("font_color", "NameEntry", INK)
+	for type: String in ["NameLink", "NameRow", "NamePicker", "NameEntry"]:
+		theme.set_font("font", type, named if name_extra else sans)
+	theme.set_font_size("font_size", "NameLink", 12 + name_extra)
+	theme.set_font_size("font_size", "NameRow", 13 + name_extra)
+	theme.set_font_size("font_size", "NamePicker", 14 + name_extra)
+	theme.set_font_size("font_size", "NameEntry", 14 + name_extra)
 	theme.set_type_variation("GroupHeader", "Button")
 	for state: String in ["normal", "hover", "pressed"]:
 		theme.set_stylebox(state, "GroupHeader", _box(field, field, 3, 6, 2))

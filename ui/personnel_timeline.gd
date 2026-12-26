@@ -104,8 +104,9 @@ func _draw() -> void:
 	if _sim == null:
 		return
 	var font := get_theme_font("font", "Label")
+	var names := get_theme_font("font", "NameEntry")
 	# The sizes the Officers tab uses for names and for the rest.
-	var name_size := get_theme_font_size("font_size", "LinkButton")
+	var name_size := get_theme_font_size("font_size", "NameEntry")
 	var text_size := get_theme_font_size("font_size", "Value")
 	var bottom := TOP + rows.size() * ROW
 	# Years and quarters.
@@ -121,7 +122,7 @@ func _draw() -> void:
 				ConsoleTheme.INK if year + 1 == _sim.economy.this_year().year else ConsoleTheme.DIM)
 	for i in rows.size():
 		var cy := TOP + (i + 0.5) * ROW
-		draw_string(font, Vector2(4, cy + 5), rows[i].name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 12, name_size, ConsoleTheme.INK)
+		draw_string(names, Vector2(4, cy + 5), rows[i].name, HORIZONTAL_ALIGNMENT_LEFT, LEFT - 12, name_size, ConsoleTheme.INK)
 		for bar: Dictionary in rows[i].bars:
 			_draw_bar(font, text_size, bar, cy)
 		if rows[i].has("ship") and rows[i].ship.captain < 0:
@@ -153,10 +154,12 @@ func _draw_bar(font: Font, text_size: int, bar: Dictionary, cy: float) -> void:
 	if bar.kind == "course" and bar.text:
 		draw_string(font, Vector2(b + 6, cy + 5), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.INK)
 	elif bar.kind == "command" and bar.to > _start:
-		var width := font.get_string_size(bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x + 10.0
+		var names := get_theme_font("font", "NameEntry")
+		var name_size := get_theme_font_size("font_size", "NameEntry") - 1
+		var width := names.get_string_size(bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x + 10.0
 		var at := a if width <= b - a else b
 		if at == a or tour > bar.to and width <= _x(tour) - b - 8.0:
-			draw_string(font, Vector2(at + 6, cy + 5), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, ConsoleTheme.INK)
+			draw_string(names, Vector2(at + 6, cy + 5), bar.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, ConsoleTheme.INK)
 
 
 func _get_tooltip(at: Vector2) -> String:

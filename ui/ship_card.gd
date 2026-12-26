@@ -77,6 +77,7 @@ func _init() -> void:
 	_escort.item_selected.connect(func(index: int) -> void:
 		escort_picked.emit(_frigates[index - 1] if index else null))
 	_captain_line.theme_type_variation = "Note"
+	_captain.theme_type_variation = "NamePicker"
 	_captain_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_captain_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rows.add_child(_captain_line)

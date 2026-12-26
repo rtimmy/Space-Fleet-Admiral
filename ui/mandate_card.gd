@@ -14,7 +14,7 @@ var _icon := MandateIcon.new()
 
 func _init() -> void:
 	super()
-	_name.theme_type_variation = "Heading"
+	_name.theme_type_variation = "Category"
 	_age.visible = false
 	_note.visible = false
 	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL

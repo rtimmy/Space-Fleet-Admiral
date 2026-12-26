@@ -134,7 +134,7 @@ func _search(typed: String) -> void:
 func _show_rows() -> void:
 	while _rows.get_child_count() < MOST:
 		var button := Button.new()
-		button.theme_type_variation = "Row"
+		button.theme_type_variation = "NameRow"
 		button.toggle_mode = true
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.focus_mode = FOCUS_NONE

@@ -15,7 +15,7 @@ func _init() -> void:
 	var text := VBoxContainer.new()
 	text.add_theme_constant_override("separation", 0)
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
-	_name.theme_type_variation = "Link"
+	_name.theme_type_variation = "NameLink"
 	_name.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name.mouse_default_cursor_shape = CURSOR_POINTING_HAND

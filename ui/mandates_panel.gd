@@ -452,7 +452,7 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 	rows.add_theme_constant_override("separation", 4)
 	card.add_child(rows)
 	var title := Label.new()
-	title.theme_type_variation = "Heading"
+	title.theme_type_variation = "Category"
 	title.text = heading
 	title.add_theme_color_override("font_color", color)
 	var left := Label.new()

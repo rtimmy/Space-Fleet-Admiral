@@ -79,8 +79,9 @@ func _draw() -> void:
 	if _sim == null:
 		return
 	var font := get_theme_font("font", "Label")
+	var names := get_theme_font("font", "NameEntry")
 	# The sizes the personnel report uses.
-	var name_size := get_theme_font_size("font_size", "LinkButton")
+	var name_size := get_theme_font_size("font_size", "NameEntry")
 	var text_size := get_theme_font_size("font_size", "Value")
 	var bottom := TOP + _rows.size() * ROW
 	# Years and quarters.
@@ -105,7 +106,7 @@ func _draw() -> void:
 			draw_line(Vector2(LEFT, cy + ROW / 2.0 - 1), Vector2(size.x - RIGHT, cy + ROW / 2.0 - 1), Color(ConsoleTheme.LINE, 0.6))
 			continue
 		var color: Color = MoneyBar.COLORS[row.role]
-		draw_string(font, Vector2(12, cy + 5), row.name, HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 20, name_size,
+		draw_string(names, Vector2(12, cy + 5), row.name, HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 20, name_size,
 				ConsoleTheme.DIM if row.kind == "plan" else ConsoleTheme.INK)
 		match row.kind:
 			"ship":

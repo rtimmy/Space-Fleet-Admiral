@@ -365,7 +365,7 @@ func _list_worlds(bodies: Array[SystemBody], selected: SystemBody) -> void:
 			child.queue_free()
 		for body in bodies:
 			var button := Button.new()
-			button.theme_type_variation = "Row"
+			button.theme_type_variation = "NameRow"
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.toggle_mode = true
 			button.text = body.label if body.is_belt() else "%s · %s" % [body.label, KIND_NAMES[body.kind].to_lower()]

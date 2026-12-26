@@ -131,8 +131,7 @@ func show_personnel(sim: Simulation) -> void:
 func _add_officer(sim: Simulation, officer: Officer) -> void:
 	var who := LinkButton.new()
 	who.underline = LinkButton.UNDERLINE_MODE_ON_HOVER
-	who.add_theme_font_override("font", get_theme_font("font", "Label"))
-	who.add_theme_color_override("font_color", ConsoleTheme.INK)
+	who.theme_type_variation = "NameEntry"
 	who.text = officer.titled_name()
 	who.tooltip_text = "Opens their card in the Officers list"
 	who.pressed.connect(officer_picked.emit.bind(officer))

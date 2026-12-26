@@ -88,7 +88,7 @@ func _init() -> void:
 	_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	controls.add_child(_caption)
-	_outcome.theme_type_variation = "SystemName"
+	_outcome.theme_type_variation = "Condition"
 	stage.add_child(_outcome)
 	_text.theme_type_variation = "Value"
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

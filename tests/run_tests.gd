@@ -5789,6 +5789,13 @@ func _test_faces() -> void:
 		var digits := func(text: String) -> float: return ConsoleTheme.mono.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x
 		_check(is_equal_approx(digits.call("1111"), digits.call("8080")), "%s lines up figures in columns" % its_name)
 		_check(is_equal_approx(ConsoleTheme.clock.get_string_size("1111").x, ConsoleTheme.clock.get_string_size("8080").x), "the date keeps still in %s" % its_name)
+	# The default set shows every kind of name in VT323, and running text in Electrolize.
+	ConsoleTheme.use_face(ConsoleTheme.Face.WORKBENCH_TITLES)
+	var names := ConsoleTheme.build()
+	for type: String in ["ShipName", "SystemEntry", "SystemName", "Category", "NameLink", "NameRow", "NamePicker", "NameEntry"]:
+		_check(names.get_font("font", type) == ConsoleTheme.mono_bold, "%s is in VT323" % type)
+	for type: String in ["Note", "Value", "Heading", "Condition"]:
+		_check(names.get_font("font", type) in [ConsoleTheme.sans, ConsoleTheme.sans_bold], "%s is in Electrolize" % type)
 	ConsoleTheme.use_face(ConsoleTheme.Face.PLEX)
 
 

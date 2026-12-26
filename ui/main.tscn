@@ -137,7 +137,7 @@ layout_mode = 2
 [node name="Condition" type="Label" parent="Layout/Body/Roster/Column/HomePanel/State"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"SystemName"
+theme_type_variation = &"Condition"
 mouse_filter = 0
 
 [node name="Trend" type="Label" parent="Layout/Body/Roster/Column/HomePanel/State"]
