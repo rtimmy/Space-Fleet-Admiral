@@ -84,6 +84,9 @@ static var log_panel := LOG_BACKGROUND
 static var header := HEADER_COLORS[1]
 static var field := FIELD_COLORS[1]
 
+## The state's alignment that the chrome suits now.
+static var shown_alignment := 0.0
+
 static var _glow: GradientTexture2D
 
 
@@ -106,6 +109,7 @@ static func glow() -> Texture2D:
 ## Shifts the chrome to suit the state's place between Force (-100) and Diplomacy (100). Build the
 ## theme again afterward.
 static func use_alignment(alignment: float) -> void:
+	shown_alignment = alignment
 	chrome = shifted(CHROME_COLORS, alignment)
 	line = shifted(LINE_COLORS, alignment)
 	panel = shifted(PANEL_COLORS, alignment)

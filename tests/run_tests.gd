@@ -9201,6 +9201,20 @@ func _test_portraits() -> void:
 	sim.roster._enlist(sim.roster._new_officer(Officer.Skill.TACTICS))
 	Portrait.face_of(sim, sim.roster.officers[-1])
 	_check(Portrait.face_of(sim, officer) == before, "a person keeps their face as they age and others join")
+	# A face takes the state's tones when the console builds its theme again.
+	var screen := Control.new()
+	root.add_child(screen)
+	var portrait := Portrait.new(44)
+	screen.add_child(portrait)
+	for alignment: float in [-100.0, 0.0, 100.0]:
+		ConsoleTheme.use_alignment(alignment)
+		screen.theme = ConsoleTheme.build()
+		var place := 0 if alignment < 0.0 else 1 if alignment == 0.0 else 2
+		var tones: ShaderMaterial = portrait.material
+		_check(CouncilRoom.TONES["middle"][place].is_equal_approx(tones.get_shader_parameter("middle"))
+				and Portrait.EDGES[place].is_equal_approx(tones.get_shader_parameter("edge")), "a face has the state's tones at %d" % alignment)
+	ConsoleTheme.use_alignment(0.0)
+	screen.free()
 
 
 func _test_emblems() -> void:

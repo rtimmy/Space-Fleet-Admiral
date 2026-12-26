@@ -23,14 +23,19 @@ func _init() -> void:
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tint := ShaderMaterial.new()
-	tint.shader = SHADER
-	material = tint
+	var paint := ShaderMaterial.new()
+	paint.shader = SHADER
+	material = paint
 
 
 func show_government(government: Government) -> void:
 	texture = PAINTINGS[government.regime()]
+	tint(material, government.alignment)
+
+
+## Gives a painting's shader, or a portrait's, the tones that suit the state's alignment.
+static func tint(painting: ShaderMaterial, alignment: float) -> void:
 	for tone in TONES:
 		var colors: Array[Color] = []
 		colors.assign(TONES[tone])
-		(material as ShaderMaterial).set_shader_parameter(tone, ConsoleTheme.shifted(colors, government.alignment))
+		painting.set_shader_parameter(tone, ConsoleTheme.shifted(colors, alignment))

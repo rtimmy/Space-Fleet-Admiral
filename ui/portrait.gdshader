@@ -1,5 +1,6 @@
 shader_type canvas_item;
-// A gray portrait shown as if on the console: deep navy to pale blue, with faint scanlines.
+// A gray portrait shown as if on the console: deep navy to pale blue in the center, shifting
+// with the state's alignment, with faint scanlines.
 
 uniform float side = 44.0;
 uniform vec3 shadow = vec3(0.012, 0.035, 0.065);

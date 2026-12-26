@@ -1,7 +1,8 @@
 class_name Portrait
 extends TextureRect
 ## The face of an officer or a councillor. Each person is given one that suits their first name
-## and age the first time anyone is shown, and keeps it.
+## and age the first time anyone is shown, and keeps it. Its tones shift with the state's
+## alignment, as the rest of the console does.
 
 const FOLDER := "res://art/portraits/"
 const SHADER := preload("res://ui/portrait.gdshader")
@@ -41,6 +42,8 @@ const SUITS := {
 	"Owen": ["european_man", "nordic_man"],
 	"Zanele": ["african_woman"],
 }
+## The thin frame around a face at full Force, in the center and at full Diplomacy.
+const EDGES: Array[Color] = [Color(0.42, 0.17, 0.20), Color(0.17, 0.33, 0.48), Color(0.25, 0.42, 0.54)]
 const COUNCILLOR_AGE := 58
 ## Being taken already counts as much against a face as this many years.
 const TAKEN := 100.0
@@ -57,6 +60,13 @@ func _init(side: int) -> void:
 	tint.shader = SHADER
 	material = tint
 	resize_to(side)
+
+
+# The console builds its theme again whenever its colors shift.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_THEME_CHANGED and material:
+		CouncilRoom.tint(material, ConsoleTheme.shown_alignment)
+		(material as ShaderMaterial).set_shader_parameter("edge", ConsoleTheme.shifted(EDGES, ConsoleTheme.shown_alignment))
 
 
 func resize_to(side: int) -> void:
