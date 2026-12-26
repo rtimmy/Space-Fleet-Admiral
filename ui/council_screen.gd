@@ -9,6 +9,7 @@ signal successor_picked(officer: Officer)
 signal closed
 ## The Admiral asks the council for an armistice with a rival.
 signal armistice_requested(rival: Rival)
+signal retake_leave_requested(occupation: Retaking.Occupation)
 
 const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
@@ -125,6 +126,7 @@ func show_council(sim: Simulation) -> void:
 		var closing := CouncilVoice.closing(government.alignment)
 		if closing and not government.mandates.is_empty():
 			_report.add_child(_label(closing, "Note"))
+		_show_occupations(sim)
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
@@ -149,6 +151,32 @@ func show_council(sim: Simulation) -> void:
 		_members.add_child(_member_row(sim, government.councillors[i], vote))
 	if government.ending == "":
 		_show_opinion(sim)
+
+
+# Colonies rivals took by force, and leave to win them back.
+func _show_occupations(sim: Simulation) -> void:
+	if sim.retaking == null or sim.retaking.active().is_empty():
+		return
+	_report.add_child(_heading("OCCUPIED COLONIES"))
+	for occupation in sim.retaking.active():
+		var line := _label("%s, held by %s. Leave to retake it: %s." % [occupation.name(), occupation.rival.name,
+				_lower_first(sim.retaking.leave_text(sim, occupation))], "Value")
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_report.add_child(line)
+		if sim.retaking.can_ask(sim, occupation):
+			var ask := Button.new()
+			ask.name = "AskRetake"
+			ask.text = "Ask for leave to retake it"
+			ask.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			ask.tooltip_text = ("The council votes in %d days. Hawks are for it, Doves against, and Industrialists for it the more, "
+					+ "the bigger the colony was. Leave lasts a year, for this system only, and is not a war. "
+					+ "Leave you don't use counts against you.") % Retaking.VOTE_DAYS
+			ask.pressed.connect(func() -> void: retake_leave_requested.emit(occupation))
+			_report.add_child(ask)
+
+
+static func _lower_first(text: String) -> String:
+	return text.left(1).to_lower() + text.substr(1)
 
 
 # The election held at the end of the year reviewed, if there was one.

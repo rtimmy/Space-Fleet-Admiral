@@ -102,6 +102,9 @@ var station := -1
 ## The system a frigate has been told to investigate, or -1, and what headquarters last ordered.
 var investigating := -1
 var ordered_investigation := -1
+## The occupied system a frigate has been told to retake, or -1, and what headquarters last ordered.
+var retaking := -1
+var ordered_retaking := -1
 ## Days of work done so far, and where.
 var investigated_days := 0
 var investigated_star := -1

@@ -28,6 +28,9 @@ const CRUSHED := -8.0
 const CHARTER := 3.0
 const RECOGNIZED_STATE := 3.0
 const REFUSED_STATE := -2.0
+## Attacking a rival to win back a colony it took, with the council's leave and without.
+const RETAKING := -4.0
+const RETAKING_DEFIED := -8.0
 ## Failing a faction's mandate while Confidence holds is read as principled refusal: a Hawk
 ## mandate pulls toward Diplomacy, a Dove mandate toward Force.
 const PUSHBACK := 2.0

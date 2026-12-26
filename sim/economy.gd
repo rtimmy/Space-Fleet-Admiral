@@ -1231,6 +1231,14 @@ func cede_colony(sim: Simulation, colony: Colony) -> void:
 	_update_hubs(sim)
 
 
+## A colony a rival took is won back.
+func reclaim_colony(sim: Simulation, colony: Colony) -> void:
+	colonies.append(colony)
+	colony.star.outpost = true
+	colony.star.outpost_known = true
+	_update_hubs(sim)
+
+
 func freighter_capacity() -> float:
 	return _numbers.cargo
 

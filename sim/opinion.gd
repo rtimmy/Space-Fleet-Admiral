@@ -22,7 +22,7 @@ const NEWS := {
 	"refused_fire": [-1.0, -2.0], "independence": [-5.0, 0.0], "joined": [-6.0, 4.0],
 	"claim": [0.0, 1.0], "harassed": [-1.0, 3.0], "attack": [-3.0, 6.0], "blockade": [-2.0, 5.0], "ultimatum": [0.0, 5.0],
 	"stranger": [-1.0, 1.0], "strangers": [-1.0, 2.0], "warships_home": [-2.0, 4.0], "scout_home": [0.0, 0.5],
-	"armistice": [2.0, -3.0], "peace": [4.0, -5.0], "treaty": [2.0, -4.0], "violation": [0.0, 3.0],
+	"retaken": [5.0, -1.0], "armistice": [2.0, -3.0], "peace": [4.0, -5.0], "treaty": [2.0, -4.0], "violation": [0.0, 3.0],
 }
 ## The same kind of news again within this many days counts for this much.
 const REPEAT_DAYS := 60.0
@@ -48,7 +48,7 @@ const REASONS := {
 	"ship_lost": "crews lost", "battle_loss": "defeat in battle", "battle_won": "victories in battle", "raid": "raids on the colonies",
 	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "an officer who would not fire",
 	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
-	"blockade": "a blockade", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
+	"blockade": "a blockade", "retaken": "a colony won back", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
 	"warships_home": "a rival's warships at Sol", "scout_home": "a rival's scouts at Sol", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",
 	"violation": "broken treaties", "took responsibility": "your admission of responsibility", "defended the fleet": "your defense of the fleet",
 }

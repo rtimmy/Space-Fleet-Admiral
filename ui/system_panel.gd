@@ -10,6 +10,7 @@ signal route_start_picked
 signal patrol_toggled
 ## Send the selected frigate to survey the system.
 signal investigate_requested
+signal retake_requested
 ## Draw a red line around the selected colony, or withdraw the one there.
 signal red_line_toggled
 ## Begin a forward shipyard at the selected colony.
@@ -62,6 +63,7 @@ var _red_line := Button.new()
 # Chooses the richest place to mine where nothing is livable.
 var _site := Button.new()
 var _investigate := Button.new()
+var _retake := Button.new()
 var _site_body: SystemBody
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
@@ -100,6 +102,9 @@ func _ready() -> void:
 	_investigate.name = "InvestigateButton"
 	_investigate.pressed.connect(investigate_requested.emit)
 	_send.add_sibling(_investigate)
+	_retake.name = "RetakeButton"
+	_retake.pressed.connect(retake_requested.emit)
+	_send.add_sibling(_retake)
 	_warning.name = "Warning"
 	_warning.theme_type_variation = "Value"
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -159,6 +164,9 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		var claimant := sim.rivals.by_id(star.rival_claim_known)
 		if holder:
 			facts.append(["Held by", "%s%s" % [holder.name, " (its home)" if star.id == holder.home else ""]])
+			var occupation := sim.retaking.at(star.id) if sim.retaking else null
+			if occupation:
+				facts.append_array(_occupied(sim, occupation))
 		elif claimant:
 			facts.append(["Claimed by", "%s · settlers won't land" % claimant.name])
 		for rival in sim.rivals.list:
@@ -605,6 +613,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_breaks.visible = false
 	_send.theme_type_variation = "Primary"
 	_investigate.visible = false
+	_retake.visible = false
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
 	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
@@ -679,6 +688,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_send.theme_type_variation = "Danger"
 		_send.text = "Send anyway"
 	_show_investigate(sim, star, ship)
+	_show_retake(sim, star, ship)
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
@@ -688,10 +698,57 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		["Report reaches HQ", "+%d d" % plan.report_days],
 	]
 	if ship.role == "frigate":
-		rows.append_array(_odds(sim, star, ship))
+		var occupation := sim.retaking.at(star.id) if sim.retaking else null
+		rows.append_array(_garrison_odds(sim, occupation, ship) if occupation else _odds(sim, star, ship))
 	elif ship.captain >= 0:
 		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
+
+
+# What headquarters knows of a colony a rival took by force.
+static func _occupied(sim: Simulation, occupation: Retaking.Occupation) -> Array[Array]:
+	var facts: Array[Array] = [["Occupied", "%s fell on Day %d" % [occupation.name(), roundi(occupation.began)]]]
+	facts.append(["Garrison", "%s, as of Day %d" % ["%d warship%s" % [occupation.known_ships, "" if occupation.known_ships == 1 else "s"]
+			if occupation.known_ships > 0 else "None left", roundi(occupation.known_day)]])
+	facts.append(["To free it", "Hold it until about Day %d" % roundi(occupation.known_safe) if occupation.known_safe >= 0.0
+			else "Beat the garrison, then hold the system %d days" % occupation.hold])
+	var leave := sim.retaking.leave_text(sim, occupation)
+	facts.append(["Council's leave", leave + (". Ask on the Council screen" if sim.retaking.can_ask(sim, occupation) else "")])
+	return facts
+
+
+# The chances of a frigate and its squadron against a garrison, and against the counterattack to expect.
+static func _garrison_odds(sim: Simulation, occupation: Retaking.Occupation, ship: Ship) -> Array[Array]:
+	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
+	var rows: Array[Array] = [["Odds in a fight", "win/lose ship"]]
+	for count: int in range(1, Blockades.MOST_SHIPS + 1):
+		var odds := sim.combat.forecast(sim, squadron, count, occupation.rival)
+		rows.append(["  %d warship%s%s" % [count, "" if count == 1 else "s", " (last seen)" if count == occupation.known_ships else ""],
+				"%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])
+	return rows
+
+
+# Sending frigates to win back a colony a rival took, with the council's leave or without it.
+func _show_retake(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	var occupation := sim.retaking.at(star.id) if sim.retaking else null
+	_retake.visible = occupation != null and sim.retaking.can_order(sim, ship, star.id)
+	if not _retake.visible:
+		return
+	var under_way := ship.ordered_retaking == star.id
+	var allowed := Retaking.has_leave(occupation, sim.now)
+	_retake.disabled = under_way
+	_retake.theme_type_variation = &"" if under_way else &"Primary" if allowed else &"Danger"
+	_retake.text = ("Already sent to retake it" if under_way else "Retake %s" % star.short_name() if allowed
+			else "Retake %s without leave" % star.short_name())
+	_retake.tooltip_text = ("The garrison fires as soon as the frigates arrive. Once it is beaten, at least one frigate must stay "
+			+ "%d days. %s is likely to try once to take it back, with up to %d warships.") % [
+			occupation.hold, occupation.rival.name, Blockades.MOST_SHIPS]
+	if not allowed:
+		var share := Retaking.DEFIED_SHARE[sim.government.regime()]
+		_retake.tooltip_text += (" The council hasn't agreed to this. When it hears, you lose about %d Confidence, your next review "
+				+ "suffers, the Doves are furious and the state moves toward Force.") % roundi(Retaking.DEFIED_CONFIDENCE * share)
+	if allowed and not under_way and _send.theme_type_variation == &"Primary":
+		_send.theme_type_variation = &""
 
 
 # A frigate can survey a system too, if it stays long enough.

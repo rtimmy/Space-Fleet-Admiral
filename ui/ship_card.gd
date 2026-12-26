@@ -214,6 +214,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Patrolling " + SystemPanel.patrol_names(sim, ship.ordered_patrol))
 	elif ship.ordered_join:
 		notes.append(joining(sim, ship))
+	elif ship.ordered_retaking >= 0:
+		notes.append("Sent to retake " + sim.stars[ship.ordered_retaking].short_name())
 	elif ship.ordered_investigation >= 0:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
 				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0

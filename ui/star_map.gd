@@ -375,6 +375,11 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 		for i in 4:
 			draw_arc(at, 19.0, i * TAU / 4.0 + 0.2, (i + 1) * TAU / 4.0 - 0.2, 12, Rivals.color(blockade.rival), 3.0, true)
 		_label("Blockaded: falls Day %d" % roundi(blockade.falls), at, Vector2(10, -24), ConsoleTheme.HOSTILE, 11)
+	var occupation := sim.retaking.at(star.id) if sim.retaking else null
+	if occupation:
+		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)), Rivals.color(occupation.rival), false, 2.0, true)
+		_label("Hold until Day %d" % roundi(occupation.known_safe) if occupation.known_safe >= 0.0 else "Occupied", at,
+				Vector2(10, -24), ConsoleTheme.STALE if occupation.known_safe >= 0.0 else ConsoleTheme.HOSTILE, 11)
 	if star.outpost_known:
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""

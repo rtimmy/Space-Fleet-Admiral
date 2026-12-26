@@ -140,6 +140,8 @@ var credibility: Credibility
 var separatism: Separatism
 var uprisings: Uprisings
 var independence: Independence
+## Winning back colonies that rivals took by force. Null when there is no economy.
+var retaking: Retaking
 var opinion: Opinion
 ## Headlines from the capital. Null when there is no economy.
 var news: News
@@ -203,6 +205,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		separatism = Separatism.new()
 		uprisings = Uprisings.new(self)
 		independence = Independence.new(self)
+		retaking = Retaking.new(self)
 		opinion = Opinion.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
@@ -235,7 +238,8 @@ func vary_luck(luck: int) -> void:
 func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
-			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings, independence, opinion]:
+			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings, independence, opinion,
+			retaking]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -285,6 +289,7 @@ func tick() -> bool:
 			separatism.run_day(self, day)
 			uprisings.run_day(self, day)
 			independence.run_day(self, day)
+			retaking.run_day(self, day)
 			opinion.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
@@ -295,7 +300,7 @@ func tick() -> bool:
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
 ## told which body to settle. Freighters are given routes instead: see Freight.
-func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false) -> void:
+func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false) -> void:
 	if ship.laid_up or ship.damage_known:
 		return
 	# Freighters run supply routes; only the one carrying the envoy takes a plain move order.
@@ -305,17 +310,20 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := f
 		return
 	if freight:
 		freight.release_convoy(self, ship)
-	send_move(ship, dest, body, investigate and can_investigate(ship, dest))
+	send_move(ship, dest, body, investigate and can_investigate(ship, dest),
+			retake and retaking.can_order(self, ship, dest))
 
 
-func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false) -> void:
+func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false) -> void:
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
 	ship.ordered_hunting = false
 	ship.ordered_patrol = []
 	var order := CourierOrder.new(now, _delivery_time(ship), dest, body)
 	order.is_investigate = investigate
-	_send_order(ship, order, "%s to %s %s" % [ship.name, "investigate" if investigate else "proceed to", stars[dest].full_name()])
+	order.is_retake = retake
+	_send_order(ship, order, "%s to %s %s" % [ship.name, "investigate" if investigate else "retake" if retake
+			else "proceed to", stars[dest].full_name()])
 
 
 ## A frigate can survey a system too, but it takes months: this many days, less so many for each
@@ -625,6 +633,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 	order.to_squadron = (order.is_stance or ship.ordered_leader < 0) and ship.ordered_join == null and not order.is_join
 	if not order.is_stance:
 		ship.ordered_investigation = order.dest if order.is_investigate else -1
+		ship.ordered_retaking = order.dest if order.is_retake else -1
 		ship.ordered_join = order if order.is_join else null
 		if ship.ordered_leader >= 0:
 			ship.known_joined_day = -1.0
@@ -923,6 +932,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.patrol_left = []
 		ship.station = -1
 		ship.investigating = order.dest if order.is_investigate else -1
+		ship.retaking = order.dest if order.is_retake else -1
 	if order.is_stance:
 		ship.posture = order.posture
 		ship.withdraw = order.withdraw
@@ -957,7 +967,8 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.target_body = order.body
 		ship.station = order.dest
 		replan(ship, order.delivered, order.dest)
-		what = ("orders to investigate " if order.is_investigate else "orders for ") + stars[order.dest].full_name()
+		what = ("orders to investigate " if order.is_investigate else "orders to retake " if order.is_retake
+				else "orders for ") + stars[order.dest].full_name()
 	var heard := order.delivered + report_delay(ship.track.state_at(order.delivered))
 	var report := send_report(heard, "%s acknowledges %s (received Day %d).%s"
 			% [ship.name, what, roundi(order.delivered), heading], "cmd", false)

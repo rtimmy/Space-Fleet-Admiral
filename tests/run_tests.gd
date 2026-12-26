@@ -130,6 +130,14 @@ func _initialize() -> void:
 	_test_blockades_sail()
 	_test_blockade_seizes()
 	_test_blockade_broken()
+	_test_retaking()
+	_test_retaking_garrison()
+	_test_retaking_leave()
+	_test_retaking_defied()
+	_test_retaking_counterattack()
+	_test_retaking_barred()
+	_test_retaking_saved()
+	await _test_retake_screens()
 	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
@@ -4973,6 +4981,291 @@ func _test_blockade_seizes() -> void:
 		_check_near(member.relationship, 80.0 - 2.0 - 4.0 - 4.0, "and then the lost settlement")
 		_check(rival.content_until < 0.0, "taking it doesn't make the rival content")
 		_check(sim.rivals.blockades.known_at(star) == null, "the blockade is over")
+
+
+# A lone rival has just taken a colony by force. Returns the game, the rival and the occupation.
+func _occupied(stage := Colony.Stage.SETTLEMENT) -> Array:
+	var pair := _refused_colony(Rival.Intention.HOSTILE, stage)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.blockade_star = -1
+	rival.refused_day = -1000.0
+	sim.government.councillors[0].faction = Councillor.Faction.HAWKS
+	sim.now = 10.0
+	var colony := sim.rivals.cede(sim, rival, pair[2])
+	return [sim, rival, sim.retaking.seized(sim, rival, colony, 10.0)]
+
+
+func _run_retaking(sim: Simulation, from: int, until: int) -> void:
+	for day in range(from, until + 1):
+		for rival in sim.rivals.list:
+			sim.rivals._on_station(sim, rival.shadow, day)
+		sim.retaking.run_day(sim, day)
+		_hear_until(sim, day)
+
+
+# Frigates that win easily, sent to retake a system and already there.
+func _retakers(sim: Simulation, star: int, count := 6) -> Array[Ship]:
+	var result: Array[Ship] = []
+	for i in count:
+		var frigate := _add_ship(sim, "frigate")
+		_place(frigate, star)
+		frigate.retaking = star
+		result.append(frigate)
+	return result
+
+
+func _test_retaking() -> void:
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var rival: Rival = set_up[1]
+	var occupation: Retaking.Occupation = set_up[2]
+	var star := occupation.star
+	var colony := occupation.colony
+	_check(occupation.garrison.hulls.size() == 1 and rival.garrisoned == 1 and rival.free_warships() == 5, "one warship guards a settlement")
+	_check(sim.economy.colony_at(star) == null and sim.retaking.at(star) == occupation, "the colony is occupied")
+	occupation.leave_until = 370.0
+	occupation.hold = 60
+	var people := colony.population
+	var confidence := sim.government.confidence - 20.0
+	sim.government.confidence = confidence
+	var frigates := _retakers(sim, star)
+	_run_retaking(sim, 11, 11)
+	_check(occupation.garrison.hulls.is_empty() and rival.garrisoned == 0, "the garrison is beaten")
+	_check(sim.government.drift.shifts.any(func(s: Array) -> bool: return s[1] == RegimeDrift.RETAKING), "the state moves toward Force")
+	# Nobody comes back for it in this test.
+	occupation.counter = Retaking.Counter.DONE
+	_run_retaking(sim, 12, 40)
+	_check(occupation.held_days == 29, "each day held counts (%d)" % occupation.held_days)
+	_check(sim._reports.any(func(report: Simulation.Report) -> bool: return report.text.contains("until about Day 71"))
+			or occupation.known_safe == 71.0, "headquarters is told when it should be safe")
+	for frigate in frigates:
+		_place(frigate, 0)
+	_run_retaking(sim, 41, 41)
+	_check(occupation.held_days == 0, "leaving starts the count again")
+	for frigate in frigates:
+		_place(frigate, star)
+	_run_retaking(sim, 42, 101)
+	_check(occupation.freed == 101.0 and sim.economy.colony_at(star) == null, "it is free after 60 days, which headquarters doesn't know")
+	_run_retaking(sim, 102, 102 + ceili(sim.courier_delay(star, 0.0)))
+	_check(sim.economy.colony_at(star) == colony and sim.stars[star].rival < 0 and not rival.systems.has(star), "the news brings the colony back")
+	_check(sim.stars[star].outpost_known and rival.reach[star] == 2, "and the rival's space shrinks")
+	_check_near(colony.population, people * 0.8, "with four in five of its people")
+	_check(colony.stage == Colony.Stage.SETTLEMENT, "still a settlement")
+	_check_near(colony.loyalty, 60.0, "loyal")
+	_check_near(colony.supplies, 60.0, "and short of supplies")
+	_check_near(sim.government.confidence, confidence + 6.0, "the council is pleased")
+	_check(sim.government._rival_notes.any(func(n: Array) -> bool: return n[1] == 10.0), "the review counts it")
+	_check(sim.retaking.at(star) == null and sim.retaking.is_spared(star, sim.now + 700.0), "and the rival doesn't ask for it again soon")
+	_check(frigates[0].retaking == -1, "the frigates have done what they came for")
+	# The longer it was held, the less comes back.
+	set_up = _occupied(Colony.Stage.COLONY)
+	sim = set_up[0]
+	occupation = set_up[2]
+	_check(occupation.garrison.hulls.size() == 2 and occupation.hold >= 90, "a colony is guarded by two and takes longer")
+	_check(occupation.hold >= Retaking._news_to_rival(sim, occupation) + Retaking._jumps_from(sim, occupation) * Simulation.JUMP_DAYS,
+			"long enough for the rival to answer")
+	occupation.colony.population = 1000000.0
+	sim.retaking._free(sim, occupation, 10 + 3 * 365)
+	_check_near(occupation.colony.population, 500000.0, "after three years half its people are left")
+	_check_near(occupation.colony.loyalty, 30.0, "and few are loyal")
+	_check(occupation.colony.stage == Colony.Stage.COLONY, "still a colony")
+	sim.retaking._free(sim, occupation, 10 + 20 * 365)
+	_check(occupation.colony.population == 200000.0 and occupation.colony.loyalty == 30.0, "it gets no worse than that")
+
+
+func _test_retaking_garrison() -> void:
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var rival: Rival = set_up[1]
+	var occupation: Retaking.Occupation = set_up[2]
+	occupation.leave_until = 370.0
+	rival.skill = 5
+	occupation.garrison.hulls.assign([Battle.FRIGATE_HULL, Battle.FRIGATE_HULL, Battle.FRIGATE_HULL, Battle.FRIGATE_HULL])
+	rival.garrisoned = 4
+	var weak := _retakers(sim, occupation.star, 1)
+	weak[0].hull = 1.0
+	sim.government.confidence = 70.0
+	_run_retaking(sim, 11, 11)
+	_check(rival.garrisoned == occupation.garrison.hulls.size() and rival.garrisoned > 0, "a garrison that wins stays")
+	weak[0].alive = false
+	_run_retaking(sim, 12, 12 + ceili(sim.courier_delay(occupation.star, 0.0)))
+	_check(sim.government.confidence < 70.0, "a beaten attack costs Confidence")
+	_check(sim.government._rival_notes.filter(func(n: Array) -> bool: return n[1] == Retaking.BEATEN_REVIEW).size() == 1, "and counts once at the review")
+	_check(occupation.known_ships == rival.garrisoned, "headquarters knows what is left")
+	occupation.garrison.hulls[0] = 5.0
+	occupation.garrison.fought = 11
+	_run_retaking(sim, 13, 11 + Retaking.MEND_DAYS)
+	_check_near(occupation.garrison.hulls[0], Battle.FRIGATE_HULL, "left alone, it mends")
+
+
+func _test_retaking_leave() -> void:
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var rival: Rival = set_up[1]
+	var occupation: Retaking.Occupation = set_up[2]
+	_check(not Retaking.has_leave(occupation, 10.0), "short of war it takes the council's leave")
+	rival.at_war = true
+	_check(Retaking.has_leave(occupation, 10.0) and not sim.retaking.can_ask(sim, occupation), "in a war it doesn't")
+	rival.at_war = false
+	var member := Councillor.new()
+	var leans: Array[float] = []
+	for faction: Councillor.Faction in [Councillor.Faction.HAWKS, Councillor.Faction.INDUSTRIALISTS, Councillor.Faction.DOVES]:
+		member.faction = faction
+		leans.append(sim.retaking.lean(sim, occupation, member))
+	_check(leans[0] > leans[1] and leans[1] > leans[2], "Hawks are keenest, Doves least")
+	member.faction = Councillor.Faction.INDUSTRIALISTS
+	occupation.stage = Colony.Stage.COLONY
+	_check(sim.retaking.lean(sim, occupation, member) > leans[1], "Industrialists care more for a bigger colony")
+	occupation.stage = Colony.Stage.SETTLEMENT
+	for wins: bool in [true, false]:
+		for councillor in sim.government.councillors:
+			councillor.faction = Councillor.Faction.HAWKS if wins else Councillor.Faction.DOVES
+		sim.government.confidence = 100.0 if wins else 0.5
+		occupation.asked = -INF
+		_check(sim.retaking.can_ask(sim, occupation), "the Admiral may ask")
+		sim.retaking.ask(sim, occupation)
+		_check(not sim.retaking.can_ask(sim, occupation), "once")
+		var vote := roundi(occupation.vote_day)
+		for i in 9:
+			if wins:
+				_add_ship(sim, "frigate")
+		sim.retaking.run_day(sim, vote)
+		_check((occupation.leave_until == vote + 365.0) == wins, "Hawks vote for it, Doves against")
+		if wins:
+			var feeling := sim.government.councillors[0].relationship
+			sim.now = vote + 366.0
+			sim.retaking._lapse(sim, occupation, vote + 366)
+			_check(sim.government.confidence == 97.0 and sim.government.councillors[0].relationship < feeling, "leave nobody used counts against the Admiral")
+			sim.now = 10.0
+			for ship in sim.ships:
+				ship.gone = ship.gone or ship.role == "frigate"
+	# The Hawks demand it back, a Hegemony's always.
+	sim.government.confidence = 60.0
+	sim.government.councillors[0].faction = Councillor.Faction.HAWKS
+	sim.government.alignment = -90.0
+	sim.now = 365.0
+	sim.retaking._demand(sim, occupation, 365)
+	_check(occupation.mandate != null and sim.government.mandates.has(occupation.mandate), "the Hawks want it back")
+	_check(Retaking.has_leave(occupation, 365.0), "which is leave enough")
+	_check(occupation.mandate.describe(sim) == "Retake %s from %s" % [sim.stars[occupation.star].short_name(), rival.name], occupation.mandate.describe(sim))
+	occupation.mandate.check(sim, false)
+	_check(occupation.mandate.state == Mandate.State.OPEN, "not met yet")
+	sim.stars[occupation.star].outpost_known = true
+	occupation.mandate.check(sim, false)
+	_check(occupation.mandate.state == Mandate.State.MET, "met once it is ours")
+
+
+func _test_retaking_defied() -> void:
+	var costs: Array[float] = []
+	for alignment: float in [-90.0, 0.0, 90.0]:
+		var set_up := _occupied()
+		var sim: Simulation = set_up[0]
+		var rival: Rival = set_up[1]
+		var occupation: Retaking.Occupation = set_up[2]
+		sim.government.alignment = alignment
+		sim.government.confidence = 80.0
+		var trust := rival.trust
+		_retakers(sim, occupation.star)
+		_run_retaking(sim, 11, 12 + ceili(sim.courier_delay(occupation.star, 0.0)))
+		costs.append(80.0 - sim.government.confidence)
+		_check(rival.trust < trust, "the rival trusts us less")
+		_check(sim.government.drift.shifts.any(func(s: Array) -> bool: return s[1] == RegimeDrift.RETAKING_DEFIED), "the state moves further toward Force")
+	_check_near(costs[0], 8.0 * 0.4, "a Hegemony hardly minds")
+	_check_near(costs[1], 8.0, "a Republic minds")
+	_check_near(costs[2], 12.0, "a Concord minds most")
+
+
+func _test_retaking_counterattack() -> void:
+	for wins: bool in [false, true]:
+		var set_up := _occupied()
+		var sim: Simulation = set_up[0]
+		var rival: Rival = set_up[1]
+		var occupation: Retaking.Occupation = set_up[2]
+		occupation.leave_until = 370.0
+		var frigates := _retakers(sim, occupation.star, 8)
+		_run_retaking(sim, 11, 11)
+		_check(occupation.counter == Retaking.Counter.COMING and occupation.counter_from > 11.0, "the news has to reach the rival")
+		_run_retaking(sim, 12, ceili(occupation.counter_from))
+		_check(occupation.counter == Retaking.Counter.SENT and rival.shadow.count == 3 and rival.shadow.target == occupation.star,
+				"then it sends three warships")
+		if wins:
+			for frigate in frigates:
+				frigate.alive = false
+			_add_ship(sim, "frigate")
+			sim.ships[-1].hull = 1.0
+			sim.ships[-1].retaking = occupation.star
+			_place(sim.ships[-1], occupation.star)
+			rival.skill = 5
+		var day := ceili(occupation.counter_from) + 1
+		while occupation.counter == Retaking.Counter.SENT and day < 500:
+			_run_retaking(sim, day, day)
+			if wins and rival.shadow.fought > 11:
+				sim.ships[-1].alive = false
+			day += 1
+		if wins:
+			_check(occupation.garrison.hulls.size() == rival.garrisoned and rival.garrisoned > 0 and occupation.held_days == 0, "winning, they stay as the new garrison")
+			_check(rival.shadow.is_home(day), "and none are left on the way")
+		else:
+			_check(occupation.garrison.hulls.is_empty() and occupation.held_days > 0, "beaten, they go home, and the count goes on")
+		_run_retaking(sim, day, day + 40)
+		_check(occupation.counter == Retaking.Counter.DONE, "it tries once")
+
+
+func _test_retaking_barred() -> void:
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var occupation: Retaking.Occupation = set_up[2]
+	occupation.leave_until = 370.0
+	var treaty := Diplomacy.Treaty.new()
+	treaty.rival = set_up[1]
+	treaty.in_force = true
+	sim.diplomacy.treaties.append(treaty)
+	var frigates := _retakers(sim, occupation.star)
+	_run_retaking(sim, 11, 11)
+	_check(Retaking.is_barred(sim, occupation) and not occupation.garrison.hulls.is_empty(), "a treaty stops the attack")
+	_check(frigates[0].retaking == -1 and not Retaking.has_leave(occupation, 12.0), "and takes back the council's leave")
+	_check(not sim.retaking.can_order(sim, frigates[0], occupation.star) and not sim.retaking.can_ask(sim, occupation), "nor can it be ordered or asked for")
+
+
+func _test_retaking_saved() -> void:
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var occupation: Retaking.Occupation = set_up[2]
+	occupation.leave_until = 370.0
+	_retakers(sim, occupation.star)
+	sim.advance(6.0, false)
+	_check_saved(sim, "an occupied colony", 200)
+
+
+func _test_retake_screens() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var set_up := _occupied()
+	var sim: Simulation = set_up[0]
+	var occupation: Retaking.Occupation = set_up[2]
+	main.sim = sim
+	var frigate := _add_ship(sim, "frigate")
+	main.refresh()
+	main.select_ship(frigate.id)
+	main.select_star(occupation.star)
+	var button: Button = main._system._retake
+	_check(button.visible and button.text.contains("without leave") and button.theme_type_variation == "Danger", "without leave the order is a warning: " + button.text)
+	main.open_council()
+	var ask: Button = main._council.find_child("AskRetake", true, false)
+	_check(ask != null, "the Council screen offers a vote")
+	if ask:
+		ask.pressed.emit()
+	_check(occupation.vote_day > 0.0, "which one click asks for")
+	main._council.close()
+	occupation.leave_until = 900.0
+	main.refresh()
+	_check(not button.text.contains("without leave") and not main._system._breaks.visible, "with leave there is nothing to warn of")
+	button.pressed.emit()
+	_check(frigate.ordered_retaking == occupation.star and button.disabled, "one click sends it, once")
+	_check(ShipList.mission(sim, frigate).begins_with("Retaking"), "and the ship list says so")
+	main.free()
 
 
 func _test_blockade_broken() -> void:

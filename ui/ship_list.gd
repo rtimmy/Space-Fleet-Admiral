@@ -97,6 +97,8 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 		return "Exploring"
 	if ship.ordered_hunting:
 		return "Hunting"
+	if ship.ordered_retaking >= 0:
+		return "Retaking " + sim.stars[ship.ordered_retaking].short_name()
 	if ship.ordered_investigation >= 0:
 		var state := sim.last_known(ship).state
 		# Until it is there it is under way like any other.

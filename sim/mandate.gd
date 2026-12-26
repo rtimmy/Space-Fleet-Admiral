@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
-	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING,
+	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING, RETAKE,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -37,6 +37,7 @@ const INFO := {
 	Kind.RED_LINE: ["Deterrence", Councillor.Faction.HAWKS, 1.5],
 	Kind.BASING: ["Basing", Councillor.Faction.HAWKS, 2.0],
 	Kind.UPRISING: ["Stability", Councillor.Faction.DOVES, 2.0],
+	Kind.RETAKE: ["Security", Councillor.Faction.HAWKS, 2.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -173,11 +174,15 @@ func describe(sim: Simulation) -> String:
 			return "Build a forward shipyard at %s" % place
 		Kind.UPRISING:
 			return UPRISING_TEXT[tone] % place
+		Kind.RETAKE:
+			return "Retake %s from %s" % [place, sim.rivals.by_id(rival_id).name]
 	return "Restore calm at %s" % place
 
 
 ## What it takes, where the wording leaves that open, or "".
 func needs_text() -> String:
+	if kind == Kind.RETAKE:
+		return "Select frigates, then the system, and press Retake"
 	return "Takes a survey ship, or a frigate sent to investigate" if kind in [Kind.SURVEY_COUNT, Kind.SURVEY_STAR] else ""
 
 
@@ -323,7 +328,7 @@ func _tally(sim: Simulation) -> float:
 		Kind.SETTLE_RICH:
 			return economy.known_colonies(sim.now).filter(
 					func(c: Colony) -> bool: return c.body.resources == "exotic").size()
-		Kind.SETTLE_STAR:
+		Kind.SETTLE_STAR, Kind.RETAKE:
 			return float(sim.stars[star].outpost_known)
 		Kind.GROW:
 			var growing := _colony(sim)

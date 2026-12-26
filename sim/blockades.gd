@@ -122,7 +122,7 @@ func sail(sim: Simulation, rival: Rival, day: int) -> bool:
 		return false
 	if at(star) or not sim.rivals._route_ok(sim, rival, star) or sim.rivals._deterred(sim, rival, star):
 		return false
-	var spare := rival.warships - ceili(rival.warships * HOME_SHARE * rival.trait_of("home_guard"))
+	var spare := rival.free_warships() - ceili(rival.warships * HOME_SHARE * rival.trait_of("home_guard"))
 	var going := mini(MOST_SHIPS, spare)
 	if going < LEAST_SHIPS or sim.watch.frigates(star) >= going:
 		return false
@@ -248,7 +248,7 @@ func _report_end(sim: Simulation, blockade: Blockade, day: int) -> void:
 			text = "BLOCKADE BROKEN: the fleet drove the warships of %s away from %s on Day %d. The colony is saved." % [
 					who, blockade.colony_name, day]
 		Outcome.SEIZED:
-			text = "COLONY LOST: %s took %s on Day %d%s. Its settlers are being sent home." % [who, blockade.colony_name, day,
+			text = "COLONY LOST: %s took %s on Day %d%s. Its settlers live under occupation. You can ask the council for leave to retake it." % [who, blockade.colony_name, day,
 					", though the fleet fought for it" if blockade.fought else ". No frigate fought for it"]
 		_:
 			text = "The warships of %s have left %s, and the blockade is over." % [who, blockade.colony_name]
@@ -289,6 +289,8 @@ func heard_end(sim: Simulation, blockade: Blockade) -> void:
 	elif blockade.outcome == Outcome.SEIZED and sim.economy.colony_at(blockade.star):
 		var how := int(blockade.fought)
 		var colony := sim.rivals.cede(sim, rival, blockade.star)
+		if sim.retaking:
+			sim.retaking.seized(sim, rival, colony, day)
 		gov.factions_feel({Councillor.Faction.HAWKS: LOST_HAWKS[how], Councillor.Faction.DOVES: LOST_DOVES,
 				Councillor.Faction.INDUSTRIALISTS: Rivals.HAND_OVER_TRADE[colony.stage]})
 		gov.lose_confidence(sim, LOST_CONFIDENCE[how])

@@ -532,7 +532,7 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 			_claim(sim, rival, day)
 	var answer := answers_flag(sim, rival, day) and _flag_rng.next() < FLAG_HARASS
 	# Refused a colony it means to have, it goes to take it, and stays until it has.
-	if blockades.of(rival) or blockades.sail(sim, rival, day):
+	if blockades.of(rival) or sim.retaking and sim.retaking.is_countering(rival) or blockades.sail(sim, rival, day):
 		return
 	if (rival.step >= Rival.Step.SHADOWING or answer) and rival.shadow.is_home(day):
 		_send_warships(sim, rival, day, answer)
@@ -589,7 +589,7 @@ func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) ->
 				answers += 1
 	if target < 0:
 		target = shadow_target(sim, rival, day)
-	var going := mini(most, rival.warships - ceili(rival.warships * share * guard))
+	var going := mini(most, rival.free_warships() - ceili(rival.warships * share * guard))
 	if going <= 0 or target < 0:
 		return
 	var detachment := rival.shadow
@@ -944,6 +944,9 @@ func _watch_frigates(sim: Simulation, day: int) -> void:
 			continue
 		var system := sim.stars[star]
 		if system.rival >= 0:
+			if sim.retaking and sim.retaking.covers(sim, ship, star, day):
+				_incursions.erase(ship.id)
+				continue
 			if _incursions.get(ship.id, -1) != star:
 				_incursions[ship.id] = star
 				var owner := by_id(system.rival)
@@ -1094,6 +1097,8 @@ func _on_station(sim: Simulation, detachment: Rival.Detachment, day: int) -> voi
 				_clash(sim, detachment, star, day)
 			Rival.Mission.BLOCKADE:
 				blockades.on_station(sim, detachment, star, day)
+			Rival.Mission.COUNTERATTACK:
+				sim.retaking.on_station(sim, detachment, star, day)
 			_:
 				_warn_off(sim, detachment, star, day)
 	if not detachment.hulls.is_empty() and not detachment.is_home(day):
@@ -1416,21 +1421,28 @@ func wanted_colony(sim: Simulation, rival: Rival) -> int:
 	var wanted := -1
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
-		if rival.target_star >= 0 and sim.economy.colony_at(rival.target_star) and not _deterred(sim, rival, rival.target_star):
+		if (rival.target_star >= 0 and sim.economy.colony_at(rival.target_star) and not _deterred(sim, rival, rival.target_star)
+				and not _spared(sim, rival.target_star)):
 			return rival.target_star
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
 		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
-				and (wanted < 0 or rival.reach[star] < rival.reach[wanted]) and not _deterred(sim, rival, star)):
+				and (wanted < 0 or rival.reach[star] < rival.reach[wanted]) and not _deterred(sim, rival, star)
+				and not _spared(sim, star)):
 			wanted = star
 	# Doubting the Admiral will answer, it asks for a bigger colony, or one farther off.
 	if wanted < 0 and rival.credibility < Credibility.BOLD_DEMANDS:
 		for colony in sim.economy.colonies:
 			var star := colony.star.id
 			if (rival.reach[star] <= REACH and not colony.is_hub() and (wanted < 0 or rival.reach[star] < rival.reach[wanted])
-					and not _deterred(sim, rival, star)):
+					and not _deterred(sim, rival, star) and not _spared(sim, star)):
 				wanted = star
 	return wanted
+
+
+# A colony lately won back is not demanded again for a while.
+static func _spared(sim: Simulation, star: int) -> bool:
+	return sim.retaking != null and sim.retaking.is_spared(star, sim.now)
 
 
 ## The finished forward shipyard nearest a rival's space, near enough to provoke it, or -1.

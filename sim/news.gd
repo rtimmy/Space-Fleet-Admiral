@@ -162,6 +162,11 @@ const HEADLINES := {
 		["A scout of {rival} is seen at Sol."],
 		["A scout of {rival} visits Sol. Some wave, others ask what it wants."],
 	],
+	"retaken": [
+		["{place} is ours again! {Rival} learns what the fleet is for.", "The flag flies over {place}. Let every rival take note."],
+		["The fleet takes {place} back from {rival}."],
+		["{place} is free. Families separated since it fell ask for news.", "{place} is free of {rival}. Its people count who is left."],
+	],
 	"ultimatum": [
 		["The state does not bow to threats, crowds in the capital declare."],
 		["{Rival} sends an ultimatum."],

@@ -70,8 +70,9 @@ const TRUST_INCURSION := -10.0
 ## Ships it sends into the Admiral's space.
 enum Kind { SCOUT, WARSHIPS }
 ## What its warships are sent to do.
-enum Mission { SHADOW, HARASS, CLASH, BLOCKADE }
-const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight", "blockading a colony"]
+enum Mission { SHADOW, HARASS, CLASH, BLOCKADE, COUNTERATTACK }
+const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight", "blockading a colony",
+		"taking a colony back"]
 
 ## The council's standing rules for the fleet toward this rival. A vote for war sets them to Engage.
 enum Rules { HOLD_FIRE, DEFEND, ENGAGE }
@@ -160,6 +161,8 @@ var values: Array[int] = []
 ## For a divided state, which of its values leads this year.
 var leading := 0
 var warships := 0
+## How many of them guard colonies it took by force: see Retaking.
+var garrisoned := 0
 var skill := 2
 var step := Step.QUIET
 ## For a hostile rival, the Admiral's system it wants, or -1.
@@ -236,6 +239,11 @@ var history: Array = []
 
 func full_name() -> String:
 	return name
+
+
+## Warships it can send out: those not guarding a colony it took.
+func free_warships() -> int:
+	return maxi(0, warships - garrisoned)
 
 
 ## Its values pull against each other, so one or the other leads from year to year.

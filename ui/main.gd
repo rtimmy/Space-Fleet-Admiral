@@ -129,6 +129,7 @@ func _ready() -> void:
 	_system.order_requested.connect(send_order)
 	_system.patrol_toggled.connect(toggle_patrol_stop)
 	_system.investigate_requested.connect(send_to_investigate)
+	_system.retake_requested.connect(send_to_retake)
 	_system.red_line_toggled.connect(func() -> void:
 		var line := sim.credibility.line_at(_selected_star)
 		if line:
@@ -199,6 +200,10 @@ func _ready() -> void:
 	_council.brief_requested.connect(brief)
 	_council.armistice_requested.connect(func(rival: Rival) -> void:
 		sim.war.request_armistice(sim, rival, sim.now)
+		_council.open(sim)
+		refresh())
+	_council.retake_leave_requested.connect(func(occupation: Retaking.Occupation) -> void:
+		sim.retaking.ask(sim, occupation)
 		_council.open(sim)
 		refresh())
 	_council.closed.connect(_show_new_readiness)
@@ -759,6 +764,11 @@ func send_order() -> void:
 
 func send_to_investigate() -> void:
 	sim.order_ship(sim.ships[_selected_ship], _selected_star, null, true)
+	refresh()
+
+
+func send_to_retake() -> void:
+	sim.order_ship(sim.ships[_selected_ship], _selected_star, null, false, true)
 	refresh()
 
 

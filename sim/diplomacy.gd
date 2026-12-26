@@ -1209,7 +1209,7 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 		var held: Array[String] = []
 		for star in passes:
 			var owner := sim.stars[star].rival
-			if owner >= 0 and not sim.rivals.by_id(owner).at_war:
+			if owner >= 0 and not sim.rivals.by_id(owner).at_war and not (sim.retaking and sim.retaking.is_allowed(sim, star)):
 				held.append("%s (%s)" % [sim.stars[star].full_name(), sim.rivals.by_id(owner).name])
 		if not held.is_empty():
 			result.append(("This breaks the rules of engagement: short of war, our warships keep out of a rival's own "

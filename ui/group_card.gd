@@ -130,6 +130,8 @@ static func _what(sim: Simulation, order: CourierOrder) -> String:
 		return "carry on"
 	if order.is_duty:
 		return "escort freighters" if order.duty else "end the escort"
+	if order.is_retake:
+		return "retake " + sim.stars[order.dest].short_name()
 	if order.is_investigate:
 		return "investigate " + sim.stars[order.dest].short_name()
 	return "go to " + sim.stars[order.dest].short_name() if order.dest >= 0 else "new orders"

@@ -878,6 +878,7 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.investigating = from.investigating
 	to.investigated_days = from.investigated_days
 	to.investigated_star = from.investigated_star
+	to.retaking = from.retaking
 	to.searched = from.searched.duplicate()
 	if from.duty:
 		for id in from.duty.convoy:
@@ -889,6 +890,7 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	from.patrol_left = []
 	from.station = -1
 	from.investigating = -1
+	from.retaking = -1
 
 
 # The same once headquarters has heard.
@@ -907,6 +909,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.ordered_withdraw = from.ordered_withdraw
 	to.ordered_star = from.ordered_star
 	to.ordered_investigation = from.ordered_investigation
+	to.ordered_retaking = from.ordered_retaking
 	if from.ordered_duty:
 		for id in from.ordered_duty.convoy:
 			if sim.ships[id].ordered_duty and sim.ships[id].ordered_duty.escort == from.id:
@@ -916,6 +919,7 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 	from.ordered_patrol = []
 	from.ordered_star = -1
 	from.ordered_investigation = -1
+	from.ordered_retaking = -1
 
 
 # ---------- Clans grow and join ----------
@@ -1469,9 +1473,11 @@ func frigates_lost(after: float, until: float) -> int:
 
 ## What to expect if these frigates met a number of raiders, as far as headquarters can
 ## tell: the chances of winning and of losing at least one frigate, from 0 to 1.
-func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
+func forecast(sim: Simulation, ships: Array[Ship], raiders: int, rival: Rival = null) -> Vector2:
 	var limit := Ship.WITHDRAW_LIMITS[ships[0].ordered_withdraw]
 	var key := [raiders, limit, ships[0].ordered_posture]
+	if rival:
+		key.append(rival.name)
 	for ship in ships:
 		var captain := sim.roster.captain_of(ship)
 		key.append_array([ship.id, ship.known_hull, ship.known_salvos, ship.known_drive_hit, ship.known_pdc_hit,
@@ -1487,10 +1493,14 @@ func forecast(sim: Simulation, ships: Array[Ship], raiders: int) -> Vector2:
 	var lost := 0
 	for i in FORECASTS:
 		var battle := Battle.new()
+		battle.rival = rival
 		for ship in ships:
 			battle.add_frigate(ship, sim.roster.captain_of(ship), true, drill(sim, ship, ships, true))
 		for j in raiders:
-			battle.add_raider(Battle.RAIDER_HULL, 1 + rng.index(3))
+			if rival:
+				battle.add_warship(Battle.FRIGATE_HULL, 1 + rng.index(3))
+			else:
+				battle.add_raider(Battle.RAIDER_HULL, 1 + rng.index(3))
 		battle.posture = ships[0].ordered_posture
 		battle.fight(rng, limit, true)
 		won += int(battle.is_won())

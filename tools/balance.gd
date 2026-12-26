@@ -37,6 +37,9 @@ var _recalled := -1
 # Frigates called to Sol for a review of the fleet, or to form a squadron for a drill, by id.
 # Frigates gathered to break a blockade, and where.
 var _relief: Array[Ship] = []
+## Frigates sent to win back an occupied colony, and where.
+var _retakers: Array[Ship] = []
+var _retake_star := -1
 var _relief_star := -1
 var _reviewing := {}
 var _drilling := {}
@@ -61,6 +64,8 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	_reviewing.clear()
 	_drilling.clear()
 	_relief.clear()
+	_retakers.clear()
+	_retake_star = -1
 	_relief_star = -1
 	var sim := Simulation.new(seed_value, era_name)
 	var eco := sim.economy
@@ -255,6 +260,7 @@ func _command(sim: Simulation, style: String) -> void:
 	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
 		_review_fleet(sim, held)
 		_relieve(sim, held)
+		_win_back(sim, held)
 		_drill(sim, held)
 		_draw_asked_line(sim)
 		_obey(sim, targeted, held)
@@ -874,6 +880,63 @@ func _relieve(sim: Simulation, held: Dictionary) -> void:
 			sim.combat.join(sim, ship, home[0])
 		_relief.assign(home)
 		sim.order_ship(home[0], _relief_star)
+
+
+# Asks for leave to retake a colony taken by force, then sends one frigate more than the garrison,
+# in one formation, and brings them home once it is free or they can't go on.
+func _win_back(sim: Simulation, held: Dictionary) -> void:
+	var eco := sim.economy
+	for occupation in sim.retaking.active():
+		if sim.retaking.can_ask(sim, occupation) and Mandate.frigates(sim) > occupation.known_ships + 1:
+			sim.retaking.ask(sim, occupation)
+	_retakers = _retakers.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
+	if _retake_star >= 0:
+		var target := sim.retaking.at(_retake_star)
+		var fit := _retakers.filter(func(s: Ship) -> bool: return not s.damage_known)
+		if target == null or fit.is_empty() or Retaking.is_barred(sim, target):
+			for ship in _retakers:
+				held[ship.id] = true
+				if ship.ordered_leader >= 0 and eco.can_lay_up(sim, ship):
+					sim.combat.join(sim, ship, null)
+				elif (ship.ordered_leader < 0 and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0 and not ship.damage_known
+						and not eco.can_lay_up(sim, ship)):
+					sim.order_ship(ship, 0)
+			if _retakers.all(func(s: Ship) -> bool: return eco.can_lay_up(sim, s) and s.ordered_leader < 0):
+				_retakers.clear()
+				_retake_star = -1
+			return
+	else:
+		for occupation in sim.retaking.active():
+			if not sim.retaking.is_allowed(sim, occupation.star) or occupation.freed >= 0.0:
+				continue
+			var free := sim.ships.filter(func(s: Ship) -> bool: return _free_frigate(sim, s, held))
+			var wanted := maxi(2, occupation.known_ships + 1)
+			if free.size() < wanted:
+				continue
+			var hops := sim.count_hops([0])
+			free.sort_custom(func(a: Ship, b: Ship) -> bool:
+				return hops[sim.last_known(a).state.star] < hops[sim.last_known(b).state.star])
+			_retakers.assign(free.slice(0, wanted + 1))
+			_retake_star = occupation.star
+			break
+	if _retake_star < 0:
+		return
+	for ship in _retakers:
+		held[ship.id] = true
+	if _retakers.any(func(s: Ship) -> bool: return s.ordered_retaking == _retake_star or s.ordered_leader >= 0):
+		return
+	var home := _retakers.filter(func(s: Ship) -> bool: return eco.can_lay_up(sim, s))
+	for ship in _retakers:
+		if not home.has(ship) and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0 and not ship.damage_known:
+			sim.order_ship(ship, 0)
+	if home.size() == _retakers.size():
+		home.sort_custom(func(a: Ship, b: Ship) -> bool:
+			var first := sim.roster.captain_of(a)
+			var second := sim.roster.captain_of(b)
+			return (first.rank if first else -1) > (second.rank if second else -1))
+		for ship: Ship in home.slice(1):
+			sim.combat.join(sim, ship, home[0])
+		sim.order_ship(home[0], _retake_star, null, false, true)
 
 
 # After giving in to a demand to keep away, calls frigates posted near that rival's space home.
