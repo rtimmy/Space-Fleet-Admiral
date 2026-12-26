@@ -108,6 +108,10 @@ class Answer:
 	var floor := 0
 	## Confidence when the council answered.
 	var confidence := 0.0
+	## The Intel.Effort paid for with this answer, the rival it went to and what it cost.
+	var agents := Intel.Effort.NONE
+	var agents_target: Rival
+	var agents_cost := 0.0
 	## Points the threat assessment moved from Personnel toward O&M and Procurement.
 	var threat_pull := 0.0
 

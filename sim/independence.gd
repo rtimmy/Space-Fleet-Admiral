@@ -25,10 +25,9 @@ const RECOGNIZE_TRUST := 20.0
 const REFUSE_TRUST := -20.0
 
 ## Courting: an expansionist or opportunist rival within reach of a disloyal colony starts with
-## this chance each quarter. It is found out with the second, or at once by a frigate on guard,
+## this chance each quarter. Agents may find it out (see Intel), and a frigate on guard does at once,
 ## which also ends it.
 const COURT_CHANCE := 0.25
-const FOUND_CHANCE := 0.3
 const COURTED := -10.0
 
 const NAMES: Array[String] = ["the Free State of %s", "the Republic of %s", "the %s Assembly", "the Independent Worlds of %s"]
@@ -118,7 +117,7 @@ func _court(sim: Simulation, day: int) -> void:
 			courtship.ended = true
 			_tell(sim, colony.star.id, day, "INTEL: agents of %s left %s in a hurry when the fleet arrived. They had promised its people protection." % [
 					courtship.rival.name, colony.name], "rep")
-		elif courtship.found == INF and _rng.next() < FOUND_CHANCE:
+		elif courtship.found == INF and _rng.next() < sim.intel.courting_chance(courtship.rival):
 			courtship.found = day + sim.courier_delay(colony.star.id, 0.0)
 			_tell(sim, colony.star.id, day, "INTEL: agents of %s are at %s, promising its people a better home. A frigate on guard would drive them out." % [
 					courtship.rival.name, colony.name], "hos")

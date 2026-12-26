@@ -497,6 +497,69 @@ func _show_request() -> void:
 				Government.faction_split(member.faction))
 		_request.add_child(_label("    %s (%s, %s): %s" % [member.name, Councillor.FACTION_NAMES[member.faction],
 				Councillor.BAND_NAMES[member.band()], wants], "Note"))
+	if sim.intel and (draft and not sim.rivals.list.is_empty() or answer.agents > Intel.Effort.NONE):
+		_show_agents(answer, draft)
+
+
+# Money for agents: how much, and which rival it goes to.
+func _show_agents(answer: Government.Answer, draft: bool) -> void:
+	_request.add_child(_heading("INTELLIGENCE"))
+	if not draft:
+		_request.add_child(_label("%s effort against %s: %.1f, out of the money to build with." % [
+				Intel.EFFORT_NAMES[answer.agents], answer.agents_target.name, answer.agents_cost], "Value"))
+		return
+	var intel := _sim.intel
+	var budget := _sim.economy.budget
+	_request.add_child(_label("Agents can learn more about one rival next year: its values, what it wants, the size of its "
+			+ "fleet and whether it courts our colonies. Ships and outposts near its space still count its fleet "
+			+ "better. You choose this, not the council, and it comes out of the money to build with.", "Note"))
+	var row := HBoxContainer.new()
+	row.name = "Agents"
+	row.add_theme_constant_override("separation", 8)
+	_request.add_child(row)
+	var rival := intel.asked_rival(_sim)
+	var group := ButtonGroup.new()
+	for effort: Intel.Effort in Intel.Effort.values():
+		var button := Button.new()
+		button.text = Intel.EFFORT_NAMES[effort]
+		if effort > Intel.Effort.NONE:
+			button.text += " · %.1f" % Intel.effort_cost(effort, budget)
+			button.tooltip_text = "%d%% of the budget" % roundi(Intel.EFFORT_SHARE[effort] * 100.0)
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = effort == intel.asked_effort
+		button.pressed.connect(func() -> void:
+			var chosen := intel.asked_rival(_sim)
+			intel.ask_agents(effort, chosen if chosen else _worst_rival())
+			_show_request())
+		row.add_child(button)
+	if intel.asked_effort == Intel.Effort.NONE or rival == null:
+		return
+	row.add_child(_cell("against", "Note"))
+	var pick := OptionButton.new()
+	for other in _sim.rivals.list:
+		pick.add_item(other.name.trim_prefix("the "))
+		if other == rival:
+			pick.select(pick.item_count - 1)
+	pick.item_selected.connect(func(index: int) -> void:
+		intel.ask_agents(intel.asked_effort, _sim.rivals.list[index])
+		_show_request())
+	row.add_child(pick)
+	var feelings := Intel.effort_feelings(_sim, intel.asked_effort, rival)
+	_request.add_child(_label("Hawks will approve and Industrialists would rather have ships. %s" % (
+			"Doves approve, since the council is dealing with this rival." if feelings[Councillor.Faction.DOVES] > 0.0
+			else "Doves have no view: the council has no talks or treaty with this rival."), "Note"))
+
+
+# The rival rated the greatest threat, as a first choice.
+func _worst_rival() -> Rival:
+	var assessment := _sim.intel.latest()
+	var worst: Intel.Estimate
+	if assessment:
+		for estimate in assessment.estimates:
+			if worst == null or estimate.level > worst.level:
+				worst = estimate
+	return worst.rival if worst else _sim.rivals.list[0]
 
 
 func _dial(priority: int, share: int, floor: int, draft: bool) -> Control:

@@ -155,6 +155,8 @@ func _rival_card(estimate: Intel.Estimate, draft: bool) -> Control:
 		["Our resolve", estimate.resolve_text(), false, _scale(estimate.resolve_band, Credibility.WORDS.size())],
 		["Values", estimate.values_text()],
 	]
+	if estimate.effort > Intel.Effort.NONE:
+		facts.push_front(["Agents", "A %s intelligence effort last year" % Intel.EFFORT_NAMES[estimate.effort].to_lower()])
 	for i in estimate.activity.size():
 		facts.append(["This year" if i == 0 else "", estimate.activity[i]])
 	facts.append(["Next year", estimate.forecast()])

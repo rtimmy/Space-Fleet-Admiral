@@ -60,6 +60,29 @@ const FALSE_VALUE_CHANCE := 0.15
 const SUSPECTED := 1
 const INFERRED := 2
 
+## Agents: each year the Admiral may put money into learning about one rival. It is a share of the
+## budget, paid out of the money to build with. Each list goes by Effort.
+enum Effort { NONE, MODEST, MAJOR }
+const EFFORT_NAMES: Array[String] = ["None", "Modest", "Major"]
+const EFFORT_SHARE: Array[float] = [0.0, 0.03, 0.06]
+## How much likelier its values are to come to light, and wrong ones to be suspected.
+const AGENT_VALUES: Array[float] = [1.0, 1.6, 2.2]
+const AGENT_FALSE_VALUES: Array[float] = [1.0, 0.7, 0.4]
+## How far agents tip the scales toward its real intention. With agents, one telling event is
+## enough to judge by instead of two.
+const AGENT_HINT: Array[float] = [0.0, 0.75, 2.0]
+## The chance each quarter that they count its fleet, with no ship near. Such a count is one off this
+## often, is worth half a sighting, and never gives high confidence.
+const AGENT_COUNT_CHANCE: Array[float] = [0.0, 0.3, 0.6]
+const AGENT_MISCOUNT_CHANCE := 0.5
+const AGENT_COUNT_WORTH := 0.5
+## The chance each quarter of finding out that it courts a colony.
+const AGENT_COURTING_CHANCE: Array[float] = [0.3, 0.45, 0.6]
+const QUARTER := 91
+## Hawks like it and Industrialists would rather have ships. Doves like it only for a rival the
+## council is talking to or has a treaty with.
+const EFFORT_FEELING: Array[float] = [0.0, 1.0, 2.0]
+
 
 ## What headquarters has heard of one rival.
 class Dossier:
@@ -68,7 +91,7 @@ class Dossier:
 	## and where, or -1. For a clash, detail is "raid" for an outpost raided, "border" for firing
 	## on frigates next to its own space and "fired" elsewhere; for an ultimatum, the Rivals.Demand.
 	var evidence: Array = []
-	## [heard, day, warships counted].
+	## [heard, day, warships counted], and true at the end if agents counted them.
 	var counts: Array = []
 	## Rival.Value: SUSPECTED or INFERRED. Some suspicions are wrong.
 	var values_seen := {}
@@ -112,6 +135,8 @@ class Estimate:
 	var director_level := Level.LOW
 	var level := Level.LOW
 	var gaps: Array[String] = []
+	## An Effort: what was spent on it in the year behind this estimate.
+	var effort := Effort.NONE
 	## Last year's assessment set against what happened, or "".
 	var record := ""
 	## Set by the review that found the shading out.
@@ -198,6 +223,14 @@ var _rng: SimRng
 ## Its own stream, so reading Trust leaves the rest of the Director's work unchanged.
 var _trust_rng: SimRng
 var _resolve_rng: SimRng
+## What the Admiral asks for next year: an Effort, and the id of the rival it goes to, or -1.
+var asked_effort := Effort.NONE
+var asked_target := -1
+## What this year's money bought.
+var effort := Effort.NONE
+var target := -1
+# Their own stream, so that agents change nothing about what ships and outposts see.
+var _agent_rng: SimRng
 
 
 func _init(sim: Simulation = null) -> void:
@@ -206,6 +239,7 @@ func _init(sim: Simulation = null) -> void:
 	_rng = SimRng.new(sim.seed_value * 41 + 3)
 	_trust_rng = SimRng.new(sim.seed_value * 43 + 17)
 	_resolve_rng = SimRng.new(sim.seed_value * 47 + 19)
+	_agent_rng = SimRng.new(sim.seed_value * 53 + 29)
 	# From its own draw, so the roster's officers are the same with or without a Director.
 	director = "%s %s" % [Government.FIRST_NAMES[_rng.index(Government.FIRST_NAMES.size())],
 			Roster.LAST_NAMES[_rng.index(Roster.LAST_NAMES.size())]]
@@ -335,8 +369,102 @@ func run_day(sim: Simulation, day: int) -> void:
 		return
 	if day % WATCH_EVERY == 0:
 		_watch(sim, day)
+	if day % QUARTER == 0 and day > 0:
+		_agents_count(sim, day)
 	if day % Economy.YEAR == 0 and day > 0:
 		_draft(sim, day)
+
+
+# ---------- Agents ----------
+
+## What is being spent on learning about a rival this year.
+func effort_on(rival: Rival) -> Effort:
+	return effort if rival.id == target else Effort.NONE
+
+
+## Asks for an effort against a rival next year. It stands for later years until changed.
+func ask_agents(p_effort: Effort, rival: Rival) -> void:
+	asked_effort = p_effort if rival else Effort.NONE
+	asked_target = rival.id if rival else -1
+
+
+func asked_rival(sim: Simulation) -> Rival:
+	return _rival(sim, asked_target)
+
+
+static func effort_cost(p_effort: Effort, budget: float) -> float:
+	return budget * EFFORT_SHARE[p_effort]
+
+
+## What next year's request would cost out of a budget.
+func asked_cost(sim: Simulation, budget: float) -> float:
+	return effort_cost(asked_effort, budget) if asked_rival(sim) else 0.0
+
+
+## How each faction would take an effort against a rival.
+static func effort_feelings(sim: Simulation, p_effort: Effort, rival: Rival) -> Dictionary:
+	var feeling := EFFORT_FEELING[p_effort]
+	var talking := sim.diplomacy != null and (sim.diplomacy.treaty_with(rival) != null
+			or sim.diplomacy.envoys.any(func(e: Diplomacy.Envoy) -> bool: return e.rival == rival and e.ended_heard < 0.0))
+	return {Councillor.Faction.HAWKS: feeling, Councillor.Faction.INDUSTRIALISTS: -feeling,
+			Councillor.Faction.DOVES: feeling if talking else 0.0}
+
+
+## Pays for the year's agents once the council has answered the request. If the money to build with
+## doesn't cover the effort asked for, the next one down is bought instead. Returns the cost.
+func pay_agents(sim: Simulation) -> float:
+	var rival := asked_rival(sim)
+	var economy := sim.economy
+	var bought := asked_effort if rival else Effort.NONE
+	while bought > Effort.NONE and (economy.shortfall > 0.0 or effort_cost(bought, economy.budget) > economy.funds):
+		bought = (bought - 1) as Effort
+	var before := effort
+	effort = bought
+	target = rival.id if bought > Effort.NONE else -1
+	if bought < asked_effort and rival:
+		sim.add_log(sim.now, "INTEL: there isn't enough left to build with for the %s intelligence effort you asked for%s." % [
+				EFFORT_NAMES[asked_effort].to_lower(), ", so it will be a modest one" if bought > Effort.NONE else ""], "hos")
+	if bought == Effort.NONE:
+		if before > Effort.NONE and asked_effort == Effort.NONE:
+			sim.add_log(sim.now, "INTEL: with no money for them this year, the agents abroad are called home.", "cmd")
+		return 0.0
+	var cost := effort_cost(bought, economy.budget)
+	economy.buy_intelligence(cost)
+	sim.government.factions_feel(effort_feelings(sim, bought, rival))
+	sim.add_log(sim.now, "INTEL: %.1f goes to a %s intelligence effort against %s this year." % [cost,
+			EFFORT_NAMES[bought].to_lower(), rival.name], "cmd")
+	return cost
+
+
+## The chance each quarter of finding out that a rival courts a colony.
+func courting_chance(rival: Rival) -> float:
+	return AGENT_COURTING_CHANCE[effort_on(rival)]
+
+
+func _agents_count(sim: Simulation, day: int) -> void:
+	var rival := _rival(sim, target)
+	if rival == null or effort == Effort.NONE:
+		return
+	# A game saved before there were agents has no luck of theirs.
+	if _agent_rng == null:
+		_agent_rng = SimRng.new(sim.seed_value * 53 + 29)
+	if _agent_rng.next() >= AGENT_COUNT_CHANCE[effort]:
+		return
+	var counted := rival.warships
+	if _agent_rng.next() < AGENT_MISCOUNT_CHANCE:
+		counted = maxi(0, counted + (1 if _agent_rng.next() < 0.5 else -1))
+	dossier(rival).counts.append([day + sim.courier_delay(rival.home, 0.0), day, counted, true])
+
+
+static func _by_agents(count: Array) -> bool:
+	return count.size() > 3
+
+
+static func _rival(sim: Simulation, id: int) -> Rival:
+	for rival in sim.rivals.list:
+		if rival.id == id:
+			return rival
+	return null
 
 
 # ---------- Watching ----------
@@ -345,7 +473,7 @@ func run_day(sim: Simulation, day: int) -> void:
 func _watch(sim: Simulation, day: int) -> void:
 	for rival in sim.rivals.list:
 		var file := dossier(rival)
-		if not file.counts.is_empty() and day - file.counts.back()[1] < COUNT_GAP:
+		if file.counts.any(func(c: Array) -> bool: return not _by_agents(c) and day - c[1] < COUNT_GAP):
 			continue
 		var delay := INF
 		for star in sim.stars:
@@ -381,6 +509,7 @@ func _estimate(sim: Simulation, rival: Rival, day: int, previous: Assessment) ->
 	var estimate := Estimate.new()
 	estimate.rival = rival
 	estimate.truth = rival.intention
+	estimate.effort = effort_on(rival)
 	var readable := rival.trait_of("readability")
 	_estimate_fleet(file, estimate, day, readable)
 	_estimate_intention(file, estimate, day, readable)
@@ -446,8 +575,9 @@ func _read_resolve(sim: Simulation, rival: Rival, estimate: Estimate, day: int) 
 func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:
 	var counts := file.counts.filter(func(c: Array) -> bool: return c[0] <= day)
 	var recent := counts.filter(func(c: Array) -> bool: return day - c[1] <= Economy.YEAR)
-	var score := recent.size() * readable
-	estimate.fleet_sure = Sure.HIGH if score >= 2.0 else Sure.MODERATE if score >= 0.75 else Sure.LOW
+	var sighted := recent.filter(func(c: Array) -> bool: return not _by_agents(c))
+	var score := (sighted.size() + AGENT_COUNT_WORTH * (recent.size() - sighted.size())) * readable
+	estimate.fleet_sure = Sure.HIGH if score >= 2.0 and not sighted.is_empty() else Sure.MODERATE if score >= 0.75 else Sure.LOW
 	if counts.is_empty():
 		var most := 1
 		for item: Array in file.evidence:
@@ -456,7 +586,8 @@ func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: floa
 		estimate.fleet_low = most
 		estimate.fleet_high = most + 3
 		return
-	var last: Array = counts.back()
+	# What a ship or outpost saw this year goes before what agents say.
+	var last: Array = counts.back() if sighted.is_empty() else sighted.back()
 	var counted: int = last[2]
 	var spread: Array[int] = [2, 1, 0]
 	estimate.fleet_low = maxi(0, counted - mini(1, spread[estimate.fleet_sure]))
@@ -477,7 +608,7 @@ func _estimate_fleet(file: Dossier, estimate: Estimate, day: int, readable: floa
 func _estimate_intention(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:
 	var seen := file.evidence.filter(func(e: Array) -> bool: return e[0] <= day and day - e[1] <= 2 * Economy.YEAR)
 	var telling := seen.filter(func(e: Array) -> bool: return e[2] > Rival.Step.PROBES)
-	if telling.size() < 2:
+	if telling.size() < (2 if estimate.effort == Effort.NONE else 1):
 		return
 	var highest := 0
 	for item: Array in telling:
@@ -516,6 +647,7 @@ func _estimate_intention(file: Dossier, estimate: Estimate, day: int, readable: 
 		scores[Rival.Intention.DEFENSIVE] += 1.0 + 0.2 * telling.size()
 	if highest == Rival.Step.HARASSMENT or highest == Rival.Step.CLASHES:
 		scores[Rival.Intention.OPPORTUNIST] += 1.0
+	scores[estimate.rival.intention] += AGENT_HINT[estimate.effort]
 	var order: Array = range(scores.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return scores[a] > scores[b])
 	var margin := (scores[order[0]] - scores[order[1]]) * readable
@@ -529,7 +661,7 @@ func _estimate_intention(file: Dossier, estimate: Estimate, day: int, readable: 
 # suspected, and a wrong suspicion may be dropped again.
 func _infer_values(file: Dossier, estimate: Estimate, day: int, readable: float) -> void:
 	var seen := file.evidence.filter(func(e: Array) -> bool: return e[0] <= day and day - e[0] <= Economy.YEAR).size()
-	var chance := VALUE_CHANCE * readable * (1.0 + minf(seen, 6.0) / 6.0)
+	var chance := VALUE_CHANCE * readable * (1.0 + minf(seen, 6.0) / 6.0) * AGENT_VALUES[estimate.effort]
 	for value in estimate.rival.values:
 		var known: int = file.values_seen.get(value, 0)
 		if known < INFERRED and _rng.next() < chance:
@@ -537,7 +669,7 @@ func _infer_values(file: Dossier, estimate: Estimate, day: int, readable: float)
 	for value: int in file.values_seen.keys():
 		if not estimate.rival.values.has(value) and _rng.next() < 0.5:
 			file.values_seen.erase(value)
-	if _rng.next() < FALSE_VALUE_CHANCE / readable:
+	if _rng.next() < FALSE_VALUE_CHANCE / readable * AGENT_FALSE_VALUES[estimate.effort]:
 		var wrong := _rng.index(Rival.Value.size())
 		if not estimate.rival.values.has(wrong) and not file.values_seen.has(wrong):
 			file.values_seen[wrong] = SUSPECTED

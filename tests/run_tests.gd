@@ -131,6 +131,8 @@ func _initialize() -> void:
 	_test_distinct_intentions()
 	_test_counting_a_fleet()
 	_test_threat_estimates()
+	_test_agents()
+	await _test_agents_request()
 	_test_threat_assessment()
 	_test_shading_found_out()
 	_test_threat_supplement()
@@ -5001,6 +5003,128 @@ func _test_threat_estimates() -> void:
 	sim.intel._estimate_fleet(sim.intel.dossier(rival), estimate, 335, 1.0)
 	_check(estimate.fleet_sure != Intel.Sure.HIGH and estimate.trend == "unknown",
 			"a count not yet heard counts for nothing")
+
+
+func _test_agents() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.values.assign([Rival.Value.CONFORMITY, Rival.Value.TRADITION])
+	var intel := sim.intel
+	var eco := sim.economy
+	var adds_up := func() -> bool:
+		var y := eco.this_year()
+		return absf(y.money_in() - (y.spent() + eco.funds + eco.om_funds - eco.shortfall)) < 1e-6
+	_check(intel.pay_agents(sim) == 0.0 and intel.effort == Intel.Effort.NONE, "agents cost nothing until asked for")
+	intel.ask_agents(Intel.Effort.MAJOR, rival)
+	eco.funds = 10.0
+	eco.this_year().budget += 0.0
+	var year := eco.this_year()
+	year.carried += 10.0 - (year.money_in() - year.spent() - eco.om_funds + eco.shortfall)
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	hawk.relationship = 50.0
+	var cost := intel.pay_agents(sim)
+	_check(absf(cost - eco.budget * 0.06) < 1e-6 and absf(eco.funds - (10.0 - cost)) < 1e-6, "a major effort takes 6% of the budget, from the money to build with")
+	_check(adds_up.call(), "and the ledger still balances")
+	_check(hawk.relationship > 50.0, "Hawks approve")
+	_check(intel.effort_on(rival) == Intel.Effort.MAJOR and intel.courting_chance(rival) == 0.6, "agents look out for courting")
+	_check(absf(eco.projection(sim, 1)[0].intelligence - eco.projection(sim, 1)[0].budget * 0.06) < 1e-6, "next year's forecast counts them too")
+	eco.funds = eco.budget * 0.04
+	intel.pay_agents(sim)
+	_check(intel.effort == Intel.Effort.MODEST and eco.funds >= 0.0, "with too little money the effort is a modest one")
+	eco.funds = 0.0
+	intel.pay_agents(sim)
+	_check(intel.effort == Intel.Effort.NONE and intel.target == -1 and eco.funds == 0.0, "and with none there is no effort")
+	# Agents count the fleet with no ship near, never with high confidence.
+	intel.effort = Intel.Effort.MAJOR
+	intel.target = rival.id
+	var file := intel.dossier(rival)
+	file.counts.clear()
+	for quarter in 40:
+		intel._agents_count(sim, (quarter + 1) * Intel.QUARTER)
+	_check(file.counts.size() > 14 and file.counts.size() < 34, "a major effort counts a fleet in about 6 quarters of 10: %d of 40" % file.counts.size())
+	_check(file.counts.all(func(c: Array) -> bool: return absi(c[2] - rival.warships) <= 1), "at most one ship off")
+	file.counts.assign([[10.0, 10.0, 4, true], [100.0, 100.0, 4, true], [190.0, 190.0, 4, true], [280.0, 280.0, 5, true]])
+	var estimate := Intel.Estimate.new()
+	estimate.rival = rival
+	intel._estimate_fleet(file, estimate, 365, 1.0)
+	_check(estimate.fleet_sure == Intel.Sure.MODERATE, "agents alone never give high confidence")
+	file.counts.append([150.0, 150.0, 3])
+	file.counts.append([200.0, 200.0, 3])
+	estimate = Intel.Estimate.new()
+	estimate.rival = rival
+	intel._estimate_fleet(file, estimate, 365, 1.0)
+	_check(estimate.fleet_sure == Intel.Sure.HIGH and estimate.fleet_low == 3 and estimate.fleet_high == 3, "what ships saw goes before what agents say")
+	# One telling event is enough, and the real intention shows more often.
+	intel.note(rival, 200.0, 190.0, Rival.Step.CLAIMS)
+	var right: Array[int] = [0, 0, 0]
+	for effort: Intel.Effort in Intel.Effort.values():
+		for trial in 60:
+			estimate = Intel.Estimate.new()
+			estimate.rival = rival
+			estimate.effort = effort
+			intel._estimate_intention(file, estimate, 365, 1.0)
+			right[effort] += int(estimate.intention == rival.intention)
+	_check(right[0] == 0 and right[1] > 0 and right[2] > 42, "agents make sense of a single event: %s" % [right])
+	var found: Array[int] = [0, 0, 0]
+	for effort: Intel.Effort in Intel.Effort.values():
+		for trial in 300:
+			file.values_seen.clear()
+			estimate = Intel.Estimate.new()
+			estimate.rival = rival
+			estimate.effort = effort
+			intel._infer_values(file, estimate, 365, 1.0)
+			found[effort] += rival.values.filter(func(v: int) -> bool: return file.values_seen.has(v)).size()
+	_check(found[0] < found[1] and found[1] < found[2], "and bring its values to light sooner: %s" % [found])
+	# Kept in a saved game, and a game from before there were agents still runs.
+	_check(SaveGame.save(sim, SaveGame.Kind.NAMED, "agents") == "", "a game with agents can be saved")
+	intel._agent_rng = null
+	intel._agents_count(sim, 364)
+	_check(intel._agent_rng != null, "an older game gets luck for them")
+
+
+func _test_agents_request() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	while not (sim.readiness.draft() and sim.now >= Economy.YEAR):
+		sim.advance(1.0, false)
+		if sim.readiness.draft() and sim.now < Economy.YEAR:
+			sim.readiness.approve(sim)
+	var screen := ReadinessScreen.new()
+	root.add_child(screen)
+	screen.open(sim, sim.readiness.draft())
+	var buttons := func() -> Array[Node]:
+		return screen._request.find_child("Agents", true, false).get_children().filter(func(n: Node) -> bool: return n is Button)
+	_check(buttons.call().size() == 3 and buttons.call()[0].button_pressed, "the request offers three efforts, starting with none")
+	buttons.call()[1].pressed.emit()
+	await process_frame
+	_check(sim.intel.asked_effort == Intel.Effort.MODEST and sim.intel.asked_rival(sim) != null, "a modest effort goes to the greatest threat first")
+	var pick: OptionButton = buttons.call()[3]
+	var last := sim.rivals.list.size() - 1
+	pick.item_selected.emit(last)
+	await process_frame
+	_check(sim.intel.asked_rival(sim) == sim.rivals.list[last], "and can be turned on another rival")
+	sim.economy.funds += 50.0
+	sim.readiness.approve(sim)
+	var answer: Government.Answer = sim.government.answers.back()
+	_check(answer.agents == Intel.Effort.MODEST and answer.agents_target == sim.rivals.list[last]
+			and absf(sim.economy.this_year().intelligence - answer.agents_cost) < 1e-6 and answer.agents_cost > 0.0,
+			"approving the report pays for it")
+	screen.open(sim, screen.report)
+	_check(screen._request.find_child("Agents", true, false) == null, "after that it can only be read")
+	var guard := 0
+	while sim.intel.assessments.size() < 2 and guard < 500:
+		guard += 1
+		sim.advance(1.0, false)
+		if sim.readiness.draft() and sim.now < 2 * Economy.YEAR:
+			sim.readiness.approve(sim)
+	_check(sim.intel.latest().estimate_for(sim.rivals.list[last]).effort == Intel.Effort.MODEST, "the next assessment draws on them")
+	var threats := ThreatScreen.new()
+	root.add_child(threats)
+	threats.open(sim, sim.intel.latest())
+	_check(threats._body.find_children("*", "Label", true, false).any(func(l: Label) -> bool:
+		return l.text == "A modest intelligence effort last year"), "and says so")
+	threats.free()
+	screen.free()
 
 
 func _test_threat_assessment() -> void:

@@ -195,6 +195,8 @@ func show_budget(sim: Simulation) -> void:
 	went_out.append(["Procurement %d%%: new ships" % year.split[2], year.total_ships()])
 	if year.shipyards > 0.005:
 		went_out.append(["  forward shipyards (from the building funds)", year.shipyards])
+	if year.intelligence > 0.005:
+		went_out.append(["  intelligence (from the building funds)", year.intelligence])
 	went_out.append(["Left to build with", economy.funds])
 	if economy.shortfall > 0.0:
 		went_out.insert(1, ["  of which still unpaid", economy.shortfall])

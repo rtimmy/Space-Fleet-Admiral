@@ -220,7 +220,7 @@ func open_first_year(sim: Simulation, first_split: Array[int]) -> void:
 ## One year of the fleet's money. What came in always equals what went out and what is
 ## left, less any upkeep still unpaid:
 ## carried + budget + grants + covered
-##     = upkeep + personnel + ships + repairs + other + om_left + left - unpaid.
+##     = upkeep + personnel + ships + repairs + other + intelligence + om_left + left - unpaid.
 class Year:
 	var year: int
 	## True for a year that hasn't started: only budget and upkeep are filled in.
@@ -242,6 +242,8 @@ class Year:
 	var other := 0.0
 	## Forward shipyards begun.
 	var shipyards := 0.0
+	## Agents abroad, paid out of the money to build with.
+	var intelligence := 0.0
 	## The council's threat supplement, split like the budget.
 	var supplement := 0.0
 	## Granted on readiness reports, and the shortfall the council covered.
@@ -278,7 +280,7 @@ class Year:
 
 	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
 	func spent() -> float:
-		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards
+		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards + intelligence
 
 
 ## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
@@ -361,6 +363,7 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		year.split = request.duplicate()
 		year.asked = request.duplicate()
 		year.personnel = year.budget * request[Priority.PERSONNEL] / 100.0
+		year.intelligence = sim.intel.asked_cost(sim, year.budget) if sim.intel else 0.0
 		for role in SHIP_TYPES:
 			year.ships[role] = 0.0
 		# Planned ships count once they would be ready, and cost money the year they are ordered.
@@ -428,7 +431,7 @@ func plan_gaps(sim: Simulation, years: int) -> Dictionary:
 			var savings := minf(maxf(money, 0.0) + om_left, year.budget)
 			var om := year.budget * year.split[Priority.OM] / 100.0 - year.total_upkeep()
 			om_left = maxf(om, 0.0)
-			money = year.budget * year.split[Priority.PROCUREMENT] / 100.0 + savings + minf(om, 0.0)
+			money = year.budget * year.split[Priority.PROCUREMENT] / 100.0 + savings + minf(om, 0.0) - year.intelligence
 		var due: Array[Plan] = waiting.duplicate()
 		due.append_array(plans.filter(func(p: Plan) -> bool:
 			return p.day < finish and p.day >= finish - YEAR or i == 0 and p.day < finish))
@@ -715,6 +718,11 @@ func add_supplement(amount: float) -> void:
 		var paid := minf(shortfall, funds)
 		funds -= paid
 		shortfall -= paid
+
+
+func buy_intelligence(amount: float) -> void:
+	funds -= amount
+	this_year().intelligence += amount
 
 
 ## Money the council granted for a readiness fix, taken out of next year's budget. It

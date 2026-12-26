@@ -792,6 +792,10 @@ func approve(sim: Simulation) -> void:
 		report.answer = sim.government.answer_request(sim, report.day)
 		if sim.intel:
 			sim.intel.respond(sim)
+			# After the supplement, which may help to pay for them.
+			report.answer.agents_cost = sim.intel.pay_agents(sim)
+			report.answer.agents = sim.intel.effort
+			report.answer.agents_target = sim.intel.asked_rival(sim) if sim.intel.effort > Intel.Effort.NONE else null
 		if sim.diplomacy:
 			sim.diplomacy.consider_mandate(sim, sim.intel.latest_sent())
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
