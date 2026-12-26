@@ -18,6 +18,7 @@ var in_system := false
 var _opening := 0.0
 var _opened_from := Vector2.ZERO
 var _tween: Tween
+var _sky := SpaceSky.new()
 
 @onready var _sector: StarMap = %Map
 @onready var _system: SystemMap = %SystemMap
@@ -28,6 +29,8 @@ var _tween: Tween
 
 func _ready() -> void:
 	clip_contents = true
+	add_child(_sky)
+	move_child(_sky, 0)
 	_sector.star_picked.connect(star_picked.emit)
 	_sector.star_opened.connect(enter_system)
 	_system.body_picked.connect(body_picked.emit)
@@ -36,6 +39,11 @@ func _ready() -> void:
 	%ZoomIn.pressed.connect(func() -> void: _active_map().zoom_by(1.25))
 	%ZoomOut.pressed.connect(func() -> void: _active_map().zoom_by(1.0 / 1.25))
 	_set_opening(0.0)
+
+
+# The sky faces the way the open map does, and swings from one to the other as they change.
+func _process(_delta: float) -> void:
+	_sky.look(lerp_angle(_sector._yaw, _system._yaw, _opening), lerpf(_sector._pitch, _system._pitch, _opening))
 
 
 func show_sim(sim: Simulation) -> void:

@@ -144,6 +144,7 @@ func _initialize() -> void:
 	_test_other_lists()
 	_test_attention()
 	await _test_find_ship()
+	await _test_sky()
 	await _test_shortcuts()
 	_test_saves_of_played_games()
 	_test_saves_of_busy_games()
@@ -5388,6 +5389,33 @@ func _test_attention() -> void:
 	_check(kinds.call().has("tour"), "though they are if it is sent elsewhere")
 	captain.rank = Officer.Rank.COMMODORE
 	_check(not kinds.call().has("tour"), "and a Commodore has no tour to end")
+
+
+# The sky turns exactly as the maps do, and swings over when a system opens.
+func _test_sky() -> void:
+	var map := MapView.new()
+	map._yaw = 0.7
+	map._pitch = 1.1
+	var basis := SpaceSky.camera_basis(0.7, 1.1)
+	for p: Vector3 in [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0.3, -2.0, 5.0)]:
+		_check((basis * map._to_camera(p)).is_equal_approx(p), "the sky's camera undoes the map's: %s" % p)
+	map.free()
+	var maps: MapArea = load("res://ui/main.tscn").instantiate().get_node("%MapArea")
+	var main := maps.owner
+	root.add_child(main)
+	await process_frame
+	await process_frame
+	var sky := maps._sky
+	_check(sky.get_index() == 0 and sky.mouse_filter == Control.MOUSE_FILTER_IGNORE, "it is behind everything and out of the way")
+	maps._sector._yaw = 2.0
+	maps._process(0.0)
+	_check(sky._look == Vector2(2.0, maps._sector._pitch), "it follows the sector map")
+	maps._opening = 1.0
+	maps._process(0.0)
+	_check(is_equal_approx(sky._look.y, maps._system._pitch) and is_equal_approx(angle_difference(sky._look.x, maps._system._yaw), 0.0),
+			"and the system's when that is open")
+	main.queue_free()
+	await process_frame
 
 
 # A double-click on a ship's card finds it on the map, whatever the first click left under the mouse.

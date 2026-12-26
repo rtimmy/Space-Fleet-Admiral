@@ -196,7 +196,6 @@ func _ship_at(state: TrackState, slot: int) -> Vector2:
 # ---------- Drawing ----------
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), ConsoleTheme.BACKGROUND)
 	if sim == null:
 		return
 	_label_areas.clear()
