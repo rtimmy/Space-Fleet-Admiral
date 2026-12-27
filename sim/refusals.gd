@@ -8,6 +8,7 @@ extends RefCounted
 const KINDS: Array[Mandate.Kind] = [
 	Mandate.Kind.RETAKE, Mandate.Kind.SHOW_FLAG, Mandate.Kind.FRONTIER, Mandate.Kind.RED_LINE, Mandate.Kind.BASING,
 	Mandate.Kind.CONTACT, Mandate.Kind.UPRISING, Mandate.Kind.LOST_COLONY,
+	Mandate.Kind.TAKE_COLONY,
 ]
 ## Days after an order is given in which it can be refused, and between two refusals.
 const DAYS := 60.0
@@ -59,7 +60,7 @@ func bar(sim: Simulation, mandate: Mandate) -> String:
 			begun = sim.credibility.line_at(mandate.star) != null
 		Mandate.Kind.BASING:
 			begun = sim.economy.shipyards.has(mandate.star)
-		Mandate.Kind.RETAKE:
+		Mandate.Kind.RETAKE, Mandate.Kind.TAKE_COLONY:
 			begun = sim.ships.any(func(s: Ship) -> bool: return not s.gone and s.ordered_retaking == mandate.star)
 		Mandate.Kind.CONTACT:
 			var envoy := sim.diplomacy.active_envoy()

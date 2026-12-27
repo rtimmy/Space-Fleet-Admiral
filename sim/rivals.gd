@@ -545,7 +545,7 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 			_claim(sim, rival, day)
 	var answer := answers_flag(sim, rival, day) and _flag_rng.next() < FLAG_HARASS
 	# Refused a colony it means to have, it goes to take it, and stays until it has.
-	if blockades.of(rival) or sim.retaking and sim.retaking.is_countering(rival) or blockades.sail(sim, rival, day):
+	if blockades.of(rival) or sim.retaking and (sim.retaking.is_countering(rival) or sim.landings.is_countering(rival)) or blockades.sail(sim, rival, day):
 		return
 	if (rival.step >= Rival.Step.SHADOWING or answer) and rival.shadow.is_home(day):
 		_send_warships(sim, rival, day, answer)
@@ -958,7 +958,8 @@ func _watch_frigates(sim: Simulation, day: int) -> void:
 			continue
 		var system := sim.stars[star]
 		if system.rival >= 0:
-			if sim.retaking and sim.retaking.covers(sim, ship, star, day):
+			if (sim.retaking and sim.retaking.covers(sim, ship, star, day)
+					or sim.landings and sim.landings.is_leaving(star, day)):
 				_incursions.erase(ship.id)
 				continue
 			if _incursions.get(ship.id, -1) != star:
@@ -1116,6 +1117,7 @@ func _on_station(sim: Simulation, detachment: Rival.Detachment, day: int) -> voi
 				blockades.on_station(sim, detachment, star, day)
 			Rival.Mission.COUNTERATTACK:
 				sim.retaking.on_station(sim, detachment, star, day)
+				sim.landings.on_station(sim, detachment, star, day)
 			_:
 				_warn_off(sim, detachment, star, day)
 	if not detachment.hulls.is_empty() and not detachment.is_home(day):
@@ -1597,10 +1599,12 @@ func fleet_helpless(sim: Simulation, rival: Rival, day: float) -> bool:
 
 
 ## Hands one of the Admiral's colonies over to a rival: its settlers are taken home.
-func cede(sim: Simulation, rival: Rival, star_id: int) -> Colony:
+func cede(sim: Simulation, rival: Rival, star_id: int, story := "") -> Colony:
 	var colony := sim.economy.colony_at(star_id)
 	var star := sim.stars[star_id]
-	Chronicle.note(sim, Chronicle.Kind.COLONY, "%s passed to %s." % [colony.name, rival.name], colony.name)
+	Chronicle.note(sim, Chronicle.Kind.COLONY, story if story else "%s passed to %s." % [colony.name, rival.name], colony.name)
+	if sim.landings:
+		sim.landings.people[star_id] = colony.population
 	sim.economy.cede_colony(sim, colony)
 	star.rival = rival.id
 	star.rival_claim = -1

@@ -33,6 +33,9 @@ const OCCUPIED := -8.0
 const AID := 2.0
 const PACT := 3.0
 const JOINED := 6.0
+## A rival's colony taken by troops in a war, and given back in the peace.
+const TAKEN := -10.0
+const GIVEN_BACK := 5.0
 ## Attacking a rival to win back a colony it took, with the council's leave and without.
 const RETAKING := -4.0
 const RETAKING_DEFIED := -8.0

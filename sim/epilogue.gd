@@ -59,6 +59,8 @@ const CAUSES := {
 	"fought to win back a colony": ["You fought to win back a colony", "You fought {n} actions to win back colonies"],
 	"attacked a rival against the council's will": ["You attacked a rival against the council's will",
 		"You made {n} attacks against the council's will"],
+	"took a world": ["You took a world from a rival", "You took {n} worlds from rivals"],
+	"gave a world back": ["You gave a rival its world back", "You gave {n} worlds back to rivals"],
 	"sent frigates": ["You sent frigates into a rival's space", "You made {n} incursions into rivals' space"],
 	"fired first": ["Your frigates fired first on a rival", "Your frigates fired first in {n} clashes"],
 	"gave a colony a charter": ["You gave a colony a charter", "You gave {n} charters to colonies"],

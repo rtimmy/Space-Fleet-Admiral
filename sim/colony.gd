@@ -51,6 +51,8 @@ var complaints: Array[String] = []
 var slowdown := false
 ## The share of what it makes that it sends home, and whether the council gave it a say.
 var quota := 1.0
+## The share of its revenue and materials that reaches Sol while a rival still fights for it.
+var revenue_share := 1.0
 var has_say := false
 ## The days it last petitioned, or had a petition settled, and was last attacked.
 var petitioned := -INF

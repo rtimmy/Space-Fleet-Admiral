@@ -100,6 +100,10 @@ class Occupation:
 	var attacked := -INF
 	var beaten := false
 	var held_days := 0
+	## Of those, days with a regiment on the ground, which count twice; and the day troops alone
+	## must give it up, or -1.
+	var troop_days := 0
+	var troops_until := -1.0
 	var hold := 0
 	## The day headquarters expects the colony to be safe, or -1.
 	var known_safe := -1.0
@@ -153,7 +157,7 @@ func seized(sim: Simulation, rival: Rival, colony: Colony, day: float) -> Occupa
 	occupation.stage = colony.stage
 	occupation.began = day
 	occupation.hold = maxi(HOLD_DAYS[mini(colony.stage, HOLD_DAYS.size() - 1)],
-			ceili(_news_to_rival(sim, occupation) + _jumps_from(sim, occupation) * Simulation.JUMP_DAYS) + ANSWER_DAYS)
+			_answer_days(sim, occupation))
 	list.append(occupation)
 	var shadow := rival.shadow
 	var state := shadow.track.state_at(day)
@@ -171,7 +175,7 @@ func seized(sim: Simulation, rival: Rival, colony: Colony, day: float) -> Occupa
 
 
 # The warships at home again, or none left on this trip.
-func _send_home_empty(rival: Rival, day: float) -> void:
+static func _send_home_empty(rival: Rival, day: float) -> void:
 	var shadow := rival.shadow
 	shadow.count = shadow.hulls.size()
 	if shadow.hulls.is_empty():
@@ -180,18 +184,23 @@ func _send_home_empty(rival: Rival, day: float) -> void:
 
 
 func _post(occupation: Occupation, hulls: Array[float], day: float) -> void:
+	occupation.garrison = post(occupation.rival, occupation.star, hulls, day)
+
+
+## Warships of a rival that stay at a system to guard it.
+static func post(rival: Rival, star: int, hulls: Array[float], day: float) -> Rival.Detachment:
 	var garrison := Rival.Detachment.new()
-	garrison.rival = occupation.rival
+	garrison.rival = rival
 	garrison.kind = Rival.Kind.WARSHIPS
 	garrison.mission = Rival.Mission.BLOCKADE
 	garrison.count = hulls.size()
 	garrison.hulls = hulls
-	garrison.track.legs.append(Leg.stay(occupation.star, 1.0, day, Leg.FOREVER))
-	garrison.target = occupation.star
+	garrison.track.legs.append(Leg.stay(star, 1.0, day, Leg.FOREVER))
+	garrison.target = star
 	garrison.home_by = Leg.FOREVER
 	garrison.identified = true
-	occupation.garrison = garrison
-	occupation.rival.garrisoned += hulls.size()
+	rival.garrisoned += hulls.size()
+	return garrison
 
 
 # The garrison is beaten: whatever is left of it goes home.
@@ -306,12 +315,16 @@ func run_day(sim: Simulation, day: int) -> void:
 		_counterattack(sim, occupation, day)
 		var here := _frigates_at(sim, occupation, day)
 		if here.is_empty():
-			if occupation.held_days > 0:
+			# Troops keep what has been won for a while, but win nothing more.
+			if occupation.held_days > 0 and day >= occupation.troops_until:
 				_let_go(sim, occupation, day, "The frigates have left %s, and %s holds it again.")
 			continue
 		if occupation.garrison.hulls.is_empty():
 			occupation.held_days += 1
-			if occupation.held_days >= occupation.hold:
+			if not Landings.regiments(sim, occupation.star, day).is_empty():
+				occupation.troop_days += 1
+			if (occupation.held_days >= occupation.hold or occupation.held_days + occupation.troop_days >= occupation.hold
+					and occupation.held_days >= _answer_days(sim, occupation)):
 				_free(sim, occupation, day)
 		elif day - occupation.garrison.fought >= Rivals.REGROUP_DAYS:
 			_attack(sim, occupation, day)
@@ -400,6 +413,7 @@ static func _mend(occupation: Occupation, day: int) -> void:
 
 func _let_go(sim: Simulation, occupation: Occupation, day: int, why: String) -> void:
 	occupation.held_days = 0
+	occupation.troop_days = 0
 	sim.send_report(day + sim.courier_delay(occupation.star, 0.0), why % [occupation.name(), occupation.rival.name],
 			"hos", true).then(_heard_lost_hold.bind(occupation, day, occupation.garrison.hulls.size()))
 
@@ -438,7 +452,17 @@ func is_countering(rival: Rival) -> bool:
 
 
 static func _news_to_rival(sim: Simulation, occupation: Occupation) -> float:
-	return _jumps_from(sim, occupation) * Simulation.JUMP_DAYS + sim.era.courier_days
+	return news_days(sim, occupation.star, occupation.rival)
+
+
+## Days for news from a system to reach a rival's home.
+static func news_days(sim: Simulation, star: int, rival: Rival) -> float:
+	return maxi(0, sim.find_route(star, rival.home).size() - 1) * Simulation.JUMP_DAYS + sim.era.courier_days
+
+
+# Days before the rival has had time to answer.
+static func _answer_days(sim: Simulation, occupation: Occupation) -> int:
+	return ceili(_news_to_rival(sim, occupation) + _jumps_from(sim, occupation) * Simulation.JUMP_DAYS) + ANSWER_DAYS
 
 
 static func _jumps_from(sim: Simulation, occupation: Occupation) -> int:
@@ -452,24 +476,34 @@ func _counterattack(sim: Simulation, occupation: Occupation, day: int) -> void:
 		if shadow.is_home(day) or shadow.mission != Rival.Mission.COUNTERATTACK or shadow.target != occupation.star:
 			occupation.counter = Counter.DONE
 		return
-	if occupation.counter != Counter.COMING or day < occupation.counter_from or sim.rivals.blockades.of(rival) or is_countering(rival):
+	if occupation.counter != Counter.COMING or day < occupation.counter_from:
 		return
+	var stay := maxf(occupation.hold, Landings.HOLD_ALONE + 10.0
+			if not Landings.regiments(sim, occupation.star, day).is_empty() else 0.0)
+	occupation.counter = strike_back(sim, rival, occupation.star, stay, day)
+
+
+## A rival sends up to three warships to take a world back: SENT, still COMING while it waits for
+## them to be free, or DONE if it has none to send.
+static func strike_back(sim: Simulation, rival: Rival, star: int, stay: float, day: int) -> Counter:
+	var shadow := rival.shadow
+	if sim.rivals.blockades.of(rival) or sim.retaking.is_countering(rival) or sim.landings.is_countering(rival):
+		return Counter.COMING
 	if not shadow.is_home(day):
 		sim.rivals._recall(sim, shadow, day)
-		return
+		return Counter.COMING
 	var going := mini(Blockades.MOST_SHIPS, rival.free_warships()
 			- ceili(rival.warships * Blockades.HOME_SHARE * rival.trait_of("home_guard")))
-	occupation.counter = Counter.DONE
-	if going < 1 or sim.find_route(rival.home, occupation.star).size() < 2:
-		return
-	occupation.counter = Counter.SENT
+	if going < 1 or sim.find_route(rival.home, star).size() < 2:
+		return Counter.DONE
 	shadow.mission = Rival.Mission.COUNTERATTACK
 	shadow.count = going
 	shadow.hulls.assign(range(going).map(func(_i: int) -> float: return Battle.FRIGATE_HULL))
 	shadow.stopped.clear()
 	shadow.raided = false
 	shadow.answering = -1
-	sim.rivals._dispatch(sim, shadow, day, occupation.star, occupation.hold)
+	sim.rivals._dispatch(sim, shadow, day, star, stay)
+	return Counter.SENT
 
 
 ## Its warships are back at the colony: they fight whoever holds it, and if nobody can, stay.
@@ -479,6 +513,13 @@ func on_station(sim: Simulation, detachment: Rival.Detachment, star: int, day: i
 		return
 	var fit := sim.rivals._frigates_in(sim, star, day)
 	if fit.is_empty():
+		var troops := Landings.regiments(sim, star, day)
+		if not troops.is_empty():
+			if occupation.troops_until < 0.0:
+				occupation.troops_until = day + Landings.HOLD_ALONE
+				Landings.tell_alone(sim, star, occupation.rival, day)
+			if day < occupation.troops_until:
+				return
 		var hulls: Array[float] = detachment.hulls.duplicate()
 		detachment.hulls.clear()
 		_send_home_empty(detachment.rival, day)

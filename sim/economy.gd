@@ -21,6 +21,7 @@ const SHIP_TYPES := {
 	"frigate": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 40},
 	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150, "crew": 30},
 	"envoy": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 10},
+	"transport": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 620},
 }
 const SHIP_NAMES := {
 	"survey": ["Sandpiper", "Heron", "Petrel", "Swift", "Plover", "Tern"],
@@ -28,6 +29,7 @@ const SHIP_NAMES := {
 	"frigate": ["Steadfast", "Vigilant", "Dauntless", "Intrepid", "Valiant", "Constant"],
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 	"envoy": ["Concord", "Amity", "Parley", "Accord", "Covenant"],
+	"transport": ["Bastion", "Rampart", "Citadel", "Bulwark", "Redoubt", "Garrison"],
 }
 ## What settlers call a world that has only a catalog number, once it outgrows an outpost.
 const COLONY_NAMES: Array[String] = [
@@ -293,7 +295,7 @@ class Plan:
 
 
 ## Kinds of upkeep, in the order they are shown.
-const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy"]
+const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport"]
 ## Ordering an envoy ship: Hawks see upkeep doing nothing, Doves a fleet that takes diplomacy seriously.
 const ENVOY_SHIP_FEELINGS := {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 2.0}
 
@@ -342,7 +344,7 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 	var revenue := 0.0
 	for colony in known_colonies(sim.now):
 		var known := colony.last_known(sim.now)
-		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
+		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime] * colony.revenue_share
 	revenue += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime]
 	var kinds := upkeep_by_kind(sim, true)
 	var fleet := fleet_by_role(sim, true)
@@ -654,7 +656,7 @@ func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 	if day < 0.0:
 		day = sim.now
 	funds -= cost(role)
-	this_year().ships[role] += cost(role)
+	this_year().ships[role] = this_year().ships.get(role, 0.0) + cost(role)
 	var order := Construction.new()
 	order.role = role
 	order.ship_name = _next_name(role)
@@ -666,10 +668,12 @@ func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 		order.unheard = maxi(0, shipyards[yard].closed_until - ceili(day))
 	construction.append(order)
 	sim.add_log(day, "Construction of %s (%s) has begun at %s. Ready on Day %d." % [order.ship_name,
-			"envoy ship" if role == "envoy" else role,
+			"envoy ship" if role == "envoy" else "troop transport" if role == "transport" else role,
 			"Sol" if yard == 0 else "the forward shipyard at %s" % sim.stars[yard].short_name(), order.ready_day], "cmd")
 	if role == "envoy" and sim.government:
 		sim.government.factions_feel(ENVOY_SHIP_FEELINGS)
+	elif role == "transport" and sim.government:
+		sim.government.factions_feel(Landings.TRANSPORT_FEELINGS)
 
 
 ## Ships can be laid up only at home, where the order takes effect at once.
@@ -690,7 +694,7 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 	var before := shortfall
 	shortfall = maxf(0.0, shortfall - SHIP_TYPES[ship.role].upkeep)
 	# Upkeep no longer owed this year.
-	this_year().upkeep[ship.role] -= before - shortfall
+	this_year().upkeep[ship.role] = this_year().upkeep.get(ship.role, 0.0) - before + shortfall
 	sim.add_log(sim.now, "%s is laid up at Sol and costs nothing to keep." % ship.name, "cmd")
 
 
@@ -821,7 +825,7 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 		colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
 
 	colony.output = (colony.body.output * TIER_VALUE[colony.body.resources] * STAGE_OUTPUT[colony.stage]
-			* support * (1.0 - colony.unrest / 150.0) * colony.quota * (Separatism.SLOW_OUTPUT if colony.slowdown else 1.0))
+			* support * (1.0 - colony.unrest / 150.0) * colony.quota * colony.revenue_share * (Separatism.SLOW_OUTPUT if colony.slowdown else 1.0))
 	colony.stock += colony.output / YEAR
 
 	if (colony.stage < Colony.Stage.CORE_WORLD
@@ -1156,7 +1160,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	budget += swayed
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
-		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
+		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime] * colony.revenue_share
 	budget += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime]
 	var gross := budget
 	budget = maxf(MINIMUM_BUDGET, budget - owed)

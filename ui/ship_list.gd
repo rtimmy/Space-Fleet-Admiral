@@ -10,7 +10,7 @@ enum Status { ASKING, IDLE, UNDER_WAY, MISSION, ON_STATION, REPAIR, LAID_UP }
 const STATUS_NAMES: Array[String] = [
 	"Asking for repairs", "Waiting for orders", "Under way", "On a mission", "On station", "In for repairs", "Laid up",
 ]
-const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy"]
+const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy", "transport"]
 const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships"]
 
 
@@ -98,6 +98,10 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 	if ship.ordered_hunting:
 		return "Hunting"
 	if ship.ordered_retaking >= 0:
+		if ship.role == "transport":
+			return "Landing at " + sim.stars[ship.ordered_retaking].short_name()
+		if sim.landings.at(ship.ordered_retaking):
+			return "Attacking " + sim.stars[ship.ordered_retaking].short_name()
 		return "Retaking " + sim.stars[ship.ordered_retaking].short_name()
 	if ship.ordered_investigation >= 0:
 		var state := sim.last_known(ship).state

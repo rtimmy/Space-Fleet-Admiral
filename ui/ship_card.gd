@@ -215,7 +215,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	elif ship.ordered_join:
 		notes.append(joining(sim, ship))
 	elif ship.ordered_retaking >= 0:
-		notes.append("Sent to retake " + sim.stars[ship.ordered_retaking].short_name())
+		notes.append(("Sent to land at " if ship.role == "transport" else "Sent to attack " if sim.landings.at(ship.ordered_retaking)
+				else "Sent to retake ") + sim.stars[ship.ordered_retaking].short_name())
 	elif ship.ordered_investigation >= 0:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
 				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0
@@ -224,6 +225,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
 	elif ship.role == "freighter":
 		notes.append("No route")
+	elif ship.role == "transport":
+		notes.append("Unarmed, with a regiment of 600 aboard. It needs a frigate where there are warships")
 	elif ship.role == "envoy":
 		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
 		notes.append("Carrying the envoy %s" % envoy.name if envoy and envoy.ship == ship.id

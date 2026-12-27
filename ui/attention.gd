@@ -139,7 +139,7 @@ static func idle_ships(sim: Simulation) -> Array[Ship]:
 			func(s: Ship) -> bool: return s.ordered_duty != null).size()
 	var can_settle := has_world_to_settle(sim)
 	return sim.ships.filter(func(s: Ship) -> bool:
-		return (not s.gone and s.ordered_leader < 0 and s.role != "envoy" and (s.role != "freighter" or short_of_freight)
+		return (not s.gone and s.ordered_leader < 0 and s.role not in ["envoy", "transport"] and (s.role != "freighter" or short_of_freight)
 				and (s.role != "colony" or can_settle)
 				and ShipList.status(sim, s) == ShipList.Status.IDLE))
 

@@ -63,11 +63,11 @@ The design's main question is whether how you do the job changes the job you're 
 
 - **An Admiral who just follows orders** `Proposed` — in a Republic the Doves ask for every lost colony to be won over, so a bot that just follows orders now drifts 17 points toward Diplomacy in 10 years, up from about 5. Decide whether that is the state's own pull or a thumb on the scale.
 - **Secret treaties under a Hegemony** `Proposed` — the council turned down all 9 in 12 bot games. The envoy still moves the state, but the treaty is nearly out of reach. Either accept that or make the vote easier there.
-- **Troop transports for lost colonies** `Deferred` — frigates occupy them today. Transports come with invading rivals' worlds.
+- **Conquest comes too late in a ten-year game** `Proposed` — wars start in year 4 at the earliest and often after year 8, so the forceful bot takes a world in about one game in ten and seldom sees the peace. Over 20 years about half its wars end. Either make 20 years the default, let wars start sooner, or accept it.
 - **How far a refusal moves the state** `Deferred` — 5 instead of 3 made refusals about 60% of all movement. Lost colonies and envoys closed the gap instead, so there is no need for it now.
 - **Cost in the grade** `Proposed` — the spec wanted spending scored against what was achieved. The budget already punishes waste, so this may not be needed.
 - **Inquiries and court-martial of the Admiral** `Proposed` — for repeated refusals without backing, a disaster or a scandal.
-- **More that moves alignment** `Deferred` — conquering an inhabited world, martial law, shared worlds, trade pacts, refugees and aid. Each waits for the action itself.
+- **More that moves alignment** `Deferred` — martial law, shared worlds, trade pacts, refugees and aid. Each waits for the action itself.
 
 ## Campaign and endings
 
@@ -145,7 +145,6 @@ Left out on purpose: star age, and stellar winds as a separate rule.
 | Combined group | 3 to 5 squadrons of different classes; the backbone of the fleet | COMGRU |
 
 - **Capital ships** `Deferred` — need ship classes. Using one moves the state toward Force.
-- **Troop transports** `Deferred` — come with ground invasion.
 - **Stations and starbases** `Deferred` — need MILCON. Fixed yard, defense or trade hub that anchors a system.
 - **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets.
 - **Joining whole squadrons and groups away from Sol** `Proposed` — only a single frigate can today.
@@ -201,14 +200,15 @@ The Admiral boards a flagship and leaves with a fleet.
 
 ## War and force
 
-- **Open war** `Proposed` — a vote for war sets the rules to Engage today. This adds a War rule, which only a declaration sets: anything goes, including the rival's own systems.
-- **Ground invasion and conquest** `Deferred` — needs open war and troop transports. Orbital control, then landings; the result decides occupation, unrest and civilian losses.
+- **Open war** `Proposed` — a vote for war sets the rules to Engage, and frigates sent to attack fight at a rival's colonies. This adds a War rule, which only a declaration sets: anything goes, including the rival's home system.
+- **Convoys for transports** `Proposed` — a frigate can't escort a transport as it does a freighter, because convoys follow a supply route. Transports are safe on their way through a system instead, and the player sends frigates ahead.
+- **More on conquest** `Deferred` — a rival's home world, rivals landing on ours, troops against an uprising, sieges, and regiments with experience.
 - **Orbital bombardment** `Deferred` — wins faster and moves the state sharply toward Force.
 - **Doctrine** `Proposed` — standing orders such as "protect transports" or "no strikes on civilian targets". Only when to withdraw is built.
 - **Terrain in battle** `Proposed` — bodies, stations and planetary defenses.
 - **Plasma weapons and nuclear torpedoes** `Proposed` — nuclear ones would be a political choice that angers the Doves.
 - **Blockades beyond ultimatums** `Deferred` — in open war without an ultimatum first, by opportunists, and governing settlers under a rival's rule.
-- **More on retaking** `Deferred` — troops and civilian losses, sieges of a rival's own worlds, resistance inside an occupied colony, a peace treaty that returns a colony. Taking back worlds that left by choice is conquest.
+- **More on retaking** `Deferred` — civilian losses, resistance inside an occupied colony, a peace treaty that returns a colony. Taking back worlds that left by choice is conquest.
 - **War-weariness from more causes** `Proposed` — colonies cut off, strain on the budget and the condition at home.
 - **Rival ships that fire without orders** `Proposed` — the rival may disown it, and the council decides how to answer.
 
@@ -253,4 +253,4 @@ The Admiral boards a flagship and leaves with a fleet.
 
 ## The first slice
 
-The spec's vertical slice was meant to answer the design's main question. This part of it is still missing: troop transports. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.
+The spec's vertical slice was meant to answer the design's main question. All of its parts are built. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.

@@ -314,3 +314,35 @@ Headings and the regime at the end, final build, 30 games for each bot:
 
 - **Between the rounds** only wording changed, sightings of ships were dropped from the news still on its way, and the epilogue is now written the moment the term ends.
 - **Not measured:** whether a person can tell the two states apart from the text.
+
+## 2026-12-26: troop transports built
+
+Games from a Republic start, 3 eras. The forceful bot lands wherever it can and advises keeping; "give back" does the same and advises giving back. "Before" is the previous build. The final build ran on seeds 181 to 200: 60 games for each of those two bots, and 30 (seeds 181 to 190) for the peaceful bot and for "before".
+
+| Aim set in the draft, 10-year games | Result |
+| --- | --- |
+| Half the forceful bot's wars end within the term | Missed: 2 peaces in 20 wars |
+| Gap in alignment over 40 in most games | Met: 72.1 ± 5.8, and 27 of 30 games |
+| The gap grows by at most 15 | Met: 69.8 ± 5.9 before |
+| Neither bot over one colony ahead | Met: 5.6 by force, 6.5 by talks |
+| Neither bot over 5 Confidence ahead | Met: 54.0 ± 5.2 by force, 58.5 ± 5.8 by talks, too noisy to be sure |
+| A rival's colony taken in 15 to 40% of forceful games | Missed: 6 of 60 (10%) |
+| The bot that gives worlds back ends between the others | Barely: 0.3 toward Diplomacy, and only 1 game in 60 differed |
+
+**Why the two misses.** Of the 17 games that went to war, 8 did so after year 8. Money and shipbuilding then take most of a year.
+
+20-year games, Middle and Late eras, seeds 201 to 212, 24 for each bot:
+
+| | Forceful, before | Forceful | Give back |
+| --- | --- | --- | --- |
+| Games that went to war | 17 | 19 | 19 |
+| Still at war at the end | 17 | 14 | 12 |
+| Wars voted / ended in peace | — | 37 / 19 | 33 / 18 |
+| Games that took a world | — | 14 | 14 |
+| Worlds taken | — | 24 | 25 |
+| Kept / given back in a peace | — | 19 / 0 | 2 / 17 |
+| Alignment at the end | — | −70.9 | −65.5 |
+
+- **Tuned on the way** (seeds 131 to 180): transports were being lost on their way through systems with enemy warships, so only a stop is dangerous now. Losing a world made the rival hostile and so unwilling to talk: none of the 8 wars that took one ended. It now bargains as it did before. The council also leans toward peace once a world is held.
+- **The forceful bots** now call their raider hunters home for a war. Before that they took a world in 3 of 60 games.
+- **The dutiful bot** never took a world.

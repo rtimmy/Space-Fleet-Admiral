@@ -11,6 +11,7 @@ signal pressed
 const COLORS := {
 	"frigate": Color("338ced"), "freighter": Color("e76624"), "survey": Color("00a888"),
 	"colony": Color("d28e05"), "holding": Color("e24d8b"), "envoy": Color("9887ef"),
+	"transport": Color("8a8f1f"),
 	"ships": Color("5b7fa3"), "repairs": Color("3f5f80"), "other": Color("2f4a66"),
 	"left": Color("0f2236"), "planned": Color("1c3a5a"), "unpaid": ConsoleTheme.HOSTILE,
 	"personnel": Color("8a6fc4"), "agents": Color("2f8f9d"), "om_left": Color("16293b"),
@@ -18,6 +19,7 @@ const COLORS := {
 const NAMES := {
 	"frigate": "Upkeep: frigates", "freighter": "Upkeep: freighters", "survey": "Upkeep: survey ships",
 	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "envoy": "Upkeep: envoy ships",
+	"transport": "Upkeep: troop transports",
 	"ships": "New ships ordered",
 	"repairs": "Repairs and torpedoes", "other": "Ships brought back into service",
 	"left": "Left to build with", "planned": "Planned builds later this year", "unpaid": "Upkeep still unpaid",

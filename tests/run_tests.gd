@@ -220,6 +220,17 @@ func _initialize() -> void:
 	_test_lost_colonies_placed()
 	_test_lost_colony_mandate()
 	_test_occupation()
+	_test_landing_force()
+	_test_taking_a_world()
+	_test_landing_fails()
+	_test_world_answered()
+	_test_world_in_the_peace()
+	_test_peace_talks_over_worlds()
+	_test_troops_elsewhere()
+	_test_transports_lost()
+	_test_conquest_mandate()
+	await _test_landing_screens()
+	_test_landings_saved()
 	_test_winning_over()
 	_test_rival_takes_lost_colony()
 	_test_proposed_envoy()
@@ -11433,4 +11444,535 @@ func _test_envoy_and_lost_buttons() -> void:
 		_check(again.lost_colonies.list[0].order == LostColonies.Order.PACT and again.diplomacy.active_envoy().requested, "a saved game keeps it")
 	main.queue_free()
 	await process_frame
+	_clear_saves()
+
+
+# ---------- Troop transports ----------
+
+# A war with a rival that has one colony, and nobody else about: [sim, rival, its colony].
+func _conquest_war(regime := Government.Regime.REPUBLIC) -> Array:
+	var sim := Simulation.new(42, "Middle", true, false, regime)
+	sim.raiders.clear()
+	for other in sim.rivals.list:
+		other.intention = Rival.Intention.DEFENSIVE
+	var rival: Rival = sim.rivals.list[0]
+	if rival.systems.size() < 2:
+		for near in sim.lanes[rival.home]:
+			if near != 0 and sim.stars[near].rival < 0 and not sim.lost_colonies.holds(near):
+				rival.systems.append(near)
+				sim.stars[near].rival = rival.id
+				break
+		rival.reach = sim.count_hops(rival.systems)
+		sim.landings._find_worlds(sim)
+	rival.warships = 5
+	rival.at_war = true
+	rival.war_day = 0.0
+	rival.war_losses_from = rival.losses
+	for ship in sim.ships:
+		if ship.role == "frigate":
+			ship.gone = true
+			ship.alive = false
+	sim.now = 10.0
+	return [sim, rival, sim.landings.target_at(rival.systems[1])]
+
+
+func _run_landings(sim: Simulation, from: int, until: int) -> void:
+	for day in range(from, until + 1):
+		for rival in sim.rivals.list:
+			sim.rivals._on_station(sim, rival.shadow, day)
+		sim.landings.run_day(sim, day)
+		_hear_until(sim, day)
+
+
+func _transports(sim: Simulation, star: int, count: int, landing := true) -> Array[Ship]:
+	var result: Array[Ship] = []
+	for i in count:
+		var ship := _add_ship(sim, "transport")
+		_place(ship, star)
+		ship.retaking = star if landing else -1
+		result.append(ship)
+	return result
+
+
+# Lands with luck that never fails, or always does.
+func _force_luck(sim: Simulation, troops: int, wins: bool) -> void:
+	for seed_value in 1000:
+		var rng := SimRng.new(seed_value)
+		if (rng.next() < Landings.chance(troops)) == wins:
+			sim.landings._rng = SimRng.new(seed_value)
+			return
+
+
+func _test_landing_force() -> void:
+	_check(Landings.chance(0) == 0.0 and Landings.chance(1) == 0.2 and Landings.chance(4) == 0.95 and Landings.chance(9) == 0.95, "more troops, better odds")
+	var worlds := 0
+	for era: String in Era.NAMES:
+		for seed_value in range(1, 9):
+			var sim := Simulation.new(seed_value, era)
+			for world in sim.landings.list:
+				worlds += 1
+				_check(world.star != world.rival.home and world.rival.systems.has(world.star), "a rival's home can't be taken")
+				var span: Array = LostColonies.PEOPLE[era]
+				_check(world.people >= span[0] and world.people <= span[1], "its colonies have people")
+	_check(worlds > 10, "rivals have colonies: %d" % worlds)
+	var sim := Simulation.new(42, "Middle")
+	var hawk: Councillor = null
+	var dove: Councillor = null
+	sim.government.councillors[0].faction = Councillor.Faction.HAWKS
+	sim.government.councillors[1].faction = Councillor.Faction.DOVES
+	hawk = sim.government.councillors[0]
+	dove = sim.government.councillors[1]
+	hawk.relationship = 50.0
+	dove.relationship = 50.0
+	sim.economy.funds = 20.0
+	sim.economy.build(sim, "transport")
+	_check(sim.economy.funds == 14.0 and sim.economy.construction.size() == 1 and sim.economy.construction[0].days == 120, "it costs 6 and takes 120 days")
+	_check(hawk.relationship > 50.0 and dove.relationship < 50.0, "Hawks like ordering one, Doves don't")
+	_check(not Roster.role_needs_captain("transport"), "it needs no captain from the bench")
+	# A game from before there were transports has no money noted for them.
+	sim.economy.this_year().ships.erase("transport")
+	sim.economy.this_year().upkeep.erase("transport")
+	sim.economy.build(sim, "transport")
+	_check(sim.economy.this_year().ships["transport"] == 6.0, "an older year's accounts take one too")
+
+
+func _test_taking_a_world() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var world: Landings.World = made[2]
+	var star := world.star
+	var frigate := _add_ship(sim, "frigate")
+	_check(sim.landings.can_order(sim, frigate, star), "in a war its colony can be attacked")
+	_check(not sim.landings.can_order(sim, frigate, rival.home), "but not its home")
+	rival.at_war = false
+	_check(not sim.landings.can_order(sim, frigate, star), "nor anything short of war")
+	rival.at_war = true
+	_run_landings(sim, 10, 10)
+	_check(world.guard != null and world.guard.hulls.size() == 1 and rival.garrisoned == 1, "in a war one of its warships stands guard")
+	var fleet := _retakers(sim, star)
+	_run_landings(sim, 11, 11)
+	_check(world.guard == null and rival.garrisoned == 0, "which is beaten")
+	_run_landings(sim, 12, 15)
+	_check(world.known_guard == 0 or sim._reports.any(func(r: Simulation.Report) -> bool: return r.text.contains("is open")), "headquarters will hear")
+	_check(world.orbit_days == 4, "then each day in orbit counts: %d" % world.orbit_days)
+	var troops := _transports(sim, star, 3)
+	var late := _transports(sim, 0, 1)[0]
+	late.retaking = star
+	_force_luck(sim, 3, true)
+	_run_landings(sim, 16, 40)
+	_check(world.taken < 0.0, "the troops wait for the last transport sent")
+	late.retaking = -1
+	var people := world.people
+	var gov := sim.government
+	var pending := gov.drift.pending()
+	var lost: LostColonies.Lost = sim.lost_colonies.list[0]
+	var goodwill := lost.goodwill
+	_run_landings(sim, 41, 41)
+	_check(world.taken == 41.0 and rival.intention == Rival.Intention.HOSTILE, "they land, and the rival turns hostile")
+	_check_near(world.people, people * 0.9, "one in ten dies")
+	_check(world.heard < 0.0 and sim.economy.colony_at(star) == null and gov.drift.pending() == pending, "headquarters hasn't heard")
+	world.counter = Retaking.Counter.DONE
+	_run_landings(sim, 42, 42 + ceili(sim.courier_delay(star, 0.0)))
+	var colony := sim.economy.colony_at(star)
+	_check(colony != null and world.colony == colony and sim.stars[star].rival == -1 and not rival.systems.has(star), "it does, and the world is ours")
+	_check(colony.loyalty == 10.0 and colony.unrest == 70.0 and colony.revenue_share == 0.5 and colony.population == world.people, "resentful, and half as useful")
+	_check_near(gov.drift.pending(), pending - 10.0, "the state moves toward Force")
+	_check(gov.conduct.acts[-1].weight == -10.0 and lost.goodwill == maxf(0.0, goodwill - 15.0), "the council and others take note")
+	_check(sim.landings.held(rival) == ([world] as Array[Landings.World]), "it is held until a peace")
+	var weary := sim.war.peace_lean(sim, rival, gov.councillors[0], sim.now)
+	world.settled = true
+	_check_near(weary - sim.war.peace_lean(sim, rival, gov.councillors[0], sim.now), War.TAKEN_LEAN, "the council sees something to bargain with")
+	world.settled = false
+	_check(Diplomacy.war_edge(sim, rival, sim.now) == 3, "and helps the terms: a warship sunk, and a world")
+	# Troops keep order where force took the world.
+	for ship in fleet:
+		ship.alive = false
+	var with_troops := sim.separatism._causes(sim, colony, false)
+	_check(with_troops.any(func(c: Array) -> bool: return c[1] == Separatism.GUARDED), "troops are as good as a frigate on guard")
+	for ship in troops:
+		_place(ship, 0)
+	_check(not sim.separatism._causes(sim, colony, false).any(func(c: Array) -> bool: return c[1] == Separatism.GUARDED), "until they leave")
+
+
+func _test_landing_fails() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	_retakers(sim, world.star)
+	var troops := _transports(sim, world.star, 3)
+	_force_luck(sim, 3, false)
+	_run_landings(sim, 10, 10)
+	var day := 11
+	while world.retry < 0.0 and day < 60:
+		_run_landings(sim, day, day)
+		day += 1
+	_check(world.taken < 0.0 and troops.filter(func(s: Ship) -> bool: return s.alive).size() == 1, "half the transports are lost, rounded up")
+	_check(world.retry == day - 1 + 60, "and the rest must wait two months")
+	_check(not troops.any(func(s: Ship) -> bool: return s.gone), "headquarters hasn't heard")
+	_force_luck(sim, 1, true)
+	_run_landings(sim, day, roundi(world.retry) - 1)
+	_check(world.taken < 0.0, "no second try yet")
+	_run_landings(sim, roundi(world.retry), roundi(world.retry))
+	_check(world.taken == world.retry, "then the last one goes in")
+	_run_landings(sim, roundi(world.retry) + 1, roundi(world.retry) + ceili(sim.courier_delay(world.star, 0.0)))
+	_check(troops.filter(func(s: Ship) -> bool: return s.gone).size() == 2, "headquarters hears of both ships")
+	_check(sim.government._rival_notes.filter(func(n: Array) -> bool: return n[1] == -8.0).size() == 2, "and the review counts each as two frigates")
+
+
+func _test_world_answered() -> void:
+	# With no frigate the troops hold for 90 days, once, and then the world is lost with them.
+	for relieved: bool in [false, true]:
+		var made := _conquest_war()
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		var world: Landings.World = made[2]
+		var star := world.star
+		var fleet := _retakers(sim, star)
+		var troops := _transports(sim, star, 4)
+		_force_luck(sim, 4, true)
+		var day := 10
+		while world.taken < 0.0 and day < 60:
+			_run_landings(sim, day, day)
+			day += 1
+		_check(world.taken > 0.0 and world.counter == Retaking.Counter.COMING, "it is taken, and the rival will hear")
+		for ship in fleet:
+			_place(ship, 0)
+		rival.shadow.track.legs.assign([Leg.stay(rival.home, 1.0, 0.0, Leg.FOREVER)])
+		rival.shadow.home_by = 0.0
+		while world.troops_until < 0.0 and day < 400:
+			_run_landings(sim, day, day)
+			day += 1
+		_check(world.troops_until > 0.0 and rival.shadow.target == star, "its warships come, and the troops hold out")
+		_run_landings(sim, day, day + 60)
+		_check(world.fell < 0.0 and troops[0].alive and world.is_held(), "for three months")
+		if relieved:
+			for ship in fleet:
+				_place(ship, star)
+			_run_landings(sim, day + 61, day + 160)
+			_check(world.fell < 0.0 and world.is_held() and world.counter == Retaking.Counter.DONE, "frigates that come in time save it, and there is no second try")
+			continue
+		_run_landings(sim, day + 61, day + 100)
+		_check(world.fell > 0.0 and not troops[0].alive, "then it falls, and the troops with it")
+		_run_landings(sim, day + 101, day + 101 + ceili(sim.courier_delay(star, 0.0)))
+		_check(sim.economy.colony_at(star) == null and sim.stars[star].rival == rival.id and rival.systems.has(star), "it is the rival's again")
+		var again := sim.landings.target_at(star)
+		_check(again != null and again != world and again.guard != null and again.people > 0.0, "guarded, and can be attacked again")
+		_check(rival.garrisoned == again.guard.hulls.size(), "with every warship counted once")
+
+
+# A world taken from a rival and heard of, with nobody coming for it.
+func _held_world() -> Array:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	world.taken = 9.0
+	world.intention = made[1].intention
+	made[1].intention = Rival.Intention.HOSTILE
+	sim.landings._heard_taken(sim, world)
+	world.counter = Retaking.Counter.DONE
+	return made
+
+
+func _test_world_in_the_peace() -> void:
+	for keep: bool in [true, false]:
+		var made := _held_world()
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		var world: Landings.World = made[2]
+		var gov := sim.government
+		# The council votes by faction, and the Admiral's advice counts once, or twice when trusted.
+		for i in gov.councillors.size():
+			gov.councillors[i].faction = [Councillor.Faction.HAWKS, Councillor.Faction.DOVES, Councillor.Faction.INDUSTRIALISTS][0 if i < 3 else 1 if i < 6 else 2]
+		world.people = 50000.0
+		_check(Landings.votes(sim, world) == Vector2i(3, 4), "Industrialists don't want a small world")
+		world.people = 100000.0
+		_check(Landings.votes(sim, world) == Vector2i(4, 3), "but they want a big one")
+		gov.confidence = 50.0
+		world.people = 50000.0
+		sim.landings.advise(sim, world, Landings.Advice.KEEP)
+		_check(Landings.votes(sim, world) == Vector2i(4, 4) and Landings.would_keep(sim, world), "a tie goes as the Admiral advised")
+		gov.confidence = 60.0
+		_check(Landings.votes(sim, world) == Vector2i(5, 4), "trusted, the advice counts twice")
+		sim.landings.advise(sim, world, Landings.Advice.KEEP if keep else Landings.Advice.GIVE_BACK)
+		_check(sim.landings.would_give_back(sim, rival) == not keep, "the council follows")
+		sim.landings.instruct(sim, rival)
+		_check(world.decided == (Landings.Advice.KEEP if keep else Landings.Advice.GIVE_BACK), "and tells its envoy")
+		sim.landings.advise(sim, world, Landings.Advice.GIVE_BACK if keep else Landings.Advice.KEEP)
+		_check(world.advice == (Landings.Advice.KEEP if keep else Landings.Advice.GIVE_BACK), "after that advice is too late")
+		var treaty := Diplomacy.Treaty.new()
+		treaty.rival = rival
+		treaty.peace = true
+		(treaty.kept if keep else treaty.returned).append(world.star)
+		sim.diplomacy.treaties.append(treaty)
+		_check(treaty.terms(sim).any(func(t: String) -> bool: return t.contains("gives up" if keep else "gives")), "the terms say so")
+		var trust := rival.trust
+		var pending := gov.drift.pending()
+		var colony := world.colony
+		var frigate := _add_ship(sim, "frigate")
+		_place(frigate, world.star)
+		var said := sim.landings.settle(sim, treaty)
+		_check(said.contains(colony.name), said)
+		if keep:
+			_check(world.settled and colony.revenue_share == 1.0 and sim.economy.colony_at(world.star) == colony, "kept, it is ours for good")
+			_check(rival.intention == Rival.Intention.HOSTILE and gov.drift.pending() == pending, "and the rival stays hostile")
+		else:
+			_check(world.over and sim.economy.colony_at(world.star) == null and rival.systems.has(world.star), "given back, it is the rival's")
+			_check_near(gov.drift.pending(), pending + 5.0, "the state moves back halfway")
+			_check(rival.trust == trust + 15.0 and rival.intention == Rival.Intention.DEFENSIVE, "and the rival trusts us more")
+			_check(sim.landings.is_leaving(world.star, sim.now + 100.0) and frigate.ordered_star == 0, "our ships are ordered home, and have time to go")
+			sim.landings.run_day(sim, roundi(sim.now) + 1)
+			_check(sim.landings.at(world.star).people == colony.population, "its people are still there")
+		_check(sim.landings.held(rival).is_empty(), "nothing is left to settle")
+	# News of a landing that comes after the peace changes nothing.
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	var treaty := Diplomacy.Treaty.new()
+	treaty.rival = made[1]
+	treaty.peace = true
+	treaty.heard = 9.0
+	sim.diplomacy.treaties.append(treaty)
+	made[1].at_war = false
+	world.taken = 9.0
+	sim.landings._heard_taken(sim, world)
+	_check(sim.economy.colony_at(world.star) == null and world.over and sim.stars[world.star].rival == made[1].id, "the peace came first")
+
+
+# How often talks with a rival end in peace, with the council's mind made up about its world.
+func _peace_rate(decided: Landings.Advice, edge_lost: int) -> float:
+	var signed := 0
+	for i in 200:
+		var made: Array = _held_world() if i == 0 else _peace_made
+		_peace_made = made
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		var world: Landings.World = made[2]
+		world.decided = decided
+		rival.trust = 50.0
+		rival.war_losses_from = rival.losses + edge_lost
+		sim.diplomacy._rng = SimRng.new(i)
+		var envoy := Diplomacy.Envoy.new()
+		envoy.name = "Envoy"
+		envoy.rival = rival
+		envoy.peace = true
+		envoy.skill = 3
+		envoy.envoy_trait = Diplomacy.Trait.VAIN
+		envoy.border = world.star
+		envoy.ship = 0
+		envoy.stage = Diplomacy.Stage.TALKS
+		sim.diplomacy._conclude(sim, envoy, 20)
+		signed += int(envoy.outcome == Diplomacy.Outcome.TREATY)
+		sim.diplomacy.treaties.clear()
+		sim._reports.clear()
+		rival.claims.clear()
+	return signed / 200.0
+
+
+var _peace_made: Array
+
+
+func _test_peace_talks_over_worlds() -> void:
+	var made := _held_world()
+	var held_sim: Simulation = made[0]
+	var loser: Rival = made[1]
+	_check(loser.intention == Rival.Intention.HOSTILE and held_sim.landings.stance(loser) == Rival.Intention.DEFENSIVE, "a rival bargains for its world as it did before")
+	made[2].intention = Rival.Intention.HOSTILE
+	_check(held_sim.landings.stance(loser) == Rival.Intention.EXPANSIONIST, "and never as a hostile one")
+	made[2].settled = true
+	_check(held_sim.landings.stance(loser) == Rival.Intention.HOSTILE, "until it is settled")
+	made[2].settled = false
+	# The council asks for peace again at once, though the Admiral refused the last envoy.
+	for member in held_sim.government.councillors:
+		member.faction = Councillor.Faction.DOVES
+	held_sim.now = 700.0
+	var refusal := Refusals.Refusal.new()
+	refusal.kind = Mandate.Kind.CONTACT
+	refusal.day = 699.0
+	held_sim.government.refusals.list.append(refusal)
+	held_sim.war._consider_peace(held_sim, loser, 700)
+	_check(held_sim.war.peace_votes.size() == 1, "a world taken reopens the question of peace")
+	var keep := _peace_rate(Landings.Advice.KEEP, 0)
+	var give := _peace_rate(Landings.Advice.GIVE_BACK, 0)
+	var keep_losing := _peace_rate(Landings.Advice.KEEP, 2)
+	var give_losing := _peace_rate(Landings.Advice.GIVE_BACK, 2)
+	_check(keep > 0.0 and give > keep * 1.2, "a rival signs sooner to get its world back: %.2f, %.2f" % [keep, give])
+	_check(keep_losing == 0.0, "it won't sign one away unless the war went badly: %.2f" % keep_losing)
+	_check_near(give_losing, give, "but always takes one back")
+
+
+func _test_troops_elsewhere() -> void:
+	# A lost colony falls sooner, and fewer die.
+	for bitter: bool in [false, true]:
+		var parts := _lost_colony(5000.0, 20.0 if bitter else 40.0)
+		var sim: Simulation = parts[0]
+		var lost: LostColonies.Lost = parts[1]
+		_put_frigates(sim, lost.star, 1)
+		lost.asked[-1 - sim.ships[-1].id] = false
+		_live_lost(sim, 1)
+		sim.lost_colonies.choose(sim, lost, LostColonies.Order.OCCUPY)
+		var delay := ceili(sim.courier_delay(lost.star, 0.0))
+		_live_lost(sim, delay + 40)
+		_check(lost.is_active(), "one frigate isn't enough")
+		_transports(sim, lost.star, 1, false)
+		_live_lost(sim, 9)
+		_check(lost.is_active(), "with a regiment it takes ten days")
+		_live_lost(sim, 2)
+		var colony := sim.economy.colony_at(lost.star)
+		_check(lost.fate == LostColonies.Fate.OCCUPIED and colony.loyalty == 20.0, "and no longer")
+		_check(absf(colony.population - 5000.0 * (0.94 if bitter else 0.98)) < 1.0, "fewer die")
+	# A bigger one takes two.
+	var parts := _lost_colony(150000.0)
+	var lost: LostColonies.Lost = parts[1]
+	_put_frigates(parts[0], lost.star, 1)
+	lost.asked[-1 - parts[0].ships[-1].id] = false
+	parts[0].lost_colonies.choose(parts[0], lost, LostColonies.Order.OCCUPY)
+	_transports(parts[0], lost.star, 1, false)
+	_live_lost(parts[0], 90)
+	_check(lost.is_active(), "one regiment can't hold a colony")
+	_transports(parts[0], lost.star, 1, false)
+	_live_lost(parts[0], 11)
+	_check(lost.fate == LostColonies.Fate.OCCUPIED, "two can")
+	# One of ours is won back in fewer days, but not before the rival can answer.
+	var set_up := _occupied(Colony.Stage.COLONY)
+	var sim: Simulation = set_up[0]
+	var occupation: Retaking.Occupation = set_up[2]
+	occupation.leave_until = 370.0
+	occupation.hold = 200
+	_retakers(sim, occupation.star, 10)
+	_transports(sim, occupation.star, 1, false)
+	_run_retaking(sim, 11, 11)
+	var day := 12
+	while occupation.freed < 0.0 and day < 250:
+		occupation.counter = Retaking.Counter.DONE
+		_run_retaking(sim, day, day)
+		day += 1
+	_check(occupation.held_days == maxi(100, Retaking._answer_days(sim, occupation)), "half the time: %d" % occupation.held_days)
+	# With the frigates beaten they hold out alone.
+	set_up = _occupied()
+	sim = set_up[0]
+	occupation = set_up[2]
+	occupation.leave_until = 370.0
+	occupation.hold = 300
+	var fleet := _retakers(sim, occupation.star)
+	_transports(sim, occupation.star, 1, false)
+	_run_retaking(sim, 11, 20)
+	var held := occupation.held_days
+	for ship in fleet:
+		_place(ship, 0)
+	var detachment := Rival.Detachment.new()
+	detachment.rival = occupation.rival
+	detachment.hulls = [100.0] as Array[float]
+	sim.retaking.on_station(sim, detachment, occupation.star, 21)
+	_check(occupation.troops_until == 111.0 and occupation.garrison.hulls.is_empty(), "troops hold a colony alone")
+	sim.retaking.run_day(sim, 22)
+	_check(occupation.held_days == held, "and what was won isn't lost yet")
+	sim.retaking.on_station(sim, detachment, occupation.star, 111)
+	_check(not occupation.garrison.hulls.is_empty(), "but not for ever")
+	# Nobody asked for soldiers at a colony founded by choice.
+	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
+	sim = pair[0]
+	var colony := sim.economy.colonies[0] if not sim.economy.colonies.is_empty() else null
+	if colony == null:
+		var star := sim.lanes[0][0]
+		colony = sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	_transports(sim, colony.star.id, 1, false)
+	_check(sim.separatism._causes(sim, colony, false).any(func(c: Array) -> bool: return c[1] == Landings.RESENTED), "soldiers are resented there")
+
+
+func _test_transports_lost() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	_run_landings(sim, 10, 10)
+	var alone := _transports(sim, world.star, 1)[0]
+	_run_landings(sim, 11, 11)
+	_check(not alone.alive and not alone.gone, "warships destroy a transport with no frigate to cover it")
+	_run_landings(sim, 12, 12 + ceili(sim.courier_delay(world.star, 0.0)))
+	_check(alone.gone and sim.government._rival_notes[-1][1] == -8.0, "and the council hears")
+	# Passing through, it isn't caught.
+	var passing := _transports(sim, world.star, 1, false)[0]
+	passing.track.legs.assign([Leg.stay(world.star, 40.0, 0.5, Leg.FOREVER)])
+	_run_landings(sim, 58, 59)
+	_check(passing.alive, "on its way through it isn't caught")
+	passing.alive = false
+	var other := _transports(sim, 0, 1)[0]
+	_run_landings(sim, 60, 70)
+	_check(other.alive, "elsewhere it is safe")
+	made[1].at_war = false
+	var visitor := _transports(sim, world.star, 1)[0]
+	_run_landings(sim, 71, 73)
+	_check(visitor.alive and visitor.retaking == -1, "short of war nobody fires, or lands")
+
+
+func _test_conquest_mandate() -> void:
+	for regime: Government.Regime in [Government.Regime.MARTIAL_HEGEMONY, Government.Regime.CONCORD]:
+		var made := _conquest_war(regime)
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		sim.government.councillors[0].faction = Councillor.Faction.HAWKS
+		sim.now = 365.0
+		sim.landings.run_day(sim, 365)
+		var asked := sim.government.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.TAKE_COLONY)
+		_check(asked.size() == int(regime == Government.Regime.MARTIAL_HEGEMONY), "only a state that gives orders asks for a world")
+		if asked.is_empty():
+			continue
+		var mandate: Mandate = asked[0]
+		_check(mandate.describe(sim) == "Take %s from %s" % [sim.stars[made[2].star].short_name(), rival.name] and mandate.weight() == 2.0, mandate.describe(sim))
+		_check(sim.government.refusals.can_refuse(sim, mandate), "it can be refused")
+		sim.landings.run_day(sim, 730)
+		_check(sim.government.mandates.filter(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.TAKE_COLONY).size() == 1, "and is given once a war")
+		sim.stars[made[2].star].outpost_known = true
+		mandate.check(sim, false)
+		_check(mandate.state == Mandate.State.MET, "it is met once the world is ours")
+		mandate.state = Mandate.State.OPEN
+		rival.at_war = false
+		sim.landings.run_day(sim, 731)
+		_check(not sim.government.mandates.has(mandate), "and lapses when the war ends")
+
+
+func _test_landing_screens() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	main.sim = sim
+	var frigate := _add_ship(sim, "frigate")
+	var transport := _add_ship(sim, "transport")
+	var envoy := _add_ship(sim, "envoy")
+	for ship: Ship in [frigate, transport]:
+		_place(ship, 0)
+		main.refresh()
+		main.select_ship(ship.id)
+		main.select_star(world.star)
+		var button: Button = main._system._retake
+		_check(button.visible and button.text.begins_with("Attack" if ship == frigate else "Land troops"), "the order is there: " + button.text)
+		button.pressed.emit()
+		_check(ship.ordered_retaking == world.star and button.disabled, "one click gives it, once")
+		_check(ShipList.mission(sim, ship).begins_with("Attacking" if ship == frigate else "Landing"), "and the ship list says so")
+	_check(not main._system._warning.visible, "a transport needs no captain")
+	main.select_ship(envoy.id)
+	_check(not main._system._warning.visible, "nor does an envoy ship")
+	world.taken = 9.0
+	sim.landings._heard_taken(sim, world)
+	main.refresh()
+	main.open_council()
+	var advise: Button = main._council.find_child("AdviseGiveBack", true, false)
+	_check(advise != null, "the Council screen asks what to do with a world taken")
+	if advise:
+		advise.pressed.emit()
+	_check(world.advice == Landings.Advice.GIVE_BACK, "and one click advises it")
+	main.free()
+
+
+func _test_landings_saved() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	_retakers(sim, world.star)
+	_transports(sim, world.star, 4)
+	sim.advance(30.0, false)
+	_check_saved(sim, "troops at a rival's colony", 200)
 	_clear_saves()

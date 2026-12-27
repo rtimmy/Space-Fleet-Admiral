@@ -36,6 +36,12 @@ const BITTER := 30.0
 ## What its stores are worth, once.
 const STORES: Array[float] = [5.0, 10.0]
 const OCCUPIED_LOYALTY := 15.0
+## With troops ashore, one regiment for a settlement and two for a colony, and a frigate in orbit.
+const REGIMENTS: Array[int] = [1, 2]
+const TROOP_DAYS := 10
+const TROOP_DEAD := 0.02
+const TROOP_DEAD_BITTER := 0.06
+const TROOP_LOYALTY := 20.0
 const OCCUPIED_UNREST := 60.0
 const OCCUPIED_FEELINGS := {Councillor.Faction.HAWKS: 5.0, Councillor.Faction.INDUSTRIALISTS: 3.0, Councillor.Faction.DOVES: -8.0}
 ## What others make of it: lost colonies, our own, and every rival.
@@ -93,6 +99,8 @@ class Lost:
 	var arrives := INF
 	## Days frigates have held orbit to occupy it.
 	var days := 0
+	## Days troops have been ashore with a frigate to cover them.
+	var troop_days := 0
 	## Whoever was asked to take it, as in Uprisings.Uprising: true if they refused.
 	var asked := {}
 	## Ships that were at Sol after an offer was made, by id: they carry it.
@@ -282,6 +290,7 @@ func choose(sim: Simulation, lost: Lost, order: Order) -> void:
 	lost.order = order
 	lost.arrives = sim.now + sim.courier_delay(lost.star, 0.0)
 	lost.days = 0
+	lost.troop_days = 0
 	lost.aboard.clear()
 	lost.talks_end = INF
 	if order in [Order.PACT, Order.JOIN]:
@@ -534,10 +543,11 @@ func _press(sim: Simulation, lost: Lost, day: int) -> void:
 			willing += 1
 			if first == null:
 				first = ship
-	if willing < FRIGATES[lost.size()]:
-		lost.days = 0
+	lost.troop_days = lost.troop_days + 1 if willing > 0 and Landings.regiments(sim, lost.star, day).size() >= REGIMENTS[lost.size()] else 0
+	if lost.troop_days >= TROOP_DAYS:
+		_occupy(sim, lost, first, day, true)
 		return
-	lost.days += 1
+	lost.days = lost.days + 1 if willing >= FRIGATES[lost.size()] else 0
 	if lost.days >= DAYS[lost.size()]:
 		_occupy(sim, lost, first, day)
 
@@ -546,18 +556,19 @@ func _heard_refused(sim: Simulation, lost: Lost, ship_name: String) -> void:
 	sim.news.post(sim, "refused_fire", null, lost.star, {"ship": ship_name})
 
 
-func _occupy(sim: Simulation, lost: Lost, ship: Ship, day: int) -> void:
-	var dead := lost.people * (DEAD_BITTER if lost.goodwill < BITTER else DEAD)
+func _occupy(sim: Simulation, lost: Lost, ship: Ship, day: int, with_troops := false) -> void:
+	var bitter := lost.goodwill < BITTER
+	var dead := lost.people * ((TROOP_DEAD_BITTER if bitter else TROOP_DEAD) if with_troops else DEAD_BITTER if bitter else DEAD)
 	lost.people -= dead
 	lost.fate = Fate.OCCUPIED
 	var colony := _annex(sim, lost, day)
-	colony.loyalty = OCCUPIED_LOYALTY
+	colony.loyalty = TROOP_LOYALTY if with_troops else OCCUPIED_LOYALTY
 	colony.unrest = OCCUPIED_UNREST
 	colony.occupied = day
 	colony.petitioned = day
 	colony.record(day)
-	_tell(sim, lost, day, "OCCUPIED: %s and the frigates with it have taken %s for Sol. About %s people are dead. Without a frigate on guard it won't stay quiet." % [
-			ship.name, lost.name, Colony.people_text(dead)], "hos").then(_heard_occupied.bind(sim, lost, lost.pact >= 0.0))
+	_tell(sim, lost, day, "OCCUPIED: %s have taken %s for Sol. About %s people are dead. Without a frigate or troops on guard it won't stay quiet." % [
+			("troops covered by %s" if with_troops else "%s and the frigates with it") % ship.name, lost.name, Colony.people_text(dead)], "hos").then(_heard_occupied.bind(sim, lost, lost.pact >= 0.0))
 
 
 func _heard_occupied(sim: Simulation, lost: Lost, betrayed: bool) -> void:
@@ -674,7 +685,8 @@ func text(sim: Simulation, lost: Lost) -> String:
 		lines.append("%d load%s of aid on the way." % [coming, "" if coming == 1 else "s"])
 	match lost.order:
 		Order.OCCUPY:
-			lines.append("Ordered: occupy it. That takes %d frigates in orbit for %d days." % [FRIGATES[lost.size()], DAYS[lost.size()]])
+			lines.append("Ordered: occupy it. That takes %d frigates in orbit for %d days, or %d transport%s and a frigate for %d." % [FRIGATES[lost.size()], DAYS[lost.size()],
+					REGIMENTS[lost.size()], "" if REGIMENTS[lost.size()] == 1 else "s", TROOP_DAYS])
 		Order.PACT, Order.JOIN:
 			lines.append("Offered: %s. An envoy ship or a frigate must carry the offer from Sol." % (
 					"a pact" if lost.order == Order.PACT else "a place among Sol's worlds"))

@@ -161,6 +161,14 @@ func _causes(sim: Simulation, colony: Colony, guarded: bool) -> Array:
 	# People who were fired on don't see a frigate as protection.
 	if guarded and sim.now >= colony.crushed + BITTER_DAYS:
 		causes.append(["", GUARDED])
+	# Troops keep order where force took the world. Elsewhere nobody asked for soldiers, except at a
+	# colony they have just freed.
+	if not Landings.regiments(sim, colony.star.id, sim.now).is_empty():
+		if colony.occupied > -INF:
+			if causes.is_empty():
+				causes.append(["", GUARDED])
+		elif not sim.retaking.is_spared(colony.star.id, sim.now):
+			causes.append(["soldiers in the streets", Landings.RESENTED])
 	if colony.supplies <= 0.0 and Economy.STAGE_SELF_RELIANCE[colony.stage] < 1.0:
 		causes.append(["no supplies", NO_SUPPLIES * (1.0 - Economy.STAGE_SELF_RELIANCE[colony.stage])])
 	if sim.economy.is_overstretched(colony):

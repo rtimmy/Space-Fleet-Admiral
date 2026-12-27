@@ -12,6 +12,8 @@ signal armistice_requested(rival: Rival)
 ## The Admiral proposes an envoy to a rival, with the council's agreement or without it.
 signal envoy_requested(rival: Rival)
 signal retake_leave_requested(occupation: Retaking.Occupation)
+## The Admiral's advice on a world taken from a rival.
+signal advice_given(world: Landings.World, advice: Landings.Advice)
 
 const GRADE_COLORS: Array[Color] = [
 	ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED, ConsoleTheme.INK, ConsoleTheme.STALE, ConsoleTheme.HOSTILE,
@@ -137,6 +139,7 @@ func show_council(sim: Simulation) -> void:
 		if closing and not government.mandates.is_empty():
 			_report.add_child(_label(closing, "Note"))
 		_show_occupations(sim)
+		_show_taken(sim)
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
@@ -210,6 +213,41 @@ func _show_occupations(sim: Simulation) -> void:
 					+ "Leave you don't use counts against you.") % Retaking.VOTE_DAYS
 			ask.pressed.connect(func() -> void: retake_leave_requested.emit(occupation))
 			_report.add_child(ask)
+
+
+# Worlds taken from a rival still at war, and what to do with them in the peace.
+func _show_taken(sim: Simulation) -> void:
+	var worlds: Array[Landings.World] = []
+	for rival in sim.rivals.list if sim.landings else ([] as Array[Rival]):
+		worlds.append_array(sim.landings.held(rival))
+	if worlds.is_empty():
+		return
+	_report.add_child(_heading("WORLDS TAKEN IN WAR"))
+	for world in worlds:
+		var cast := Landings.votes(sim, world)
+		var keep := Landings.would_keep(sim, world)
+		var line := _label("%s, taken from %s. %s, %d votes to %d." % [world.colony.name, world.rival.name,
+				("The council has told its envoy to %s" if world.decided != Landings.Advice.NONE else "In a peace the council would %s") % (
+				"keep it" if (world.decided == Landings.Advice.KEEP if world.decided != Landings.Advice.NONE else keep) else "give it back"),
+				maxi(cast.x, cast.y), mini(cast.x, cast.y)], "Value")
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_report.add_child(line)
+		if world.decided != Landings.Advice.NONE:
+			continue
+		var row := HBoxContainer.new()
+		for advice: Landings.Advice in [Landings.Advice.KEEP, Landings.Advice.GIVE_BACK]:
+			var button := Button.new()
+			var keeps := advice == Landings.Advice.KEEP
+			button.name = "AdviseKeep" if keeps else "AdviseGiveBack"
+			button.text = "Advise keeping it" if keeps else "Advise giving it back"
+			button.disabled = world.advice == advice
+			button.tooltip_text = ("Your advice counts as %s. " % ("two votes" if Landings.advice_votes(sim) == 2 else "one vote")) + (
+					("%s signs only if the war has gone well for us, and stays hostile. The Doves like it even less.") % Rivals._capitalized(world.rival.name)
+					if keeps else ("%s is half as likely again to make peace or an armistice, and trusts you more. The state moves toward "
+					+ "Diplomacy, the Doves approve and the Hawks are furious.") % Rivals._capitalized(world.rival.name))
+			button.pressed.connect(func() -> void: advice_given.emit(world, advice))
+			row.add_child(button)
+		_report.add_child(row)
 
 
 static func _lower_first(text: String) -> String:

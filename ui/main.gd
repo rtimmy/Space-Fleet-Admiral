@@ -236,6 +236,10 @@ func _ready() -> void:
 		sim.retaking.ask(sim, occupation)
 		_council.open(sim)
 		refresh())
+	_council.advice_given.connect(func(world: Landings.World, advice: Landings.Advice) -> void:
+		sim.landings.advise(sim, world, advice)
+		_council.open(sim)
+		refresh())
 	_council.closed.connect(func() -> void:
 		if sim.is_over():
 			open_epilogue()

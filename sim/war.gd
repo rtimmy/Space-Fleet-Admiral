@@ -60,6 +60,8 @@ const RAID_WEARINESS := 0.3
 const QUIET_WEARINESS := 0.6
 const YEAR_WEARINESS := 0.2
 const VICTORY_RESOLVE := 0.25
+## A world taken from the rival is something to bargain with.
+const TAKEN_LEAN := 0.6
 ## A hostile rival, or one whose ultimatum was refused this year, wants something it can't be given.
 const DEMAND_RESOLVE := 0.3
 
@@ -293,6 +295,8 @@ func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -
 	result += (day - rival.war_day) / Economy.YEAR * YEAR_WEARINESS
 	result -= sim.opinion.war_lean(sim)
 	result -= sunk_heard(rival, day - Economy.YEAR, day) * VICTORY_RESOLVE
+	if not sim.landings.held(rival).is_empty():
+		result += TAKEN_LEAN
 	if rival.intention == Rival.Intention.HOSTILE or day - rival.refused_day <= Economy.YEAR:
 		result -= DEMAND_RESOLVE
 	return result
@@ -303,7 +307,7 @@ func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
 	if not rival.at_war or sim.government.ending or day - rival.war_day < PEACE_AFTER:
 		return
 	# The Admiral refused the last peace envoy, and the council doesn't ask again so soon.
-	if sim.government.refusals.rests(Mandate.Kind.CONTACT, day):
+	if sim.government.refusals.rests(Mandate.Kind.CONTACT, day) and sim.landings.held(rival).is_empty():
 		return
 	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival):
 		return
@@ -622,6 +626,8 @@ func _carry_truce(sim: Simulation, armistice: Armistice, day: int) -> void:
 				* rival.trust_factor()
 		if rival.intention == Rival.Intention.HOSTILE:
 			chance *= ACCEPT_HOSTILE
+		if sim.landings.would_give_back(sim, rival):
+			chance *= Landings.GIVE_BACK_CHANCE
 		var delay := sim.courier_delay(star, 0.0)
 		if _rng.next() < clampf(chance, 0.05, 0.95):
 			armistice.signed = day

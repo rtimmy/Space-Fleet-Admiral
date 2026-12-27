@@ -189,6 +189,9 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			var occupation := sim.retaking.at(star.id) if sim.retaking else null
 			if occupation:
 				facts.append_array(_occupied(sim, occupation))
+			var world := sim.landings.target_at(star.id)
+			if world and not occupation:
+				facts.append_array(_target(sim, world))
 		elif claimant:
 			facts.append(["Claimed by", "%s · settlers won't land" % claimant.name])
 		for rival in sim.rivals.list:
@@ -279,7 +282,9 @@ func _show_lost(sim: Simulation, star: StarSystem) -> void:
 				button.visible = lost.order != order
 				button.theme_type_variation = "Danger"
 				button.text = "Occupy it: %d frigates for %d days" % [LostColonies.FRIGATES[lost.size()], LostColonies.DAYS[lost.size()]]
-				button.tooltip_text = ("Send the frigates yourself. Some officers may refuse. People will die, and those who live will hate Sol "
+				button.tooltip_text = ("Send the frigates yourself. With %d troop transport%s and one frigate it takes %d days, and fewer die. " % [
+						LostColonies.REGIMENTS[lost.size()], "" if LostColonies.REGIMENTS[lost.size()] == 1 else "s", LostColonies.TROOP_DAYS]
+						+ "Some officers may refuse. People will die, and those who live will hate Sol "
 						+ "for ten years. Hawks approve, Doves object, and every rival trusts you less.%s") % (
 						" This breaks the pact." if lost.pact_heard >= 0.0 else "")
 			LostColonies.Order.NONE:
@@ -741,7 +746,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.ordered_leader >= 0:
 		_order_note.text = "%s sails with %s. Sending it here takes it out of the squadron." % [
 				ship.name, sim.ships[ship.ordered_leader].name]
-	if ship.captain < 0:
+	if Roster.needs_captain(ship) and ship.captain < 0:
 		_warning.visible = true
 		_show_warning(sim, ship)
 		_send.theme_type_variation = "Danger"
@@ -765,9 +770,21 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
 		["Report reaches HQ", "+%d d" % plan.report_days],
 	]
+	var world := sim.landings.target_at(star.id) if sim.landings else null
 	if ship.role == "frigate":
 		var occupation := sim.retaking.at(star.id) if sim.retaking else null
-		rows.append_array(_garrison_odds(sim, occupation, ship) if occupation else _odds(sim, star, ship))
+		if occupation:
+			rows.append_array(_garrison_odds(sim, occupation.rival, occupation.known_ships, ship))
+		elif world:
+			rows.append_array(_garrison_odds(sim, world.rival, world.known_guard, ship))
+		else:
+			rows.append_array(_odds(sim, star, ship))
+	elif ship.role == "transport" and world:
+		var going := _landing_force(sim, star, ship)
+		rows.append(["Odds of a landing", ""])
+		for count in range(1, Landings.CHANCE.size() + 1):
+			rows.append(["  %d regiment%s%s" % [count, "" if count == 1 else "s", " (with this one)" if count == going else ""],
+					"%d%%" % roundi(Landings.chance(count) * 100.0)])
 	elif ship.captain >= 0:
 		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
@@ -785,13 +802,29 @@ static func _occupied(sim: Simulation, occupation: Retaking.Occupation) -> Array
 	return facts
 
 
+# What headquarters knows of a rival's colony, and what it takes to win it.
+static func _target(sim: Simulation, world: Landings.World) -> Array[Array]:
+	var facts: Array[Array] = [["Colony", "About %s people" % Colony.people_text(world.people)]]
+	if world.rival.at_war:
+		facts.append(["Guard", "Unknown: expect one warship" if world.known_guard < 0 else "%s, as of Day %d" % [
+				"%d warship%s" % [world.known_guard, "" if world.known_guard == 1 else "s"] if world.known_guard else "None left", roundi(world.known_day)]])
+		facts.append(["To take it", sim.landings.text(sim, world)])
+	return facts
+
+
+# Transports headquarters has sent to land at a system, counting this one.
+static func _landing_force(sim: Simulation, star: StarSystem, ship: Ship) -> int:
+	return 1 + sim.ships.filter(func(s: Ship) -> bool:
+		return s != ship and s.role == "transport" and not s.gone and s.ordered_retaking == star.id).size()
+
+
 # The chances of a frigate and its squadron against a garrison, and against the counterattack to expect.
-static func _garrison_odds(sim: Simulation, occupation: Retaking.Occupation, ship: Ship) -> Array[Array]:
+static func _garrison_odds(sim: Simulation, rival: Rival, known: int, ship: Ship) -> Array[Array]:
 	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
 	var rows: Array[Array] = [["Odds in a fight", "win/lose ship"]]
 	for count: int in range(1, Blockades.MOST_SHIPS + 1):
-		var odds := sim.combat.forecast(sim, squadron, count, occupation.rival)
-		rows.append(["  %d warship%s%s" % [count, "" if count == 1 else "s", " (last seen)" if count == occupation.known_ships else ""],
+		var odds := sim.combat.forecast(sim, squadron, count, rival)
+		rows.append(["  %d warship%s%s" % [count, "" if count == 1 else "s", " (last seen)" if count == known else ""],
 				"%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])
 	return rows
 
@@ -799,6 +832,9 @@ static func _garrison_odds(sim: Simulation, occupation: Retaking.Occupation, shi
 # Sending frigates to win back a colony a rival took, with the council's leave or without it.
 func _show_retake(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	var occupation := sim.retaking.at(star.id) if sim.retaking else null
+	if occupation == null and sim.landings and sim.landings.can_order(sim, ship, star.id):
+		_show_attack(sim, star, ship)
+		return
 	_retake.visible = occupation != null and sim.retaking.can_order(sim, ship, star.id)
 	if not _retake.visible:
 		return
@@ -816,6 +852,27 @@ func _show_retake(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_retake.tooltip_text += (" The council hasn't agreed to this. When it hears, you lose about %d Confidence, your next review "
 				+ "suffers, the Doves are furious and the state moves toward Force.") % roundi(Retaking.DEFIED_CONFIDENCE * share)
 	if allowed and not under_way and _send.theme_type_variation == &"Primary":
+		_send.theme_type_variation = &""
+
+
+# In a war: frigates attack a rival's colony, and transports land there.
+func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	var world := sim.landings.target_at(star.id)
+	var lands := ship.role == "transport"
+	var under_way := ship.ordered_retaking == star.id
+	_retake.visible = true
+	_retake.disabled = under_way
+	_retake.theme_type_variation = &"" if under_way else &"Danger"
+	if lands:
+		_retake.text = "Already sent to land" if under_way else "Land troops at %s" % star.short_name()
+		_retake.tooltip_text = ("The troops go in together once every transport you have sent has arrived and a frigate has held orbit "
+				+ "%d days. If they fail, half the transports are lost with everyone aboard. With no frigate there, warships will "
+				+ "destroy them. Taking a world pushes the state hard toward Force, angers the Doves and frightens every other rival.") % Landings.ORBIT_DAYS
+	else:
+		_retake.text = "Already sent to attack" if under_way else "Attack %s" % star.short_name()
+		_retake.tooltip_text = ("Fight the warships that guard it, then hold orbit so that troops can land after %d days. If a world is "
+				+ "taken, %s is likely to try once to take it back, with up to %d warships.") % [Landings.ORBIT_DAYS, world.rival.name, Blockades.MOST_SHIPS]
+	if not under_way and _send.theme_type_variation == &"Primary":
 		_send.theme_type_variation = &""
 
 

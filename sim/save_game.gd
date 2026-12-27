@@ -696,7 +696,7 @@ class Reader:
 	func _makes_sense(sim: Simulation) -> bool:
 		var parts := [sim.era, sim.economy, sim.freight, sim.roster, sim.combat, sim.government, sim.readiness, sim.rivals,
 				sim.intel, sim.war, sim.diplomacy, sim.credibility, sim.separatism, sim.uprisings, sim.independence, sim.opinion,
-				sim.news, sim.watch, sim.lost_colonies, sim.chronicle, sim._patrol_rng]
+				sim.news, sim.watch, sim.lost_colonies, sim.landings, sim.chronicle, sim._patrol_rng]
 		return (not parts.has(null) and not sim.stars.is_empty() and not sim.stars.has(null) and not sim.ships.is_empty()
 				and not sim.ships.has(null) and not sim.government.councillors.has(null) and is_finite(sim.now) and sim.now >= 0.0
 				and sim.lanes.size() == sim.stars.size() and sim.hops.size() == sim.stars.size())

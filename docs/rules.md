@@ -32,6 +32,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 20. [How it is built](#20-how-it-is-built)
 21. [Lost colonies](#21-lost-colonies)
 22. [The term and the epilogue](#22-the-term-and-the-epilogue)
+23. [Troops and conquest](#23-troops-and-conquest)
 
 ## 1. Time, news and travel
 
@@ -87,8 +88,9 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 | Frigate | 6 | 2 | 120 | 40 | Guards, escorts, patrols, hunts and fights |
 | Colony ship | 8 | 1 | 150 | 30 | Founds a colony, and is used up |
 | Envoy ship | 3 | 1 | 60 | 10 | Carries an envoy; unarmed |
+| Troop transport | 6 | 2 | 120 | 620 | Lands its regiment (section 23); unarmed |
 
-Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
+Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
 
 ### Surveying
 
@@ -148,7 +150,7 @@ A second standing order says when to break off a battle: early (25% of the hulls
 
 *Code: `officer.gd`, `roster.gd`*
 
-Survey ships, frigates and colony ships need a commanding officer. Freighters and envoy ships don't. Every officer has:
+Survey ships, frigates and colony ships need a commanding officer. Freighters, envoy ships and transports don't. Every officer has:
 
 - **Skills** from 1 to 5: Tactics, Logistics, Diplomacy, Exploration and Leadership.
 - **One to three traits:** Bold, Cautious, Humanitarian, Glory-seeker, By-the-book, Maverick, Ambitious or Political. Some stay hidden until they have served a year in command.
@@ -325,6 +327,7 @@ The council keeps two open while there are no colonies, three with one to three,
 | Security: keep shipments safe from raiders | Hawks | 1.5 |
 | Security: destroy a raider clan | Hawks | 2 |
 | Security: retake a colony | Hawks | 2 |
+| Conquest: take a rival's colony, in a war | Hawks | 2 |
 | Prestige: have more frigates | Hawks | 1 |
 | Prestige: assemble the fleet at Sol for a review | Hawks | 1 |
 | Deterrence: keep a frigate near a threatened colony for 180 days | Hawks | 1 |
@@ -347,9 +350,9 @@ The council keeps two open while there are no colonies, three with one to three,
 
 *Code: `refusals.gd`*
 
-**Which orders.** Retake a colony, show the flag, guard a frontier, draw a red line, build a forward shipyard, open contact or sue for peace, end an uprising, and deal with a lost colony. An order to conclude a treaty comes only once talks have begun, so it can't be refused.
+**Which orders.** Retake a colony, take a rival's colony, show the flag, guard a frontier, draw a red line, build a forward shipyard, open contact or sue for peace, end an uprising, and deal with a lost colony. An order to conclude a treaty comes only once talks have begun, so it can't be refused.
 
-**When.** Within 60 days of the order, one a year, and before it is begun: no line drawn, no shipyard started, no frigates sent to retake the colony, no envoy sailed, and at a lost colony no occupation ordered (Hawks) or no aid or offer sent (Doves).
+**When.** Within 60 days of the order, one a year, and before it is begun: no line drawn, no shipyard started, no ships sent to take or retake the colony, no envoy sailed, and at a lost colony no occupation ordered (Hawks) or no aid or offer sent (Doves).
 
 **Who stands behind the Admiral.** The vote is certain, and shown on the button before it is pressed. A councillor backs the refusal if these add up to more than 0:
 
@@ -407,8 +410,8 @@ Hawks count misreporting double, Industrialists undelivered fixes double, and Do
 
 The review also judges how the Admiral did the job. Each of the Admiral's own acts counts, with its weight in section 9, once the council has heard of it.
 
-- **Force:** crushing an uprising, attacking to retake a colony, asking for a war the council approves, firing first, entering a rival's space, refusing to recognize a state, showing the flag, occupying a lost colony. An officer who fired first counts only if the Admiral stands by them.
-- **Diplomacy:** a treaty or peace, an armistice, a charter, recognizing a state, talks held, recognizing claims, and aid to a lost colony, a pact with one or its joining.
+- **Force:** crushing an uprising, attacking to retake a colony, asking for a war the council approves, firing first, entering a rival's space, refusing to recognize a state, showing the flag, occupying a lost colony, taking a rival's colony. An officer who fired first counts only if the Admiral stands by them.
+- **Diplomacy:** a treaty or peace, an armistice, a charter, recognizing a state, talks held, recognizing claims, and aid to a lost colony, a pact with one or its joining, and giving a world back.
 - **Hawks** gain 1.5 points for each point of force and lose 1.5 for each point of diplomacy. **Doves** do the opposite. **Industrialists** don't count it. At most 15 points either way for each councillor.
 - **Force that fails**, a battle lost or a colony not retaken, earns nothing from the Hawks.
 - **Defying the council counts double:** force against a rival while a mandate for contact or a treaty with it is open, force against a colony the Doves want settled or a lost colony they want won over, or a charter where the Hawks want the port retaken.
@@ -485,6 +488,7 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 | Toward Force | By | Toward Diplomacy | By |
 | --- | --- | --- | --- |
 | Breaking a treaty | 10 | A treaty, or a peace | 6 |
+| Taking a rival's colony | 10 | Giving it back in the peace | 5 |
 | Occupying a lost colony | 8 | A lost colony joins | 6 |
 | The council declares war | 8 | An armistice | 3 |
 | Crushing an uprising | 8 | A charter for a colony | 3 |
@@ -547,7 +551,8 @@ Each colony has a loyalty to Sol from 0 to 100, separate from unrest. It moves 1
 
 | Cause | By |
 | --- | --- |
-| A frigate on guard | +20 |
+| A frigate on guard, or troops at a world taken by force | +20 |
+| Troops at any other colony | −10 |
 | A say in the council | +15 |
 | A lowered quota | +10 |
 | A self-supporting world with neither | −10 |
@@ -829,8 +834,8 @@ Only a colony taken by force can be won back.
 
 - **Leave to attack** comes with a war, with a Hawk mandate in the two years after the loss, or from a vote the Admiral asks for, held 30 days later and at most once a year. It lasts a year. A treaty, ceasefire or armistice cancels it.
 - **The garrison** is one warship, or two at a colony. "Retake" shows the odds. Frigates that stay fight again every 10 days.
-- **Holding:** at least one frigate must stay 30, 60 or 90 days by the colony's size, and at least 10 days longer than the rival needs to answer.
-- **The counterattack:** the rival tries once, with up to three warships.
+- **Holding:** at least one frigate must stay 30, 60 or 90 days by the colony's size, and at least 10 days longer than the rival needs to answer. With troops there, each day counts double, but the wait for the rival's answer stays.
+- **The counterattack:** the rival tries once, with up to three warships. If it beats the frigates, troops hold the colony alone for 90 days, once.
 - **What comes back:** 80% of its people, less 10 points a year and at least 40%; loyalty 60, less 10 a year after the first and at least 30; 60 days of supplies; no shipyard. The rival can't demand it for two years.
 
 | Outcome | Confidence | Review | Hawks | Doves | Industrialists |
@@ -868,9 +873,9 @@ Each quarter the Hawks may move for war if they have a reason from the past year
 
 ### Peace
 
-Once a war is half a year old, and at most once a year, the Doves move to sue for peace. Losses, harassed shipping, raids, a quiet half-year and each year of war lean the council toward it. Victories, a hostile rival and a refused ultimatum lean it away. If it passes, the council sends an envoy, and a ceasefire holds during the talks.
+Once a war is half a year old, and at most once a year, the Doves move to sue for peace. Losses, harassed shipping, raids, a quiet half-year and each year of war lean the council toward it. Holding a world taken from the rival leans it further toward peace, and lets the council ask at once. Victories, a hostile rival and a refused ultimatum lean it away. If it passes, the council sends an envoy, and a ceasefire holds during the talks.
 
-**The terms** follow how the war went: the rival's warships sunk less the frigates lost, from −3 to 3. At −2 or worse the rival takes a colony, which costs 6 Confidence, 10 points at the review and 6 with the Hawks. The council sets the terms, not the Admiral.
+**The terms** follow how the war went: the rival's warships sunk less the frigates lost, plus 2 for each world taken from it, from −3 to 3. At −2 or worse the rival takes a colony, which costs 6 Confidence, 10 points at the review and 6 with the Hawks. The council sets the terms, not the Admiral. Section 23 covers worlds taken in the war.
 
 ### Armistice
 
@@ -1052,8 +1057,10 @@ People of the Rush, cut off when their funding failed. They have no jump ships, 
 
 The Admiral orders it, with no vote, and sends the frigates. A settlement takes 2 frigates in orbit for 30 days, a colony 3 for 60. Each commanding officer is asked once and may refuse, as at an uprising (section 11); that ship doesn't count.
 
-- 5% of its people die, or 15% if goodwill was under 30.
-- It becomes a colony at 15 loyalty and 60 unrest, and its stores bring in 5 from a settlement or 10 from a colony, once.
+With troops it takes one frigate and 10 days: 1 regiment for a settlement, 2 for a colony.
+
+- 5% of its people die, or 15% if goodwill was under 30. With troops it is 2% or 6%.
+- It becomes a colony at 15 loyalty (20 with troops) and 60 unrest, and its stores bring in 5 from a settlement or 10 from a colony, once.
 - Hawks +5, Industrialists +3, Doves −8. The state moves 8 toward Force.
 - Other lost colonies lose 15 goodwill, our other colonies 5 loyalty, and every rival 5 Trust.
 - Under a pact it counts double as conduct and costs 6 credibility with every rival.
@@ -1125,3 +1132,54 @@ It is written once, when the game ends. Nothing done afterwards changes it.
 7. Home is in Shortages or Crisis: ships are laid up.
 
 A game saved before there was a record says "some" instead of how often, and that earlier Admirals aren't on record.
+
+## 23. Troops and conquest
+
+*Code: `landings.gd`, `retaking.gd`, `lost_colonies.gd`*
+
+A transport carries one regiment. The ship waits in orbit while the troops are ashore, and ordering it away takes them off again. Troops help at a lost colony (section 21) and at one of ours that a rival took (section 16). They are the only way to take a rival's colony.
+
+**Danger:** a transport that stops in a system with an enemy's warships and no fit frigate of ours is lost with all aboard, unless its troops hold the world. On its way through a system it is safe. Each one lost costs 8 points at the review, as two frigates do.
+
+### Taking a rival's colony
+
+Only in a war the council voted for, and never its home world. Each colony has a population from the same range as the era's lost colonies.
+
+1. **Attack.** While a war is on, one of the rival's warships guards each of its colonies, as far as it has them. Frigates ordered to attack fight it.
+2. **Orbit.** With the guard gone, a frigate must stay 10 days.
+3. **Land.** The troops go in once every transport ordered there has arrived. The order form shows the odds.
+
+| Regiments | Chance |
+| --- | --- |
+| 1 | 20% |
+| 2 | 50% |
+| 3 | 80% |
+| 4 or more | 95% |
+
+**If it fails,** half the transports are lost, rounded up, and the rest can try again after 60 days.
+
+**If it succeeds,** 10% of its people die and it is ours at 10 loyalty and 70 unrest, with half the usual revenue until the peace. The rival turns hostile and comes for it once, with up to three warships. Troops alone hold out for 90 days, once.
+
+| When headquarters hears | By |
+| --- | --- |
+| The state | 10 toward Force |
+| Hawks / Industrialists / Doves | +6 / +3 / −10 |
+| Every other rival | Trust −10, and it thinks us 8 points more credible |
+| Lost colonies / our other colonies | Goodwill −15 / loyalty −5 |
+| If it is lost again | Confidence −3, review −4, Hawks −3, Doves −2 |
+
+**The mandate:** at the start of a year in a war, where the council gives orders (alignment below −9.5), the Hawks ask for a named colony, once a war. It lapses when the war ends.
+
+### Keep it or give it back
+
+The council decides, by faction: Hawks keep, Doves give back, and Industrialists keep a world of 100,000 people or more. The Admiral's advice, given on the Council screen, counts as one vote, or two from 60 Confidence. A tie goes the way the Admiral advised. The envoy's instructions are fixed when they sail.
+
+- **The rival is readier to talk** by half while we hold one of its worlds. It bargains as it did before it turned hostile over it, and if it already was hostile, as an expansionist would.
+
+| | Kept | Given back |
+| --- | --- | --- |
+| At the talks | The rival signs only at terms of 2 or better | Half as likely again to sign, at any terms |
+| An armistice | No change | Half as likely again |
+| Afterward | Ours, at full revenue. The rival stays hostile. Doves −4. | The state moves 5 toward Diplomacy. Trust +15, and the rival goes back to how it was. Hawks −6, Doves +4. Our ships have 180 days to leave. |
+
+An armistice settles nothing: we hold the world, still at half revenue.

@@ -7,7 +7,7 @@ enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
 	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING, RETAKE,
-	LOST_COLONY,
+	LOST_COLONY, TAKE_COLONY,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -40,6 +40,7 @@ const INFO := {
 	Kind.UPRISING: ["Stability", Councillor.Faction.DOVES, 2.0],
 	Kind.RETAKE: ["Security", Councillor.Faction.HAWKS, 2.0],
 	Kind.LOST_COLONY: ["Lost colonies", Councillor.Faction.DOVES, 2.0],
+	Kind.TAKE_COLONY: ["Conquest", Councillor.Faction.HAWKS, 2.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -188,6 +189,8 @@ func describe(sim: Simulation) -> String:
 			return LOST_TEXT[tone] % place
 		Kind.RETAKE:
 			return "Retake %s from %s" % [place, sim.rivals.by_id(rival_id).name]
+		Kind.TAKE_COLONY:
+			return "Take %s from %s" % [place, sim.rivals.by_id(rival_id).name]
 	return "Restore calm at %s" % place
 
 
@@ -195,6 +198,8 @@ func describe(sim: Simulation) -> String:
 func needs_text() -> String:
 	if kind == Kind.RETAKE:
 		return "Select frigates, then the system, and press Retake"
+	if kind == Kind.TAKE_COLONY:
+		return "Send frigates to attack it, then transports to land"
 	if kind == Kind.LOST_COLONY:
 		return "Select the system to choose how"
 	return "Takes a survey ship, or a frigate sent to investigate" if kind in [Kind.SURVEY_COUNT, Kind.SURVEY_STAR] else ""
@@ -342,7 +347,7 @@ func _tally(sim: Simulation) -> float:
 		Kind.SETTLE_RICH:
 			return economy.known_colonies(sim.now).filter(
 					func(c: Colony) -> bool: return c.body.resources == "exotic").size()
-		Kind.SETTLE_STAR, Kind.RETAKE:
+		Kind.SETTLE_STAR, Kind.RETAKE, Kind.TAKE_COLONY:
 			return float(sim.stars[star].outpost_known)
 		Kind.GROW:
 			var growing := _colony(sim)

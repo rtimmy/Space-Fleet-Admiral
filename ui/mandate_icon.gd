@@ -12,7 +12,7 @@ static var DRAWINGS := {
 	"Exploration": _compass, "Living space": _ringed_planet, "Stability": _scales, "Resources": _cogwheel,
 	"Expansion": _arrows, "Security": _shield, "Prestige": _medal, "Deterrence": _flag, "Intelligence": _eye,
 	"Diplomacy": _speech, "Readiness": _tick, "Training": _target, "Basing": _anchor,
-	"Lost colonies": _ringed_planet,
+	"Lost colonies": _ringed_planet, "Conquest": _landing,
 }
 static var DECISIONS := {"Uprising": _flame, "Petition": _document, "Statement": _microphone, "Election": _ballot_box}
 
@@ -166,6 +166,13 @@ static func _anchor(on: CanvasItem, color: Color) -> void:
 	_ring(on, color, Vector2(0, 1), 9.0, 0.12, PI - 0.12)
 	for side: float in [-1.0, 1.0]:
 		_line(on, color, [Vector2(side * 11, 4.5), Vector2(side * 9, 1), Vector2(side * 5.8, 3.8)])
+
+
+# An arrow coming down on a world.
+static func _landing(on: CanvasItem, color: Color) -> void:
+	_line(on, color, [Vector2(0, -11), Vector2(0, -0.5)])
+	_line(on, color, [Vector2(-4, -4.5), Vector2(0, -0.5), Vector2(4, -4.5)])
+	_ring(on, color, Vector2(0, 16), 13.0, PI + 0.6, TAU - 0.6)
 
 
 static func _flame(on: CanvasItem, color: Color) -> void:

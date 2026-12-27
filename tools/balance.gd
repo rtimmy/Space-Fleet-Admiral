@@ -20,7 +20,9 @@ extends SceneTree
 ## greedy: settles anything, anywhere, and builds only colony ships.
 ## force: like hunter, but refuses orders to talk, shows the flag in rivals' claims, puts uprisings
 ##   down by force, stands by officers who fire first, never gives in to an ultimatum, asks for no
-##   armistice, recognizes no new state and occupies the lost colonies it finds.
+##   armistice, recognizes no new state and occupies the lost colonies it finds. In a war it lands
+##   troops at the rival's nearest colony, and advises the council to keep what it takes.
+## giveback: like force, but advises the council to give every world taken in a war back.
 ## peace: like dutiful, but refuses orders to use force and won't show the flag, punishes officers
 ##   who fire first, gives in to every ultimatum, asks for an armistice as soon as it can,
 ##   dissents from every war, leaves colonies that rivals took be, wins over the lost colonies it
@@ -33,8 +35,14 @@ extends SceneTree
 
 const YEARS := 20
 ## The bots that follow mandates, and those that hunt raiders in formation.
-const FOLLOWS := ["dutiful", "alone", "hunter", "group", "patrol", "force", "peace"]
-const HUNTS := ["hunter", "group", "force"]
+const FOLLOWS := ["dutiful", "alone", "hunter", "group", "patrol", "force", "giveback", "peace"]
+const HUNTS := ["hunter", "group", "force", "giveback"]
+## Those that use force wherever they can.
+const TAKES := ["force", "giveback"]
+## Troop transports they build for a war with a rival that has colonies in reach.
+const REGIMENTS := 3
+## How long the frigates stay at a world taken from a rival, for its counterattack.
+const STAY_DAYS := 240.0
 const HUNTERS := 3
 const GROUP_HUNTERS := 9
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
@@ -58,7 +66,7 @@ var _drilling := {}
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy", "force", "peace"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy", "force", "giveback", "peace"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -260,23 +268,27 @@ func _command(sim: Simulation, style: String) -> void:
 		# Those that never send a frigate where it is asked for don't promise one.
 		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
 	for declaration in sim.independence.open():
-		sim.independence.answer(sim, declaration, style != "force", sim.now)
+		sim.independence.answer(sim, declaration, style not in TAKES, sim.now)
 	for uprising in sim.uprisings.known(sim):
-		if style == "force":
+		if style in TAKES:
 			sim.uprisings.choose(sim, uprising, Uprisings.Choice.FORCE)
 		elif uprising.choice == Uprisings.Choice.NONE:
 			sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE if Uprisings.can_promise(uprising) else Uprisings.Choice.CHARTER)
 	var held := {}
-	if style in HUNTS:
+	if style in TAKES and _conquest(sim, style):
+		_stand_down_hunters(sim)
+	elif style in HUNTS:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
+	if style in HUNTS:
 		_hold_red_lines(sim)
-	if style in ["force", "peace"]:
+	if style in ["force", "giveback", "peace"]:
 		_take_sides(sim, style)
 	if style in FOLLOWS:
 		_review_fleet(sim, held)
 		_relieve(sim, held)
 		if style != "peace":
-			_win_back(sim, held)
+			_win_back(sim, held, style)
+		_send_troops(sim, style, held)
 		_deal_with_lost(sim, style, held)
 		_drill(sim, held)
 		_draw_asked_line(sim)
@@ -286,7 +298,7 @@ func _command(sim: Simulation, style: String) -> void:
 			_propose_envoy(sim)
 		_carry_envoy(sim, held)
 		_report_breaches(sim)
-		if style != "force":
+		if style not in TAKES:
 			_seek_armistice(sim, style, held)
 		_answer_ultimatums(sim, style)
 		_keep_promises(sim)
@@ -326,6 +338,12 @@ func _command(sim: Simulation, style: String) -> void:
 			_order(sim, ship, dest, body)
 
 	_build_shipyard(sim, style)
+	# The transports for a war are ordered together, as many as there is money for.
+	var wanted := _transports_wanted(sim, style)
+	if eco.construction.all(func(o: Economy.Construction) -> bool: return o.role == "transport"):
+		for i in wanted:
+			if eco.can_build("transport") and eco.upkeep + 2.0 * (i + 1) < eco.budget * 0.9:
+				eco.build(sim, "transport")
 	if eco.construction.size() > 0:
 		return
 	# Saving up for the shipyard the council asked for.
@@ -336,7 +354,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if eco.can_build("colony"):
 			eco.build(sim, "colony")
 		return
-	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0}
+	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0}
 	for ship in sim.ships:
 		if ship.alive:
 			count[ship.role] += 1
@@ -467,6 +485,19 @@ func _raise_hunters(sim: Simulation, target: int) -> Dictionary:
 	if head:
 		_promote_leaders(sim, head, target > HUNTERS)
 	return held
+
+
+# In a war with something to win the raiders can wait: the hunters come home and split up.
+func _stand_down_hunters(sim: Simulation) -> void:
+	_recalled = -1
+	for ship in sim.ships:
+		if ship.role != "frigate" or ship.gone or ship.unconfirmed_orders() > 0 or _retakers.has(ship):
+			continue
+		if ship.ordered_hunting and ship.ordered_leader < 0 and not ship.damage_known:
+			sim.set_hunting(ship, false)
+			_order(sim, ship, 0)
+		elif ship.ordered_leader >= 0 and sim.economy.can_lay_up(sim, ship) and not _retakers.has(sim.ships[ship.ordered_leader]):
+			sim.combat.join(sim, ship, null)
 
 
 # Fills the formation's squadrons to three, then starts a new one.
@@ -679,7 +710,7 @@ func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary, style: Strin
 			jobs.append([Mandate.new(Mandate.Kind.GUARD, promise.star), "frigate"])
 	for uprising in sim.uprisings.known(sim):
 		jobs.append([Mandate.new(Mandate.Kind.GUARD, uprising.star), "frigate"])
-	if style == "force":
+	if style in TAKES:
 		var claim := _claim_to_visit(sim)
 		if claim >= 0:
 			jobs.append([Mandate.new(Mandate.Kind.SHOW_FLAG, claim), "frigate"])
@@ -851,17 +882,20 @@ func _answer_ultimatums(sim: Simulation, style: String) -> void:
 		var fleet := sim.intel.fleet_estimate(ultimatum.rival, roundi(sim.now))
 		var warships := float(fleet.fleet_high) if fleet.fleet_sure == Intel.Sure.LOW else (fleet.fleet_low + fleet.fleet_high) / 2.0
 		sim.rivals.answer(sim, ultimatum,
-				Rivals.Answer.GIVE_IN if style == "peace" or style != "force" and Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
+				Rivals.Answer.GIVE_IN if style == "peace" or style not in TAKES and Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
 
 
 # What the forceful and the peaceful bot refuse, and how they treat officers and wars.
 func _take_sides(sim: Simulation, style: String) -> void:
-	var unwanted := Councillor.Faction.DOVES if style == "force" else Councillor.Faction.HAWKS
+	var unwanted := Councillor.Faction.DOVES if style in TAKES else Councillor.Faction.HAWKS
 	for mandate: Mandate in sim.government.mandates.duplicate():
+		# Whoever has taken a world from a rival wants the peace that settles it.
+		if mandate.peace and not sim.landings.held(sim.rivals.by_id(mandate.rival_id)).is_empty():
+			continue
 		if mandate.sponsor() == unwanted:
 			sim.government.refusals.refuse(sim, mandate)
 	for incident in sim.rivals.open_incidents():
-		sim.rivals.decide(sim, incident, Rivals.Choice.STAND_BY if style == "force" else Rivals.Choice.RELIEVE)
+		sim.rivals.decide(sim, incident, Rivals.Choice.STAND_BY if style in TAKES else Rivals.Choice.RELIEVE)
 	if style == "peace":
 		for motion in sim.war.open_motions():
 			if not motion.armistice and not motion.requested:
@@ -888,7 +922,7 @@ func _deal_with_lost(sim: Simulation, style: String, held: Dictionary) -> void:
 	var busy := false
 	for lost in part.known():
 		var asked: Mandate = lost.mandate if lost.mandate and lost.mandate.state == Mandate.State.OPEN else null
-		if style == "force" or style != "peace" and asked and asked.sponsor() == Councillor.Faction.HAWKS:
+		if style in TAKES or style != "peace" and asked and asked.sponsor() == Councillor.Faction.HAWKS:
 			# One at a time, or none is ever enough.
 			if not busy:
 				busy = true
@@ -1019,16 +1053,25 @@ func _relieve(sim: Simulation, held: Dictionary) -> void:
 
 # Asks for leave to retake a colony taken by force, then sends one frigate more than the garrison,
 # in one formation, and brings them home once it is free or they can't go on.
-func _win_back(sim: Simulation, held: Dictionary) -> void:
+func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 	var eco := sim.economy
 	for occupation in sim.retaking.active():
 		if sim.retaking.can_ask(sim, occupation) and Mandate.frigates(sim) > occupation.known_ships + 1:
 			sim.retaking.ask(sim, occupation)
 	_retakers = _retakers.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
 	if _retake_star >= 0:
-		var target := sim.retaking.at(_retake_star)
+		var occupied := sim.retaking.at(_retake_star)
+		var world := sim.landings.at(_retake_star)
+		var target: Object = occupied
+		# At a world in a rival's hands, or one just taken that it may come back for.
+		if world and world.rival.at_war and (world.heard < 0.0 or not world.settled and sim.now - world.heard < STAY_DAYS):
+			target = world
 		var fit := _retakers.filter(func(s: Ship) -> bool: return not s.damage_known)
-		if target == null or fit.is_empty() or Retaking.is_barred(sim, target):
+		# Leave to win a colony back runs out.
+		if (target != null and target == occupied and not sim.retaking.is_allowed(sim, _retake_star)
+				and not _retakers.any(func(s: Ship) -> bool: return s.ordered_star == _retake_star)):
+			target = null
+		if target == null or fit.is_empty() or Landings.is_barred(sim, target.rival):
 			for ship in _retakers:
 				held[ship.id] = true
 				if ship.ordered_leader >= 0 and eco.can_lay_up(sim, ship):
@@ -1054,11 +1097,21 @@ func _win_back(sim: Simulation, held: Dictionary) -> void:
 			_retakers.assign(free.slice(0, wanted + 1))
 			_retake_star = occupation.star
 			break
+		var prize := _conquest(sim, style)
+		if _retake_star < 0 and prize:
+			var free := sim.ships.filter(func(s: Ship) -> bool: return _free_frigate(sim, s, held))
+			if free.size() >= 3:
+				var hops := sim.count_hops([0])
+				free.sort_custom(func(a: Ship, b: Ship) -> bool:
+					return hops[sim.last_known(a).state.star] < hops[sim.last_known(b).state.star])
+				_retakers.assign(free.slice(0, 4))
+				_retake_star = prize.star
 	if _retake_star < 0:
 		return
 	for ship in _retakers:
 		held[ship.id] = true
-	if _retakers.any(func(s: Ship) -> bool: return s.ordered_retaking == _retake_star or s.ordered_leader >= 0):
+	if _retakers.any(func(s: Ship) -> bool: return (s.ordered_retaking == _retake_star or s.ordered_leader >= 0
+			or s.ordered_star == _retake_star)):
 		return
 	var home := _retakers.filter(func(s: Ship) -> bool: return eco.can_lay_up(sim, s))
 	for ship in _retakers:
@@ -1072,6 +1125,75 @@ func _win_back(sim: Simulation, held: Dictionary) -> void:
 		for ship: Ship in home.slice(1):
 			sim.combat.join(sim, ship, home[0])
 		sim.order_ship(home[0], _retake_star, null, false, true)
+
+
+# The nearest colony of a rival it could take now: for those that take what they can, and for others when
+# the Hawks ask for it.
+func _conquest(sim: Simulation, style: String) -> Landings.World:
+	var asked := _asked(sim, Mandate.Kind.TAKE_COLONY)
+	if style not in TAKES and (style not in FOLLOWS or style == "peace" or asked == null):
+		return null
+	var best: Landings.World
+	for world in sim.landings.list:
+		if (not world.over and world.heard < 0.0 and Landings.is_open(sim, world.rival) and sim.hops[world.star] < Simulation.UNREACHABLE
+				and (style in TAKES or asked.star == world.star) and (best == null or sim.hops[world.star] < sim.hops[best.star])):
+			best = world
+	return best
+
+
+# How many more transports it needs: enough for a war, or for a lost colony it means to occupy.
+func _transports_wanted(sim: Simulation, style: String) -> int:
+	var need := 0
+	if _conquest(sim, style):
+		need = REGIMENTS
+	elif style in TAKES and sim.economy.colonies.size() >= 2:
+		for lost in sim.lost_colonies.known():
+			need = maxi(need, LostColonies.REGIMENTS[lost.size()])
+	for ship in sim.ships:
+		need -= int(ship.role == "transport" and not ship.gone and not ship.laid_up)
+	for order in sim.economy.construction:
+		need -= int(order.role == "transport")
+	return need
+
+
+# Transports wait at Sol until the way to a rival's colony is open, then go in together. One stays
+# with a world taken by force, and any go along when a lost colony is to be occupied.
+func _send_troops(sim: Simulation, style: String, held: Dictionary) -> void:
+	for rival in sim.rivals.list:
+		for world in sim.landings.held(rival):
+			sim.landings.advise(sim, world, Landings.Advice.GIVE_BACK if style in ["giveback", "peace"] else Landings.Advice.KEEP)
+	var ready: Array[Ship] = []
+	for ship in sim.ships:
+		if ship.role != "transport" or ship.gone or ship.laid_up or ship.unconfirmed_orders() > 0:
+			continue
+		var star := sim.last_known(ship).state.star
+		if star == 0 and Roster.is_at_sol(sim, ship):
+			ready.append(ship)
+		elif ship.ordered_retaking < 0 and ship.ordered_star > 0 and star == ship.ordered_star and sim.landings.target_at(star) == null:
+			# Its work is done, unless it is the only one there to keep order.
+			var colony := sim.economy.colony_at(star)
+			var others := sim.ships.any(func(s: Ship) -> bool:
+				return s != ship and s.role == "transport" and not s.gone and s.ordered_star == star and s.id < ship.id)
+			var lost := sim.lost_colonies.known_at(star)
+			if lost == null and (colony == null or others or sim.now - colony.occupied > 2.0 * Economy.YEAR):
+				sim.order_ship(ship, 0)
+	var prize := _conquest(sim, style)
+	if prize and prize.star == _retake_star and prize.known_guard == 0 and _retakers.any(func(s: Ship) -> bool:
+			return sim.last_known(s).state.star == prize.star and not s.gone):
+		var there := sim.ships.filter(func(s: Ship) -> bool:
+			return s.role == "transport" and not s.gone and s.ordered_star == prize.star).size()
+		if ready.size() + there >= REGIMENTS or there > 0 or ready.size() >= 2 and sim.now - prize.known_day > 120.0:
+			for ship in ready:
+				sim.order_ship(ship, prize.star, null, false, true)
+		return
+	if style not in TAKES:
+		return
+	for lost in sim.lost_colonies.known():
+		if lost.order == LostColonies.Order.OCCUPY and ready.size() >= LostColonies.REGIMENTS[lost.size()]:
+			if not sim.ships.any(func(s: Ship) -> bool: return s.role == "transport" and not s.gone and s.ordered_star == lost.star):
+				for ship: Ship in ready.slice(0, LostColonies.REGIMENTS[lost.size()]):
+					_order(sim, ship, lost.star)
+			return
 
 
 # After giving in to a demand to keep away, calls frigates posted near that rival's space home.
