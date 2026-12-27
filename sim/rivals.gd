@@ -443,7 +443,7 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 	else:
 		push.x += FLAG_PROVOKE * flag
 	push.x += rival.stirred
-	if rival.rules == Rival.Rules.ENGAGE:
+	if rival.rules >= Rival.Rules.ENGAGE:
 		if weighs_odds:
 			push.y += ENGAGE_PRESSURE
 		else:
@@ -545,7 +545,7 @@ func _act(sim: Simulation, rival: Rival, day: int) -> void:
 			_claim(sim, rival, day)
 	var answer := answers_flag(sim, rival, day) and _flag_rng.next() < FLAG_HARASS
 	# Refused a colony it means to have, it goes to take it, and stays until it has.
-	if blockades.of(rival) or sim.retaking and (sim.retaking.is_countering(rival) or sim.landings.is_countering(rival)) or blockades.sail(sim, rival, day):
+	if blockades.of(rival) or sim.retaking and (sim.retaking.is_countering(rival) or sim.landings.is_countering(rival)) or sim.open_war and sim.open_war.campaign(sim, rival, day) or blockades.sail(sim, rival, day):
 		return
 	if (rival.step >= Rival.Step.SHADOWING or answer) and rival.shadow.is_home(day):
 		_send_warships(sim, rival, day, answer)
@@ -660,10 +660,13 @@ func _free_tag(place: String) -> String:
 
 func _new_year(sim: Simulation, rival: Rival, day: int) -> void:
 	rival.year_losses = 0
-	rival.building += BUILD_PER_YEAR * rival.trait_of("arms") * (YOUNG_BUILD if rival.founded > -INF else 1.0)
+	rival.building += (BUILD_PER_YEAR * rival.trait_of("arms") * (YOUNG_BUILD if rival.founded > -INF else 1.0)
+			* (OpenWar.BUILD if rival.open_war else 1.0) * maxf(0.0, 1.0 - float(rival.closed_days) / Economy.YEAR))
+	rival.closed_days = 0
+	var most := OpenWar.LIMIT_SHIPS if day < rival.limit_until else MAX_WARSHIPS
 	while rival.building >= 1.0:
 		rival.building -= 1.0
-		rival.warships = mini(MAX_WARSHIPS, rival.warships + 1)
+		rival.warships = maxi(rival.warships, mini(most, rival.warships + 1))
 	if rival.is_divided() and _rng.next() < 0.5:
 		rival.leading = 1 - rival.leading
 	var drift := rival.trait_of("drift")
@@ -1321,7 +1324,7 @@ func _fleet_fires(sim: Simulation, detachment: Rival.Detachment, star: int, day:
 			return
 	if detachment.identified:
 		var ordered := keen.filter(func(s: Ship) -> bool: return Combat._head(sim, s).engage_rivals)
-		if rival.rules == Rival.Rules.ENGAGE and _rng.next() < catch:
+		if rival.rules >= Rival.Rules.ENGAGE and _rng.next() < catch:
 			fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED)
 		elif not ordered.is_empty() and _rng.next() < catch:
 			fight(sim, detachment, frigates, day, Battle.Cause.BREACH)
@@ -1335,7 +1338,7 @@ func _fleet_fires(sim: Simulation, detachment: Rival.Detachment, star: int, day:
 			hot += int(captain.traits.has(item))
 		var chance := INCIDENT_CHANCE * hot * (1.5 if Combat._head(sim, ship).posture == Ship.Posture.AGGRESSIVE else 1.0)
 		if hot > 0 and _rng.next() < chance:
-			var cause := Battle.Cause.ALLOWED if rival.rules == Rival.Rules.ENGAGE else Battle.Cause.INCIDENT
+			var cause := Battle.Cause.ALLOWED if rival.rules >= Rival.Rules.ENGAGE else Battle.Cause.INCIDENT
 			var battle := fight(sim, detachment, frigates, day, cause)
 			battle.instigator = ship
 			return
@@ -1796,7 +1799,7 @@ func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> vo
 func motion(sim: Simulation, rival: Rival, rules: Rival.Rules, mover: Councillor.Faction, why: String,
 		day: int) -> bool:
 	var gov := sim.government
-	if rival.rules == rules or gov.ending or day - rival.rules_day < MOTION_GAP:
+	if rival.rules == rules or rival.rules == Rival.Rules.WAR or gov.ending or day - rival.rules_day < MOTION_GAP:
 		return false
 	var raising := rules > rival.rules
 	var harassed: bool = day - rival.harassed_heard <= (Economy.YEAR if raising else QUIET_FOR_DEFEND)

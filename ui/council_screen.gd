@@ -13,6 +13,8 @@ signal armistice_requested(rival: Rival)
 signal envoy_requested(rival: Rival)
 signal retake_leave_requested(occupation: Retaking.Occupation)
 ## The Admiral's advice on a world taken from a rival.
+signal open_war_requested(rival: Rival)
+signal terms_advised(offer: OpenWar.Offer, term: OpenWar.Term)
 signal advice_given(world: Landings.World, advice: Landings.Advice)
 
 const GRADE_COLORS: Array[Color] = [
@@ -140,6 +142,7 @@ func show_council(sim: Simulation) -> void:
 			_report.add_child(_label(closing, "Note"))
 		_show_occupations(sim)
 		_show_taken(sim)
+		_show_offers(sim)
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
@@ -158,6 +161,18 @@ func show_council(sim: Simulation) -> void:
 							rival.name, War.VOTE_DAYS]
 					ask.pressed.connect(func() -> void: armistice_requested.emit(rival))
 					_report.add_child(ask)
+				if sim.open_war and sim.open_war.can_ask(sim, rival, sim.now):
+					var further := Button.new()
+					further.name = "AskOpenWar"
+					further.text = "Ask for open war"
+					further.theme_type_variation = "Danger"
+					further.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+					further.tooltip_text = ("The fleet could attack the home of %s and win the war there. %s would come for our colonies in earnest, with no "
+							+ "ultimatum first. Everyone on the council is warier of this than of the war itself, and it moves the state toward Force. "
+							+ "The council votes in %d days on your staff's war estimate, which you can shade.") % [
+							rival.name, Rivals._capitalized(rival.name), War.VOTE_DAYS]
+					further.pressed.connect(func() -> void: open_war_requested.emit(rival))
+					_report.add_child(further)
 				_show_envoy(sim, rival)
 
 	for i in government.councillors.size():
@@ -246,6 +261,45 @@ func _show_taken(sim: Simulation) -> void:
 					if keeps else ("%s is half as likely again to make peace or an armistice, and trusts you more. The state moves toward "
 					+ "Diplomacy, the Doves approve and the Hawks are furious.") % Rivals._capitalized(world.rival.name))
 			button.pressed.connect(func() -> void: advice_given.emit(world, advice))
+			row.add_child(button)
+		_report.add_child(row)
+
+
+const TERM_BUTTONS: Array[String] = ["", "Advise a colony", "Advise payments", "Advise a limit"]
+
+
+# A beaten rival asks for terms, and the council chooses one.
+func _show_offers(sim: Simulation) -> void:
+	for offer in sim.open_war.offers if sim.open_war else ([] as Array[OpenWar.Offer]):
+		if not offer.is_open():
+			continue
+		_report.add_child(_heading("TERMS FOR %s" % offer.rival.name.trim_prefix("the ").to_upper()))
+		var cast := sim.open_war.votes(sim, offer)
+		var line := _label("%s asks for an end to the war. The council chooses on Day %d. Now it would ask for %s, with %d of %d votes." % [
+				Rivals._capitalized(offer.rival.name), roundi(offer.deadline), OpenWar.TERM_NAMES[sim.open_war.leading(sim, offer)],
+				cast[sim.open_war.leading(sim, offer)], cast[1] + cast[2] + cast[3]], "Value")
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_report.add_child(line)
+		var world := sim.open_war.prize(sim, offer.rival)
+		var row := HBoxContainer.new()
+		for term: OpenWar.Term in [OpenWar.Term.COLONY, OpenWar.Term.REPARATIONS, OpenWar.Term.LIMIT]:
+			if term == OpenWar.Term.COLONY and world == null:
+				continue
+			var button := Button.new()
+			button.name = "Advise%s" % (OpenWar.Term.keys()[term] as String).capitalize()
+			button.text = TERM_BUTTONS[term]
+			button.disabled = offer.advice == term
+			button.tooltip_text = "Your advice counts as %s. " % ("two votes" if Landings.advice_votes(sim) == 2 else "one vote")
+			match term:
+				OpenWar.Term.COLONY:
+					button.tooltip_text += "%s becomes ours, with about %s people who never asked for it. It moves the state toward Force. Hawks want this." % [
+							sim.stars[world.star].full_name(), Colony.people_text(world.people)]
+				OpenWar.Term.REPARATIONS:
+					button.tooltip_text += "It adds %d to each budget for %d years, unless we go to war again. Industrialists want this." % [
+							roundi(OpenWar.PAYMENT), OpenWar.PAYMENT_YEARS]
+				_:
+					button.tooltip_text += "It keeps no more than %d warships for %d years. Doves want this." % [OpenWar.LIMIT_SHIPS, OpenWar.LIMIT_YEARS]
+			button.pressed.connect(func() -> void: terms_advised.emit(offer, term))
 			row.add_child(button)
 		_report.add_child(row)
 
@@ -494,6 +548,8 @@ static func _label(text: String, variation: String) -> Label:
 
 static func _war_text(sim: Simulation, rival: Rival) -> String:
 	var text := ", at war since Day %d" % rival.war_day
+	if rival.rules == Rival.Rules.WAR:
+		text += " and in open war since Day %d" % rival.open_day
 	var pending := sim.war.pending_armistice(rival) if sim.war else null
 	if pending:
 		return text + "; the council has approved an armistice, waiting for a frigate to carry it to the border"

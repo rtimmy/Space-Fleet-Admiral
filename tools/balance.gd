@@ -1076,7 +1076,10 @@ func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 		if (target != null and target == occupied and not sim.retaking.is_allowed(sim, _retake_star)
 				and not _retakers.any(func(s: Ship) -> bool: return s.ordered_star == _retake_star)):
 			target = null
-		if target == null or fit.is_empty() or Landings.is_barred(sim, target.rival):
+		var foe := sim.open_war.home_of(sim, _retake_star)
+		if foe and (sim.open_war.offer_from(foe) == null or sim.open_war.offer_from(foe).heard < 0.0):
+			target = foe
+		if target == null or fit.is_empty() or foe == null and Landings.is_barred(sim, target.rival):
 			for ship in _retakers:
 				held[ship.id] = true
 				if ship.ordered_leader >= 0 and eco.can_lay_up(sim, ship):
@@ -1093,7 +1096,28 @@ func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 				_retake_star = -1
 			return
 	else:
-		for occupation in sim.retaking.active():
+		# In open war the way to end it comes first: enough frigates to beat what the rival has at
+		# home and the yard defenses, hunters included.
+		for rival in sim.rivals.list if style in TAKES else ([] as Array[Rival]):
+			if sim.open_war.home_of(sim, rival.home) == null or sim.hops[rival.home] >= Simulation.UNREACHABLE:
+				continue
+			var near := sim.ships.filter(func(s: Ship) -> bool:
+				return (s.role == "frigate" and not s.gone and not s.laid_up and not s.damage_known and not held.has(s.id)
+						and s.unconfirmed_orders() == 0 and s.ordered_leader < 0 and Combat.known_squadron(sim, s).size() == 1
+						and Convoys.known(sim, s).is_empty() and s.ordered_duty == null))
+			var wanted := mini(OpenWar.DEFENDERS, sim.intel.fleet_estimate(rival, roundi(sim.now)).fleet_high) + 1
+			if near.size() < wanted:
+				continue
+			var hops := sim.count_hops([0])
+			near.sort_custom(func(a: Ship, b: Ship) -> bool:
+				return hops[sim.last_known(a).state.star] < hops[sim.last_known(b).state.star])
+			_retakers.assign(near.slice(0, wanted + 1))
+			_retake_star = rival.home
+			for ship in _retakers:
+				if not eco.can_lay_up(sim, ship):
+					sim.order_ship(ship, 0)
+			break
+		for occupation in sim.retaking.active() if _retake_star < 0 else ([] as Array[Retaking.Occupation]):
 			if not sim.retaking.is_allowed(sim, occupation.star) or occupation.freed >= 0.0:
 				continue
 			var free := sim.ships.filter(func(s: Ship) -> bool: return _free_frigate(sim, s, held))
@@ -1145,6 +1169,11 @@ func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 		for ship in ready:
 			Convoys.join(sim, ship, home[0])
 		sim.order_ship(home[0], _retake_star, null, false, true)
+		# Those the lead's rank leaves no room for sail beside it.
+		if sim.open_war.home_of(sim, _retake_star):
+			for ship: Ship in home.slice(1):
+				if ship.ordered_leader < 0:
+					sim.order_ship(ship, _retake_star, null, false, true)
 
 
 # The nearest colony of a rival it could take now: for those that take what they can, and for others when
@@ -1179,6 +1208,11 @@ func _transports_wanted(sim: Simulation, style: String) -> int:
 # Transports wait at Sol until the way to a rival's colony is open, then go in together. One stays
 # with a world taken by force, and any go along when a lost colony is to be occupied.
 func _send_troops(sim: Simulation, style: String, held: Dictionary) -> void:
+	for offer in sim.open_war.offers:
+		sim.open_war.advise(sim, offer, OpenWar.Term.COLONY if style == "force" and sim.open_war.prize(sim, offer.rival) else OpenWar.Term.LIMIT)
+	for rival in sim.rivals.list:
+		if style in TAKES and sim.open_war.can_ask(sim, rival, sim.now) and Mandate.frigates(sim) >= 1.5 * sim.intel.fleet_estimate(rival, roundi(sim.now)).fleet_high:
+			sim.open_war.ask(sim, rival)
 	for rival in sim.rivals.list:
 		for world in sim.landings.held(rival):
 			sim.landings.advise(sim, world, Landings.Advice.GIVE_BACK if style in ["giveback", "peace"] else Landings.Advice.KEEP)

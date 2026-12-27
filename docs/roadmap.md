@@ -199,14 +199,14 @@ The Admiral boards a flagship and leaves with a fleet.
 
 ## War and force
 
-- **Open war** `Proposed` — a vote for war sets the rules to Engage, and frigates sent to attack fight at a rival's colonies. This adds a War rule, which only a declaration sets: anything goes, including the rival's home system.
+- **More on open war** `Deferred` — attacks on Sol, which need an ending of their own, and allies.
 - **Danger on the way for transports** `Proposed` — in a war, a rival's warships in a system would find transports crossing it half the time. A lone one then gets away 35% of the time, and an escort fights first. The order form names systems where warships were last reported, and how old the report is. Build it only if convoys leave the player nothing to decide: the risk is a chore.
 - **More on conquest** `Deferred` — a rival's home world, rivals landing on ours, troops against an uprising, sieges, and regiments with experience.
 - **Orbital bombardment** `Deferred` — wins faster and moves the state sharply toward Force.
 - **Doctrine** `Proposed` — standing orders such as "protect transports" or "no strikes on civilian targets". Only when to withdraw is built.
 - **Terrain in battle** `Proposed` — bodies, stations and planetary defenses.
 - **Plasma weapons and nuclear torpedoes** `Proposed` — nuclear ones would be a political choice that angers the Doves.
-- **Blockades beyond ultimatums** `Deferred` — in open war without an ultimatum first, by opportunists, and governing settlers under a rival's rule.
+- **Blockades beyond ultimatums** `Deferred` — by opportunists, and governing settlers under a rival's rule.
 - **More on retaking** `Deferred` — civilian losses, resistance inside an occupied colony, a peace treaty that returns a colony. Taking back worlds that left by choice is conquest.
 - **War-weariness from more causes** `Proposed` — colonies cut off, strain on the budget and the condition at home.
 - **Rival ships that fire without orders** `Proposed` — the rival may disown it, and the council decides how to answer.

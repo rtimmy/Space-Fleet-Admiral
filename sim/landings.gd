@@ -313,6 +313,15 @@ func _heard_taken(sim: Simulation, world: World) -> void:
 		sim.add_log(sim.now, "The peace with %s came before the news from %s: the troops are ordered out." % [
 				rival.name, star.full_name()], "cmd")
 		return
+	var colony := join(sim, world, SHARE)
+	_tell_taken(sim, world, colony)
+
+
+## A rival's colony becomes one of ours, whether its people like it or not.
+func join(sim: Simulation, world: World, share: float) -> Colony:
+	var rival := world.rival
+	var star := sim.stars[world.star]
+	_dismiss(world)
 	world.heard = sim.now
 	star.rival = -1
 	star.outpost = true
@@ -326,7 +335,7 @@ func _heard_taken(sim: Simulation, world: World) -> void:
 	colony.unrest = UNREST
 	colony.occupied = roundi(sim.now)
 	colony.petitioned = roundi(sim.now)
-	colony.revenue_share = SHARE
+	colony.revenue_share = share
 	colony.record(roundi(sim.now))
 	sim.economy._update_hubs(sim)
 	world.colony = colony
@@ -335,6 +344,12 @@ func _heard_taken(sim: Simulation, world: World) -> void:
 			ship.retaking = -1
 		if ship.ordered_retaking == star.id:
 			ship.ordered_retaking = -1
+	return colony
+
+
+func _tell_taken(sim: Simulation, world: World, colony: Colony) -> void:
+	var rival := world.rival
+	var star := sim.stars[world.star]
 	var gov := sim.government
 	gov.factions_feel(FEELINGS)
 	gov.drift.shift(RegimeDrift.TAKEN, sim.now, "took a world in the war with %s" % rival.name)

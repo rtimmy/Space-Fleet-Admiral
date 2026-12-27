@@ -74,13 +74,15 @@ enum Mission { SHADOW, HARASS, CLASH, BLOCKADE, COUNTERATTACK }
 const MISSION_NAMES: Array[String] = ["shadowing", "harassing shipping", "looking for a fight", "blockading a colony",
 		"taking a colony back"]
 
-## The council's standing rules for the fleet toward this rival. A vote for war sets them to Engage.
-enum Rules { HOLD_FIRE, DEFEND, ENGAGE }
-const RULES_NAMES: Array[String] = ["Hold fire", "Defend", "Engage"]
+## The council's standing rules for the fleet toward this rival. A vote for war sets them to Engage, and
+## open war to War.
+enum Rules { HOLD_FIRE, DEFEND, ENGAGE, WAR }
+const RULES_NAMES: Array[String] = ["Hold fire", "Defend", "Engage", "War"]
 const RULES_TIPS: Array[String] = [
 	"Fire only when fired upon.",
 	"Fire on its warships when they threaten our ships or colonies.",
 	"Attack its warships on sight, outside its own systems.",
+	"Attack its warships on sight, and its home when ordered to.",
 ]
 
 
@@ -211,6 +213,15 @@ var war_day := -1000.0
 ## Its losses when the war began, to measure what the war has cost it.
 var war_losses_from := 0
 var war_ended := -1000.0
+## The war has become an open one, and when; the last day its home was attacked, and the days this
+## year that a fleet has kept its yards idle: see OpenWar.
+var open_war := false
+var open_day := -1000.0
+var home_attacked := -1000.0
+var closed_days := 0
+## Beaten, it pays Sol until this day, or keeps few warships until this one.
+var pays_until := -1.0
+var limit_until := -1.0
 ## The last day headquarters heard its warships killed an envoy.
 var envoy_killed_heard := -1000.0
 var breach_heard := -1000.0

@@ -109,7 +109,7 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 	if ship.ordered_retaking >= 0:
 		if ship.role == "transport":
 			return "Landing at " + sim.stars[ship.ordered_retaking].short_name()
-		if sim.landings.at(ship.ordered_retaking):
+		if sim.landings.at(ship.ordered_retaking) or OpenWar.is_home(sim, ship.ordered_retaking):
 			return "Attacking " + sim.stars[ship.ordered_retaking].short_name()
 		return "Retaking " + sim.stars[ship.ordered_retaking].short_name()
 	if ship.ordered_investigation >= 0:

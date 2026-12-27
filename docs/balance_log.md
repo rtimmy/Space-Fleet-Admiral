@@ -375,3 +375,26 @@ The forceful bot, 20-year games from a Republic start, Middle and Late eras, see
 - **The two still caught** were together, in one game.
 - **Beaten-off attacks** come from a few games where the same frigates try again and again: 2 games before, 5 with convoys. Too few to say whether convoys cause it, and just as many worlds were taken.
 - **Never seen:** no convoy lost its last frigate, so the 35% chance of getting away is tested but not played.
+
+## 2026-12-27: open war built
+
+20-year games from a Republic start, Middle and Late eras, seeds 251 to 270 for the forceful bot (40 games for each build) and 251 to 260 for the peaceful one (20). "Before" is the build with transport convoys. The numbers changed after a first round on seeds 241 to 250, where the bot lost 1.7 colonies a game: a rival now rests half a year between blockades, and starts open war half as often as the draft said (10% and 5% a quarter).
+
+| Forceful bot | Before | Open war | Aim |
+| --- | --- | --- | --- |
+| Wars | 42 | 52 | |
+| Ended within the term | 21% | 46% | Two in three: missed |
+| Of those, by treaty | 9 | 5 | |
+| Wars that became open | — | 42 (16 by the rival) | 20 to 40%: missed, 81% |
+| Open wars won / lost | — | 11 / 8 of 42 | Rival wins 15 to 35%: met, 19% |
+| Colonies lost to blockades, a game | 0.35 | 1.00 ± 0.20 | Under 1.5: met |
+| Worlds taken | 32 | 30 | |
+| Confidence, average | 61.4 | 61.4 | |
+| Office abolished | 1 of 40 | 3 of 40 | Under 15%: met |
+| Gap in alignment to the peaceful bot | 133.3 ± 6.4 | 137.5 ± 7.2 | Grows by 15 at most: met |
+
+- **Wars that don't end:** the forceful bot refuses the council's orders to make peace, on both builds, so a war it can't win goes on.
+- **Too many open wars** is partly the bot: it asks whenever it has half again as many frigates as the staff's highest count of the rival's warships.
+- **The peaceful bot** fought no wars on either build, and its games were identical.
+- **Early era:** only 4 games of the forceful bot. Both wars were opened by the rival and lost, and the office was abolished in 2 games, against 1 before. Too few to judge.
+- **A freeze fixed:** in one game on the build before (Late, seed 267), two frigates ended up following each other and the game stopped. A frigate had taken the lead without headquarters hearing, and was then put under the old lead. The "before" column uses that one game replayed with the fix.

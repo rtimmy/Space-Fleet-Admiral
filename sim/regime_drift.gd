@@ -9,6 +9,11 @@ extends RefCounted
 ## Shifts, negative toward Force and positive toward Diplomacy.
 const FIRST_STRIKE := -6.0
 const WAR := -8.0
+## Going further: open war by our own vote, the first attack on a rival's home, and a colony signed over
+## by a beaten one.
+const OPEN_WAR := -6.0
+const HOME_ATTACKED := -4.0
+const SIGNED_OVER := -4.0
 ## A treaty the rival renounces because the fleet kept breaking it; each violation found out
 ## counts for less.
 const BROKE_TREATY := -10.0

@@ -237,6 +237,14 @@ func _initialize() -> void:
 	_test_convoy_beaten()
 	await _test_convoy_screens()
 	_test_convoy_saved()
+	_test_lead_never_loops()
+	_test_open_war_starts()
+	_test_open_war_campaign()
+	_test_open_war_home()
+	_test_open_war_won()
+	_test_open_war_lost()
+	_test_open_war_saved()
+	await _test_open_war_screens()
 	_test_winning_over()
 	_test_rival_takes_lost_colony()
 	_test_proposed_envoy()
@@ -3727,10 +3735,10 @@ func _frigate_with(sim: Simulation, rank: Officer.Rank, years := 0) -> Ship:
 
 
 # Puts ships under a lead ship in a squadron of its formation.
-func _under(head: Ship, ships: Array, group_no: int, squadron_no: int) -> void:
+func _under(sim: Simulation, head: Ship, ships: Array, group_no: int, squadron_no: int) -> void:
 	for ship: Ship in ships:
 		if ship != head:
-			Combat._follow(ship, head, group_no, squadron_no)
+			Combat._follow(sim, ship, head, group_no, squadron_no)
 	if ships.has(head):
 		head.group_no = group_no
 		head.squadron_no = squadron_no
@@ -3745,9 +3753,9 @@ func _test_groups() -> void:
 	var rest: Array[Ship] = []
 	for i in 6:
 		rest.append(_frigate_with(sim, Officer.Rank.COMMANDER))
-	_under(flag, [flag, rest[0], rest[1]], 0, 0)
-	_under(flag, [second, rest[2], rest[3]], 0, 1)
-	_under(flag, [third, rest[4], rest[5]], 0, 2)
+	_under(sim, flag, [flag, rest[0], rest[1]], 0, 0)
+	_under(sim, flag, [second, rest[2], rest[3]], 0, 1)
+	_under(sim, flag, [third, rest[4], rest[5]], 0, 2)
 	var all := Combat.squadron(sim, flag)
 	_check(all.size() == 9, "nine frigates sail together")
 	var top := Combat.organize(sim, all, flag)
@@ -3774,9 +3782,9 @@ func _test_groups() -> void:
 	var more: Array[Ship] = []
 	for i in 8:
 		more.append(_frigate_with(sim, Officer.Rank.CAPTAIN))
-	_under(flag, [flag2, more[0], more[1]], 1, 0)
-	_under(flag, more.slice(2, 5), 1, 1)
-	_under(flag, more.slice(5, 8), 1, 2)
+	_under(sim, flag, [flag2, more[0], more[1]], 1, 0)
+	_under(sim, flag, more.slice(2, 5), 1, 1)
+	_under(sim, flag, more.slice(5, 8), 1, 2)
 	all = Combat.squadron(sim, flag)
 	top = Combat.organize(sim, all, flag)
 	_check(top.level == Combat.Level.FLEET and top.parts.size() == 2, "two groups: a fleet")
@@ -3876,9 +3884,9 @@ func _test_group_reorganizing() -> void:
 	var group2: Array[Ship] = [flag2]
 	for i in 8:
 		group2.append(_frigate_with(sim, Officer.Rank.CAPTAIN))
-	_under(flag2, group2.slice(0, 3), 0, 0)
-	_under(flag2, group2.slice(3, 6), 0, 1)
-	_under(flag2, group2.slice(6, 9), 0, 2)
+	_under(sim, flag2, group2.slice(0, 3), 0, 0)
+	_under(sim, flag2, group2.slice(3, 6), 0, 1)
+	_under(sim, flag2, group2.slice(6, 9), 0, 2)
 	_check(Combat.formation(sim, flag2, true).level == Combat.Level.GROUP, "another group")
 	options = sim.combat.options(sim, flag2)
 	merge = options.filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.MERGE and o.head == flag)
@@ -3910,7 +3918,7 @@ func _test_group_readiness() -> void:
 	for i in 3:
 		var ships: Array[Ship] = [leads[i], _frigate_with(sim, Officer.Rank.COMMANDER),
 				_frigate_with(sim, Officer.Rank.COMMANDER)]
-		_under(flag, ships, 0, i)
+		_under(sim, flag, ships, 0, i)
 	var lone := _frigate_with(sim, Officer.Rank.COMMANDER)
 	sim.advance(92.0, false)
 	var report := sim.readiness.draft()
@@ -3934,7 +3942,7 @@ func _test_group_readiness() -> void:
 	for i in 3:
 		var ships: Array[Ship] = [flag if i == 0 else _frigate_with(sim, Officer.Rank.CAPTAIN),
 				_frigate_with(sim, Officer.Rank.CAPTAIN), _frigate_with(sim, Officer.Rank.CAPTAIN)]
-		_under(flag, ships, 0, i)
+		_under(sim, flag, ships, 0, i)
 	sim.advance(92.0, false)
 	group = sim.readiness.draft().led_by(flag.id, Combat.Level.GROUP)
 	_check(group.staff.areas[Readiness.Area.PERSONNEL] >= 2, "without a Commodore, no better than C2 in personnel")
@@ -12163,3 +12171,356 @@ func _test_landings_saved() -> void:
 	sim.advance(30.0, false)
 	_check_saved(sim, "troops at a rival's colony", 200)
 	_clear_saves()
+
+
+# The lead changed hands without headquarters hearing, and then it puts the new lead under the old one.
+func _test_lead_never_loops() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var old := _ship_of(sim, "frigate")
+	var now := _add_ship(sim, "frigate")
+	var third := _add_ship(sim, "frigate")
+	for ship: Ship in [old, now, third]:
+		_place(ship, 0)
+	old.leader = now.id
+	third.leader = now.id
+	sim.combat.join(sim, now, old)
+	_check(now.leader == old.id and old.leader == -1, "the ship headquarters named leads")
+	_check(third.leader == -1, "and nobody follows a ship that follows another")
+	_check(Combat.squadron(sim, now)[0] == old and Combat.squadron(sim, old).size() == 2, "so there is always one lead to find")
+
+
+# ---------- Open war ----------
+
+# A war half a year old between the Admiral and one rival, with a small colony in its reach.
+func _open_war_sim(started := false) -> Array:
+	var made := _war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	sim.now = 600.0
+	rival.warships = 6
+	if started:
+		sim.open_war._begin(sim, rival, 600.0, false)
+		OpenWar._set_rules(rival)
+	return [sim, rival, made[2]]
+
+
+func _seat_all(sim: Simulation, faction: Councillor.Faction) -> void:
+	for member in sim.government.councillors:
+		member.faction = faction
+
+
+func _test_open_war_starts() -> void:
+	var made := _open_war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var open := sim.open_war
+	rival.war_day = 500.0
+	_check(not open.can_ask(sim, rival, 600.0), "not in the first half year of a war")
+	rival.war_day = 400.0
+	_check(open.can_ask(sim, rival, 600.0), "after that the Admiral can ask")
+	_check(open.home_of(sim, rival.home) == null, "a home is safe in a limited war")
+	open._consider(sim, rival, 600)
+	_check(sim.war.open_motions().is_empty(), "the Hawks need a reason")
+	rival.blockaded_heard = 590.0
+	open._consider(sim, rival, 600)
+	var motion: War.Motion = sim.war.open_motions()[0]
+	_check(motion.open and not motion.requested and motion.text().contains("open war"), "and a blockade is one")
+	_check(sim.war.last_motion(rival) == null and not open.can_ask(sim, rival, 610.0), "one motion at a time, apart from those for war")
+	motion.outlook = War.Outlook.CAN_WIN
+	var member := sim.government.councillors[0]
+	var leaning := sim.war.lean(sim, motion, member, 610.0)
+	motion.open = false
+	_check_near(leaning - sim.war.lean(sim, motion, member, 610.0), OpenWar.lean(sim, member), "everyone is warier of it")
+	motion.open = true
+	_seat_all(sim, Councillor.Faction.HAWKS)
+	var drift := sim.government.drift.pending()
+	sim.war.vote(sim, motion, 610.0)
+	_check(motion.passed and rival.open_war and rival.rules == Rival.Rules.WAR and rival.war_day == 400.0, "the vote makes it open war")
+	_check_near(sim.government.drift.pending(), drift - 6.0, "and moves the state toward Force")
+	_check(sim.government.conduct.acts.is_empty(), "the Admiral didn't ask for it")
+	_check(open.home_of(sim, rival.home) == rival, "its home can be attacked")
+	sim.rivals.motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS, "to test", 2000)
+	_check(rival.rules == Rival.Rules.WAR, "no other motion softens the rules")
+	rival.at_war = false
+	open.run_day(sim, 611)
+	_check(not rival.open_war and rival.rules == Rival.Rules.DEFEND and open.records[0].ended == 611.0, "it ends with the war")
+
+	# Started by the rival.
+	made = _open_war_sim()
+	sim = made[0]
+	rival = made[1]
+	rival.intention = Rival.Intention.DEFENSIVE
+	for i in 100:
+		sim.open_war._rival_considers(sim, rival, 600)
+	_check(not rival.open_war, "a defensive rival never starts it")
+	rival.intention = Rival.Intention.HOSTILE
+	rival.warships = Mandate.frigates(sim) - 1
+	for i in 100:
+		sim.open_war._rival_considers(sim, rival, 600)
+	_check(not rival.open_war, "nor one weaker than the fleet")
+	rival.warships = 10
+	drift = sim.government.drift.pending()
+	for i in 100:
+		sim.open_war._rival_considers(sim, rival, 600)
+	_check(rival.open_war and sim.open_war.records.size() == 1 and sim.open_war.records[0].by_rival, "a strong hostile one does")
+	_check(rival.rules == Rival.Rules.ENGAGE, "headquarters hasn't heard")
+	_hear_until(sim, 900.0)
+	_check(rival.rules == Rival.Rules.WAR and sim.government.drift.pending() == drift, "then the rules change, and the state doesn't move")
+
+
+func _test_open_war_campaign() -> void:
+	var made := _open_war_sim(true)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var star: int = made[2]
+	var open := sim.open_war
+	_seen(sim)
+	_check(star >= 0 and open.next_target(sim, rival, 3) == star, "it goes for the colony in reach")
+	var colony := sim.economy.colony_at(star)
+	colony.stage = Colony.Stage.CORE_WORLD
+	_check(open.next_target(sim, rival, 3) < 0, "but not for a core world")
+	colony.stage = Colony.Stage.OUTPOST
+	rival.open_war = false
+	_check(not open.campaign(sim, rival, 600), "nor in a limited war")
+	rival.open_war = true
+	var frigate := _add_ship(sim, "frigate")
+	var second := _add_ship(sim, "frigate")
+	var third := _add_ship(sim, "frigate")
+	for ship: Ship in [frigate, second, third]:
+		_place(ship, star)
+	_seen(sim)
+	_check(open.next_target(sim, rival, 3) < 0, "enough frigates on guard put it off")
+	for ship: Ship in [frigate, second, third]:
+		_place(ship, 0)
+	_seen(sim)
+	rival.step = Rival.Step.QUIET
+	rival.refused_day = -1000.0
+	_check(open.campaign(sim, rival, 600), "it sails without an ultimatum")
+	var blockade := sim.rivals.blockades.of(rival)
+	_check(blockade != null and blockade.star == star and blockade.warships >= 2 and blockade.warships <= 3, "with two or three warships")
+	_check(not open.campaign(sim, rival, 610), "one blockade at a time")
+	_check(open.next_target(sim, rival, 3) < 0, "and nobody else goes for that colony meanwhile")
+	Blockades._end(blockade, Blockades.Outcome.LIFTED, 700)
+	rival.shadow.track.legs.assign([Leg.stay(rival.home, 1.0, 0.0, Leg.FOREVER)])
+	rival.shadow.home_by = 700.0
+	_check(not open.campaign(sim, rival, 800) and open.campaign(sim, rival, 900), "half a year between them")
+	made = _open_war_sim(true)
+	made[1].warships = 4
+	made[1].home_attacked = 590.0
+	_seen(made[0])
+	var kept: int = ceili(4 * OpenWar.HOME_SHARE * made[1].trait_of("home_guard"))
+	_check(made[0].open_war.campaign(made[0], made[1], 600) == (4 - kept >= 2), "it keeps more at home once that was attacked")
+	made[1].warships = 0
+	made[1].building = 0.0
+	made[1].closed_days = Economy.YEAR
+	made[0].rivals._new_year(made[0], made[1], 730)
+	_check(made[1].building == 0.0 and made[1].closed_days == 0, "idle yards build nothing")
+	made[1].building = 5.0
+	made[1].limit_until = 2000.0
+	made[0].rivals._new_year(made[0], made[1], 1095)
+	_check(made[1].warships == 3, "and a limit on its warships holds")
+
+
+# Days pass at a rival's home.
+func _run_siege(sim: Simulation, from: int, until: int) -> void:
+	for day in range(from, until + 1):
+		sim.open_war.run_day(sim, day)
+		_hear_until(sim, day)
+
+
+func _test_open_war_home() -> void:
+	var made := _open_war_sim(true)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var open := sim.open_war
+	var fleet: Array[Ship] = []
+	for i in 6:
+		var ship := _add_ship(sim, "frigate")
+		_place(ship, rival.home)
+		fleet.append(ship)
+	_check(open.can_order(sim, fleet[0], rival.home) and not open.can_order(sim, _add_ship(sim, "transport"), rival.home), "frigates can attack it, troops can't land")
+	_run_siege(sim, 601, 601)
+	_check(open.sieges.is_empty() and rival.warships == 6, "nothing happens without the order")
+	for ship in fleet:
+		ship.retaking = rival.home
+	rival.warships = 1
+	_run_siege(sim, 602, 602)
+	var siege := open.siege_of(rival)
+	_check(siege != null and rival.home_attacked == 602.0, "with it, the fleet attacks")
+	_check(rival.warships >= 0 and rival.losses <= 1, "the yard defenses don't count as warships")
+	# As if they had won.
+	siege.beaten = true
+	siege.silenced = true
+	siege.fought = 602.0
+	rival.warships = 2
+	rival.shadow.track.legs.assign([Leg.stay(rival.home, 1.0, 0.0, Leg.FOREVER)])
+	rival.garrisoned = 2
+	for ship in fleet:
+		ship.alive = true
+		_place(ship, rival.home)
+		ship.retaking = rival.home
+	_run_siege(sim, 603, 610)
+	_check(siege.held == 8 and rival.closed_days == 8 and open.yards_closed(rival), "holding orbit closes the yards: %d" % siege.held)
+	_run_siege(sim, 611, 602 + OpenWar.BREAK_DAYS)
+	var offer := open.offer_from(rival)
+	_check(offer != null and not open.is_fought(sim, rival), "after %d days it asks for terms, and stops fighting" % OpenWar.BREAK_DAYS)
+	_check(not offer.is_open() or offer.heard >= offer.made, "headquarters hears later")
+	_check(sim.government.drift.totals.get("attacked a home", 0.0) == -4.0, "attacking a home moves the state once")
+	var last := _open_war_sim(true)
+	last[1].warships = 0
+	_run_siege(last[0], 601, 601)
+	_check(last[0].open_war.offer_from(last[1]) != null, "so does a rival with no warships left")
+
+
+func _offered(sim: Simulation, rival: Rival) -> OpenWar.Offer:
+	sim.open_war._sue(sim, rival, 600, "To test.")
+	var offer := sim.open_war.offer_from(rival)
+	sim.open_war._heard_offer(offer, sim)
+	return offer
+
+
+func _test_open_war_won() -> void:
+	for term: OpenWar.Term in [OpenWar.Term.COLONY, OpenWar.Term.REPARATIONS, OpenWar.Term.LIMIT]:
+		var made := _conquest_war()
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		var world: Landings.World = made[2]
+		sim.now = 600.0
+		sim.open_war._begin(sim, rival, 300.0, false)
+		OpenWar._set_rules(rival)
+		_seat_all(sim, {OpenWar.Term.COLONY: Councillor.Faction.HAWKS, OpenWar.Term.REPARATIONS: Councillor.Faction.INDUSTRIALISTS,
+				OpenWar.Term.LIMIT: Councillor.Faction.DOVES}[term])
+		var offer := _offered(sim, rival)
+		_check(sim.open_war.leading(sim, offer) == term, "each faction wants its own terms")
+		sim.government.confidence = 50.0
+		var world_star := sim.open_war.prize(sim, rival).star
+		_run_siege(sim, 601, 630)
+		_check(offer.chosen == term and not rival.at_war and not rival.open_war, "the council chooses, and the war is over")
+		_check(sim.government.confidence == 56.0 and sim.open_war.records[0].won, "to the Admiral's credit")
+		_check(rival.content_until > sim.now and rival.rules == Rival.Rules.DEFEND, "it keeps to itself for a while")
+		match term:
+			OpenWar.Term.COLONY:
+				_check(sim.economy.colony_at(world_star) != null and sim.stars[world_star].rival < 0 and world != null, "a colony changes hands")
+				_check(sim.landings.at(world_star).settled, "for good")
+			OpenWar.Term.REPARATIONS:
+				_check(sim.open_war.payments(sim, sim.now) == 4.0 and sim.open_war.payments(sim, sim.now + 5.0 * Economy.YEAR) == 0.0, "it pays for five years")
+				rival.at_war = true
+				_check(sim.open_war.payments(sim, sim.now) == 0.0, "but not in another war")
+			_:
+				_check(rival.warships == 3 and rival.limit_until > sim.now, "it scraps all but three warships")
+	# The Admiral's advice.
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	made[1].open_war = true
+	var offer := _offered(sim, made[1])
+	for i in 7:
+		sim.government.councillors[i].faction = [Councillor.Faction.HAWKS, Councillor.Faction.DOVES, Councillor.Faction.INDUSTRIALISTS][i % 3]
+	sim.government.confidence = 70.0
+	sim.open_war.advise(sim, offer, OpenWar.Term.REPARATIONS)
+	_check(sim.open_war.votes(sim, offer)[OpenWar.Term.REPARATIONS] == 4 and sim.open_war.leading(sim, offer) == OpenWar.Term.REPARATIONS, "it counts as two votes")
+	made[1].at_war = false
+	sim.open_war.run_day(sim, 601)
+	_check(offer.lapsed and not offer.is_open(), "an offer lapses if the war ends some other way")
+
+
+func _test_open_war_lost() -> void:
+	var made := _open_war_sim(true)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var star: int = made[2]
+	var open := sim.open_war
+	for i in 6:
+		_add_ship(sim, "frigate")
+	_seen(sim)
+	_check(not open.is_beaten(sim, rival), "a fleet as strong as the rival's isn't beaten")
+	for i in 2:
+		var blockade := Blockades.Blockade.new()
+		blockade.rival = rival
+		blockade.star = star
+		blockade.outcome = Blockades.Outcome.SEIZED
+		blockade.ended_heard = 610.0
+		sim.rivals.blockades.list.append(blockade)
+	_check(open.is_beaten(sim, rival), "it is after two colonies are lost")
+	sim.rivals.blockades.list.clear()
+	for ship in sim.ships:
+		if ship.role == "frigate":
+			ship.gone = true
+			ship.alive = false
+	_check(open.is_beaten(sim, rival), "or with too few frigates left")
+	_seat_all(sim, Councillor.Faction.DOVES)
+	sim.government.confidence = 50.0
+	open._consider_giving_in(sim, rival, 700)
+	_check(not open.is_fought(sim, rival) and rival.at_war, "the council gives in, and its answer is on the way")
+	_hear_until(sim, 1000.0)
+	_check(not rival.at_war and open.records[0].lost and sim.stars[star].rival == rival.id, "the rival takes a colony, and the war is over")
+	_check(sim.government.confidence < 43.0, "at the Admiral's cost")
+	# A rival that lost a world gets that one back, and no other.
+	made = _conquest_war()
+	made[2].taken = 9.0
+	made[0].landings._heard_taken(made[0], made[2])
+	made[0].open_war._begin(made[0], made[1], 10.0, true)
+	made[0].open_war._yielding[made[1].id] = 10
+	var colonies: int = made[0].economy.colonies.size()
+	made[0].open_war._heard_defeat(made[0], made[1])
+	_check(made[0].economy.colonies.size() == colonies - 1 and made[0].stars[made[2].star].rival == made[1].id, "a world taken goes back, and nothing else")
+	made = _open_war_sim(true)
+	_seat_all(made[0], Councillor.Faction.HAWKS)
+	made[1].war_day = 590.0
+	made[1].clashed_heard = 600.0
+	for ship: Ship in made[0].ships:
+		ship.gone = ship.gone or ship.role == "frigate"
+		ship.alive = not ship.gone
+	made[0].open_war._consider_giving_in(made[0], made[1], 700)
+	_check(made[0].open_war.is_fought(made[0], made[1]), "Hawks fight on")
+
+
+func _test_open_war_saved() -> void:
+	var made := _open_war_sim(true)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	# Saved games run on a clock of their own, from the start.
+	_offered(sim, rival).deadline = 30.0
+	_check_saved(sim, "a rival asking for terms", 60)
+	_check(sim.open_war.offers[0].chosen != OpenWar.Term.NONE, "and the council still chooses: %s" % sim.open_war.offers[0].lapsed)
+	_clear_saves()
+
+
+func _test_open_war_screens() -> void:
+	var made := _open_war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.sim = sim
+	var council: CouncilScreen = main._council
+	council.open(sim)
+	await process_frame
+	var ask: Button = council.find_child("AskOpenWar", true, false)
+	_check(ask != null, "the Council screen offers open war")
+	ask.pressed.emit()
+	await process_frame
+	_check(sim.war.open_motions().size() == 1 and sim.war.open_motions()[0].requested, "and asks for it")
+	sim.war.motions.clear()
+	sim.open_war._begin(sim, rival, 600.0, false)
+	OpenWar._set_rules(rival)
+	var offer := _offered(sim, rival)
+	council.open(sim)
+	await process_frame
+	var advise: Button = council.find_child("AdviseReparations", true, false)
+	_check(advise != null, "a beaten rival's terms are on it")
+	advise.pressed.emit()
+	await process_frame
+	_check(offer.advice == OpenWar.Term.REPARATIONS, "with a button for each")
+	sim.open_war.offers.clear()
+	var frigate := _add_ship(sim, "frigate")
+	_place(frigate, 0)
+	main.refresh()
+	main.select_ship(frigate.id)
+	main.select_star(rival.home)
+	var button: Button = main._system._retake
+	_check(button.visible and button.text.contains("home"), "the order form attacks its home")
+	button.pressed.emit()
+	_check(frigate.ordered_retaking == rival.home and button.disabled, "one click gives the order")
+	_check(ShipList.mission(sim, frigate).begins_with("Attacking"), "and the ship list says so")
+	main.free()

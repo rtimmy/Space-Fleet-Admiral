@@ -23,6 +23,7 @@ const NEWS := {
 	"claim": [0.0, 1.0], "harassed": [-1.0, 3.0], "attack": [-3.0, 6.0], "blockade": [-2.0, 5.0], "ultimatum": [0.0, 5.0],
 	"stranger": [-1.0, 1.0], "strangers": [-1.0, 2.0], "warships_home": [-2.0, 4.0], "scout_home": [0.0, 0.5],
 	"retaken": [5.0, -1.0], "armistice": [2.0, -3.0], "peace": [4.0, -5.0], "treaty": [2.0, -4.0], "violation": [0.0, 3.0],
+	"open_war": [-1.0, -1.0], "war_won": [7.0, -3.0], "war_lost": [-8.0, -4.0],
 }
 ## The same kind of news again within this many days counts for this much.
 const REPEAT_DAYS := 60.0
@@ -50,6 +51,7 @@ const REASONS := {
 	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
 	"blockade": "a blockade", "retaken": "a colony won back", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
 	"warships_home": "a rival's warships at Sol", "scout_home": "a rival's scouts at Sol", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",
+	"open_war": "open war", "war_won": "a war won", "war_lost": "a war lost",
 	"violation": "broken treaties", "took responsibility": "your admission of responsibility", "defended the fleet": "your defense of the fleet",
 }
 ## Voters tire of a faction: its lean falls this much for each seat it holds above two, and rises for
@@ -183,7 +185,9 @@ func _weariness(sim: Simulation, day: int) -> float:
 	var result := 0.0
 	for rival in sim.rivals.list:
 		if rival.at_war:
-			result = minf(result, maxf(MOST_WEARY, (day - rival.war_day) / Economy.YEAR * WAR_WEARY))
+			# Open war wears people out twice as fast.
+			var days := day - rival.war_day + (day - rival.open_day if rival.open_war else 0.0)
+			result = minf(result, maxf(MOST_WEARY, days / Economy.YEAR * WAR_WEARY))
 	return result
 
 

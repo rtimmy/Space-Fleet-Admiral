@@ -358,7 +358,7 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 		# Opinion changes too much to count on for longer.
 		if i == 0:
 			from_sol *= 1.0 + sim.opinion.budget_share(sim)
-		var gross := from_sol + revenue
+		var gross := from_sol + revenue + sim.open_war.payments(sim, start)
 		year.budget = maxf(MINIMUM_BUDGET, gross - (owed + shortfall if i == 0 else 0.0))
 		year.repaid = maxf(0.0, gross - year.budget)
 		year.upkeep = kinds.duplicate()
@@ -1161,7 +1161,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
 		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime] * colony.revenue_share
-	budget += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime]
+	budget += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime] + sim.open_war.payments(sim, day)
 	var gross := budget
 	budget = maxf(MINIMUM_BUDGET, budget - owed)
 	var repaid := maxf(0.0, gross - budget)

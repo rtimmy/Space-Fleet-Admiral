@@ -215,7 +215,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	elif ship.ordered_join:
 		notes.append(joining(sim, ship))
 	elif ship.ordered_retaking >= 0:
-		notes.append(("Sent to land at " if ship.role == "transport" else "Sent to attack " if sim.landings.at(ship.ordered_retaking)
+		notes.append(("Sent to land at " if ship.role == "transport" else "Sent to attack " if sim.landings.at(ship.ordered_retaking) or OpenWar.is_home(sim, ship.ordered_retaking)
 				else "Sent to retake ") + sim.stars[ship.ordered_retaking].short_name())
 	elif ship.ordered_investigation >= 0:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),

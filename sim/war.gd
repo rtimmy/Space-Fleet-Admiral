@@ -2,9 +2,9 @@ class_name War
 extends RefCounted
 ## Votes for war. The Hawks move for war against a rival when they have a reason; the staff
 ## draft a war estimate (can the fleet win, at what cost) that the Admiral may shade, and the
-## Admiral may enter a dissent. Then the council votes. Open war isn't built yet: a vote for
-## war sets the rules of engagement to Engage, and the council judges how it went at the
-## review.
+## Admiral may enter a dissent. Then the council votes. A vote for war sets the
+## rules of engagement to Engage, and the council judges how it went at the review. A second vote
+## can make it an open war: see OpenWar.
 
 enum Outlook { CANNOT_WIN, DOUBTFUL, COSTLY, CAN_WIN }
 const OUTLOOK_NAMES: Array[String] = ["The fleet cannot win", "Doubtful", "Can win, at a heavy cost", "Can win"]
@@ -161,6 +161,8 @@ class Motion:
 	var war_days := 0
 	## The Admiral asked for war, rather than the Hawks moving it.
 	var requested := false
+	## A motion to turn a war into open war.
+	var open := false
 
 	func is_open() -> bool:
 		return not voted
@@ -188,6 +190,9 @@ class Motion:
 		if requested:
 			result = "You ask the council to declare war on %s, %s. Your staff's war estimate: %d frigates in service against %s. %s; expect to lose %s." % [
 					rival.name, reason, frigates, fleet_text(), OUTLOOK_NAMES[outlook], losses_text()]
+		if open:
+			result = "%s open war against %s, %s: the fleet could attack its home, and it would come for our colonies. Your staff's war estimate: %d frigates in service against %s. %s; expect to lose %s." % [
+					"You ask the council for" if requested else "The Hawks move for", rival.name, reason, frigates, fleet_text(), OUTLOOK_NAMES[outlook], losses_text()]
 		if armistice:
 			result = "You ask the council to seek an armistice with %s, after %d days of war. Your staff's war estimate: %d frigates in service against %s. %s; going on would cost %s." % [
 					rival.name, war_days, frigates, fleet_text(), OUTLOOK_NAMES[outlook].to_lower(), losses_text()]
@@ -223,7 +228,15 @@ func open_motions() -> Array[Motion]:
 ## The latest motion for war against a rival, or armistice request when armistice is true.
 func last_motion(rival: Rival, armistice := false) -> Motion:
 	for i in range(motions.size() - 1, -1, -1):
-		if motions[i].rival == rival and motions[i].armistice == armistice:
+		if motions[i].rival == rival and motions[i].armistice == armistice and not motions[i].open:
+			return motions[i]
+	return null
+
+
+## The latest motion to turn a war with a rival into open war, or null.
+func last_open_motion(rival: Rival) -> Motion:
+	for i in range(motions.size() - 1, -1, -1):
+		if motions[i].rival == rival and motions[i].open and motions[i].raised >= rival.war_day:
 			return motions[i]
 	return null
 
@@ -309,7 +322,7 @@ func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
 	# The Admiral refused the last peace envoy, and the council doesn't ask again so soon.
 	if sim.government.refusals.rests(Mandate.Kind.CONTACT, day) and sim.landings.held(rival).is_empty():
 		return
-	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival):
+	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival) or rival.open_war and not sim.open_war.is_fought(sim, rival):
 		return
 	# Not while an envoy is already suing for peace, or out on talks the council won't cut short.
 	var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
@@ -362,8 +375,10 @@ func _consider(sim: Simulation, rival: Rival, day: int) -> void:
 
 
 ## The Hawks move for war, and the staff draft the war estimate.
-func raise(sim: Simulation, rival: Rival, reason: String, day: float, requested := false) -> Motion:
+func raise(sim: Simulation, rival: Rival, reason: String, day: float, requested := false,
+		open := false) -> Motion:
 	var motion := Motion.new()
+	motion.open = open
 	motion.rival = rival
 	motion.reason = reason
 	motion.requested = requested
@@ -476,6 +491,8 @@ func lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> fl
 	result += OUTLOOK_WEIGHT[motion.outlook]
 	result += (sim.government.confidence - 50.0) / 50.0 * CONFIDENCE_LEAN
 	result += sim.opinion.war_lean(sim)
+	if motion.open:
+		result += OpenWar.lean(sim, member)
 	if motion.dissent:
 		result -= DISSENT_TRUSTED if Government.backs_request(member) else DISSENT_OTHERS
 	return result
@@ -501,6 +518,9 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 			motion.no += 1
 	var needed := RegimeRules.war_votes(gov.regime(), rival, day)
 	motion.passed = motion.yes >= needed if needed > 0 else motion.yes > motion.no
+	if motion.open:
+		_tell_open_vote(sim, motion, needed, day)
+		return
 	var text := "COUNCIL: the vote on war against %s %s, %d votes to %d" % [rival.name,
 			"passes" if motion.passed else "fails", maxi(motion.yes, motion.no), mini(motion.yes, motion.no)]
 	if needed > 0 and not motion.passed and motion.yes > motion.no:
@@ -544,6 +564,23 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 	sim.send_report(day, text, "hos" if motion.passed else "cmd", true)
 
 
+func _tell_open_vote(sim: Simulation, motion: Motion, needed: int, day: float) -> void:
+	# The war may have ended, or its own side may have gone this far already.
+	if not motion.rival.at_war or motion.rival.open_war:
+		motion.passed = false
+		sim.add_log(day, "COUNCIL: the motion for open war with %s is dropped." % motion.rival.name, "cmd")
+		return
+	var text := "COUNCIL: the vote on open war with %s %s, %d votes to %d" % [motion.rival.name, "passes" if motion.passed else "fails",
+			maxi(motion.yes, motion.no), mini(motion.yes, motion.no)]
+	if needed > 0 and not motion.passed and motion.yes > motion.no:
+		text = "COUNCIL: the vote on open war with %s fails: %d votes to %d, short of the %d it needs" % [motion.rival.name, motion.yes, motion.no, needed]
+	if motion.dissent:
+		text += ", over your dissent" if motion.passed else ", as you advised"
+	if motion.passed:
+		sim.open_war.voted(sim, motion, day)
+	sim.send_report(day, text + "." + (" " + Rival.RULES_TIPS[Rival.Rules.WAR] if motion.passed else ""), "hos" if motion.passed else "cmd", true)
+
+
 ## How a councillor leans on the Admiral's request for an armistice: above zero votes yes.
 func armistice_lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> float:
 	var rival := motion.rival
@@ -561,7 +598,7 @@ func armistice_lean(sim: Simulation, motion: Motion, member: Councillor, day: fl
 func _war_motion(rival: Rival) -> Motion:
 	for i in range(motions.size() - 1, -1, -1):
 		var motion := motions[i]
-		if motion.rival == rival and not motion.armistice and motion.passed:
+		if motion.rival == rival and not motion.armistice and not motion.open and motion.passed:
 			return motion
 	return null
 

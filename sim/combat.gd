@@ -318,7 +318,7 @@ func join(sim: Simulation, ship: Ship, head: Ship) -> void:
 		return
 	if not can_join(sim, ship, head):
 		return
-	_follow(ship, head, head.group_no, head.squadron_no)
+	_follow(sim, ship, head, head.group_no, head.squadron_no)
 	sim.add_log(sim.now, "%s joins %s's squadron." % [ship.name, head.name], "cmd")
 
 
@@ -388,7 +388,13 @@ func change_lead(sim: Simulation, to: Ship) -> void:
 	sim.add_log(sim.now, "%s takes the lead from %s." % [to.name, from.name], "cmd")
 
 
-static func _follow(ship: Ship, head: Ship, group_no: int, squadron_no: int) -> void:
+static func _follow(sim: Simulation, ship: Ship, head: Ship, group_no: int, squadron_no: int) -> void:
+	# The lead may have changed hands out there without headquarters hearing. At Sol its word goes, or
+	# two ships could end up following each other.
+	head.leader = -1
+	for other in sim.ships:
+		if other.leader == ship.id and other.ordered_leader != ship.id:
+			other.leader = head.id if other.ordered_leader == head.id else -1
 	ship.leader = head.id
 	ship.ordered_leader = head.id
 	ship.group_no = group_no
@@ -794,7 +800,7 @@ func reorganize(sim: Simulation, ship: Ship, option: Option) -> void:
 			elif _squadron_size(sim, option.head, option.group_no, squadron_no) >= SQUADRON_MAX:
 				return
 			var was_here := ship.ordered_leader == option.head.id
-			_follow(ship, option.head, option.group_no, squadron_no)
+			_follow(sim, ship, option.head, option.group_no, squadron_no)
 			if was_here:
 				sim.add_log(sim.now, "%s moves to another squadron under %s." % [ship.name, option.head.name], "cmd")
 			else:
@@ -875,7 +881,7 @@ func _merge(sim: Simulation, from: Ship, into: Ship) -> void:
 			places[Vector2i(group.group_no, part.squadron_no)] = Vector2i(to_group, number)
 	for ship in incoming:
 		var place: Vector2i = places[Vector2i(ship.group_no, ship.squadron_no)]
-		_follow(ship, into, place.x, place.y)
+		_follow(sim, ship, into, place.x, place.y)
 	sim.add_log(sim.now, "%s brings %d frigates under %s's lead." % [from.name, incoming.size(), into.name], "cmd")
 
 

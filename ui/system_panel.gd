@@ -189,6 +189,9 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			var occupation := sim.retaking.at(star.id) if sim.retaking else null
 			if occupation:
 				facts.append_array(_occupied(sim, occupation))
+			var enemy := sim.open_war.home_of(sim, star.id)
+			if enemy:
+				facts.append(["To beat it", sim.open_war.text(sim, enemy)])
 			var world := sim.landings.target_at(star.id)
 			if world and not occupation:
 				facts.append_array(_target(sim, world))
@@ -782,7 +785,10 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	var world := sim.landings.target_at(star.id) if sim.landings else null
 	if ship.role == "frigate":
 		var occupation := sim.retaking.at(star.id) if sim.retaking else null
-		if occupation:
+		var enemy := sim.open_war.home_of(sim, star.id) if sim.open_war else null
+		if enemy:
+			rows.append_array(_home_odds(sim, enemy, ship))
+		elif occupation:
 			rows.append_array(_garrison_odds(sim, occupation.rival, occupation.known_ships, ship))
 		elif world:
 			rows.append_array(_garrison_odds(sim, world.rival, world.known_guard, ship))
@@ -842,11 +848,25 @@ static func _garrison_odds(sim: Simulation, rival: Rival, known: int, ship: Ship
 	return rows
 
 
+# The chances against a rival's home: the warships the staff think it has, and its yard defenses.
+static func _home_odds(sim: Simulation, rival: Rival, ship: Ship) -> Array[Array]:
+	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
+	var fleet := sim.intel.fleet_estimate(rival, roundi(sim.now))
+	var rows: Array[Array] = [["Odds at its home", "win/lose ship"]]
+	for count: int in range(mini(OpenWar.DEFENDERS, fleet.fleet_low), mini(OpenWar.DEFENDERS, fleet.fleet_high) + 1):
+		var odds := sim.combat.forecast(sim, squadron, count + 1, rival)
+		rows.append(["  %d warship%s and the yards" % [count, "" if count == 1 else "s"], "%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])
+	return rows
+
+
 # Sending frigates to win back a colony a rival took, with the council's leave or without it.
 func _show_retake(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	var occupation := sim.retaking.at(star.id) if sim.retaking else null
 	if occupation == null and sim.landings and sim.landings.can_order(sim, ship, star.id):
 		_show_attack(sim, star, ship)
+		return
+	if sim.open_war and sim.open_war.can_order(sim, ship, star.id):
+		_show_home(sim, star, ship)
 		return
 	_retake.visible = occupation != null and sim.retaking.can_order(sim, ship, star.id)
 	if not _retake.visible:
@@ -865,6 +885,21 @@ func _show_retake(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_retake.tooltip_text += (" The council hasn't agreed to this. When it hears, you lose about %d Confidence, your next review "
 				+ "suffers, the Doves are furious and the state moves toward Force.") % roundi(Retaking.DEFIED_CONFIDENCE * share)
 	if allowed and not under_way and _send.theme_type_variation == &"Primary":
+		_send.theme_type_variation = &""
+
+
+# In open war: frigates attack a rival's home.
+func _show_home(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	var enemy := sim.open_war.home_of(sim, star.id)
+	var under_way := ship.ordered_retaking == star.id
+	_retake.visible = true
+	_retake.disabled = under_way
+	_retake.theme_type_variation = &"" if under_way else &"Danger"
+	_retake.text = "Already sent to attack" if under_way else "Attack the home of %s" % enemy.name
+	_retake.tooltip_text = ("Up to %d of its warships fight at once, and its yard defenses count as one more. Beaten warships come out again every %d days. "
+			+ "While a frigate holds orbit it builds nothing, and after %d days it asks for terms. Troops can't land. The first attack moves the state "
+			+ "toward Force, and every other rival trusts you less.") % [OpenWar.DEFENDERS, OpenWar.REFIT_DAYS, OpenWar.BREAK_DAYS]
+	if not under_way and _send.theme_type_variation == &"Primary":
 		_send.theme_type_variation = &""
 
 

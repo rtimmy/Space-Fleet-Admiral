@@ -229,6 +229,14 @@ func _ready() -> void:
 		sim.war.request_armistice(sim, rival, sim.now)
 		_council.open(sim)
 		refresh())
+	_council.open_war_requested.connect(func(rival: Rival) -> void:
+		sim.open_war.ask(sim, rival)
+		_council.open(sim)
+		refresh())
+	_council.terms_advised.connect(func(offer: OpenWar.Offer, term: OpenWar.Term) -> void:
+		sim.open_war.advise(sim, offer, term)
+		_council.open(sim)
+		refresh())
 	_council.envoy_requested.connect(func(rival: Rival) -> void:
 		sim.diplomacy.propose(sim, rival)
 		_council.open(sim)

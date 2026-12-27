@@ -14,7 +14,7 @@ const GAP := 4.0
 const STALE := 40.0
 ## Days before another headline of the same kind, except for the kinds that are always news.
 const SAME_KIND := 60.0
-const ALWAYS := ["ship_lost", "battle_loss", "war", "peace", "armistice", "treaty", "outpost", "grown", "removed",
+const ALWAYS := ["ship_lost", "battle_loss", "war", "open_war", "war_won", "war_lost", "peace", "armistice", "treaty", "outpost", "grown", "removed",
 	"uprising", "occupied", "won_over", "crushed", "charter", "calmed", "independence", "joined"]
 ## Every headline is plain this near the center, and none is at the ends.
 const ALL_PLAIN := 10.0
@@ -186,6 +186,21 @@ const HEADLINES := {
 		["To arms! The state marches against {rival}."],
 		["The council declares war on {rival}."],
 		["War with {rival}. Thousands march against it in the capital."],
+	],
+	"open_war": [
+		["No more half measures: the whole fleet turns on {rival}."],
+		["The war with {rival} is now open war."],
+		["Open war with {rival}. In the colonies, families pack a bag and wait."],
+	],
+	"war_won": [
+		["Victory! {Rival} begs for terms."],
+		["The war with {rival} is won."],
+		["{Rival} asks for terms, and the war is over. The harbor bells ring all night."],
+	],
+	"war_lost": [
+		["The state ends its campaign against {rival} with honor."],
+		["The war with {rival} is lost."],
+		["The war with {rival} is lost. People ask what it was for."],
 	],
 	"war_refused": [
 		["The council stays its hand against {rival}, for now."],

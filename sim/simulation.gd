@@ -146,6 +146,7 @@ var retaking: Retaking
 var lost_colonies: LostColonies
 ## Troops, and the worlds they took from rivals. Null when there is no economy.
 var landings: Landings
+var open_war: OpenWar
 var opinion: Opinion
 ## Headlines from the capital. Null when there is no economy.
 var news: News
@@ -219,6 +220,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		retaking = Retaking.new(self)
 		lost_colonies = LostColonies.new(self)
 		landings = Landings.new(self)
+		open_war = OpenWar.new(self)
 		opinion = Opinion.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
@@ -255,7 +257,7 @@ func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
 			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings, independence, opinion,
-			retaking, lost_colonies, landings]:
+			retaking, lost_colonies, landings, open_war]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -343,6 +345,7 @@ func tick() -> bool:
 			independence.run_day(self, day)
 			retaking.run_day(self, day)
 			landings.run_day(self, day)
+			open_war.run_day(self, day)
 			lost_colonies.run_day(self, day)
 			opinion.run_day(self, day)
 			intel.run_day(self, day)
@@ -365,7 +368,8 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := f
 	if freight:
 		freight.release_convoy(self, ship)
 	send_move(ship, dest, body, investigate and can_investigate(ship, dest),
-			retake and (retaking.can_order(self, ship, dest) or landings.can_order(self, ship, dest)))
+			retake and (retaking.can_order(self, ship, dest) or landings.can_order(self, ship, dest)
+			or open_war.can_order(self, ship, dest)))
 
 
 func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false) -> void:

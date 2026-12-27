@@ -1024,6 +1024,23 @@ func _end(sim: Simulation, envoy: Envoy, day: float, outcome: Outcome, text: Str
 	return report
 
 
+## A war that ended on one side's terms leaves nothing to talk about.
+func call_off(sim: Simulation, rival: Rival) -> void:
+	for mandate: Mandate in sim.government.mandates.duplicate():
+		if mandate.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and mandate.rival_id == rival.id:
+			sim.government.withdraw(sim, mandate, "The war with %s is over." % rival.name)
+	var envoy := active_envoy()
+	if envoy == null or envoy.rival != rival or envoy.stage in [Stage.RETURNING, Stage.DONE]:
+		return
+	if envoy.stage == Stage.WAITING:
+		envoy.stage = Stage.DONE
+		envoy.outcome = Outcome.RECALLED
+		envoy.ended_heard = sim.now
+		_heard_from(envoy, sim.now, "Recalled by the council before sailing.")
+	else:
+		_end(sim, envoy, sim.now, Outcome.RECALLED, "The war is over, and %s has nothing left to settle." % envoy.name)
+
+
 func _heard_mission_ended(sim: Simulation, envoy: Envoy) -> void:
 	envoy.ended_heard = sim.now
 
@@ -1069,11 +1086,12 @@ func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
 func _heard_failure(sim: Simulation, envoy: Envoy) -> void:
 	_came_to_nothing(sim, envoy)
 	if envoy.rival.rules == Rival.Rules.HOLD_FIRE and envoy.delegation_day >= 0.0 and treaty_with(envoy.rival) == null:
-		envoy.rival.rules = Rival.Rules.ENGAGE if envoy.rival.at_war else Rival.Rules.DEFEND
+		envoy.rival.rules = (Rival.Rules.WAR if envoy.rival.open_war else Rival.Rules.ENGAGE if envoy.rival.at_war
+				else Rival.Rules.DEFEND)
 		envoy.rival.rules_day = roundi(sim.now)
 		if envoy.rival.at_war:
 			sim.add_log(sim.now, "COUNCIL: the ceasefire with %s is over, and the war goes on. %s" % [
-					envoy.rival.name, Rival.RULES_TIPS[Rival.Rules.ENGAGE]], "cmd")
+					envoy.rival.name, Rival.RULES_TIPS[envoy.rival.rules]], "cmd")
 	for mandate: Mandate in sim.government.mandates.duplicate():
 		if mandate.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and mandate.rival_id == envoy.rival.id \
 				and mandate.state == Mandate.State.OPEN:

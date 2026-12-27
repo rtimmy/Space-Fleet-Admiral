@@ -342,7 +342,7 @@ func _show_incidents(sim: Simulation) -> void:
 			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true)])
 		choices.append(["Send it now", "The council votes at once on the estimate as it stands.",
 				func() -> void: war_sent.emit(motion)])
-		_add_card(motion.rival, "%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "WAR MOTION",
+		_add_card(motion.rival, "%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "OPEN WAR MOTION" if motion.open else "WAR MOTION",
 				motion.rival.name.trim_prefix("the ").to_upper()], _days_left(sim, motion),
 				motion.text(), choices, ConsoleTheme.FRIENDLY if motion.armistice else ConsoleTheme.HOSTILE)
 	for crossing: Credibility.Crossing in crossed:

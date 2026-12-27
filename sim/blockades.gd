@@ -134,6 +134,14 @@ func sail(sim: Simulation, rival: Rival, day: int) -> bool:
 	var going := mini(MOST_SHIPS, spare)
 	if going < LEAST_SHIPS or sim.watch.frigates(star) >= going:
 		return false
+	launch(sim, rival, colony, going, day)
+	rival.blockade_star = -1
+	return true
+
+
+## Its warships set out to cut a colony off.
+func launch(sim: Simulation, rival: Rival, colony: Colony, going: int, day: int) -> void:
+	var star := colony.star.id
 	var detachment := rival.shadow
 	detachment.mission = Rival.Mission.BLOCKADE
 	detachment.count = going
@@ -154,8 +162,6 @@ func sail(sim: Simulation, rival: Rival, day: int) -> bool:
 	blockade.falls = ceilf(blockade.begins + held)
 	blockade.trip = detachment.home_by
 	list.append(blockade)
-	rival.blockade_star = -1
-	return true
 
 
 func _free_to_act(sim: Simulation, rival: Rival, day: int) -> bool:

@@ -494,6 +494,8 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 | Crushing an uprising | 8 | A charter for a colony | 3 |
 | Attacking to retake a colony, without leave / with leave short of war | 8 / 4 | Recognizing a new state | 3 |
 | Firing first on a rival | 6 | Talks held | 2 |
+| Open war by our vote | 6 | | |
+| Attacking a rival's home, once a war / a colony signed over by a beaten rival | 4 / 4 | | |
 | A treaty violation | 3 | A year a treaty holds | 2 |
 | Entering a rival's space | 2 | Recognizing a rival's claims | 2 |
 | Refusing to recognize a new state | 2 | A war motion voted down, once a year | 2 |
@@ -756,6 +758,7 @@ The council sets a policy toward each rival. It applies to every ship as soon as
 | Hold fire | Fire only when fired upon. Set during talks and under a treaty. |
 | Defend | Fire on warships that threaten our ships or colonies. The usual rule. |
 | Engage | Attack warships on sight, outside the rival's own systems. Set by a vote for war. |
+| War | The same, and attack its home when ordered to. Set by open war (section 24). |
 
 - **Motions:** the Hawks move for Engage after a clash or raid, and for Defend after a freighter is stopped under Hold fire. The Doves move for Hold fire after a breach that lost ships, and for Defend after half a year without fighting.
 - **Unidentified ships:** foreign ships are first seen as unknown. Each day the fleet identifies them with a 12%, 20% or 30% chance by era, better with Tactics and half as well from an outpost alone. Scouts are easier.
@@ -870,6 +873,8 @@ Each quarter the Hawks may move for war if they have a reason from the past year
 
 - **If it passes** the rules become Engage and any treaty ends. Hawks +4, Doves −3. A dissent costs 6 with the Hawks.
 - **At each review** a war went badly if at least two frigates were lost and more than the warships sunk. After a dissent, frigates lost in a war that went badly count half. An estimate that proves wrong is found out half the time, for 6 points, twice that for Doves (rosier) or Hawks (grimmer).
+
+After half a year, a second vote can turn it into open war: see section 24.
 
 ### Peace
 
@@ -1193,3 +1198,61 @@ The council decides, by faction: Hawks keep, Doves give back, and Industrialists
 | Afterward | Ours, at full revenue. The rival stays hostile. Doves −4. | The state moves 5 toward Diplomacy. Trust +15, and the rival goes back to how it was. Hawks −6, Doves +4. Our ships have 180 days to leave. |
 
 An armistice settles nothing: we hold the world, still at half revenue.
+
+## 24. Open war
+
+*Code: `open_war.gd`, `war.gd`, `blockades.gd`*
+
+A vote for war starts a **limited war**: colonies are at stake, homes are safe. **Open war** is a second step that either side can take. Sol is never attacked.
+
+### How it starts
+
+- **The Hawks move for it**, or the Admiral asks, once a war is half a year old, and at most once a year. The Hawks need a reason from the past year: a colony taken or blockaded, an envoy killed, or two frigates sunk. The Admiral needs none.
+- **The vote** works like the vote for war. Everyone leans 0.4 further against, and Industrialists a further 0.3 if we have five or more colonies.
+- **The rival can start it.** Each quarter of a limited war, a hostile rival with at least as many warships as we have frigates does so 10% of the time, and an expansionist one 5%. Our rules change to War when the news arrives.
+
+| When headquarters hears | By |
+| --- | --- |
+| Open war by our vote | The state moves 6 toward Force. Hawks +3, Doves −5 |
+| Open war by the rival | Doves −1 |
+| The first attack on its home | The state moves 4 toward Force, once a war. Every other rival: Trust −5 |
+| Each year of open war | Industrialists −2. The public tires of the war twice as fast. |
+
+Asking for open war and attacking a home count in Conduct.
+
+### The rival's campaign
+
+- **It blockades our colonies** with two or three warships and no ultimatum first. Each quarter it looks for the colony within 3 jumps that is easiest to reach and least guarded. One at a time, with half a year between them.
+- **Bigger worlds** (the Colony stage) are picked only when nothing smaller is in reach, and core worlds never. As many frigates on guard as it can send keep a colony safe. Red lines hold nobody back.
+- **At home** it keeps 30% of its warships, or 50% for a year after its home was attacked.
+- **It builds** half as many warships again each year.
+
+Relief, news and costs are those of any blockade (section 16).
+
+### Its home
+
+1. **Attack.** Frigates ordered there fight up to four of its warships at once, and yard defenses that count as one more. The order form shows the odds for the fleet the staff think it has. A fleet that wins knocks out the yard defenses for as long as it stays.
+2. **Hold orbit.** The yards build nothing while a frigate is there. Beaten warships come out again every 30 days.
+3. **After 120 days in a row**, or as soon as it has no warships left, the rival asks for terms and stops fighting.
+
+Troops can't land there.
+
+### Victory
+
+The council chooses one term 30 days later. Hawks want the colony, Industrialists the payments and Doves the limit. The Admiral's advice, given on the Council screen, counts as one vote, or two from 60 Confidence.
+
+| Term | What it does |
+| --- | --- |
+| A colony | The nearest it has becomes ours, resentful but at full revenue. The state moves 4 toward Force. |
+| Payments | 4 a year for five years, unless we are at war with it again |
+| A limit | No more than three warships for ten years |
+
+Confidence +6, review +10, Hawks +4, Industrialists +3, Doves +2. Worlds already taken are kept or given back as the council votes (section 23), and the rival can't object.
+
+### Defeat
+
+If the rival takes two colonies in an open war, or our frigates fall below half its warships, the Doves move to end it on its terms. Every councillor leans 0.6 further toward peace than usual. If the motion fails, they try again after half a year.
+
+If it passes, the rival's answer comes by courier. It keeps the colonies it took, and gets back any we took from it. If there are neither, it takes one of ours. Confidence −8, review −10, Hawks −6, Doves +2.
+
+After either ending the rival climbs no higher than claims for five years, and the state moves 6 toward Diplomacy, as with any peace. A treaty or an armistice also ends an open war.
