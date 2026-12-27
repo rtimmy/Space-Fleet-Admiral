@@ -30,6 +30,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 18. [Envoys and treaties](#18-envoys-and-treaties)
 19. [The interface](#19-the-interface)
 20. [How it is built](#20-how-it-is-built)
+21. [Lost colonies](#21-lost-colonies)
 
 ## 1. Time, news and travel
 
@@ -332,6 +333,7 @@ The council keeps two open while there are no colonies, three with one to three,
 | Readiness: every frigate rated C3 or better in two reports in a row | Hawks | 1.5 |
 | Training: keep a squadron together for 120 days | Hawks | 1.5 |
 | Basing: build a forward shipyard | Hawks | 2 |
+| Lost colonies: take one, or win its people over | Hawks where the council gives orders, otherwise Doves | 2 |
 
 - **Fleet review:** half the frigates, and at least two, must be in orbit at Sol on a day at least 180 days off. It is asked at most every second year, or every year under a Martial Hegemony.
 - **Readiness:** asked only when a frigate was rated C4. Ships in a yard or laid up don't count. Misreporting found out fails it.
@@ -344,9 +346,9 @@ The council keeps two open while there are no colonies, three with one to three,
 
 *Code: `refusals.gd`*
 
-**Which orders.** Retake a colony, show the flag, guard a frontier, draw a red line, build a forward shipyard, open contact or sue for peace, and end an uprising. An order to conclude a treaty comes only once talks have begun, so it can't be refused.
+**Which orders.** Retake a colony, show the flag, guard a frontier, draw a red line, build a forward shipyard, open contact or sue for peace, end an uprising, and deal with a lost colony. An order to conclude a treaty comes only once talks have begun, so it can't be refused.
 
-**When.** Within 60 days of the order, one a year, and before it is begun: no line drawn, no shipyard started, no frigates sent to retake the colony, no envoy sailed.
+**When.** Within 60 days of the order, one a year, and before it is begun: no line drawn, no shipyard started, no frigates sent to retake the colony, no envoy sailed, and at a lost colony no occupation ordered (Hawks) or no aid or offer sent (Doves).
 
 **Who stands behind the Admiral.** The vote is certain, and shown on the button before it is pressed. A councillor backs the refusal if these add up to more than 0:
 
@@ -404,11 +406,11 @@ Hawks count misreporting double, Industrialists undelivered fixes double, and Do
 
 The review also judges how the Admiral did the job. Each of the Admiral's own acts counts, with its weight in section 9, once the council has heard of it.
 
-- **Force:** crushing an uprising, attacking to retake a colony, asking for a war the council approves, firing first, entering a rival's space, refusing to recognize a state, showing the flag. An officer who fired first counts only if the Admiral stands by them.
-- **Diplomacy:** a treaty or peace, an armistice, a charter, recognizing a state, talks held, recognizing claims.
+- **Force:** crushing an uprising, attacking to retake a colony, asking for a war the council approves, firing first, entering a rival's space, refusing to recognize a state, showing the flag, occupying a lost colony. An officer who fired first counts only if the Admiral stands by them.
+- **Diplomacy:** a treaty or peace, an armistice, a charter, recognizing a state, talks held, recognizing claims, and aid to a lost colony, a pact with one or its joining.
 - **Hawks** gain 1.5 points for each point of force and lose 1.5 for each point of diplomacy. **Doves** do the opposite. **Industrialists** don't count it. At most 15 points either way for each councillor.
 - **Force that fails**, a battle lost or a colony not retaken, earns nothing from the Hawks.
-- **Defying the council counts double:** force against a rival while a mandate for contact or a treaty with it is open, force against a colony the Doves want settled, or a charter where the Hawks want the port retaken.
+- **Defying the council counts double:** force against a rival while a mandate for contact or a treaty with it is open, force against a colony the Doves want settled or a lost colony they want won over, or a charter where the Hawks want the port retaken.
 - **What doesn't count:** wars the council started, votes, a year a treaty held, and treaty violations, which have points of their own.
 - A new Admiral doesn't answer for the last one's conduct.
 
@@ -482,6 +484,7 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 | Toward Force | By | Toward Diplomacy | By |
 | --- | --- | --- | --- |
 | Breaking a treaty | 10 | A treaty, or a peace | 6 |
+| Occupying a lost colony | 8 | A lost colony joins | 6 |
 | The council declares war | 8 | An armistice | 3 |
 | Crushing an uprising | 8 | A charter for a colony | 3 |
 | Attacking to retake a colony, without leave / with leave short of war | 8 / 4 | Recognizing a new state | 3 |
@@ -489,7 +492,8 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 | A treaty violation | 3 | A year a treaty holds | 2 |
 | Entering a rival's space | 2 | Recognizing a rival's claims | 2 |
 | Refusing to recognize a new state | 2 | A war motion voted down, once a year | 2 |
-| Showing the flag, once a year for each rival | 1 | | |
+| Showing the flag, once a year for each rival | 1 | A pact with a lost colony | 3 |
+| | | The first aid to a lost colony | 2 |
 
 - **Once a year** the review applies the year's drift, at most 25 either way.
 - **Inertia:** a shift back toward the center counts for 1 − |alignment|/150 of itself, and never less than 0.3.
@@ -549,6 +553,7 @@ Each colony has a loyalty to Sol from 0 to 100, separate from unrest. It moves 1
 | Out of reach, or cut off by a blockade | −25 each |
 | Courted by a rival | −10 |
 | No supplies | −35, or −21 at a settlement |
+| Taken by force from people of the Rush, for ten years | −25 |
 | The regime | Hegemony −10, Expansionist −5, Commonwealth and Concord +3 |
 
 An attack answered in time adds 5, one left unanswered takes 8, and a blockade broken adds 10. The panel shows it in words: Devoted from 70, Loyal from 45, Wavering from 25, and Disloyal below.
@@ -888,7 +893,7 @@ Hawks lose 3 more after a dissent against the war. Doves give 2 less after a ros
 
 ### The mission
 
-After the threat assessment the Doves may ask to open contact with the worst rival. The council appoints an envoy with a Diplomacy skill from 1 to 5 and one trait. One goes at a time. The Admiral gets them to the border system and back.
+After the threat assessment the Doves may ask to open contact with the worst rival. The Admiral can also propose an envoy (below). The council appoints an envoy with a Diplomacy skill from 1 to 5 and one trait. One goes at a time. The Admiral gets them to the border system and back.
 
 | Trait | At the table | Escort they accept, besides their own ship |
 | --- | --- | --- |
@@ -917,11 +922,26 @@ After the threat assessment the Doves may ask to open contact with the worst riv
 Skill, Trust, values, the step on the ladder and the escort change these. A weak escort invites attack; a strong one makes a defensive rival refuse.
 
 - **Talks:** a delegation comes in 20 to 60 days and talks last 30 to 90. The envoy's ship must stay, or the mission fails through the fleet's fault. Talks that fail for other reasons don't count against the Admiral.
-- **A dissent** before the envoy sails costs 6 with the Doves and halves the blame if the mission goes wrong.
+- **A dissent** before the envoy sails costs 6 with the Doves and halves the blame if the mission goes wrong. It is only for missions the council asked for.
+
+### An envoy the Admiral proposes
+
+The Admiral can send an envoy to a rival with no treaty and no war, if no other envoy is out and none has been appointed for that rival in the past year. The council's vote is certain and shown on the button. A councillor agrees if these add up to more than 0:
+
+| What moves the vote | By |
+| --- | --- |
+| Dove / Hawk / Industrialist | +0.8 / −0.8 / +0.2 |
+| Relationship Loyal or better / Wary or worse | +0.3 / −0.3 |
+| Confidence at 100 / at 0 | +0.3 / −0.3 |
+| The rival clashed with us, raided or blockaded a colony or killed an envoy in the past year | −0.4 |
+
+- **If a majority agrees,** the mission runs as any other, but it isn't a mandate. If it comes to nothing, or hasn't sailed in 180 days, it costs 3 points at the review.
+- **If not, it goes in secret.** A Martial Hegemony never agrees. The council learns of it when it hears that talks have begun, or that the envoy was killed. That costs Hawks −6 and Doves +2, and Confidence: 4 in a Republic, 6 under a Hegemony, 5 under an Expansionist State, 2.8 under a Commonwealth and 1.6 under a Concord.
+- **A secret treaty needs a vote,** by the same leans and +0.4. If it fails the treaty is void, a claim given up under it returns, and the rival loses 10 Trust.
 
 ### Treaties
 
-The council ratifies whatever is signed. A treaty gives +3 Confidence, Doves +6 and Hawks −2. It holds the rival at claims and sets the rules to Hold fire. Its terms may be:
+The council ratifies whatever is signed, except by an envoy sent in secret. A treaty gives +3 Confidence, Doves +6 and Hawks −2. It holds the rival at claims and sets the rules to Hold fire. Its terms may be:
 
 - **Demilitarized systems:** no warships in the border system or the rival's claims.
 - **A frigate cap:** one or two within 2 jumps of the rival's space.
@@ -1007,3 +1027,47 @@ The keys wait while a screen is open or the player is typing.
 **Architecture rule:** the simulation runs on its own in fixed steps of a sixteenth of a day. The interface only reads its state and sends orders. Drawing code never contains game rules.
 
 In tests and balance games luck is fixed, so the same seed and orders always give the same result.
+
+## 21. Lost colonies
+
+*Code: `lost_colonies.gd`*
+
+People of the Rush, cut off when their funding failed. They have no jump ships, no warships and no way to call for help. A sector has 2 in the Early era, 3 in the Middle and 4 in the Late, each on a livable world with a Rush-era name.
+
+- **Finding one:** a survey, a frigate that investigates, or a colony ship that meets them. The nearest is 2 or 3 jumps from Sol where the map allows. If it is within reach, one of the council's first orders to explore is about it.
+- **Until it is ours** no settlers land there and no rival claims it.
+- **Size:** 2,000 to 20,000 people in the Early era, up to 100,000 in the Middle and 300,000 in the Late. From 100,000 it is a colony, below that a settlement.
+- **Goodwill** toward Sol runs from 0 to 100. HQ knows it as last heard.
+
+| Their story | Goodwill at first |
+| --- | --- |
+| Abandoned | 15 to 30 |
+| Self-made | 30 to 45 |
+| Forgotten | 45 to 60 |
+
+**The mandate** comes 10 days after the news and is due at the third review after that year's. Where the council gives orders (alignment below −9.5) the Hawks want the world under Sol's rule. Elsewhere the Doves want its people won over. It is met once the world is ours by any means, and the Doves' also by a pact.
+
+### Occupying one
+
+The Admiral orders it, with no vote, and sends the frigates. A settlement takes 2 frigates in orbit for 30 days, a colony 3 for 60. Each commanding officer is asked once and may refuse, as at an uprising (section 11); that ship doesn't count.
+
+- 5% of its people die, or 15% if goodwill was under 30.
+- It becomes a colony at 15 loyalty and 60 unrest, and its stores bring in 5 from a settlement or 10 from a colony, once.
+- Hawks +5, Industrialists +3, Doves −8. The state moves 8 toward Force.
+- Other lost colonies lose 15 goodwill, our other colonies 5 loyalty, and every rival 5 Trust.
+- Under a pact it counts double as conduct and costs 6 credibility with every rival.
+
+### Winning one over
+
+| Step | What it takes | What it brings |
+| --- | --- | --- |
+| Aid | A load from a freighter at Sol, which goes and comes back by itself | +10 goodwill, for two loads a year. The first moves the state 2 toward Diplomacy. |
+| Protection | A frigate on guard for 60 days, once a year | +5 goodwill |
+| A pact | 50 goodwill, an envoy ship or frigate from Sol with the offer, 30 days of talks | Half the revenue of a colony that size, no upkeep. The state moves 3. Doves +4, Industrialists +2. |
+| Joining | 75 goodwill and a year of the pact, then an offer carried the same way | A colony at 75 loyalty with a say, which keeps half of what it makes. The state moves 6. Doves +6, Industrialists +2, Hawks +1. |
+
+Each year of a pact adds 10 goodwill if a load came that year. If none did it takes 15, and the pact ends below 40.
+
+### If nobody acts
+
+Each quarter there is a 5% chance that the nearest expansionist, opportunist or hostile rival within 4 jumps, without a treaty, makes ready to take it. HQ is warned, and it happens 91 days later. A frigate on guard or a pact stops it. Losing one costs 3 Confidence.

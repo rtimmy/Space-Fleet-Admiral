@@ -11,6 +11,9 @@ signal patrol_toggled
 ## Send the selected frigate to survey the system.
 signal investigate_requested
 signal retake_requested
+## What to do about people of the Rush who live here.
+signal lost_colony_ordered(order: LostColonies.Order)
+signal aid_requested
 ## Draw a red line around the selected colony, or withdraw the one there.
 signal red_line_toggled
 ## Begin a forward shipyard at the selected colony.
@@ -65,6 +68,10 @@ var _site := Button.new()
 var _investigate := Button.new()
 var _retake := Button.new()
 var _site_body: SystemBody
+var _lost := VBoxContainer.new()
+var _lost_note := Label.new()
+var _aid := Button.new()
+var _lost_orders: Array[Button] = []
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
 var _shipyard_build := Button.new()
@@ -92,6 +99,21 @@ func _ready() -> void:
 		_forward_builds.add_child(button)
 	_shipyard.add_child(_forward_builds)
 	_red_line.add_sibling(_shipyard)
+	_lost.name = "LostColonyBox"
+	_lost_note.theme_type_variation = "Value"
+	_lost_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lost.add_child(_lost_note)
+	_aid.name = "AidButton"
+	_aid.pressed.connect(aid_requested.emit)
+	_lost.add_child(_aid)
+	for order: LostColonies.Order in [LostColonies.Order.PACT, LostColonies.Order.JOIN, LostColonies.Order.OCCUPY, LostColonies.Order.NONE]:
+		var button := Button.new()
+		button.name = "LostOrder%d" % order
+		button.pressed.connect(lost_colony_ordered.emit.bind(order))
+		_lost_orders.append(button)
+		_lost.add_child(button)
+	# Not in the colony's box: the fleet has no colony there.
+	_facts.add_sibling(_lost)
 	_site.name = "SiteButton"
 	_site.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_site.pressed.connect(func() -> void: body_picked.emit(_site_body))
@@ -189,6 +211,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_show_colony(sim, colony)
 	_show_red_line(sim, star, colony)
 	_show_shipyard(sim, star, colony)
+	_show_lost(sim, star)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
@@ -219,6 +242,49 @@ func _show_red_line(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 				+ "+%d credibility with it if you do, %d and the Hawks' anger if you don't. The Doves dislike it (%d).") % [
 				star.short_name(), roundi(Credibility.ANSWER_DAYS), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED), roundi(Credibility.LINE_DOVES)]
+
+
+# People of the Rush: aid, a pact, an offer to join, or an occupation.
+func _show_lost(sim: Simulation, star: StarSystem) -> void:
+	var part := sim.lost_colonies
+	var lost := part.known_at(star.id) if part else null
+	_lost.visible = lost != null
+	if lost == null:
+		return
+	_lost_note.text = part.text(sim, lost)
+	var ship := part.aid_ship(sim)
+	_aid.disabled = ship == null or not part.wants_load(sim, lost)
+	_aid.text = "Send aid with %s" % ship.name if ship else "Send aid: no freighter at Sol"
+	if ship and _aid.disabled:
+		_aid.text = "Enough aid for this year"
+	_aid.tooltip_text = "A freighter load from Sol raises their goodwill by %d, up to %d loads a year.%s" % [roundi(LostColonies.AID),
+			LostColonies.LOADS_A_YEAR, " This takes %s off its supply route." % ship.name if ship and ship.ordered_duty else ""]
+	for i in _lost_orders.size():
+		var order: LostColonies.Order = [LostColonies.Order.PACT, LostColonies.Order.JOIN, LostColonies.Order.OCCUPY,
+				LostColonies.Order.NONE][i]
+		var button := _lost_orders[i]
+		button.disabled = not part.can_choose(sim, lost, order)
+		match order:
+			LostColonies.Order.PACT:
+				button.visible = lost.pact_heard < 0.0 and lost.order != order
+				button.text = "Offer a pact" if not button.disabled else "Offer a pact: needs goodwill %d" % roundi(LostColonies.PACT_AT)
+				button.tooltip_text = ("An envoy ship or a frigate carries the offer from Sol, and talks take %d days. It pays half of what "
+						+ "a colony that size would, costs no upkeep, and keeps rivals away. It needs a load of supplies each year.") % LostColonies.TALKS_DAYS
+			LostColonies.Order.JOIN:
+				button.visible = lost.pact_heard >= 0.0 and lost.order != order
+				button.text = ("Ask it to join" if not button.disabled
+						else "Ask it to join: needs goodwill %d and a year of the pact" % roundi(LostColonies.JOIN_AT))
+				button.tooltip_text = "An envoy ship or a frigate carries the offer from Sol. It becomes a loyal colony that keeps half of what it makes."
+			LostColonies.Order.OCCUPY:
+				button.visible = lost.order != order
+				button.theme_type_variation = "Danger"
+				button.text = "Occupy it: %d frigates for %d days" % [LostColonies.FRIGATES[lost.size()], LostColonies.DAYS[lost.size()]]
+				button.tooltip_text = ("Send the frigates yourself. Some officers may refuse. People will die, and those who live will hate Sol "
+						+ "for ten years. Hawks approve, Doves object, and every rival trusts you less.%s") % (
+						" This breaks the pact." if lost.pact_heard >= 0.0 else "")
+			LostColonies.Order.NONE:
+				button.visible = lost.order != order
+				button.text = "Call that off"
 
 
 # A forward shipyard: begin one at a Colony-stage world, or build ships at one that is open.
@@ -435,6 +501,8 @@ func _show_landing(star: StarSystem, ship: Ship) -> void:
 	if not star.survey_known:
 		_order_note.text = ("%s will settle the most livable world. This system hasn't been surveyed: if nothing is "
 				+ "livable, the ship will wait there for orders.") % ship.name
+	elif _lost.visible:
+		_order_note.text = "People of the Rush live here. No settlers will land among them."
 	elif star.bodies.is_empty():
 		_order_note.text = "There is nothing here to settle."
 	elif star.world == "none":

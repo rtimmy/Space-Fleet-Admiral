@@ -212,6 +212,13 @@ func _initialize() -> void:
 	_test_conduct_recorded()
 	_test_refusals()
 	await _test_refusal_button()
+	_test_lost_colonies_placed()
+	_test_lost_colony_mandate()
+	_test_occupation()
+	_test_winning_over()
+	_test_rival_takes_lost_colony()
+	_test_proposed_envoy()
+	await _test_envoy_and_lost_buttons()
 	await _test_uprising_card()
 	_test_independence()
 	_test_courting()
@@ -10935,6 +10942,324 @@ func _test_autosave() -> void:
 	event.pressed = true
 	root.push_input(event)
 	_check(main._autosave == null and SaveGame.list().size() == 2, "a key press finishes it first")
+	main.queue_free()
+	await process_frame
+	_clear_saves()
+
+
+# A sector with one lost colony that headquarters has just found, and no rival that wants it.
+func _lost_colony(people := 5000.0, goodwill := 40.0, regime := Government.Regime.REPUBLIC) -> Array:
+	var sim := Simulation.new(42, "Middle", true, false, regime)
+	sim.raiders.clear()
+	for rival in sim.rivals.list:
+		rival.intention = Rival.Intention.DEFENSIVE
+	var lost := sim.lost_colonies.list[0]
+	lost.people = people
+	lost.goodwill = goodwill
+	sim.stars[lost.star].survey_known = true
+	sim.stars[lost.star].surveyed = true
+	sim.lost_colonies.run_day(sim, 0)
+	return [sim, lost]
+
+
+# Runs only what bears on lost colonies, day by day.
+func _live_lost(sim: Simulation, days: int) -> void:
+	for i in days:
+		sim.now += 1.0
+		sim._known_cache.clear()
+		sim.lost_colonies.run_day(sim, int(sim.now))
+		sim._deliver_reports()
+
+
+func _put_frigates(sim: Simulation, star: int, count: int) -> void:
+	for i in count:
+		var ship := Ship.new(sim.ships.size(), "Occupier %d" % i, "frigate")
+		ship.track.legs.assign([Leg.stay(star, 0.0, 0.0, Leg.FOREVER)])
+		sim.ships.append(ship)
+
+
+func _test_lost_colonies_placed() -> void:
+	for era: String in ["Early", "Middle", "Late"]:
+		for seed_value in range(1, 13):
+			var sim := Simulation.new(seed_value, era)
+			var list := sim.lost_colonies.list
+			_check(list.size() == LostColonies.HOW_MANY[era], "%s %d has its lost colonies" % [era, seed_value])
+			var stars := {}
+			for lost in list:
+				var star := sim.stars[lost.star]
+				stars[lost.star] = true
+				_check(star.claim != "" and star.world != "none" and star.rival < 0 and star.rival_claim < 0 and lost.star != 0, "on a named, livable, free world")
+				_check(lost.people >= 2000.0 and lost.people <= LostColonies.PEOPLE[era][1] and lost.goodwill >= 15.0 and lost.goodwill <= 60.0, "of the right size and temper")
+				_check(lost.heard < 0.0 and sim.lost_colonies.known_at(lost.star) == null, "nobody knows of it")
+				for rival in sim.rivals.list:
+					_check(not sim.rivals.claim_targets(sim, rival).has(lost.star), "and no rival claims it")
+			_check(stars.size() == list.size(), "no two at one star")
+			for mandate in sim.government.mandates:
+				var near := sim.lost_colonies.nearest_unfound(sim)
+				if mandate.kind == Mandate.Kind.SURVEY_STAR and sim.hops[near.star] <= Economy.REACH + 1:
+					_check(mandate.star == near.star, "the council's first question is about the nearest")
+	_check(Simulation.new(1977, "Middle", true, true).lost_colonies.list.is_empty(), "the prototype's sector has none")
+
+
+func _test_lost_colony_mandate() -> void:
+	for regime in 5:
+		var parts := _lost_colony(5000.0, 40.0, regime)
+		var sim: Simulation = parts[0]
+		var lost: LostColonies.Lost = parts[1]
+		_check(sim.lost_colonies.known_at(lost.star) == lost and not sim.government._is_site(sim, sim.stars[lost.star]), "found, and no place for settlers")
+		_live_lost(sim, 9)
+		_check(lost.mandate == null, "the council takes ten days")
+		_live_lost(sim, 1)
+		var hawkish := regime <= Government.Regime.EXPANSIONIST_STATE
+		_check(lost.mandate.sponsor() == (Councillor.Faction.HAWKS if hawkish else Councillor.Faction.DOVES), "who asks depends on the state: %d" % regime)
+		_check(lost.mandate.deadline_year >= 4 and sim.government.refusals.can_refuse(sim, lost.mandate), "with years to do it, and it can be refused")
+		sim.lost_colonies.choose(sim, lost, LostColonies.Order.OCCUPY)
+		_check(sim.government.refusals.can_refuse(sim, lost.mandate) != hawkish, "until the Admiral starts on it")
+	# A colony ship that gets there first meets them.
+	var sim := Simulation.new(42, "Middle")
+	var lost := sim.lost_colonies.list[0]
+	sim.lost_colonies.heard_of_people(lost.star)
+	sim.lost_colonies.run_day(sim, 1)
+	_check(lost.heard == 1.0, "settlers who meet them bring the news")
+
+
+func _test_occupation() -> void:
+	for bitter in [false, true]:
+		var parts := _lost_colony(5000.0, 20.0 if bitter else 40.0)
+		var sim: Simulation = parts[0]
+		var lost: LostColonies.Lost = parts[1]
+		var gov := sim.government
+		var delay := ceili(sim.courier_delay(lost.star, 0.0))
+		_live_lost(sim, 11)
+		_put_frigates(sim, lost.star, 2)
+		for ship in sim.ships.slice(-2):
+			lost.asked[-1 - ship.id] = false
+		_live_lost(sim, 40)
+		_check(lost.is_active(), "frigates do nothing without orders")
+		var other: LostColonies.Lost = sim.lost_colonies.list[1]
+		var others_goodwill := other.goodwill
+		var trust := sim.rivals.list[0].trust
+		var funds := sim.economy.funds
+		var owed := sim.economy.owed
+		var pending := gov.drift.pending()
+		sim.lost_colonies.choose(sim, lost, LostColonies.Order.OCCUPY)
+		_live_lost(sim, delay + LostColonies.DAYS[0] - 2)
+		_check(lost.is_active(), "it takes a month")
+		_live_lost(sim, 3)
+		var colony := sim.economy.colony_at(lost.star)
+		_check(lost.fate == LostColonies.Fate.OCCUPIED and colony != null and colony.stage == Colony.Stage.SETTLEMENT, "then the world is ours")
+		_check(absf(colony.population - 5000.0 * (0.85 if bitter else 0.95)) < 1.0, "some die, more if they were bitter")
+		_check(colony.loyalty == 15.0 and colony.unrest == 60.0, "and they hate it")
+		_check(not lost.over and sim.economy.funds == funds, "headquarters hasn't heard")
+		_live_lost(sim, delay + 1)
+		_check(lost.over and sim.stars[lost.star].outpost_known and sim.economy.funds == funds + 5.0 and sim.economy.owed == owed, "it does, and has the stores for good")
+		_check(gov.drift.pending() < pending - 5.0, "the state moves toward Force")
+		_check(other.goodwill == maxf(0.0, others_goodwill - 15.0) and sim.rivals.list[0].trust == trust - 5.0, "others take note")
+		var act: Conduct.Act = gov.conduct.acts[-1]
+		_check(act.weight == -16.0, "the Doves wanted them won over, so it counts double")
+		lost.mandate.check(sim, false)
+		_check(lost.mandate.state == Mandate.State.MET, "but the mandate is met")
+		sim.lost_colonies.choose(sim, lost, LostColonies.Order.PACT)
+		_check(lost.order == LostColonies.Order.OCCUPY, "and there is no more to choose")
+		var causes := sim.separatism._causes(sim, colony, true)
+		_check(causes.any(func(c: Array) -> bool: return c[1] == -25.0), "it rankles")
+		sim.now += 3651.0
+		_check(not sim.separatism._causes(sim, colony, true).any(func(c: Array) -> bool: return c[1] == -25.0), "for ten years")
+	# Officers who refuse don't count, and a big one takes three ships and twice the time.
+	var parts := _lost_colony(150000.0)
+	var sim: Simulation = parts[0]
+	var lost: LostColonies.Lost = parts[1]
+	_put_frigates(sim, lost.star, 3)
+	for ship in sim.ships.slice(-3):
+		lost.asked[-1 - ship.id] = false
+	lost.asked[-1 - sim.ships[-1].id] = true
+	sim.lost_colonies.choose(sim, lost, LostColonies.Order.OCCUPY)
+	_live_lost(sim, 200)
+	_check(lost.is_active() and lost.days == 0, "two of the three it takes are not enough")
+	lost.asked[-1 - sim.ships[-1].id] = false
+	_live_lost(sim, 61)
+	_check(lost.fate == LostColonies.Fate.OCCUPIED and sim.economy.colony_at(lost.star).stage == Colony.Stage.COLONY, "three are, in two months")
+
+
+func _test_winning_over() -> void:
+	var parts := _lost_colony(5000.0, 35.0)
+	var sim: Simulation = parts[0]
+	var lost: LostColonies.Lost = parts[1]
+	var part := sim.lost_colonies
+	var gov := sim.government
+	var delay := ceili(sim.courier_delay(lost.star, 0.0))
+	_live_lost(sim, 11)
+	_check(not part.can_choose(sim, lost, LostColonies.Order.PACT), "they aren't ready for a pact")
+	var freighter := part.aid_ship(sim)
+	_check(freighter != null and part.wants_load(sim, lost), "there is a freighter for aid")
+	part.send_aid(sim, lost, freighter)
+	_check(part.aid_ship(sim) != freighter and part.loads_coming(sim, lost) == 1, "and it is on its way")
+	while freighter.aid_star >= 0 and sim.now < 900.0:
+		sim.advance(5.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+	_check(freighter.aid_star < 0 and lost.loads.size() == 1 and lost.goodwill >= 45.0, "it arrives, and they think better of Sol")
+	_check(gov.drift.totals.get("sent aid to a lost colony", 0.0) != 0.0 or gov.drift.shifts.any(func(s: Array) -> bool: return s[2] == "sent aid to a lost colony"), "the state takes note")
+	while not Roster.is_at_sol(sim, freighter) and sim.now < 1500.0:
+		sim.advance(5.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+	_check(Roster.is_at_sol(sim, freighter), "the freighter comes home by itself")
+
+	parts = _lost_colony(5000.0, 60.0)
+	sim = parts[0]
+	lost = parts[1]
+	part = sim.lost_colonies
+	gov = sim.government
+	_live_lost(sim, 11)
+	part.choose(sim, lost, LostColonies.Order.PACT)
+	_check(lost.order == LostColonies.Order.PACT, "a pact is offered")
+	var ship: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate")[0]
+	_check(lost.aboard.has(ship.id), "a frigate at Sol has the offer aboard")
+	ship.track.legs.assign([Leg.stay(lost.star, 0.0, 0.0, Leg.FOREVER)])
+	_live_lost(sim, LostColonies.TALKS_DAYS + 2)
+	_check(lost.pact > 0.0 and lost.pact_heard < 0.0 and part.revenue() == 0.0, "it is signed, and headquarters doesn't know yet")
+	_live_lost(sim, delay + 1)
+	_check(lost.pact_heard > 0.0 and part.revenue() == Economy.STAGE_REVENUE[Colony.Stage.SETTLEMENT] * 0.5, "then it pays")
+	lost.mandate.check(sim, false)
+	_check(lost.mandate.state == Mandate.State.MET, "which is what the Doves asked for")
+	_check(not part.can_choose(sim, lost, LostColonies.Order.JOIN), "joining takes a year")
+	lost.last_load = sim.now
+	lost.goodwill = 70.0
+	ship.track.legs.assign([Leg.stay(0, 0.0, 0.0, Leg.FOREVER)])
+	_live_lost(sim, 366 + delay)
+	_check(lost.goodwill == 80.0 and lost.known_goodwill == 80.0, "a year of the pact brings them closer")
+	part.choose(sim, lost, LostColonies.Order.JOIN)
+	ship.track.legs.assign([Leg.stay(lost.star, 0.0, 0.0, Leg.FOREVER)])
+	_live_lost(sim, LostColonies.TALKS_DAYS + delay + 3)
+	var colony := sim.economy.colony_at(lost.star)
+	_check(lost.fate == LostColonies.Fate.JOINED and lost.over and colony != null, "then they join")
+	_check(colony.loyalty == 75.0 and colony.has_say and colony.quota == 0.5 and part.revenue() == 0.0, "loyal, with a say, and on their own terms")
+
+	# A pact nobody keeps ends; occupying a world under one is a breach of faith.
+	for broken in [false, true]:
+		parts = _lost_colony(5000.0, 50.0)
+		sim = parts[0]
+		lost = parts[1]
+		lost.pact = 0.0
+		lost.pact_heard = 0.0
+		var credibility := sim.rivals.list[0].credibility
+		if broken:
+			sim.lost_colonies._occupy(sim, lost, sim.ships[0], 1)
+			_live_lost(sim, delay + 5)
+			_check(sim.rivals.list[0].credibility == credibility - 6.0 and sim.government.conduct.acts[-1].weight == -16.0, "breaking a pact costs credibility and counts double")
+		else:
+			_live_lost(sim, 366 + delay)
+			_check(lost.goodwill == 35.0 and lost.pact < 0.0 and lost.pact_heard < 0.0, "a pact with no supplies ends")
+
+
+func _test_rival_takes_lost_colony() -> void:
+	for how in 3:
+		var parts := _lost_colony()
+		var sim: Simulation = parts[0]
+		var lost: LostColonies.Lost = parts[1]
+		var rival := sim.rivals.list[0]
+		rival.intention = Rival.Intention.HOSTILE
+		rival.reach[lost.star] = 2
+		var delay := ceili(sim.courier_delay(lost.star, 0.0))
+		_live_lost(sim, 11)
+		lost.suitor = rival
+		lost.takes = 100.0
+		if how == 1:
+			_put_frigates(sim, lost.star, 1)
+		elif how == 2:
+			lost.pact = 12.0
+		var confidence := sim.government.confidence
+		_live_lost(sim, 100 + delay)
+		if how == 0:
+			_check(lost.fate == LostColonies.Fate.TAKEN and sim.stars[lost.star].rival == rival.id and rival.systems.has(lost.star), "a rival takes a world nobody guards")
+			_check(sim.government.confidence == confidence - 3.0 and not sim.government.mandates.has(lost.mandate), "which costs Confidence, and the mandate lapses")
+		else:
+			_check(lost.is_active() and lost.suitor == null, "a frigate or a pact stops it")
+
+
+func _test_proposed_envoy() -> void:
+	for regime in 5:
+		var sim := Simulation.new(42, "Middle", true, false, regime)
+		var gov := sim.government
+		var rival := sim.rivals.list[0]
+		gov.confidence = 50.0
+		for member in gov.councillors:
+			member.relationship = 50.0
+		var agrees := Diplomacy.council_agrees(sim, rival)
+		_check(agrees == (regime > 0 and gov.seats(Councillor.Faction.HAWKS) * 2 < gov.councillors.size()), "the council agrees unless Hawks hold it, and never in a Hegemony: %d" % regime)
+		_check(sim.diplomacy.can_propose(sim, rival), "an envoy can always be proposed")
+		var mandates := gov.mandates.size()
+		var envoy := sim.diplomacy.propose(sim, rival)
+		_check(envoy.requested and envoy.quiet != agrees and gov.mandates.size() == mandates, "it goes openly or in secret, with no mandate")
+		_check(not sim.diplomacy.can_propose(sim, sim.rivals.list[1]), "one at a time")
+		sim.diplomacy._follow(sim, envoy, 100)
+		_check(envoy.is_active(), "it waits to be sent")
+		sim.diplomacy._heard_talks(sim, envoy)
+		sim.diplomacy._heard_talks(sim, envoy)
+		_check(is_equal_approx(gov.confidence, 50.0 - (0.0 if agrees else 4.0 * RegimeRules.QUIET_ENVOY[regime])), "secret talks come out once")
+		sim.diplomacy._follow(sim, envoy, 180)
+		_check(not envoy.is_active() and gov._rival_notes.size() == int(agrees), "one never sent counts against the Admiral who asked for it")
+		_check(not sim.diplomacy.can_propose(sim, rival) and sim.diplomacy.can_propose(sim, sim.rivals.list[1]), "once a year for each rival")
+		sim.now = 366.0
+		_check(sim.diplomacy.can_propose(sim, rival), "then again")
+		rival.at_war = true
+		_check(not sim.diplomacy.can_propose(sim, rival), "not in a war")
+	# It can go all the way to a treaty; the council votes on one made in secret.
+	for accepted in [false, true]:
+		var sim := Simulation.new(42, "Middle", true, false, Government.Regime.CONCORD if accepted else Government.Regime.MARTIAL_HEGEMONY)
+		var gov := sim.government
+		var rival := sim.rivals.list[0]
+		gov.confidence = 50.0
+		var envoy := sim.diplomacy.appoint(sim, rival, Diplomacy.border_system(sim, rival), false, true, true)
+		envoy.ship = 0
+		sim.diplomacy._heard_agreement(sim, envoy)
+		_check(rival.rules == Rival.Rules.HOLD_FIRE and not gov.mandates.any(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.TREATY), "talks bring no mandate")
+		var treaty := sim.diplomacy._draft_treaty(sim, envoy, 1)
+		treaty.quiet = true
+		var trust := rival.trust
+		var claims := rival.claims.size()
+		sim.diplomacy._heard_treaty(sim, treaty)
+		_check(treaty.in_force == accepted, "a council of Doves accepts it, one of Hawks doesn't")
+		if not accepted:
+			_check(rival.trust == trust - 10.0 and rival.rules == Rival.Rules.DEFEND and rival.claims.size() == claims + int(treaty.withdrawn >= 0), "and the rival takes it badly")
+
+
+func _test_envoy_and_lost_buttons() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	main._council.open(sim)
+	var button := main._council.find_child("EnvoyButton*", true, false) as Button
+	_check(button != null and button.text.contains("envoy"), "the council screen offers an envoy")
+	button.pressed.emit()
+	_check(sim.diplomacy.active_envoy() != null and sim.diplomacy.active_envoy().requested, "and sends one")
+	main._council.close()
+	var lost := sim.lost_colonies.list[0]
+	main._selected_star = lost.star
+	main.refresh()
+	var box: Control = main._system._lost
+	_check(not box.is_visible_in_tree(), "nothing is said of people nobody has found")
+	sim.stars[lost.star].survey_known = true
+	lost.goodwill = 60.0
+	sim.lost_colonies.run_day(sim, 1)
+	main.refresh()
+	_check(box.is_visible_in_tree() and main._system._lost_note.text.contains("cut off since the Rush"), "then the system shows them")
+	main._system._lost_orders[2].pressed.emit()
+	_check(lost.order == LostColonies.Order.OCCUPY and main._system._lost_orders[3].visible, "they can be occupied")
+	main._system._lost_orders[3].pressed.emit()
+	_check(lost.order == LostColonies.Order.NONE, "or let be")
+	main._system._lost_orders[0].pressed.emit()
+	_check(lost.order == LostColonies.Order.PACT, "or offered a pact")
+	if not main._system._aid.disabled:
+		main._system._aid.pressed.emit()
+		_check(sim.lost_colonies.loads_coming(sim, lost) == 1, "or sent aid")
+	# All of it is in a saved game.
+	_check(SaveGame.save(sim, SaveGame.Kind.QUICK, "Lost") == "", "a game with lost colonies can be saved")
+	if SaveGame.quick_save():
+		var again := SaveGame.open(SaveGame.quick_save().path).sim as Simulation
+		_check(again.lost_colonies.list[0].order == LostColonies.Order.PACT and again.diplomacy.active_envoy().requested, "a saved game keeps it")
 	main.queue_free()
 	await process_frame
 	_clear_saves()

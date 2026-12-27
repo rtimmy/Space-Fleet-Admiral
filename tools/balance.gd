@@ -20,11 +20,13 @@ extends SceneTree
 ## greedy: settles anything, anywhere, and builds only colony ships.
 ## force: like hunter, but refuses orders to talk, shows the flag in rivals' claims, puts uprisings
 ##   down by force, stands by officers who fire first, never gives in to an ultimatum, asks for no
-##   armistice and recognizes no new state.
+##   armistice, recognizes no new state and occupies the lost colonies it finds.
 ## peace: like dutiful, but refuses orders to use force and won't show the flag, punishes officers
 ##   who fire first, gives in to every ultimatum, asks for an armistice as soon as it can,
-##   dissents from every war and leaves lost colonies be.
+##   dissents from every war, leaves colonies that rivals took be, wins over the lost colonies it
+##   finds, and sends every rival an envoy each year, quietly if the council won't.
 ##
+## The other bots that follow mandates do about a lost colony what the council asks.
 ## The bots that follow mandates (dutiful, hunter, group, alone and patrol) also give in to an
 ## ultimatum when they are outgunned, and refuse it otherwise. The rest let it lapse. They relieve
 ## a blockaded colony when they have as many free frigates as there are warships.
@@ -275,10 +277,13 @@ func _command(sim: Simulation, style: String) -> void:
 		_relieve(sim, held)
 		if style != "peace":
 			_win_back(sim, held)
+		_deal_with_lost(sim, style, held)
 		_drill(sim, held)
 		_draw_asked_line(sim)
 		_obey(sim, targeted, held, style)
 		_watch_rival(sim, held)
+		if style == "peace":
+			_propose_envoy(sim)
 		_carry_envoy(sim, held)
 		_report_breaches(sim)
 		if style != "force":
@@ -770,6 +775,8 @@ func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))
 	for star in sim.stars:
+		if sim.lost_colonies.known_at(star.id):
+			continue
 		if (star.id == 0 or star.outpost or star.main_body == null or targeted.has("colony%d" % star.id)
 				or star.rival >= 0 or star.rival_claim_known >= 0
 				or sim.hops[star.id] >= Simulation.UNREACHABLE):
@@ -859,6 +866,89 @@ func _take_sides(sim: Simulation, style: String) -> void:
 		for motion in sim.war.open_motions():
 			if not motion.armistice and not motion.requested:
 				sim.war.set_dissent(motion, true)
+
+
+# Proposes an envoy to each rival it can, first to those the council agrees about.
+func _propose_envoy(sim: Simulation) -> void:
+	# Not without a ship at Sol to carry them.
+	if not sim.ships.any(func(s: Ship) -> bool:
+			return (s.role in ["envoy", "frigate"] and Roster.is_at_sol(sim, s) and not s.laid_up and not s.damage_known
+					and s.ordered_leader < 0 and not s.ordered_hunting)):
+		return
+	for openly in [true, false]:
+		for rival in sim.rivals.list:
+			if sim.diplomacy.can_propose(sim, rival) and Diplomacy.council_agrees(sim, rival) == openly:
+				sim.diplomacy.propose(sim, rival)
+				return
+
+
+# Occupies lost colonies or wins them over: the forceful and the peaceful bot by nature, the others as the council asks.
+func _deal_with_lost(sim: Simulation, style: String, held: Dictionary) -> void:
+	var part := sim.lost_colonies
+	var busy := false
+	for lost in part.known():
+		var asked: Mandate = lost.mandate if lost.mandate and lost.mandate.state == Mandate.State.OPEN else null
+		if style == "force" or style != "peace" and asked and asked.sponsor() == Councillor.Faction.HAWKS:
+			# One at a time, or none is ever enough.
+			if not busy:
+				busy = true
+				part.choose(sim, lost, LostColonies.Order.OCCUPY)
+				_send_occupiers(sim, lost, held)
+		elif style == "peace" or asked or lost.pact_heard >= 0.0:
+			if part.wants_load(sim, lost):
+				part.send_aid(sim, lost, part.aid_ship(sim))
+			for order: LostColonies.Order in [LostColonies.Order.PACT, LostColonies.Order.JOIN]:
+				if lost.order == LostColonies.Order.NONE and part.can_choose(sim, lost, order):
+					part.choose(sim, lost, order)
+			if lost.order in [LostColonies.Order.PACT, LostColonies.Order.JOIN]:
+				_send_offer(sim, lost, held)
+	# An envoy ship done with its talks comes home.
+	for ship in sim.ships:
+		if (ship.role == "envoy" and ship.alive and not ship.laid_up and ship.ordered_star > 0 and not held.has(ship.id)
+				and ship.unconfirmed_orders() == 0 and sim.diplomacy.carrier(sim) != ship):
+			_order(sim, ship, 0)
+
+
+func _send_occupiers(sim: Simulation, lost: LostColonies.Lost, held: Dictionary) -> void:
+	var need := LostColonies.FRIGATES[lost.size()]
+	for ship in sim.ships:
+		var who := ship.captain if ship.captain >= 0 else -1 - ship.id
+		if ship.role == "frigate" and not ship.gone and not ship.laid_up and ship.ordered_star == lost.star and not lost.asked.get(who, false):
+			held[ship.id] = true
+			need -= 1
+	var hops := sim.count_hops([lost.star])
+	var free := sim.ships.filter(func(s: Ship) -> bool:
+		return _free_frigate(sim, s, held) and not lost.asked.get(s.captain if s.captain >= 0 else -1 - s.id, false))
+	free.sort_custom(func(a: Ship, b: Ship) -> bool:
+		return [hops[sim.last_known(a).state.star], a.id] < [hops[sim.last_known(b).state.star], b.id])
+	for ship: Ship in free.slice(0, maxi(0, need)):
+		_order(sim, ship, lost.star)
+		held[ship.id] = true
+
+
+func _send_offer(sim: Simulation, lost: LostColonies.Lost, held: Dictionary) -> void:
+	for ship in sim.ships:
+		if ship.alive and lost.aboard.has(ship.id) and ship.ordered_star == lost.star:
+			held[ship.id] = true
+			return
+	for role: String in ["envoy", "frigate"]:
+		for ship in sim.ships:
+			if (ship.role == role and Roster.is_at_sol(sim, ship) and not ship.laid_up and not ship.damage_known and not held.has(ship.id)
+					and ship.ordered_leader < 0 and not ship.ordered_hunting and ship.unconfirmed_orders() == 0
+					and sim.diplomacy.carrier(sim) != ship):
+				_order(sim, ship, lost.star)
+				held[ship.id] = true
+				return
+	# None at Sol: one is called home for it.
+	for ship in sim.ships:
+		if ship.role == "frigate" and not ship.gone and not ship.laid_up and ship.ordered_star == 0:
+			held[ship.id] = true
+			return
+	for ship in sim.ships:
+		if _free_frigate(sim, ship, held):
+			_order(sim, ship, 0)
+			held[ship.id] = true
+			return
 
 
 # The nearest system a rival claims, where the flag can be shown without breaking a treaty.

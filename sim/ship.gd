@@ -147,6 +147,8 @@ var ordered_day := -1.0
 var ready_day := 0.0
 ## Last destination headquarters ordered, or -1.
 var ordered_star := -1
+## The lost colony a freighter is taking aid to, or -1.
+var aid_star := -1
 
 
 func _init(p_id := 0, p_name := "", p_role := "") -> void:

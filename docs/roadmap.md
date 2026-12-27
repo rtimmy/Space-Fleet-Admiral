@@ -61,8 +61,10 @@ Replace the colony ship with several personnel transports and freighters. The pl
 
 The design's main question is whether how you do the job changes the job you're given. These items bear on it most.
 
-- **More ways to use force or talks** `Proposed` — conduct and refusing orders are built, but bots that take a side are only 33 points apart after 10 years, and half of that is refusals. Few years offer a real choice of method. Occupying a lost colony, or an envoy the Admiral can send, would add some.
-- **How far a refusal moves the state** `Proposed` — 5 instead of 3 brings the two bots 44 points apart, but makes refusals about 60% of all movement.
+- **An Admiral who just follows orders** `Proposed` — in a Republic the Doves ask for every lost colony to be won over, so a bot that just follows orders now drifts 17 points toward Diplomacy in 10 years, up from about 5. Decide whether that is the state's own pull or a thumb on the scale.
+- **Secret treaties under a Hegemony** `Proposed` — the council turned down all 9 in 12 bot games. The envoy still moves the state, but the treaty is nearly out of reach. Either accept that or make the vote easier there.
+- **Troop transports for lost colonies** `Deferred` — frigates occupy them today. Transports come with invading rivals' worlds.
+- **How far a refusal moves the state** `Deferred` — 5 instead of 3 made refusals about 60% of all movement. Lost colonies and envoys closed the gap instead, so there is no need for it now.
 - **Cost in the grade** `Proposed` — the spec wanted spending scored against what was achieved. The budget already punishes waste, so this may not be needed.
 - **Inquiries and court-martial of the Admiral** `Proposed` — for repeated refusals without backing, a disaster or a scandal.
 - **More that moves alignment** `Deferred` — conquering an inhabited world, martial law, shared worlds, trade pacts, refugees and aid. Each waits for the action itself.
@@ -216,7 +218,6 @@ The Admiral boards a flagship and leaves with a fleet.
 - **Opportunists that read real readiness** `Proposed` — they count unguarded colonies and laid-up frigates today, not the fleet's ratings.
 - **Values that do more** `Proposed` — universalists act against raiders and object to settling inhabited worlds; an achieving rival arms faster when the Admiral's fleet grows; self-direction resents ultimatums.
 - **Corvettes, destroyers and cruisers for rivals** `Deferred` — need ship classes.
-- **Lost colonies** `Proposed` — protect, trade and uplift, or occupy and annex. Part of the original first slice.
 - **Bandit communes** `Deferred` — amnesty, trade or autonomy, or suppression.
 - **Zealot sects** `Deferred` — guarantee autonomy, or crush them and radicalize the rest.
 - **Corporate holdouts** `Deferred` — buy out, contract or seize. Popular with Industrialists.
@@ -252,4 +253,4 @@ The Admiral boards a flagship and leaves with a fleet.
 
 ## The first slice
 
-The spec's vertical slice was meant to answer the design's main question. These parts of it are still missing: a lost colony, troop transports, and a 10-year campaign with an epilogue. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.
+The spec's vertical slice was meant to answer the design's main question. These parts of it are still missing: troop transports and a 10-year campaign with an epilogue. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.

@@ -220,6 +220,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
 				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0
 				else "Can't investigate without a commanding officer")
+	elif ship.aid_star >= 0:
+		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
 	elif ship.role == "freighter":
 		notes.append("No route")
 	elif ship.role == "envoy":

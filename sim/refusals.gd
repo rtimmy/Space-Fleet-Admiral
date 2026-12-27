@@ -7,7 +7,7 @@ extends RefCounted
 ## An order to open a treaty comes only once the talks have begun, so it can't be refused.
 const KINDS: Array[Mandate.Kind] = [
 	Mandate.Kind.RETAKE, Mandate.Kind.SHOW_FLAG, Mandate.Kind.FRONTIER, Mandate.Kind.RED_LINE, Mandate.Kind.BASING,
-	Mandate.Kind.CONTACT, Mandate.Kind.UPRISING,
+	Mandate.Kind.CONTACT, Mandate.Kind.UPRISING, Mandate.Kind.LOST_COLONY,
 ]
 ## Days after an order is given in which it can be refused, and between two refusals.
 const DAYS := 60.0
@@ -64,6 +64,8 @@ func bar(sim: Simulation, mandate: Mandate) -> String:
 		Mandate.Kind.CONTACT:
 			var envoy := sim.diplomacy.active_envoy()
 			begun = envoy != null and envoy.stage != Diplomacy.Stage.WAITING
+		Mandate.Kind.LOST_COLONY:
+			begun = sim.lost_colonies.has_begun(sim, mandate)
 	return "You have already begun to carry it out." if begun else ""
 
 

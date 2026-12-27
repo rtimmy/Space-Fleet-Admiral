@@ -9,6 +9,8 @@ signal successor_picked(officer: Officer)
 signal closed
 ## The Admiral asks the council for an armistice with a rival.
 signal armistice_requested(rival: Rival)
+## The Admiral proposes an envoy to a rival, with the council's agreement or without it.
+signal envoy_requested(rival: Rival)
 signal retake_leave_requested(occupation: Retaking.Occupation)
 
 const GRADE_COLORS: Array[Color] = [
@@ -145,12 +147,39 @@ func show_council(sim: Simulation) -> void:
 							rival.name, War.VOTE_DAYS]
 					ask.pressed.connect(func() -> void: armistice_requested.emit(rival))
 					_report.add_child(ask)
+				_show_envoy(sim, rival)
 
 	for i in government.councillors.size():
 		var vote := review.votes[i] if review and i < review.votes.size() else -1
 		_members.add_child(_member_row(sim, government.councillors[i], vote))
 	if government.ending == "":
 		_show_opinion(sim)
+
+
+# Proposing an envoy: the council's vote is certain, so it is shown before the Admiral commits.
+func _show_envoy(sim: Simulation, rival: Rival) -> void:
+	if sim.diplomacy == null or not sim.diplomacy.can_propose(sim, rival):
+		return
+	var cast := Diplomacy.envoy_votes(sim, rival)
+	var agrees := Diplomacy.council_agrees(sim, rival)
+	var yes := cast.count(true)
+	var ask := Button.new()
+	ask.name = "EnvoyButton"
+	ask.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ask.text = ("Send an envoy (council agrees, %d to %d)" if agrees else "Send an envoy in secret (council against, %d to %d)") % (
+			[yes, cast.size() - yes] if agrees else [cast.size() - yes, yes])
+	if not agrees and Refusals.is_backed(cast):
+		ask.text = "Send an envoy in secret (the state allows no talks)"
+	if agrees:
+		ask.tooltip_text = ("The council names an envoy to open talks. It is your idea, not a mandate: if they come back with nothing, "
+				+ "your next review loses %d points. You can send one to each rival once a year.") % absi(roundi(Diplomacy.NOTHING_POINTS))
+	else:
+		ask.theme_type_variation = "Danger"
+		ask.tooltip_text = ("The council finds out when talks begin. That costs you %s Confidence and angers the Hawks. A treaty then holds "
+				+ "only if the council votes for it. If it doesn't, %s trusts you less.") % [String.num(
+				Diplomacy.QUIET_CONFIDENCE * RegimeRules.QUIET_ENVOY[sim.government.regime()], 1), rival.name]
+	ask.pressed.connect(func() -> void: envoy_requested.emit(rival))
+	_report.add_child(ask)
 
 
 # Colonies rivals took by force, and leave to win them back.

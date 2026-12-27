@@ -15,6 +15,8 @@ const COLONY_GROWTH: Array[float] = [1.0, 1.0, 1.0, 1.2, 1.0]
 const CREDIBILITY_GAINS: Array[float] = [1.5, 1.0, 1.0, 1.0, 1.0]
 ## Under a Martial Hegemony the Doves never ask for contact: only peace talks are open.
 const CONTACT_OPEN: Array[bool] = [false, true, true, true, true]
+## How hard the council takes an envoy sent behind its back.
+const QUIET_ENVOY: Array[float] = [1.5, 1.25, 1.0, 0.7, 0.4]
 ## A Martial Hegemony relieves an Admiral after one failing review on probation, not two, and
 ## puts them on probation sooner.
 const FAILING_REVIEWS: Array[int] = [1, 2, 2, 2, 2]

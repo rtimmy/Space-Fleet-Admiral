@@ -12,6 +12,7 @@ static var DRAWINGS := {
 	"Exploration": _compass, "Living space": _ringed_planet, "Stability": _scales, "Resources": _cogwheel,
 	"Expansion": _arrows, "Security": _shield, "Prestige": _medal, "Deterrence": _flag, "Intelligence": _eye,
 	"Diplomacy": _speech, "Readiness": _tick, "Training": _target, "Basing": _anchor,
+	"Lost colonies": _ringed_planet,
 }
 static var DECISIONS := {"Uprising": _flame, "Petition": _document, "Statement": _microphone, "Election": _ballot_box}
 

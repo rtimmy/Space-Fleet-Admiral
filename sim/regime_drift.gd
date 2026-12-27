@@ -28,6 +28,11 @@ const CRUSHED := -8.0
 const CHARTER := 3.0
 const RECOGNIZED_STATE := 3.0
 const REFUSED_STATE := -2.0
+## People of the Rush: taken by force, or won over a step at a time.
+const OCCUPIED := -8.0
+const AID := 2.0
+const PACT := 3.0
+const JOINED := 6.0
 ## Attacking a rival to win back a colony it took, with the council's leave and without.
 const RETAKING := -4.0
 const RETAKING_DEFIED := -8.0

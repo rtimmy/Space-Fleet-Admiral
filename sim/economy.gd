@@ -343,6 +343,7 @@ func projection(sim: Simulation, years: int) -> Array[Year]:
 	for colony in known_colonies(sim.now):
 		var known := colony.last_known(sim.now)
 		revenue += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
+	revenue += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime]
 	var kinds := upkeep_by_kind(sim, true)
 	var fleet := fleet_by_role(sim, true)
 	for i in years:
@@ -723,6 +724,12 @@ func add_supplement(amount: float) -> void:
 func buy_intelligence(amount: float) -> void:
 	funds -= amount
 	this_year().intelligence += amount
+
+
+## Money for building that needn't be paid back.
+func windfall(amount: float) -> void:
+	funds += amount
+	this_year().grants += amount
 
 
 ## Money the council granted for a readiness fix, taken out of next year's budget. It
@@ -1150,6 +1157,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	for colony in known_colonies(day):
 		var known := colony.last_known(day)
 		budget += STAGE_REVENUE[known.stage] * (1.0 - known.unrest / 100.0) * RegimeRules.COLONY_REVENUE[regime]
+	budget += sim.lost_colonies.revenue() * RegimeRules.COLONY_REVENUE[regime]
 	var gross := budget
 	budget = maxf(MINIMUM_BUDGET, budget - owed)
 	var repaid := maxf(0.0, gross - budget)

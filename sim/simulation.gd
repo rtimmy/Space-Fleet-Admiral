@@ -142,6 +142,8 @@ var uprisings: Uprisings
 var independence: Independence
 ## Winning back colonies that rivals took by force. Null when there is no economy.
 var retaking: Retaking
+## People of the Rush who live on without Sol. Null when there is no economy.
+var lost_colonies: LostColonies
 var opinion: Opinion
 ## Headlines from the capital. Null when there is no economy.
 var news: News
@@ -206,6 +208,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		uprisings = Uprisings.new(self)
 		independence = Independence.new(self)
 		retaking = Retaking.new(self)
+		lost_colonies = LostColonies.new(self)
 		opinion = Opinion.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
@@ -239,7 +242,7 @@ func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
 			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings, independence, opinion,
-			retaking]:
+			retaking, lost_colonies]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -290,6 +293,7 @@ func tick() -> bool:
 			uprisings.run_day(self, day)
 			independence.run_day(self, day)
 			retaking.run_day(self, day)
+			lost_colonies.run_day(self, day)
 			opinion.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day
@@ -1243,6 +1247,9 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 		# Earth is full, and Mars has long been settled and is governed from Earth.
 		send_report(heard, "%s is back at Sol with its settlers still aboard (dated Day %d). Awaiting orders."
 				% [ship.name, day], "rep", true)
+	elif lost_colonies.holds(star.id):
+		send_report(heard, "%s finds people already living at %s, and the settlers won't land (dated Day %d). Awaiting orders."
+				% [ship.name, star.full_name(), day], "rep", true).then(lost_colonies.heard_of_people.bind(star.id))
 	elif star.outpost:
 		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
 				% [ship.name, star.full_name(), day], "rep", true)

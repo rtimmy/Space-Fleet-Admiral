@@ -246,3 +246,49 @@ Blockades were capped at three warships. The bots that follow mandates send as m
 | 5 | 44.5 ± 3.6 | 17 of 30 | 58% to 63% |
 
 **Conduct barely changes grades.** Of the years after an Admiral's first review, in the 4-point and 5-point games it changed the grade in 11 of 1,064, though 33% of those years had acts that counted. In 32 games that started as a Hegemony or a Concord it changed 6 of 276, and 8 of 276 at 3 points instead of 1.5. The acts that come up are small, such as a flag shown.
+
+## 2026-12-26: room for lost colonies and more envoys
+
+Measured to size the draft in the roadmap; no rules changed. 10 new seeds, 3 eras, the forceful and the peaceful bot, 60 games of 10 years.
+
+| Era | Named Rush sites | On livable worlds | Livable and within 4 jumps | Surveyed by year 2 / 5 / 10 |
+| --- | --- | --- | --- | --- |
+| Early | 12.9 | 5.4 | 1.4 | 0.6 / 1.5 / 3.4 |
+| Middle | 23.5 | 8.6 | 2.6 | 1.4 / 3.1 / 5.8 |
+| Late | 30.0 | 10.9 | 3.5 | 4.2 / 7.9 / 12.8 |
+
+- Each sector had 2.4 rivals. After 5 years 2.0 to 2.2 of them had neither a treaty nor a war with the fleet.
+- The council appointed 3 to 6 envoys in 10 years. The forceful bot refused nearly all of them.
+
+## 2026-12-26: lost colonies and envoys built, and the two-bot test again
+
+The forceful bot now occupies every lost colony it finds. The peaceful one sends aid, makes pacts, asks them to join and proposes envoys, in secret if the council is against it. 10 new seeds (93 to 98, 100 to 103), 3 eras, Republic start, 10 years, 30 games for each bot. "Before" is the previous build on the same seeds.
+
+| | Before | After |
+| --- | --- | --- |
+| Forceful bot's alignment | −10.3 ± 1.6 | −24.8 ± 2.0 |
+| Peaceful bot's | +18.5 ± 2.8 | +41.8 ± 4.0 |
+| Gap | 28.7 ± 3.5 | 66.6 ± 5.1 |
+| Games 40 or more apart | 5 of 30 | 26 of 30 |
+| Refusals' share of the movement, forceful / peaceful | 47% / 44% | 36% / 15% |
+
+| Era | Gap before | Gap after | Games 40 or more apart |
+| --- | --- | --- | --- |
+| Early | 20.4 ± 2.5 | 39.0 ± 5.0 | 6 of 10 |
+| Middle | 30.4 ± 5.2 | 71.1 ± 4.2 | 10 of 10 |
+| Late | 35.4 ± 8.6 | 89.7 ± 7.8 | 10 of 10 |
+
+| Aim set in the draft | Result |
+| --- | --- |
+| 40 apart in most games | Met |
+| Refusals under 40% of the movement | Met |
+| A lost colony found by the end of year 3 in 8 games of 10 | Met: 8 of 10 or more in every era, for both bots |
+| Neither way over one colony ahead after 10 years | Met: 5.9 ± 0.3 by force, 6.3 ± 0.5 by talks |
+| Neither way over 5 Confidence ahead | Missed: 59.3 ± 5.6 by force, 66.3 ± 6.1 by talks. Too noisy to be sure. |
+
+- **An earlier round** on seeds 83 to 92 gave a gap of 66.5 ± 5.5 (before: 31.5 ± 2.9) and Confidence 52.4 and 62.4. Only 4 Early games in 10 found a lost colony by year 3. After it, one of the council's first orders was made to name the nearest one.
+- **Officers** refused to occupy 41 of the 201 times they were asked, over both rounds.
+- **The dutiful bot** ends at +16.8 ± 3.0: in a Republic the Doves ask for lost colonies to be won over.
+- **Rivals** took 4 of the 11 lost colonies found in Early games by the forceful bot, and 4 of 11 by the peaceful one. In the Middle and Late eras they took 3 of 62.
+- **Proposed envoys:** the peaceful bot sent 5.8 a game and signed 0.9 treaties.
+- **Under a Hegemony** (12 games, peaceful bot) nearly every envoy went in secret. All 9 treaties they signed were turned down, and the Admiral was removed 1.9 times a game.

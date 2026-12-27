@@ -1048,6 +1048,10 @@ func _add_survey_options(sim: Simulation, for_year: int, add: Callable) -> void:
 		return s.claim != "" and sim.hops[s.id] <= Economy.REACH + 1)
 	if not claimed.is_empty():
 		var star: StarSystem = claimed[_rng.index(claimed.size())]
+		# The council's best guess is where people still live, the nearest first.
+		var lost := sim.lost_colonies.nearest_unfound(sim) if sim.lost_colonies else null
+		if lost and claimed.has(sim.stars[lost.star]):
+			star = sim.stars[lost.star]
 		add.call(Mandate.new(Mandate.Kind.SURVEY_STAR, star.id), 1.5, _trip_days(sim, star) * 1.3)
 
 
@@ -1066,6 +1070,7 @@ func _trip_days(sim: Simulation, star: StarSystem) -> float:
 # A surveyed system within reach that nobody has settled.
 func _is_site(sim: Simulation, star: StarSystem) -> bool:
 	return (star.id != 0 and star.survey_known and not star.outpost_known and star.main_body != null
+			and (sim.lost_colonies == null or sim.lost_colonies.known_at(star.id) == null)
 			and star.rival < 0 and star.rival_claim_known < 0 and sim.economy.hub_jumps[star.id] <= Economy.REACH)
 
 

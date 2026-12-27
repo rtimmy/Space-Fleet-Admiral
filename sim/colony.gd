@@ -61,6 +61,8 @@ var slowed := -INF
 var turned_down := 0
 var last_demand := 0
 var crushed := -INF
+## When frigates took it from people who were living on their own.
+var occupied := -INF
 ## Days each officer has stood guard here.
 var guards := {}
 ## Headquarters has been warned about supplies since the last delivery.

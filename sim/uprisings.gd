@@ -466,7 +466,7 @@ static func refuse_chance(captain: Officer, colony: Colony) -> float:
 	for its_trait: Officer.Trait in REFUSES_TRAITS:
 		if captain.traits.has(its_trait):
 			chance += REFUSES_TRAITS[its_trait]
-	if colony.guards.get(captain, 0) >= KNOWS_THEM_DAYS:
+	if colony and colony.guards.get(captain, 0) >= KNOWS_THEM_DAYS:
 		chance += REFUSES_FRIENDS
 	return clampf(chance, 0.0, 0.95)
 

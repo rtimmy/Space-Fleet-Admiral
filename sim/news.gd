@@ -15,7 +15,7 @@ const STALE := 40.0
 ## Days before another headline of the same kind, except for the kinds that are always news.
 const SAME_KIND := 60.0
 const ALWAYS := ["ship_lost", "battle_loss", "war", "peace", "armistice", "treaty", "outpost", "grown", "removed",
-	"uprising", "crushed", "charter", "calmed", "independence", "joined"]
+	"uprising", "occupied", "won_over", "crushed", "charter", "calmed", "independence", "joined"]
 ## Every headline is plain this near the center, and none is at the ends.
 const ALL_PLAIN := 10.0
 const NONE_PLAIN := 70.0
@@ -76,6 +76,16 @@ const HEADLINES := {
 		["Rebels seize the port at {place}. They will answer for it."],
 		["Separatists take the port at {place}."],
 		["{place} rises for self-rule. Crowds in the capital ask the council to listen."],
+	],
+	"occupied": [
+		["{place} is returned to the state. Order is kept there."],
+		["The fleet occupies {place}. Its people never asked for it."],
+		["They survived the Rush alone, and our fleet took {place} from them. Crowds call it theft."],
+	],
+	"won_over": [
+		["{place} submits to the state's protection."],
+		["{place} joins Sol of its own will."],
+		["{place} comes home! Its people are welcomed in the capital with song."],
 	],
 	"crushed": [
 		["Order is restored at {place}. Citizens give thanks to the fleet."],

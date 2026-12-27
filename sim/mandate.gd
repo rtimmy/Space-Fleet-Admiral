@@ -7,6 +7,7 @@ enum Kind {
 	SURVEY_COUNT, SURVEY_STAR, SETTLE_WORLD, SETTLE_RICH, SETTLE_STAR, GROW, DELIVER, GUARD, SAFE_SHIPPING,
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
 	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING, RETAKE,
+	LOST_COLONY,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -38,6 +39,7 @@ const INFO := {
 	Kind.BASING: ["Basing", Councillor.Faction.HAWKS, 2.0],
 	Kind.UPRISING: ["Stability", Councillor.Faction.DOVES, 2.0],
 	Kind.RETAKE: ["Security", Councillor.Faction.HAWKS, 2.0],
+	Kind.LOST_COLONY: ["Lost colonies", Councillor.Faction.DOVES, 2.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -45,6 +47,11 @@ const READINESS_RATING := 3
 const READINESS_REPORTS := 2
 ## Days a red line must be drawn within, for a red-line mandate.
 const RED_LINE_DAYS := 60.0
+## What the council wants done about people of the Rush, in each tone.
+const LOST_TEXT: Array[String] = [
+	"Bring %s under the rule of the state", "Bring %s under Sol's rule", "Win over the people of %s", "Win over the people of %s",
+	"Offer the people of %s a place among us",
+]
 ## What the council wants done about an uprising, in each tone.
 const UPRISING_TEXT: Array[String] = [
 	"Pacify %s", "Restore order at %s and reopen the port", "End the uprising at %s", "Settle the dispute at %s",
@@ -85,7 +92,7 @@ var members: Array[int] = []
 var in_a_row := 0
 ## For a red-line mandate: whether headquarters has seen the line drawn.
 var drawn := false
-## For an uprising: how the council put it when it gave the mandate.
+## For an uprising or a lost colony: how the council put it when it gave the mandate.
 var tone := CouncilVoice.Tone.PLAIN
 
 
@@ -100,8 +107,9 @@ func type_name() -> String:
 
 
 func sponsor() -> Councillor.Faction:
-	# A state that gives orders wants an uprising put down; one that asks wants it settled.
-	if kind == Kind.UPRISING and tone <= CouncilVoice.Tone.ORDER:
+	# A state that gives orders wants an uprising put down, or a lost colony taken; one that asks
+	# wants its people won over.
+	if kind in [Kind.UPRISING, Kind.LOST_COLONY] and tone <= CouncilVoice.Tone.ORDER:
 		return Councillor.Faction.HAWKS
 	return INFO[kind][1]
 
@@ -117,7 +125,7 @@ func is_same_as(other: Mandate) -> bool:
 ## Notes the starting point, so that only what happens from now on counts.
 func start(sim: Simulation) -> void:
 	issued = sim.now
-	if kind == Kind.UPRISING:
+	if kind in [Kind.UPRISING, Kind.LOST_COLONY]:
 		tone = CouncilVoice.tone(sim.government.alignment)
 	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER, Kind.DESTROY_CLAN]:
 		baseline = _tally(sim)
@@ -176,6 +184,8 @@ func describe(sim: Simulation) -> String:
 			return "Build a forward shipyard at %s" % place
 		Kind.UPRISING:
 			return UPRISING_TEXT[tone] % place
+		Kind.LOST_COLONY:
+			return LOST_TEXT[tone] % place
 		Kind.RETAKE:
 			return "Retake %s from %s" % [place, sim.rivals.by_id(rival_id).name]
 	return "Restore calm at %s" % place
@@ -185,6 +195,8 @@ func describe(sim: Simulation) -> String:
 func needs_text() -> String:
 	if kind == Kind.RETAKE:
 		return "Select frigates, then the system, and press Retake"
+	if kind == Kind.LOST_COLONY:
+		return "Select the system to choose how"
 	return "Takes a survey ship, or a frigate sent to investigate" if kind in [Kind.SURVEY_COUNT, Kind.SURVEY_STAR] else ""
 
 
@@ -351,6 +363,11 @@ func _tally(sim: Simulation) -> float:
 			return days_done
 		Kind.BASING:
 			return 1.0 if economy.known_shipyard(sim, star) else 0.0
+		Kind.LOST_COLONY:
+			# Ours by any means will do, and for those who want them won over, a pact is enough.
+			var lost := sim.lost_colonies.known_at(star)
+			return float(sim.stars[star].outpost_known or (lost != null and lost.pact_heard >= 0.0
+					and sponsor() == Councillor.Faction.DOVES))
 		Kind.UPRISING:
 			return float(sim.economy.colony_at(star) != null and sim.uprisings.known_at(sim, star) == null)
 		Kind.CALM:

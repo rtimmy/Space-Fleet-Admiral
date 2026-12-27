@@ -164,6 +164,12 @@ func duty_received(sim: Simulation, ship: Ship, duty: Duty, t: float) -> void:
 ## Unloads and loads a freighter, then sends it on unless it has to wait for its convoy.
 func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) -> void:
 	var colony := sim.economy.colony_at(star_id)
+	if ship.aid_star >= 0:
+		if star_id == ship.aid_star:
+			sim.lost_colonies.aid_arrived(sim, ship, day)
+			sim.replan(ship, day, 0)
+			return
+		ship.aid_star = -1
 	if star_id == 0:
 		sim.economy.receive_materials(sim, ship, day)
 		ship.has_supplies = true

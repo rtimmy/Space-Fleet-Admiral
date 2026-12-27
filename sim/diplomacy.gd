@@ -150,6 +150,23 @@ const CEDED_CONFIDENCE := 6.0
 ## A protest the fleet complies with for this long earns a little Trust.
 const COMPLY_DAYS := 90
 
+# An envoy the Admiral asks for. How each councillor leans toward it: agreed if above zero.
+const ASK_LEAN := {
+	Councillor.Faction.HAWKS: -0.8, Councillor.Faction.DOVES: 0.8, Councillor.Faction.INDUSTRIALISTS: 0.2,
+}
+const ASK_LIKING := 0.3
+const ASK_CONFIDENCE := 0.3
+const ASK_STRUCK := -0.4
+const ASK_GAP := 365.0
+## The council waits this long for an envoy who hasn't sailed.
+const ASK_LAPSES := 180
+const NOTHING_POINTS := -3.0
+## A treaty made behind its back is easier to agree to than the mission was.
+const SIGNED_LEAN := 0.4
+const QUIET_CONFIDENCE := 4.0
+const QUIET_FEELINGS := {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.DOVES: 2.0}
+const TURNED_DOWN_TRUST := -10.0
+
 const KILLED_POINTS := -15.0
 const ESCAPED_POINTS := -5.0
 const VIOLATION_POINTS := -8.0
@@ -192,6 +209,10 @@ class Envoy:
 	var fleet_fault := false
 	## Sent to sue for peace in a war, rather than to open contact.
 	var peace := false
+	## The Admiral's own idea, with no mandate; and quiet if the council was against it.
+	var requested := false
+	var quiet := false
+	var found_out := false
 
 	func is_active() -> bool:
 		return stage != Stage.DONE
@@ -209,6 +230,8 @@ class Envoy:
 ## An agreement with a rival, signed by the envoy and ratified by the council.
 class Treaty:
 	var rival: Rival
+	## Made behind the council's back: it must agree before the treaty holds.
+	var quiet := false
 	var signed := 0.0
 	## When headquarters heard of it; the fleet is bound from then, after a grace period.
 	var heard := -1.0
@@ -426,6 +449,49 @@ func consider_mandate(sim: Simulation, assessment: Intel.Assessment) -> void:
 	appoint(sim, worst.rival, border)
 
 
+## Whether the Admiral can propose an envoy to a rival, with the council's agreement or without.
+func can_propose(sim: Simulation, rival: Rival) -> bool:
+	var current := active_envoy()
+	return (sim.government.ending == "" and not rival.at_war and treaty_with(rival) == null
+			and (current == null or current.stage == Stage.RETURNING)
+			and not envoys.any(func(e: Envoy) -> bool: return e.rival == rival and sim.now - e.appointed < ASK_GAP)
+			and border_system(sim, rival) >= 0)
+
+
+## How a councillor leans toward sending an envoy, or toward a treaty made behind their back.
+static func envoy_lean(sim: Simulation, rival: Rival, member: Councillor, treaty_signed := false) -> float:
+	var result: float = ASK_LEAN[member.faction] + (SIGNED_LEAN if treaty_signed else 0.0)
+	if member.band() >= 3:
+		result += ASK_LIKING
+	elif member.band() <= 1:
+		result -= ASK_LIKING
+	result += (sim.government.confidence - 50.0) / 50.0 * ASK_CONFIDENCE
+	var struck: float = [rival.clashed_heard, rival.raided_heard, rival.blockaded_heard, rival.envoy_killed_heard].max()
+	if sim.now - struck < Economy.YEAR:
+		result += ASK_STRUCK
+	return result
+
+
+## Who would agree, in council order.
+static func envoy_votes(sim: Simulation, rival: Rival, treaty_signed := false) -> Array[bool]:
+	var result: Array[bool] = []
+	for member in sim.government.councillors:
+		result.append(envoy_lean(sim, rival, member, treaty_signed) > 0.0)
+	return result
+
+
+## Whether the council would send one. A Martial Hegemony never talks in peacetime.
+static func council_agrees(sim: Simulation, rival: Rival) -> bool:
+	return RegimeRules.CONTACT_OPEN[sim.government.regime()] and Refusals.is_backed(envoy_votes(sim, rival))
+
+
+## Sends an envoy the Admiral proposed: openly if the council agrees, quietly if it doesn't.
+func propose(sim: Simulation, rival: Rival) -> Envoy:
+	if not can_propose(sim, rival):
+		return null
+	return appoint(sim, rival, border_system(sim, rival), false, true, not council_agrees(sim, rival))
+
+
 ## The system nearest Sol next to a rival's space, which it doesn't hold.
 static func border_system(sim: Simulation, rival: Rival) -> int:
 	var hops := sim.count_hops([0])
@@ -437,7 +503,7 @@ static func border_system(sim: Simulation, rival: Rival) -> int:
 
 
 ## The council appoints an envoy, and the Doves' mandate goes out.
-func appoint(sim: Simulation, rival: Rival, border: int, peace := false) -> Envoy:
+func appoint(sim: Simulation, rival: Rival, border: int, peace := false, requested := false, quiet := false) -> Envoy:
 	# An envoy still waiting to be brought home makes their own way back.
 	var current := active_envoy()
 	if current:
@@ -451,8 +517,16 @@ func appoint(sim: Simulation, rival: Rival, border: int, peace := false) -> Envo
 	envoy.border = border
 	envoy.appointed = sim.now
 	envoy.peace = peace
+	envoy.requested = requested
+	envoy.quiet = quiet
 	envoys.append(envoy)
 	_heard_from(envoy, sim.now, "Waiting at Sol for a ship to %s." % sim.stars[border].full_name())
+	if requested:
+		sim.send_report(sim.now, ("ENVOY: %s will go to %s%s. Embark them on a freighter or frigate at Sol and send it to %s "
+				+ "within %d days. Their rules: %s.") % [envoy.title(), rival.name,
+				" without the council's knowledge" if quiet else ", as you asked the council", sim.stars[border].full_name(),
+				ASK_LAPSES, envoy.rules_text(sim)], "cmd", false)
+		return envoy
 	var mandate := sim.government.add_mandate(sim, Mandate.Kind.CONTACT, border, rival.id,
 			"The council sues for peace with %s" % rival.name if peace else
 			"The Doves ask the council to open contact with %s" % rival.name, PATIENCE_DAYS[0])
@@ -503,7 +577,7 @@ func carrier(sim: Simulation) -> Ship:
 ## The Admiral puts on record advice against the mission before the envoy sails.
 func enter_dissent(sim: Simulation) -> void:
 	var envoy := active_envoy()
-	if envoy == null or envoy.dissent or envoy.stage != Stage.WAITING:
+	if envoy == null or envoy.dissent or envoy.requested or envoy.stage != Stage.WAITING:
 		return
 	envoy.dissent = true
 	sim.government.factions_feel({Councillor.Faction.DOVES: -DISSENT_COST})
@@ -527,6 +601,14 @@ func run_day(sim: Simulation, day: int) -> void:
 
 
 func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
+	if envoy.stage == Stage.WAITING and envoy.requested:
+		if day >= envoy.appointed + ASK_LAPSES:
+			envoy.stage = Stage.DONE
+			envoy.outcome = Outcome.RECALLED
+			envoy.ended_heard = day
+			_heard_from(envoy, day, "Never sailed, and has gone home.")
+			_came_to_nothing(sim, envoy)
+		return
 	if envoy.stage == Stage.WAITING:
 		# The council recalls an envoy who never sailed once the mandate lapses.
 		if not sim.government.mandates.any(func(m: Mandate) -> bool:
@@ -585,7 +667,7 @@ func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
 				envoy.talks_end = day + _between(TALKS_DAYS) / RegimeRules.DIPLOMACY_SPEED[sim.government.regime()]
 				envoy.next_round = day + ROUND_DAYS
 				_report(sim, envoy, day, "%s's delegation reached %s, and talks begin." % [
-						_capitalized(envoy.rival.name), sim.stars[envoy.border].full_name()], "rep")
+						_capitalized(envoy.rival.name), sim.stars[envoy.border].full_name()], "rep").then(_heard_talks.bind(sim, envoy))
 			elif envoy.stage == Stage.TALKS:
 				if day >= envoy.talks_end:
 					_conclude(sim, envoy, day)
@@ -742,8 +824,27 @@ func _attack(sim: Simulation, envoy: Envoy, day: int) -> void:
 		report.then(_heard_killed.bind(sim, envoy))
 
 
+# The council hears of talks it was against.
+func _heard_talks(sim: Simulation, envoy: Envoy) -> void:
+	if not envoy.quiet or envoy.found_out:
+		return
+	envoy.found_out = true
+	var gov := sim.government
+	gov.factions_feel(QUIET_FEELINGS)
+	sim.add_log(sim.now, "COUNCIL: the council learns that you sent an envoy to %s behind its back." % envoy.rival.name, "hos")
+	gov.lose_confidence(sim, QUIET_CONFIDENCE * RegimeRules.QUIET_ENVOY[gov.regime()])
+
+
+# A mission the Admiral asked the council for that achieved nothing.
+func _came_to_nothing(sim: Simulation, envoy: Envoy) -> void:
+	if envoy.requested and not envoy.quiet:
+		sim.government.add_rival_note("The envoy you asked for came back from %s with nothing" % envoy.rival.name
+				if envoy.ship >= 0 else "The envoy you asked for never sailed", NOTHING_POINTS)
+
+
 func _heard_refusal(sim: Simulation, envoy: Envoy) -> void:
 	envoy.answered = true
+	_came_to_nothing(sim, envoy)
 	_settle_contact(sim, envoy)
 
 
@@ -754,6 +855,7 @@ func _heard_escape(envoy: Envoy) -> void:
 func _heard_killed(sim: Simulation, envoy: Envoy) -> void:
 	envoy.killed = true
 	envoy.rival.envoy_killed_heard = sim.now
+	_heard_talks(sim, envoy)
 	_fail_contact(sim, envoy)
 
 
@@ -781,6 +883,7 @@ func _conclude(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var roll := _rng.next()
 	if roll < chance:
 		var treaty := _draft_treaty(sim, envoy, day)
+		treaty.quiet = envoy.quiet
 		rival.change_trust(Rival.TRUST_TREATY, day)
 		var report := _end(sim, envoy, day, Outcome.TREATY, "%s signs a %s with %s at %s: %s." % [envoy.name,
 				"peace" if envoy.peace else "treaty", rival.name, sim.stars[envoy.border].full_name(),
@@ -914,6 +1017,10 @@ func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
 	_settle_contact(sim, envoy)
 	envoy.rival.rules = Rival.Rules.HOLD_FIRE
 	envoy.rival.rules_day = roundi(sim.now)
+	if envoy.requested:
+		sim.add_log(sim.now, "While talks with %s go on, the fleet is to hold fire toward it. %s" % [envoy.rival.name,
+				Rival.RULES_TIPS[Rival.Rules.HOLD_FIRE]], "cmd")
+		return
 	var mandate := sim.government.add_mandate(sim, Mandate.Kind.TREATY, envoy.border, envoy.rival.id,
 			"The council asks for peace with %s" % envoy.rival.name if envoy.peace else
 			"The Doves ask the council to conclude a treaty with %s" % envoy.rival.name,
@@ -927,6 +1034,7 @@ func _heard_agreement(sim: Simulation, envoy: Envoy) -> void:
 # Talks that came to nothing: the council withdraws its mandates, unless the fleet took the
 # envoy away, which is the fleet's failure.
 func _heard_failure(sim: Simulation, envoy: Envoy) -> void:
+	_came_to_nothing(sim, envoy)
 	if envoy.rival.rules == Rival.Rules.HOLD_FIRE and envoy.delegation_day >= 0.0 and treaty_with(envoy.rival) == null:
 		envoy.rival.rules = Rival.Rules.ENGAGE if envoy.rival.at_war else Rival.Rules.DEFEND
 		envoy.rival.rules_day = roundi(sim.now)
@@ -943,7 +1051,28 @@ func _heard_failure(sim: Simulation, envoy: Envoy) -> void:
 						envoy.name, envoy.rival.name])
 
 
+# A treaty made behind the council's back goes to a vote. Returns whether it stands.
+func _is_accepted(sim: Simulation, treaty: Treaty) -> bool:
+	var cast := envoy_votes(sim, treaty.rival, true)
+	var yes := cast.count(true)
+	if Refusals.is_backed(cast):
+		sim.add_log(sim.now, "COUNCIL: it accepts the treaty you made with %s without it, %d votes to %d." % [
+				treaty.rival.name, yes, cast.size() - yes], "cmd")
+		return true
+	if treaty.withdrawn >= 0:
+		var star := sim.stars[treaty.withdrawn]
+		if star.rival < 0 and star.rival_claim < 0 and not star.outpost:
+			star.rival_claim = treaty.rival.id
+			treaty.rival.claims.append(star.id)
+	treaty.rival.change_trust(TURNED_DOWN_TRUST, sim.now)
+	end_treaty(sim, treaty, "The council turns down the treaty you made with %s without it, %d votes to %d" % [
+			treaty.rival.name, cast.size() - yes, yes])
+	return false
+
+
 func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
+	if treaty.quiet and not _is_accepted(sim, treaty):
+		return
 	treaty.heard = sim.now
 	treaty.bound_from = ceilf(sim.now + _time_to_comply(sim, treaty))
 	for ship in sim.ships:

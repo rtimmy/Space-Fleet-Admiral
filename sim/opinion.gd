@@ -18,7 +18,7 @@ const MOST_WEARY := -25.0
 const NEWS := {
 	"ship_lost": [-4.0, -2.0], "battle_loss": [-5.0, -4.0], "battle_won": [3.0, 1.0], "battle_drawn": [-1.0, 0.0],
 	"raid": [-2.0, 1.0], "outpost": [2.0, 0.0], "grown": [1.0, 0.0], "slowdown": [-1.0, 0.0],
-	"uprising": [-3.0, 0.0], "crushed": [-3.0, -3.0], "charter": [1.0, -1.0], "calmed": [2.0, 0.0],
+	"uprising": [-3.0, 0.0], "crushed": [-3.0, -3.0], "occupied": [-1.0, -2.0], "won_over": [4.0, -1.0], "charter": [1.0, -1.0], "calmed": [2.0, 0.0],
 	"refused_fire": [-1.0, -2.0], "independence": [-5.0, 0.0], "joined": [-6.0, 4.0],
 	"claim": [0.0, 1.0], "harassed": [-1.0, 3.0], "attack": [-3.0, 6.0], "blockade": [-2.0, 5.0], "ultimatum": [0.0, 5.0],
 	"stranger": [-1.0, 1.0], "strangers": [-1.0, 2.0], "warships_home": [-2.0, 4.0], "scout_home": [0.0, 0.5],
@@ -46,7 +46,7 @@ const CAMPAIGN_DAYS := 90
 ## What voters say moved them, by what changed their appetite for a fight.
 const REASONS := {
 	"ship_lost": "crews lost", "battle_loss": "defeat in battle", "battle_won": "victories in battle", "raid": "raids on the colonies",
-	"crushed": "the dead of an uprising", "charter": "a colony's charter", "refused_fire": "an officer who would not fire",
+	"crushed": "the dead of an uprising", "occupied": "a world taken from its people", "won_over": "a lost colony won over", "charter": "a colony's charter", "refused_fire": "an officer who would not fire",
 	"joined": "a colony lost to a rival", "claim": "rival claims", "harassed": "harassed shipping", "attack": "attacks by a rival",
 	"blockade": "a blockade", "retaken": "a colony won back", "ultimatum": "a rival's ultimatum", "stranger": "strange ships at Sol", "strangers": "strange ships at Sol",
 	"warships_home": "a rival's warships at Sol", "scout_home": "a rival's scouts at Sol", "armistice": "the armistice", "peace": "peace", "treaty": "a treaty",

@@ -137,6 +137,13 @@ func _ready() -> void:
 		else:
 			sim.credibility.declare(sim, _selected_star)
 		refresh())
+	_system.lost_colony_ordered.connect(func(order: LostColonies.Order) -> void:
+		sim.lost_colonies.choose(sim, sim.lost_colonies.known_at(_selected_star), order)
+		refresh())
+	_system.aid_requested.connect(func() -> void:
+		var lost := sim.lost_colonies.known_at(_selected_star)
+		sim.lost_colonies.send_aid(sim, lost, sim.lost_colonies.aid_ship(sim))
+		refresh())
 	_system.shipyard_requested.connect(func() -> void:
 		sim.economy.build_shipyard(sim, _selected_star)
 		refresh())
@@ -200,6 +207,10 @@ func _ready() -> void:
 	_council.brief_requested.connect(brief)
 	_council.armistice_requested.connect(func(rival: Rival) -> void:
 		sim.war.request_armistice(sim, rival, sim.now)
+		_council.open(sim)
+		refresh())
+	_council.envoy_requested.connect(func(rival: Rival) -> void:
+		sim.diplomacy.propose(sim, rival)
 		_council.open(sim)
 		refresh())
 	_council.retake_leave_requested.connect(func(occupation: Retaking.Occupation) -> void:

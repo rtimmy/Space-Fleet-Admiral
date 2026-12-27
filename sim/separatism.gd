@@ -67,6 +67,11 @@ const PROMISES: Array[String] = ["supplies", "a frigate on guard", "a lower quot
 enum Answer { NONE, AGREE, REFUSE, IGNORED }
 
 
+## People taken by force remember it for ten years.
+const OCCUPIED := -25.0
+const OCCUPIED_DAYS := 3650.0
+
+
 ## One thing a colony asks for.
 class Petition:
 	extends RefCounted
@@ -165,6 +170,8 @@ func _causes(sim: Simulation, colony: Colony, guarded: bool) -> Array:
 	# What its suitors promise is their secret, until they are found out.
 	if sim.independence.courtship_of(colony):
 		causes.append(["courted by a rival" if sim.independence.known_suitor(sim, colony) else "", Independence.COURTED])
+	if sim.now < colony.occupied + OCCUPIED_DAYS:
+		causes.append(["taken by force", OCCUPIED])
 	if colony.quota < 1.0:
 		causes.append(["", LOW_QUOTA])
 	if colony.has_say:
