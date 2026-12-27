@@ -208,6 +208,11 @@ func _initialize() -> void:
 	await _test_petition_card()
 	_test_uprising()
 	_test_uprising_endings()
+	_test_term()
+	_test_epilogue_headings()
+	_test_epilogue_text()
+	_test_chronicle()
+	await _test_epilogue_screen()
 	_test_conduct()
 	_test_conduct_recorded()
 	_test_refusals()
@@ -7204,6 +7209,172 @@ func _test_refusal_button() -> void:
 	_check(flag.refused, "the second refuses")
 	panel.show_mandates(sim)
 	_check(not button.visible, "and the button goes")
+	main.queue_free()
+	await process_frame
+
+
+func _test_term() -> void:
+	var sim := Simulation.new(11, "Middle", true, false, Government.Regime.REPUBLIC, 2)
+	var gov := sim.government
+	_check(sim.log_entries[-1].text.contains("Term: 2 years"), "the log says how long the term is")
+	sim.advance(366.0, false)
+	_check(not sim.is_over() and sim.epilogue() == null, "the first review doesn't end it")
+	_check(gov.reviews[0].remark.contains("One year of the term is left"), "the review before the last says so")
+	_check(gov.mandates.all(func(m: Mandate) -> bool: return m.deadline_year <= 2 or not gov.reviews[0].issued.has(m)),
+			"no yearly mandate of the last year outlasts it")
+	sim.advance(800.0, false)
+	_check(sim.is_over() and sim.term_over and gov.ending == "" and gov.reviews.size() == 2, "the second does")
+	_check(sim.now == 730.0 and gov.reviews[1].issued.is_empty(), "time stands still, and no mandates follow")
+	var epilogue := sim.epilogue()
+	gov.confidence = 0.0
+	_check(sim.epilogue() == epilogue, "the epilogue is written once")
+	gov.confidence = 50.0
+	_check_saved(sim, "a term that is over", 20)
+	_clear_saves()
+	sim.play_on()
+	_check(not sim.is_over() and sim.epilogue() == null and gov.mandates.size() >= 2, "playing on, the council gives orders again")
+	sim.advance(400.0, false)
+	_check(gov.reviews.size() == 3 and not sim.is_over(), "and there is no second end")
+	var endless := Simulation.new(11, "Middle")
+	endless.advance(366.0, false)
+	_check(not endless.government.reviews[0].remark.contains("term"), "a game with no end never mentions a term")
+
+
+func _ended_term() -> Simulation:
+	var sim := Simulation.new(11, "Middle", true, false, Government.Regime.REPUBLIC, 1)
+	sim.advance(366.0, false)
+	# To be written again once a test has changed something.
+	sim.chronicle.epilogue = null
+	return sim
+
+
+func _test_epilogue_headings() -> void:
+	for case: Array in [[75.0, Epilogue.Heading.HONOR], [59.0, Epilogue.Heading.HANDS_OVER], [24.0, Epilogue.Heading.CLOUD]]:
+		var sim := _ended_term()
+		sim.economy.condition = Economy.Condition.STABLE
+		sim.government.confidence = case[0]
+		_check(sim.epilogue().heading == case[1], "Confidence %d: %s" % [case[0], Epilogue.HEADINGS[case[1]]])
+	var hungry := _ended_term()
+	hungry.government.confidence = 90.0
+	hungry.economy.condition = Economy.Condition.CRISIS
+	_check(hungry.epilogue().heading == Epilogue.Heading.CLOUD, "a Crisis at home spoils it")
+	var fired := Simulation.new(11, "Middle", true, false, Government.Regime.REPUBLIC, 1)
+	var name := fired.government.admiral
+	fired.advance(364.0, false)
+	fired.government.confidence = 0.0
+	fired.government._grace = false
+	for member in fired.government.councillors:
+		member.relationship = 0.0
+	for mandate in fired.government.mandates:
+		mandate.state = Mandate.State.FAILED
+	fired.advance(5.0, false)
+	_check(fired.chronicle.admirals.size() == 1, "removed at the last review")
+	if fired.chronicle.admirals.size() == 1:
+		_check(fired.epilogue().heading == Epilogue.Heading.CLOUD and fired.epilogue().opening.contains(name),
+				"the epilogue is about the one removed: " + fired.epilogue().opening)
+		_check(fired.epilogue().part("The Admirals").lines.size() == 1, "and not about whoever took over that day")
+	var gone := Simulation.new(11, "Middle")
+	for i in Government.MAX_REMOVALS:
+		gone.advance(100.0, false)
+		gone.government.lose_confidence(gone, 200.0)
+	_check(gone.is_over() and gone.epilogue().heading == Epilogue.Heading.ABOLISHED, "three removals")
+	_check(gone.epilogue().part("The Admirals").lines.size() == 3, "all three are listed")
+	gone.play_on()
+	_check(gone.is_over(), "nobody plays on without an office")
+
+
+func _test_epilogue_text() -> void:
+	var sim := _ended_term()
+	var gov := sim.government
+	var rival := sim.rivals.list[0]
+	gov.alignment = -45.0
+	gov.drift.crossings = [[365, Government.Regime.REPUBLIC, Government.Regime.EXPANSIONIST_STATE]]
+	gov.drift.totals = {"refused a Dove order": -9.0, "went to war": -10.0, "showed the flag": -2.0, "signed a treaty": 5.0}
+	gov.drift.counts = {"refused a Dove order": 3, "went to war": 1, "showed the flag": 1, "signed a treaty": 1}
+	rival.at_war = true
+	var text := sim.epilogue().text()
+	_check(text.contains("The council voted for a war. You refused three orders from the Doves."), "the two largest causes: " + text)
+	_check(text.contains("Against that: you signed a treaty."), "and the largest the other way")
+	_check(not text.contains("showed the flag"), "and no more")
+	_check(text.contains("It became the Terran Directorate in Year 1."), "the state's path")
+	_check(text.contains("At war with %s" % rival.name) and text.contains("The war with %s outlives" % rival.name), "the war, now and after")
+	# Every cause the rules give has words for it.
+	var shift := RegEx.create_from_string("(?s)(?:drift\\.shift|_act)\\(sim, RegimeDrift|drift\\.shift\\(")
+	var causes := 0
+	for file in DirAccess.get_files_at("res://sim"):
+		if file.ends_with(".gd"):
+			var code := FileAccess.get_file_as_string("res://sim/" + file)
+			for found in shift.search_all(code):
+				var call := code.substr(found.get_start(), 300).get_slice("\n\n", 0)
+				var why := call.get_slice("\"", 1)
+				if call.contains("\"") and not why.contains("%s order") and call.find("\"") < 200:
+					var drift := RegimeDrift.new()
+					drift.shift(1.0, 0.0, why)
+					_check(Epilogue.CAUSES.has(drift.totals.keys()[0]), "words for “%s” (%s)" % [drift.totals.keys()[0], file])
+					causes += 1
+	_check(causes > 15, "found the causes: %d" % causes)
+	for side: String in ["Hawk", "Dove"]:
+		_check(Epilogue.CAUSES.has("refused a %s order" % side), "and for refusals")
+
+
+func _test_chronicle() -> void:
+	var sim := Simulation.new(11, "Middle")
+	var record := sim.chronicle
+	_check(record.admirals.is_empty() and record.alignments == [[0.0, 0.0]], "a new record")
+	for i in 5:
+		sim.now = 100.0 + i
+		Chronicle.note(sim, Chronicle.Kind.SHIP, "ship %d" % i)
+	sim.now = 200.0
+	Chronicle.note(sim, Chronicle.Kind.REGIME, "the state changed")
+	sim.now = 365.0
+	Chronicle.note(sim, Chronicle.Kind.WAR, "a war")
+	sim.now = 366.0
+	Chronicle.note(sim, Chronicle.Kind.SHIP, "a late ship")
+	var texts := record.chosen().map(func(e: Chronicle.Event) -> String: return e.text)
+	_check(texts == ["The state changed", "A war", "A late ship"], "two a year, by weight, in order of date: %s" % str(texts))
+	for i in 12:
+		sim.now = 800.0 + i * 365.0
+		Chronicle.note(sim, i % 9 as Chronicle.Kind, "event %d" % i)
+	_check(record.chosen().size() == Chronicle.MOST_EVENTS, "at most eight")
+	sim.now = 10.0
+	var before := sim.economy.colonies.size()
+	var played := Simulation.new(7, "Late")
+	var bot := _bot()
+	_bot_plays(bot, played, 1500, "dutiful")
+	bot.free()
+	_check(before == 0 and played.chronicle.has(Chronicle.Kind.FOUNDED), "the first colony is noted")
+	_check(played.chronicle.alignments.size() == 5, "and where the state stood each year")
+
+
+func _test_epilogue_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	_check(main.sim.term_years == 10, "a new game lasts ten years unless told otherwise")
+	main._term.select(2)
+	main.new_sector()
+	_check(main.sim.term_years == 0, "or has no end")
+	main._show_sim(_ended_term())
+	main.set_speed(7.0)
+	_check(main.speed == 0.0, "the clock stays stopped")
+	main.open_council()
+	_check(main._council._close.text == "Read the epilogue" and main._council.find_child("Retire", true, false) == null, "the last review leads to the epilogue")
+	main._council.close()
+	await process_frame
+	var screen: EpilogueScreen = main._epilogue
+	_check(screen.visible and screen._play_on.visible and screen._line.is_visible_in_tree(), "which offers to play on and shows the state's path")
+	_check(screen._line._get_tooltip(Vector2(9999.0, 10.0)).begins_with("After Year 1"), "with a tip for each year: " + screen._line._get_tooltip(Vector2(9999.0, 10.0)))
+	_check(screen.get_combined_minimum_size().y <= 900.0, "it fits: %s" % screen.get_combined_minimum_size())
+	screen.find_child("LastReview", true, false).pressed.emit()
+	_check(main._council.visible and not screen.visible, "and leads back")
+	main._council.close()
+	screen._play_on.pressed.emit()
+	_check(not main.sim.is_over() and main._council.visible and not screen.visible, "playing on opens the council with new mandates")
+	main._council.close()
+	_check(not screen.visible, "and no epilogue")
+	main.set_speed(7.0)
+	main.sim.readiness.draft()
 	main.queue_free()
 	await process_frame
 

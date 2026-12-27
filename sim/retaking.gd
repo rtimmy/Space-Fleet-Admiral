@@ -556,6 +556,7 @@ func _heard_freed(sim: Simulation, occupation: Occupation) -> void:
 			Councillor.Faction.INDUSTRIALISTS: FREED_TRADE[mini(occupation.stage, FREED_TRADE.size() - 1)]})
 	gov.add_rival_note("Took %s back from %s" % [occupation.name(), rival.name], FREED_REVIEW)
 	sim.news.post(sim, "retaken", rival, star.id)
+	Chronicle.note(sim, Chronicle.Kind.COLONY, "The fleet took %s back from %s." % [occupation.name(), rival.name], occupation.name())
 
 
 # ---------- What headquarters hears ----------

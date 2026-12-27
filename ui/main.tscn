@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://ui/survey_list.gd" id="surveys"]
 [ext_resource type="Script" path="res://ui/mandates_panel.gd" id="mandates"]
 [ext_resource type="Script" path="res://ui/council_screen.gd" id="council"]
+[ext_resource type="Script" path="res://ui/epilogue_screen.gd" id="epilogue"]
 [ext_resource type="Script" path="res://ui/officer_list.gd" id="officers"]
 [ext_resource type="Script" path="res://ui/battle_screen.gd" id="battle"]
 [ext_resource type="Script" path="res://ui/building_list.gd" id="building"]
@@ -569,6 +570,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("council")
+
+[node name="EpilogueScreen" type="ColorRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("epilogue")
 
 [node name="BattleScreen" type="ColorRect" parent="."]
 unique_name_in_owner = true

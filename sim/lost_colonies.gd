@@ -481,6 +481,7 @@ func _heard_pact(sim: Simulation, lost: Lost) -> void:
 	lost.pact_heard = sim.now
 	sim.government.factions_feel(PACT_FEELINGS)
 	_act(sim, RegimeDrift.PACT, "made a pact with %s" % lost.name)
+	Chronicle.note(sim, Chronicle.Kind.LOST_COLONY, "%s made a pact with Sol." % lost.name)
 
 
 func _heard_joined(sim: Simulation, lost: Lost) -> void:
@@ -488,6 +489,7 @@ func _heard_joined(sim: Simulation, lost: Lost) -> void:
 	sim.government.factions_feel(JOINED_FEELINGS)
 	_act(sim, RegimeDrift.JOINED, "won over a lost colony")
 	sim.news.post(sim, "won_over", null, lost.star)
+	Chronicle.note(sim, Chronicle.Kind.LOST_COLONY, "%s, lost since the Rush, chose to join Sol." % lost.name)
 
 
 # Each anniversary: kept, they think better of Sol; forgotten, worse.
@@ -579,6 +581,7 @@ func _heard_occupied(sim: Simulation, lost: Lost, betrayed: bool) -> void:
 	if betrayed:
 		sim.credibility.changes.append([sim.now, -1, BROKEN_WORD, "occupied a world under a pact"])
 	sim.news.post(sim, "occupied", null, lost.star)
+	Chronicle.note(sim, Chronicle.Kind.LOST_COLONY, "The fleet took %s by force." % lost.name)
 
 
 # The world becomes one of ours, with the people it has.
@@ -642,6 +645,7 @@ func _heard_safe(lost: Lost) -> void:
 
 func _heard_taken(sim: Simulation, lost: Lost, rival: Rival) -> void:
 	lost.over = true
+	Chronicle.note(sim, Chronicle.Kind.LOST_COLONY, "%s landed at %s before Sol could." % [rival.name, lost.name])
 	var star := sim.stars[lost.star]
 	star.rival = rival.id
 	if star.rival_claim >= 0:

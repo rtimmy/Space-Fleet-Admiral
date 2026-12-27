@@ -277,6 +277,8 @@ var _captain_last := {}
 var _watches: Array[Watch] = []
 # Days on which a misreport was found out.
 var _misreports: Array[float] = []
+# The last thing a report got wrong on purpose that nobody found out in time.
+var _secret := ""
 # Losses and damage headquarters has heard of: [day, text, crew killed].
 var _events: Array[Array] = []
 # Why each ship is damaged, as headquarters heard it.
@@ -1089,6 +1091,7 @@ func _watch_issue(issue: Issue, day: float) -> void:
 func _check_watches(sim: Simulation, day: int) -> void:
 	for watch in _watches.duplicate():
 		if day > watch.until:
+			_secret = watch.what
 			_watches.erase(watch)
 		elif not watch.mandate_kinds.is_empty() and _mandate_failed(sim, watch):
 			_watches.erase(watch)
@@ -1103,6 +1106,11 @@ func _mandate_failed(sim: Simulation, watch: Watch) -> bool:
 		return (m.kind in watch.mandate_kinds and m.state == Mandate.State.FAILED and not m.refused
 				and m.settled > watch.since and m.settled <= watch.until
 				and (m.star < 0 or watch.star < 0 or m.star == watch.star)))
+
+
+## Something the Admiral misreported that the council never learned of, or "".
+func never_found_out() -> String:
+	return _watches.back().what if not _watches.is_empty() else _secret
 
 
 # News about a ship that a report got wrong.
@@ -1132,6 +1140,7 @@ func _found_out(sim: Simulation, day: float, text: String) -> void:
 
 ## A ship was destroyed, with its crew.
 func heard_of_loss(sim: Simulation, ship: Ship, day: float, where: String) -> void:
+	Chronicle.note(sim, Chronicle.Kind.SHIP, "%s was lost %s." % [ship.name, where.get_slice(" on Day ", 0)])
 	var crew: int = Economy.SHIP_TYPES[ship.role].crew
 	_events.append([day, "%s was lost %s, with %d crew." % [ship.name, where, crew], crew])
 	for commitment in commitments:

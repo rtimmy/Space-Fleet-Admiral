@@ -31,6 +31,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 19. [The interface](#19-the-interface)
 20. [How it is built](#20-how-it-is-built)
 21. [Lost colonies](#21-lost-colonies)
+22. [The term and the epilogue](#22-the-term-and-the-epilogue)
 
 ## 1. Time, news and travel
 
@@ -54,7 +55,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 *Code: `sector_generator.gd`, `system_generator.gd`, `simulation.gd`*
 
-**The player chooses** an era, a government (one of the five regimes) and, if they like, a seed.
+**The player chooses** an era, a government (one of the five regimes), a term (10 years, 20 years or no end) and, if they like, a seed.
 
 **Every era starts the same:** survey ships Kestrel and Wren, frigate Resolute, colony ship Providence, freighter Juno, no colonies, two raider clans and one to three rival states.
 
@@ -420,7 +421,7 @@ The review also judges how the Admiral did the job. Each of the Admiral's own ac
 - **Probation** starts below 25.
 - **Removal** follows at Confidence 0, or after two failing reviews (D or F) in a row on probation.
 - After a removal the successor starts at 40, officers and councillors return to 50, and open mandates get another year.
-- **Three removals in a row end the game:** the office is abolished.
+- **Three removals in a row end the game:** the office is abolished, and the [epilogue](#22-the-term-and-the-epilogue) follows.
 - **Retirement:** after five years in office, with Confidence at 50 or more, the Admiral can name a successor of Commander's rank or above who is at Sol. The new Admiral starts at 60, and officers think 20 points less of them than of the last. It ends a run of removals.
 - A new Admiral's first review is never graded below C.
 
@@ -991,7 +992,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
 - **Matters for your decision:** a bar over the bottom of the map, listing what needs the player, most pressing first. Red is urgent, amber can wait, and white is idle ships. It turns small and gray once opened, unless something is urgent.
-- **Screens:** the council and its reviews, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel report (officers, and timelines of officers and ships) and battle replays. The last 20 battles can be watched again.
+- **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel report (officers, and timelines of officers and ships) and battle replays. The last 20 battles can be watched again.
 - **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
 - **Log:** filters for battles, rivals, council, colonies, fleet and news. It keeps 1,000 entries and shows the newest 300 that match. A battle's result stays hidden until the player has seen it.
 - **The console** takes its color from the state's exact alignment, as do portraits and council rooms. Maps, contacts and warnings keep theirs. The room and the government's emblem change with the regime.
@@ -1071,3 +1072,56 @@ Each year of a pact adds 10 goodwill if a load came that year. If none did it ta
 ### If nobody acts
 
 Each quarter there is a 5% chance that the nearest expansionist, opportunist or hostile rival within 4 jumps, without a treaty, makes ready to take it. HQ is warned, and it happens 91 days later. A frigate on guard or a pact stops it. Losing one costs 3 Confidence.
+
+## 22. The term and the epilogue
+
+*Code: `chronicle.gd`, `epilogue.gd`, `simulation.gd`, `government.gd`, `epilogue_screen.gd`, `regime_line.gd`*
+
+### The term
+
+- **Length:** 10 years unless the player picks 20 or no end. Games saved before there was a term have no end.
+- **It belongs to the office.** Removals and retirements don't stop it.
+- **The end** is the review of the last year. That review and the year's drift run as usual. Then time stands still.
+- **Warnings:** the council screen always says when the term ends, and the review a year before says that one year is left.
+- **Mandates:** the yearly mandates of the last year can all fall due within it. Any others still open at the end are listed as left to whoever comes next, not failed.
+- **Play on:** the game continues with no end, and the council gives its mandates for the new year. A second epilogue comes only if the office is abolished.
+
+### How it ended
+
+The first heading that fits is used. Each has a different opening for each regime. There is no score.
+
+| Heading | When |
+| --- | --- |
+| The office is abolished | Three removals in a row |
+| Leaves under a cloud | Confidence under 25, home in Crisis, or the Admiral removed at the last review |
+| Leaves with honor | Confidence 60 or more |
+| Hands over the fleet | Anything else |
+
+### What the epilogue says
+
+It is written once, when the game ends. Nothing done afterwards changes it.
+
+| Part | What it says |
+| --- | --- |
+| The state | What it was and what it became, with the years. If it never changed, which way it leans, once that is 5 points or more. A line shows its alignment after each review across the five regimes. |
+| What made it so | The two causes that moved it most in the direction it went, and the largest that pulled the other way |
+| The worlds | Colonies and people as HQ knows them, colonies lost, and what became of each lost colony HQ heard of |
+| The neighbors | Who is at war, under an armistice or a treaty, and how the rest really feel about Sol |
+| The Admirals | Years served, average grade and how each left |
+| The years | The events that matter most |
+| What you never knew | Up to four things: rivals whose intention the staff had wrong (at most two), something misreported that nobody found out, a lost colony never heard of, and bad news still on its way |
+| After | The next twenty years |
+
+**The years** takes at most eight events, two from one year and three of one kind, in this order: a change of regime, wars and their ends, colonies lost or won back, lost colonies, uprisings crushed or given a charter, Admirals who left, treaties, ships lost, and the first colony. Events count from the day HQ heard of them.
+
+**After** has one sentence for the regime, one more if the office was abolished, and the first two of these that fit:
+
+1. A colony is below 25 loyalty: it leaves.
+2. Another colony was occupied: its children are taught what the fleet did.
+3. A lost colony joined or has a pact: others come forward.
+4. A war is going on: it outlives those who began it.
+5. A treaty has held for three years: it is renewed.
+6. The state has been moving toward another regime and is within 10 of it: it crosses.
+7. Home is in Shortages or Crisis: ships are laid up.
+
+A game saved before there was a record says "some" instead of how often, and that earlier Admirals aren't on record.

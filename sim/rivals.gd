@@ -1600,6 +1600,7 @@ func fleet_helpless(sim: Simulation, rival: Rival, day: float) -> bool:
 func cede(sim: Simulation, rival: Rival, star_id: int) -> Colony:
 	var colony := sim.economy.colony_at(star_id)
 	var star := sim.stars[star_id]
+	Chronicle.note(sim, Chronicle.Kind.COLONY, "%s passed to %s." % [colony.name, rival.name], colony.name)
 	sim.economy.cede_colony(sim, colony)
 	star.rival = rival.id
 	star.rival_claim = -1

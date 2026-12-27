@@ -5,6 +5,8 @@ enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 
 ## Game days per real second.
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
+## The terms a game can have, in years. 0 is no end.
+const TERMS: Array[int] = [10, 20, 0]
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
 const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
@@ -46,6 +48,7 @@ var _autosaved_year := 0
 @onready var _auto_pause: CheckBox = %AutoPause
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
+var _term := OptionButton.new()
 var _attention := AttentionPanel.new()
 # The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
@@ -68,6 +71,7 @@ var _seed_entered := false
 @onready var _mandates: MandatesPanel = %MandatesPanel
 @onready var _battle: BattleScreen = %BattleScreen
 @onready var _council: CouncilScreen = %CouncilScreen
+@onready var _epilogue: EpilogueScreen = %EpilogueScreen
 @onready var _log: LogPanel = %LogPanel
 
 
@@ -112,6 +116,21 @@ func _ready() -> void:
 	_regime.tooltip_text = ("Where the state starts, from Force to Diplomacy. Rivals take a warlike state's threats "
 			+ "more seriously and a peaceable one's less: their read of your resolve starts higher or lower.")
 	_regime.item_selected.connect(func(_index: int) -> void: _start_over())
+	var term_label := Label.new()
+	term_label.theme_type_variation = "Dim"
+	term_label.text = "Term"
+	term_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var term_group := HBoxContainer.new()
+	term_group.add_theme_constant_override("separation", 12)
+	term_group.add_child(term_label)
+	term_group.add_child(_term)
+	_regime.add_sibling(term_group)
+	for years in TERMS:
+		_term.add_item("%d years" % years if years else "No end", years)
+	_term.select(0)
+	_term.tooltip_text = ("The game ends with the review of this year, and an epilogue tells what you leave behind. "
+			+ "You can still play on.")
+	_term.item_selected.connect(func(_index: int) -> void: _start_over())
 	%NewSector.pressed.connect(func() -> void: _unless_dropped(_new_map))
 	%NewSector.tooltip_text = "A random sector, or the one for a seed you have typed"
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
@@ -217,7 +236,15 @@ func _ready() -> void:
 		sim.retaking.ask(sim, occupation)
 		_council.open(sim)
 		refresh())
-	_council.closed.connect(_show_new_readiness)
+	_council.closed.connect(func() -> void:
+		if sim.is_over():
+			open_epilogue()
+		else:
+			_show_new_readiness())
+	_epilogue.review_requested.connect(func() -> void:
+		_epilogue.visible = false
+		open_council())
+	_epilogue.play_on_requested.connect(play_on)
 	_battle.closed.connect(_show_new_readiness)
 	_readiness.approved.connect(approve_readiness)
 	_mandates.readiness_requested.connect(open_readiness)
@@ -366,7 +393,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if typing:
 		return
-	for screen: Control in [_saves, _confirm, _battle, _council, _threats, _readiness, _budget, _personnel]:
+	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel]:
 		if screen.visible:
 			return
 	if key.keycode == KEY_SPACE:
@@ -404,6 +431,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_battle.close()
 	elif event.is_action_pressed("ui_cancel") and _council.visible:
 		_council.close()
+	elif event.is_action_pressed("ui_cancel") and _epilogue.visible:
+		_epilogue.close()
 	elif event.is_action_pressed("ui_cancel") and _threats.visible:
 		_threats.close()
 	elif event.is_action_pressed("ui_cancel") and _readiness.visible:
@@ -421,17 +450,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _start_over() -> void:
 	var era := _era.selected
 	var regime := _regime.selected
+	var term := _term.selected
 	_era.select(Era.NAMES.find(sim.era.name))
 	_regime.select(sim.starting_regime)
+	_show_term()
 	_unless_dropped(func() -> void:
 		_era.select(era)
 		_regime.select(regime)
+		_term.select(term)
 		new_sector())
 
 
-# Starts a new game, asking first if this one isn't saved. One that is over has nothing left to lose.
+# The choice of term as it is in this game.
+func _show_term() -> void:
+	_term.select(maxi(0, _term.get_item_index(sim.term_years)))
+
+
+# Starts a new game, asking first if this one isn't saved. After the office is abolished there is
+# nothing left to lose.
 func _unless_dropped(then: Callable) -> void:
-	if sim.is_over():
+	if sim.government.ending:
 		then.call()
 	else:
 		_unless_unsaved("Start a new game", then, "Start a new game")
@@ -451,7 +489,7 @@ func new_sector() -> void:
 	_seed.apply()
 	_seed_entered = false
 	var new_sim := Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
-			_regime.selected as Government.Regime)
+			_regime.selected as Government.Regime, _term.get_selected_id())
 	if not repeatable:
 		new_sim.vary_luck(randi())
 	_show_sim(new_sim)
@@ -484,7 +522,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_battle.stop()
-	for screen: Control in [_battle, _council, _readiness, _budget, _personnel, _threats, _saves, _confirm]:
+	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _threats, _saves, _confirm]:
 		screen.visible = false
 
 
@@ -567,6 +605,7 @@ func open_save(path: String) -> void:
 	_seed_entered = false
 	_era.select(Era.NAMES.find(sim.era.name))
 	_regime.select(sim.starting_regime)
+	_show_term()
 	_shown_reviews = sim.government.reviews.size()
 	_told_the_end = sim.is_over()
 	_save_name = loaded.info.name if loaded.info.kind == SaveGame.Kind.NAMED else ""
@@ -612,6 +651,21 @@ func open_council() -> void:
 	set_speed(0.0)
 	_shift_chrome()
 	_council.open(sim)
+
+
+## What the player leaves behind, once the game is over.
+func open_epilogue() -> void:
+	_epilogue.open(sim)
+
+
+## Goes on with the game after the end of the term.
+func play_on() -> void:
+	sim.play_on()
+	_show_term()
+	_epilogue.visible = false
+	_told_the_end = false
+	open_council()
+	set_speed(0.0)
 
 
 func open_battles() -> void:

@@ -1085,11 +1085,13 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		sim.government.drift.shift(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
 		sim.government.conduct.add(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
 		sim.news.post(sim, "peace", rival)
+		Chronicle.note(sim, Chronicle.Kind.WAR, "The war with %s ended in peace." % rival.name)
 		_heard_peace(sim, treaty)
 		return
 	sim.government.drift.shift(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
 	sim.government.conduct.add(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
 	sim.news.post(sim, "treaty", rival)
+	Chronicle.note(sim, Chronicle.Kind.TREATY, "%s signed a treaty with Sol." % rival.name)
 	if not treaty.recognized.is_empty():
 		sim.government.drift.shift(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)
 		sim.government.conduct.add(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)

@@ -512,6 +512,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		if motion.requested:
 			gov.conduct.add(RegimeDrift.WAR, day, "asked for the war with %s" % rival.name, Conduct.wants_talks(sim, rival))
 		sim.news.post(sim, "war", rival)
+		Chronicle.note(sim, Chronicle.Kind.WAR, "The council voted for war with %s." % rival.name)
 		var inquiry := RegimeRules.INQUIRY_CONFIDENCE[gov.regime()]
 		if inquiry > 0.0:
 			var provoked := RegimeRules.provoked(rival, day)
@@ -651,6 +652,7 @@ func _heard_armistice(sim: Simulation, armistice: Armistice) -> void:
 	sim.government.drift.shift(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
 	sim.government.conduct.add(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
 	sim.news.post(sim, "armistice", rival)
+	Chronicle.note(sim, Chronicle.Kind.WAR, "The war with %s ended in an armistice." % rival.name)
 	sim.add_log(sim.now, "COUNCIL: the war with %s ends in an armistice. %s" % [rival.name,
 			Rival.RULES_TIPS[Rival.Rules.DEFEND]], "cmd")
 
@@ -664,6 +666,7 @@ func clashed(sim: Simulation, rival: Rival, day: int, star: int) -> void:
 	armistice.ended = day
 	armistice.why_ended = "A clash at %s on Day %d broke it." % [sim.stars[star].full_name(), day]
 	armistice.resumed = true
+	Chronicle.note(sim, Chronicle.Kind.WAR, "The armistice with %s broke, and the war went on." % rival.name)
 	rival.at_war = true
 	rival.war_day = day
 	rival.war_losses_from = rival.losses

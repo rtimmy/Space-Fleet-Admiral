@@ -292,3 +292,25 @@ The forceful bot now occupies every lost colony it finds. The peaceful one sends
 - **Rivals** took 4 of the 11 lost colonies found in Early games by the forceful bot, and 4 of 11 by the peaceful one. In the Middle and Late eras they took 3 of 62.
 - **Proposed envoys:** the peaceful bot sent 5.8 a game and signed 0.9 treaties.
 - **Under a Hegemony** (12 games, peaceful bot) nearly every envoy went in secret. All 9 treaties they signed were turned down, and the Admiral was removed 1.9 times a game.
+
+## 2026-12-26: the ten-year term and the epilogue built
+
+Do the forceful and the peaceful game on the same seed end in different epilogues? 10-year games from a Republic start, 3 eras, 10 seeds a round. The share is of the shorter epilogue's sentences that are also in the other one.
+
+| | First round (111 to 120) | Final build (121 to 130) |
+| --- | --- | --- |
+| Pairs that share under half (aim: 9 of 10) | 29 of 30 | 28 of 30 |
+| Median share | 25% | 27% |
+| Most shared | 50%, Early | 56%, Early |
+| Words, median and most (aim: at most 350) | 260 and 340 | 242 and 315 |
+
+Headings and the regime at the end, final build, 30 games for each bot:
+
+| Bot | With honor | Hands over | Under a cloud | Regime at the end |
+| --- | --- | --- | --- | --- |
+| Forceful | 13 | 12 | 5 | 1 Hegemony, 16 Expansionist, 13 Republic |
+| Peaceful | 20 | 5 | 5 | 7 Republic, 14 Commonwealth, 9 Concord |
+| Dutiful | 24 | 2 | 4 | 20 Republic, 10 Commonwealth |
+
+- **Between the rounds** only wording changed, sightings of ships were dropped from the news still on its way, and the epilogue is now written the moment the term ends.
+- **Not measured:** whether a person can tell the two states apart from the text.

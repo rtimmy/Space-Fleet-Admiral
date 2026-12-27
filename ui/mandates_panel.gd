@@ -160,7 +160,7 @@ func show_mandates(sim: Simulation) -> void:
 	var government := sim.government
 	_confidence.text = "Confidence %d%s" % [
 			roundi(government.confidence),
-			" · relieved" if government.ending else " · on probation" if government.on_probation() else ""]
+			" · relieved" if government.ending else " · term over" if sim.term_over else " · on probation" if government.on_probation() else ""]
 	_bar.value = government.confidence
 	_battles.visible = not sim.combat.battles.is_empty()
 	_readiness.visible = not sim.readiness.reports.is_empty()

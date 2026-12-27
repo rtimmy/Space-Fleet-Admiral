@@ -72,6 +72,8 @@ var shifts: Array = []
 var crossings: Array = []
 ## Everything that has moved it, by cause: the part of `why` before any rival's name.
 var totals := {}
+## How often each has.
+var counts := {}
 ## The year each rival last counted for showing the flag, by id.
 var _flag_year := {}
 var _voted_down_year := -1
@@ -100,6 +102,7 @@ func shift(amount: float, day: float, why: String) -> void:
 		shifts.append([day, amount, why])
 		var cause := why.get_slice(" with ", 0).get_slice(" on ", 0).get_slice(" in ", 0).get_slice(" into ", 0).get_slice(" of ", 0)
 		totals[cause] = totals.get(cause, 0.0) + amount
+		counts[cause] = counts.get(cause, 0) + 1
 
 
 func pending() -> float:
@@ -141,6 +144,7 @@ func _warn(sim: Simulation, amount: float, day: int) -> void:
 
 func _cross(sim: Simulation, before: int, after: int, day: int) -> void:
 	crossings.append([day, before, after])
+	Chronicle.note(sim, Chronicle.Kind.REGIME, "The state became %s." % government_name(after))
 	var toward_force := after < before
 	var lines: Array = TOWARD_FORCE if toward_force else TOWARD_DIPLOMACY
 	var text: String = lines[0 if absi(after - Government.Regime.REPUBLIC) > absi(before - Government.Regime.REPUBLIC) else 1]

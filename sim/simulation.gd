@@ -149,6 +149,12 @@ var opinion: Opinion
 var news: News
 ## Where the state started on the Force/Diplomacy axis: a Government.Regime.
 var starting_regime := Government.Regime.REPUBLIC
+## Events and Admirals for the epilogue. Null when there is no economy.
+var chronicle: Chronicle
+## The review of this year ends the game. 0 for a game with no end.
+var term_years := 0
+## The term has ended. Time stands still unless the player plays on.
+var term_over := false
 ## Where raiders and rivals have seen the Admiral's frigates lately.
 var watch: FleetWatch
 ## Newest first.
@@ -167,9 +173,10 @@ var _patrol_rng: SimRng
 ## prototype_sector builds the original prototype's 40-star sector whatever the era,
 ## for checking against the prototype; games use the era's own sector.
 ## `regime` is where the state starts on the Force/Diplomacy axis: a Government.Regime.
+## `term` is how many years the game lasts, or 0 for no end.
 ## Like every class here, it can be made with no arguments: that gives an empty one for SaveGame to fill.
 func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector := false,
-		regime := Government.Regime.REPUBLIC) -> void:
+		regime := Government.Regime.REPUBLIC, term := 0) -> void:
 	if era_name == "":
 		return
 	seed_value = p_seed
@@ -212,11 +219,14 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		opinion = Opinion.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
+		chronicle = Chronicle.new(self)
+		term_years = term
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
 			+ "click a star, then send orders. Orders and reports travel by courier.")
 			% [era.name, era.drive, str(era.jump_range).trim_suffix(".0"),
-			" Government: %s." % government.regime_name() if government else ""], "cmd")
+			(" Government: %s." % government.regime_name() if government else "")
+			+ (" Term: %d years." % term_years if term_years else "")], "cmd")
 	if rivals:
 		var held: Array[String] = []
 		for rival in rivals.list:
@@ -257,16 +267,52 @@ func luck_streams() -> Array[SimRng]:
 func advance(days: float, stop_on_reports: bool) -> bool:
 	_unspent_days += days
 	while _unspent_days >= TICK_DAYS:
+		if term_over:
+			_unspent_days = 0.0
+			return true
 		_unspent_days -= TICK_DAYS
-		if tick() and stop_on_reports:
+		var important := tick()
+		if term_over:
+			# Before anything can be done that would change it.
+			epilogue()
+		if important and stop_on_reports:
 			_unspent_days = 0.0
 			return true
 	return false
 
 
-## True once the player's office has been abolished. The screen then stops the clock.
+## True once the term has ended or the player's office has been abolished. The screen then stops the clock.
 func is_over() -> bool:
-	return government != null and government.ending != ""
+	return term_over or government != null and government.ending != ""
+
+
+## What the player leaves behind, or null while the game goes on. It is written once.
+func epilogue() -> Epilogue:
+	if not is_over():
+		return null
+	if chronicle.epilogue == null:
+		chronicle.epilogue = Epilogue.write(self)
+	return chronicle.epilogue
+
+
+## Goes on after the end of the term, with no end.
+func play_on() -> void:
+	if not term_over or government.ending:
+		return
+	term_over = false
+	term_years = 0
+	chronicle.epilogue = null
+	government.go_on(self)
+
+
+## The first sentence of bad news still on its way, or "". Sightings are too common to be worth telling.
+func news_to_come() -> String:
+	for report in _reports:
+		if report.pauses and report.arrives > now and report.type == "hos" and not report.text.begins_with("CONTACT"):
+			var text := report.text.get_slice(". ", 0).trim_suffix(".") + "."
+			if text.length() <= 160:
+				return text
+	return ""
 
 
 ## Moves time forward one step. Returns true if an important report arrived.
@@ -1374,6 +1420,9 @@ func _deliver_reports() -> bool:
 			Effect.OUTPOST_KNOWN:
 				stars[report.star].outpost_known = true
 				report.ship.gone = true
+				if chronicle and not chronicle.has(Chronicle.Kind.FOUNDED) and economy.colony_at(report.star):
+					Chronicle.note(self, Chronicle.Kind.FOUNDED, Chronicle.FIRST_COLONY % economy.colony_at(report.star).name)
+					chronicle.events[-1].star = report.star
 				report.ship.gone_day = report.arrives
 				if roster:
 					if report.mishap:

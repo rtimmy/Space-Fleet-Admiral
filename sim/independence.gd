@@ -193,6 +193,7 @@ func _heard_departure(sim: Simulation, uprising: Uprisings.Uprising, suitor: Riv
 		sim.credibility.change(sim, suitor, RESOLVE, day, "a colony joined it")
 		sim.news.post(sim, "joined", suitor, uprising.star)
 	else:
+		Chronicle.note(sim, Chronicle.Kind.COLONY, "%s became a state of its own." % colony.name, colony.name)
 		sim.economy.cede_colony(sim, colony)
 		var state := sim.rivals.found_state(sim, colony, _rng, _name(colony))
 		gov.withdraw_for(sim, uprising.star, "%s is a state of its own." % colony.name)

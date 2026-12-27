@@ -71,9 +71,9 @@ The design's main question is whether how you do the job changes the job you're 
 
 ## Campaign and endings
 
-- **Campaign length and epilogue** `Proposed` — decide the length first. The spec gives 10 cycles for the first slice, "about 20 years" and "50 or 100 years".
-- **Honorable conclusion** `Deferred` — needs a campaign length.
-- **Collapse** `Proposed` — a lasting Crisis at home ends the game. How long is lasting?
+- **Playing it twice** `Ready` — one person plays twice, once with force and once with talks, and says how the two states differed and why. That was the point of the vertical slice, and bots can't do it.
+- **An Early term** `Proposed` — Early games have about 3 colonies after 10 years, against 6 to 8 later. If their endings feel thin, make 20 years the default there.
+- **Collapse** `Proposed` — a lasting Crisis at home ends the game. How long is lasting? Today a Crisis at the end of the term means leaving under a cloud.
 - **Coup** `Deferred` — needs defiance and officers' loyalty to count in politics.
 - **Founding Father** `Deferred` — needs alliances.
 - **Setup options** `Proposed` — sector size, number and type of polities, and difficulty (how strictly the government grades and how quickly it removes an Admiral).
@@ -253,4 +253,4 @@ The Admiral boards a flagship and leaves with a fleet.
 
 ## The first slice
 
-The spec's vertical slice was meant to answer the design's main question. These parts of it are still missing: troop transports and a 10-year campaign with an epilogue. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.
+The spec's vertical slice was meant to answer the design's main question. This part of it is still missing: troop transports. It also asked for about 20 systems and 3 regimes; the game has 60 to 180 systems and all 5.

@@ -420,7 +420,7 @@ func seats(faction: Councillor.Faction) -> int:
 
 
 func can_brief(sim: Simulation) -> bool:
-	return ending == "" and _last_briefing_year < _year(sim)
+	return not sim.is_over() and _last_briefing_year < _year(sim)
 
 
 ## A personal briefing, once a year.
@@ -633,18 +633,36 @@ func _review(sim: Simulation, day: int) -> void:
 		if review.verdict == "":
 			review.remark = CouncilVoice.remark(alignment, review.grade)
 
-	if ending == "":
-		var kept := mandates.size()
-		_issue_mandates(sim, review.year + 1)
-		review.issued.assign(mandates.slice(kept))
-		for member in councillors:
-			if member.project == null and _rng.next() < 0.5:
-				member.project = _new_project(sim, member)
+	if sim.chronicle:
+		sim.chronicle.alignments.append([day, alignment])
+	if ending == "" and review.year == sim.term_years:
+		sim.term_over = true
+		review.remark = (review.remark + " The term is over.").strip_edges()
+	elif ending == "":
+		_give_orders(sim, review)
+		if review.year == sim.term_years - 1:
+			review.remark += " One year of the term is left."
 	reviews.append(review)
 	var text := "Review of Year %d: grade %s. Confidence %d → %d." % [review.year,
 			Review.GRADES[review.grade], roundi(review.confidence_before), roundi(review.confidence_after)]
 	sim.send_report(day, (text + " " + review.verdict + review.remark).strip_edges(),
 			"hos" if review.is_failing() else "rep", true)
+
+
+# The council's orders for the year after a review.
+func _give_orders(sim: Simulation, review: Review) -> void:
+	var kept := mandates.size()
+	_issue_mandates(sim, review.year + 1)
+	review.issued.assign(mandates.slice(kept))
+	for member in councillors:
+		if member.project == null and _rng.next() < 0.5:
+			member.project = _new_project(sim, member)
+
+
+## The player plays on after the end of the term: the council gives the orders it held back.
+func go_on(sim: Simulation) -> void:
+	_give_orders(sim, reviews.back())
+	sim.add_log(sim.now, "The council asks you to stay on, for as long as you like.", "cmd")
 
 
 # Losses, cost and the state of the home world.
@@ -771,6 +789,9 @@ func _settle_confidence(sim: Simulation, review: Review) -> void:
 # mandates get another year. Returns what to tell the player.
 func _relieve(sim: Simulation) -> String:
 	removals += 1
+	if sim.chronicle:
+		sim.chronicle.leaves(sim, Chronicle.Left.REMOVED)
+	Chronicle.note(sim, Chronicle.Kind.ADMIRAL, "%s %s was removed by the council." % [title(), admiral])
 	var text := "Admiral %s is relieved of command." % admiral
 	if removals >= MAX_REMOVALS:
 		ending = ("The council has removed %d Admirals in a row. It abolishes the office and hands the fleet "
@@ -816,9 +837,11 @@ func nominees(sim: Simulation) -> Array[Officer]:
 
 ## The Admiral retires with honor, and the player carries on as the officer they chose.
 func retire(sim: Simulation, successor: Officer) -> void:
-	if ending or retirement_bar(sim) != "" or not nominees(sim).has(successor):
+	if sim.is_over() or retirement_bar(sim) != "" or not nominees(sim).has(successor):
 		return
 	sim.add_log(sim.now, "Admiral %s retires with honor. %s becomes Admiral." % [admiral, successor.titled_name()], "cmd")
+	sim.chronicle.leaves(sim, Chronicle.Left.RETIRED)
+	Chronicle.note(sim, Chronicle.Kind.ADMIRAL, "%s %s retired with honor." % [title(), admiral])
 	sim.roster.leave_service(sim, successor)
 	admiral = successor.name
 	admiral_since = _year(sim)
@@ -883,6 +906,9 @@ func _options(sim: Simulation, for_year: int) -> Array:
 				or mandates.any(func(m: Mandate) -> bool: return m.kind == mandate.kind)):
 			return
 		mandate.deadline_year = _deadline(sim, for_year, days)
+		# In the last year of the term, nothing that would outlast it.
+		if for_year == sim.term_years and mandate.deadline_year > for_year:
+			return
 		if mandate.kind == Mandate.Kind.SETTLE_WORLD or mandate.deadline_year - for_year < LONGEST_MANDATE:
 			if seats(mandate.sponsor()) > 0:
 				result.append([mandate, need * (0.4 + seats(mandate.sponsor()) * 0.3)])

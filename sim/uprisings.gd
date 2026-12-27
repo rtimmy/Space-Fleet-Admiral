@@ -537,6 +537,10 @@ func _end(sim: Simulation, uprising: Uprising, outcome: Outcome, day: int, text:
 
 func _heard_end(sim: Simulation, uprising: Uprising, outcome: Outcome, headline: String) -> void:
 	if outcome == Outcome.CRUSHED:
+		Chronicle.note(sim, Chronicle.Kind.REVOLT, "The fleet crushed the uprising at %s." % uprising.colony.name)
+	elif outcome == Outcome.CHARTER:
+		Chronicle.note(sim, Chronicle.Kind.REVOLT, "%s was given a charter after its uprising." % uprising.colony.name)
+	if outcome == Outcome.CRUSHED:
 		come_out(sim, uprising, "The fleet fired on %s." % uprising.colony.name, false)
 	# What nobody heard of can't be over.
 	if uprising.briefed or headline == "charter":

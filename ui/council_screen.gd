@@ -102,10 +102,10 @@ func show_council(sim: Simulation) -> void:
 		_title.text = "REVIEW OF YEAR %d" % review.year
 	else:
 		_title.text = "FIRST BRIEFING"
-	_close.text = "Look at the sector" if government.ending else "Back to work"
+	_close.text = "Read the epilogue" if sim.is_over() else "Back to work"
 
 	if government.ending:
-		_report.add_child(_label(government.ending + " Press New sector to start again.", "Value"))
+		_report.add_child(_label(government.ending, "Value"))
 	if review:
 		_show_review(sim, review)
 		var election := _latest_election(sim, review)
@@ -115,9 +115,17 @@ func show_council(sim: Simulation) -> void:
 	else:
 		_report.add_child(_label(CouncilVoice.briefing(government), "Value"))
 	_show_confidence(government)
-	if government.ending == "":
+	if sim.term_over:
+		var left := government.mandates.filter(func(m: Mandate) -> bool: return m.state == Mandate.State.OPEN)
+		if not left.is_empty():
+			_report.add_child(_heading("LEFT TO WHOEVER COMES NEXT"))
+			for mandate: Mandate in left:
+				_report.add_child(_label(mandate.describe(sim), "Value"))
+	elif sim.term_years:
+		_report.add_child(_label("Your term ends with the review of Year %d." % sim.term_years, "Note"))
+	if not sim.is_over():
 		_show_retirement(sim)
-	if government.ending == "":
+	if not sim.is_over():
 		_report.add_child(_heading("YOUR MANDATES"))
 		for mandate in government.mandates:
 			var card := MandateCard.new()
@@ -152,7 +160,7 @@ func show_council(sim: Simulation) -> void:
 	for i in government.councillors.size():
 		var vote := review.votes[i] if review and i < review.votes.size() else -1
 		_members.add_child(_member_row(sim, government.councillors[i], vote))
-	if government.ending == "":
+	if not sim.is_over():
 		_show_opinion(sim)
 
 
