@@ -346,3 +346,10 @@ Games from a Republic start, 3 eras. The forceful bot lands wherever it can and 
 - **Tuned on the way** (seeds 131 to 180): transports were being lost on their way through systems with enemy warships, so only a stop is dangerous now. Losing a world made the rival hostile and so unwilling to talk: none of the 8 wars that took one ended. It now bargains as it did before. The council also leans toward peace once a world is held.
 - **The forceful bots** now call their raider hunters home for a war. Before that they took a world in 3 of 60 games.
 - **The dutiful bot** never took a world.
+
+## 2026-12-27: 20 years becomes the default term
+
+No rules changed. The reason is the entry above: in 10 years conquest and its peace usually come too late.
+
+- **Do the endings still differ?** Forceful and peaceful bots, Republic start, 3 eras, seeds 213 to 216: the 12 pairs shared 0 to 10% of their sentences, and all 12 ended in different regimes, the 4 Early pairs included.
+- **Length:** the middle epilogue of 72 twenty-year games had 284 words. Two went over the 350-word aim, both at 363.

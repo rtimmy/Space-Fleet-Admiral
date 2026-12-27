@@ -7362,7 +7362,7 @@ func _test_epilogue_screen() -> void:
 	main.repeatable = true
 	root.add_child(main)
 	await process_frame
-	_check(main.sim.term_years == 10, "a new game lasts ten years unless told otherwise")
+	_check(main.sim.term_years == 20, "a new game lasts twenty years unless told otherwise")
 	main._term.select(2)
 	main.new_sector()
 	_check(main.sim.term_years == 0, "or has no end")

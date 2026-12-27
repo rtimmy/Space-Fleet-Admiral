@@ -7,6 +7,7 @@ enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
 ## The terms a game can have, in years. 0 is no end.
 const TERMS: Array[int] = [10, 20, 0]
+const DEFAULT_TERM := 20
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
 const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
@@ -127,7 +128,7 @@ func _ready() -> void:
 	_regime.add_sibling(term_group)
 	for years in TERMS:
 		_term.add_item("%d years" % years if years else "No end", years)
-	_term.select(0)
+	_term.select(_term.get_item_index(DEFAULT_TERM))
 	_term.tooltip_text = ("The game ends with the review of this year, and an epilogue tells what you leave behind. "
 			+ "You can still play on.")
 	_term.item_selected.connect(func(_index: int) -> void: _start_over())

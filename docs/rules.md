@@ -56,7 +56,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 *Code: `sector_generator.gd`, `system_generator.gd`, `simulation.gd`*
 
-**The player chooses** an era, a government (one of the five regimes), a term (10 years, 20 years or no end) and, if they like, a seed.
+**The player chooses** an era, a government (one of the five regimes), a term (20 years unless they pick 10 or no end) and, if they like, a seed.
 
 **Every era starts the same:** survey ships Kestrel and Wren, frigate Resolute, colony ship Providence, freighter Juno, no colonies, two raider clans and one to three rival states.
 
@@ -1086,7 +1086,7 @@ Each quarter there is a 5% chance that the nearest expansionist, opportunist or 
 
 ### The term
 
-- **Length:** 10 years unless the player picks 20 or no end. Games saved before there was a term have no end.
+- **Length:** 20 years unless the player picks 10 or no end. Games saved before there was a term have no end.
 - **It belongs to the office.** Removals and retirements don't stop it.
 - **The end** is the review of the last year. That review and the year's drift run as usual. Then time stands still.
 - **Warnings:** the council screen always says when the term ends, and the review a year before says that one year is left.

@@ -63,7 +63,7 @@ The design's main question is whether how you do the job changes the job you're 
 
 - **An Admiral who just follows orders** `Proposed` — in a Republic the Doves ask for every lost colony to be won over, so a bot that just follows orders now drifts 17 points toward Diplomacy in 10 years, up from about 5. Decide whether that is the state's own pull or a thumb on the scale.
 - **Secret treaties under a Hegemony** `Proposed` — the council turned down all 9 in 12 bot games. The envoy still moves the state, but the treaty is nearly out of reach. Either accept that or make the vote easier there.
-- **Conquest comes too late in a ten-year game** `Proposed` — wars start in year 4 at the earliest and often after year 8, so the forceful bot takes a world in about one game in ten and seldom sees the peace. Over 20 years about half its wars end. Either make 20 years the default, let wars start sooner, or accept it.
+- **Conquest comes too late in a ten-year game** `Proposed` — wars start in year 4 at the earliest and often after year 8, so the forceful bot takes a world in about one game in ten and seldom sees the peace. Over 20 years, now the default, about half its wars end. Decide whether the 10-year game needs wars to start sooner, or accept it.
 - **How far a refusal moves the state** `Deferred` — 5 instead of 3 made refusals about 60% of all movement. Lost colonies and envoys closed the gap instead, so there is no need for it now.
 - **Cost in the grade** `Proposed` — the spec wanted spending scored against what was achieved. The budget already punishes waste, so this may not be needed.
 - **Inquiries and court-martial of the Admiral** `Proposed` — for repeated refusals without backing, a disaster or a scandal.
@@ -72,7 +72,6 @@ The design's main question is whether how you do the job changes the job you're 
 ## Campaign and endings
 
 - **Playing it twice** `Ready` — one person plays twice, once with force and once with talks, and says how the two states differed and why. That was the point of the vertical slice, and bots can't do it.
-- **An Early term** `Proposed` — Early games have about 3 colonies after 10 years, against 6 to 8 later. If their endings feel thin, make 20 years the default there.
 - **Collapse** `Proposed` — a lasting Crisis at home ends the game. How long is lasting? Today a Crisis at the end of the term means leaving under a cloud.
 - **Coup** `Deferred` — needs defiance and officers' loyalty to count in politics.
 - **Founding Father** `Deferred` — needs alliances.
