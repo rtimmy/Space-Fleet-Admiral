@@ -170,7 +170,7 @@ func show_council(sim: Simulation) -> void:
 					further.tooltip_text = ("The fleet could attack the home of %s and win the war there. %s would come for our colonies in earnest, with no "
 							+ "ultimatum first. Everyone on the council is warier of this than of the war itself, and it moves the state toward Force. "
 							+ "The council votes in %d days on your staff's war estimate, which you can shade.") % [
-							rival.name, Rivals._capitalized(rival.name), War.VOTE_DAYS]
+							rival.name, Rivals._capitalized(rival.name), War.VOTE_DAYS] + sim.weariness.note(sim)
 					further.pressed.connect(func() -> void: open_war_requested.emit(rival))
 					_report.add_child(further)
 				_show_envoy(sim, rival)
@@ -383,10 +383,13 @@ func _show_opinion(sim: Simulation) -> void:
 	if Opinion.is_official(sim):
 		pair.add_child(_gauge(support, "Support for the fleet", "%d%%, says the state" % roundi(shown),
 				"The state's own figure. It publishes no other."))
+		_show_weariness(sim, null)
 		return
 	support.before = opinion.last_poll[0] / 100.0
+	# Three bars leave less room for their names.
+	var weary := sim.weariness.value >= 1.0
 	var off := "The white mark is the poll before. Polls can be off by %d, and both figures drift back toward 50." % roundi(Opinion.POLL_ERROR)
-	pair.add_child(_gauge(support, "Support for the fleet", "%d · %s" % [roundi(shown), Opinion.word(Opinion.SUPPORT_WORDS, shown)],
+	pair.add_child(_gauge(support, "Support" if weary else "Support for the fleet", "%d · %s" % [roundi(shown), Opinion.word(Opinion.SUPPORT_WORDS, shown)],
 			("Support: %d on the latest poll, %d on the one before. New councillors like an Admiral the public supports, and where "
 			+ "there are elections the budget follows support by up to 6%%.\n") % [roundi(shown), roundi(opinion.last_poll[0])] + off))
 	var appetite := Gauge.new()
@@ -395,9 +398,10 @@ func _show_opinion(sim: Simulation) -> void:
 	appetite.show_value(opinion.poll[1] / 100.0)
 	appetite.before = opinion.last_poll[1] / 100.0
 	appetite.fill = FACTION_COLORS[Councillor.Faction.HAWKS if opinion.poll[1] >= 50.0 else Councillor.Faction.DOVES]
-	pair.add_child(_gauge(appetite, "Appetite for a fight", "%d · %s" % [roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])],
+	pair.add_child(_gauge(appetite, "Appetite" if weary else "Appetite for a fight", "%d · %s" % [roundi(opinion.poll[1]), Opinion.word(Opinion.APPETITE_WORDS, opinion.poll[1])],
 			("Appetite for a fight: %d on the latest poll, %d on the one before. Left of the middle the public wants peace, right of it "
 			+ "a fight. It sways votes on war and peace, and elections.\n") % [roundi(opinion.poll[1]), roundi(opinion.last_poll[1])] + off))
+	_show_weariness(sim, pair)
 	var share := opinion.budget_share(sim) * 100.0
 	if absf(share) >= 0.5:
 		_members.add_child(_label("On this poll, Sol would pay the fleet %d%% %s next year." % [roundi(absf(share)), "more" if share > 0.0 else "less"], "Note"))
@@ -417,6 +421,29 @@ func _show_opinion(sim: Simulation) -> void:
 	# Too far off for the polls to say much.
 	if days <= Economy.YEAR:
 		_members.add_child(_label(opinion.forecast(sim), "Value"))
+
+
+# How tired Sol is of war, once it is at all. Where the state publishes no figure, the staff's word for it.
+func _show_weariness(sim: Simulation, pair: Control) -> void:
+	var tired := sim.weariness
+	if tired.value < 1.0:
+		return
+	var because := tired.because()
+	if pair:
+		var bar := Gauge.new()
+		bar.name = "Weariness"
+		bar.show_value(tired.value / 100.0)
+		bar.limits.assign([Weariness.STARTS[1] / 100.0, Weariness.STARTS[2] / 100.0])
+		if tired.stage != Weariness.Stage.RESTED:
+			bar.fill = ConsoleTheme.HOSTILE
+		pair.add_child(_gauge(bar, "Weariness", "%d · %s" % [roundi(tired.value), Weariness.STAGE_NAMES[tired.stage].to_lower()],
+				("How tired Sol is of war%s. It grows while a war lasts and wears off slowly in peace. It lowers support and the appetite "
+				+ "for a fight. Sol is tired from %d and exhausted from %d.\n") % [": " + because if because else "",
+				roundi(Weariness.STARTS[1]), roundi(Weariness.STARTS[2])] + tired.effect(sim)))
+	if tired.stage != Weariness.Stage.RESTED:
+		_members.add_child(_label("%s: %s. %s" % ["Tired of war" if tired.stage == Weariness.Stage.TIRED else "Worn out by war",
+				because, tired.effect(sim)] if pair else "Your staff say people are %s. %s" % [
+				"tired of war" if tired.stage == Weariness.Stage.TIRED else "worn out by war", tired.effect(sim)], "Note"))
 
 
 # A figure's name and value over its bar.

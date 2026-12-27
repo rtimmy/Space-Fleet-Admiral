@@ -147,6 +147,7 @@ var lost_colonies: LostColonies
 ## Troops, and the worlds they took from rivals. Null when there is no economy.
 var landings: Landings
 var open_war: OpenWar
+var weariness: Weariness
 var opinion: Opinion
 ## Headlines from the capital. Null when there is no economy.
 var news: News
@@ -221,6 +222,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		lost_colonies = LostColonies.new(self)
 		landings = Landings.new(self)
 		open_war = OpenWar.new(self)
+		weariness = Weariness.new(self)
 		opinion = Opinion.new(self)
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
@@ -347,6 +349,7 @@ func tick() -> bool:
 			landings.run_day(self, day)
 			open_war.run_day(self, day)
 			lost_colonies.run_day(self, day)
+			weariness.run_day(self, day)
 			opinion.run_day(self, day)
 			intel.run_day(self, day)
 		_last_detection_day = day

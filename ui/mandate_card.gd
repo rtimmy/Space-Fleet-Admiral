@@ -97,12 +97,14 @@ static func refusal_tip(sim: Simulation, about: Mandate, votes: Array[bool]) -> 
 	var backed := Refusals.is_backed(votes)
 	var hawkish := about.sponsor() == Councillor.Faction.HAWKS
 	var lines: Array[String] = ["The council stands behind you and withdraws the order. It doesn't count." if backed
-			else "The council votes against you. The mandate fails now and costs %d Confidence." % roundi(Refusals.CONFIDENCE)]
+			else "The council votes against you. The mandate fails now and costs %d Confidence." % roundi(sim.weariness.refusal_confidence(sim, about))]
 	lines.append("The %s think %s of you and the %s a little better. The state moves toward %s." % [
 			"Hawks" if hawkish else "Doves", "less" if backed else "much less", "Doves" if hawkish else "Hawks",
 			"Diplomacy" if hawkish else "Force"])
 	lines.append("You can refuse one order a year, within %d days of getting it (until Day %d)." % [
 			roundi(Refusals.DAYS), floori(about.issued + Refusals.DAYS)])
+	if sim.weariness.refusal_lean(sim, about) < 0.0:
+		lines.append("Sol is tired of war, so fewer councillors will stand behind you.")
 	for i in votes.size():
 		var member := sim.government.councillors[i]
 		lines.append("%s, %s: %s" % [member.name, Councillor.FACTION_NAMES[member.faction], "for you" if votes[i] else "against you"])

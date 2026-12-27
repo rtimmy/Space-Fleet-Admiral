@@ -94,7 +94,7 @@ func lean(sim: Simulation, mandate: Mandate, member: Councillor) -> float:
 	for refusal in list.slice(since):
 		if sim.now - refusal.day < RECENT:
 			result += REPEAT_LEAN
-	return result
+	return result + sim.weariness.refusal_lean(sim, mandate)
 
 
 ## Who would stand behind the Admiral, in council order.
@@ -133,7 +133,7 @@ func refuse(sim: Simulation, mandate: Mandate) -> void:
 	mandate.state = Mandate.State.FAILED
 	mandate.settled = sim.now
 	sim.send_report(sim.now, text + "votes against you, %d to %d. The mandate has failed." % [cast.size() - yes, yes], "hos", false)
-	gov.lose_confidence(sim, CONFIDENCE)
+	gov.lose_confidence(sim, sim.weariness.refusal_confidence(sim, mandate))
 
 
 ## A new Admiral answers only for their own refusals.

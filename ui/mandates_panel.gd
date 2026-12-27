@@ -348,7 +348,7 @@ func _show_incidents(sim: Simulation) -> void:
 	for crossing: Credibility.Crossing in crossed:
 		var choices: Array = []
 		if sim.war.can_ask_for_war(sim, crossing.rival):
-			choices.append(["Ask the council for war", ASK_WAR_TIP, func() -> void: war_requested.emit(crossing)])
+			choices.append(["Ask the council for war", ASK_WAR_TIP + sim.weariness.note(sim), func() -> void: war_requested.emit(crossing)])
 		_add_card(crossing.rival, "RED LINE CROSSED: %s" % crossing.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, crossing),
 				("%s struck at %s, behind your red line. Answer by fighting its warships anywhere, or by asking the "
 				+ "council for war. Answered: +%d credibility with it, and the Hawks approve. Unanswered: %d with it, "

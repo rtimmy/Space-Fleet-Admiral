@@ -335,7 +335,7 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 			var button: Button = _forward_builds.get_child(i)
 			button.text = "Build %s (%s)" % ["envoy ship" if role == "envoy" else role, String.num(eco.cost(role), 1)]
 			button.disabled = not eco.can_build_at(sim, role, star.id)
-			button.tooltip_text = "Ready in about %d days, here." % ceili(eco.build_days(role) / Economy.FORWARD_BUILD_SPEED)
+			button.tooltip_text = "Ready in about %d days, here." % ceili(eco.build_days(role, star.id) / Economy.FORWARD_BUILD_SPEED)
 
 
 func _show_colony(sim: Simulation, colony: Colony) -> void:

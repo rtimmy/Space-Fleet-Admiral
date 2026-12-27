@@ -115,7 +115,7 @@ static func write(sim: Simulation) -> Epilogue:
 	elif gov.confidence >= HONOR:
 		result.heading = Heading.HONOR
 	result.opening = OPENINGS[result.heading][gov.regime()].format({"admiral": who})
-	result._add("The state", _state(sim))
+	result._add("The state", _state(sim) + _tired(sim))
 	result._add("What made it so", _causes(sim))
 	result._add("The worlds", _worlds(sim))
 	result._add("The neighbors", _neighbors(sim))
@@ -163,6 +163,12 @@ static func _state(sim: Simulation) -> Array[String]:
 	for crossing: Array in crossings:
 		steps.append("%s in Year %d" % [RegimeDrift.government_name(crossing[2]), Chronicle.year_of(crossing[0])])
 	return ["It began as %s. It became %s." % [first, ", then ".join(steps)]]
+
+
+static func _tired(sim: Simulation) -> Array[String]:
+	if sim.weariness.stage != Weariness.Stage.EXHAUSTED:
+		return []
+	return ["Sol was worn out by war when the term ended%s." % (", after " + sim.weariness.because() if sim.weariness.because() else "")]
 
 
 # The two causes that moved it most the way it went, and the largest that pulled the other way.

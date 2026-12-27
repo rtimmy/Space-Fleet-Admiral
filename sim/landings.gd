@@ -368,6 +368,7 @@ func _tell_taken(sim: Simulation, world: World, colony: Colony) -> void:
 			sim.credibility.changes.append([sim.now, other.id, WORD_RESOLVE, "took a world from %s" % rival.name])
 	# The council needn't wait out the year to talk about peace again.
 	sim.war._last_peace.erase(rival.id)
+	sim.weariness.world_taken()
 	sim.news.post(sim, "occupied", null, star.id)
 	Chronicle.note(sim, Chronicle.Kind.COLONY, "The fleet took %s from %s." % [colony.name, rival.name], colony.name)
 

@@ -416,3 +416,23 @@ The forceful bot played 20 twenty-year games on each build (Middle and Late, see
 | Office abolished | 3 | 2 |
 
 Too few games to read much into the differences in war. Most captains reach 5 by year 20 either way, so what changes is how soon; these games weren't measured partway.
+
+## 2026-12-27: war-weariness built
+
+20-year games from a Republic start, Middle and Late eras, seeds 291 to 300 (20 games for each bot on each build). "Before" is the build with faster learning.
+
+| | Before | After | Aim |
+| --- | --- | --- | --- |
+| A bot that follows orders (hunter): Confidence / colonies | 84.6 / 13.8 | 84.8 / 13.7 | Loses 3 and half a colony at most: met |
+| Forceful bot: weariness in a war's first two years | — | 27 | Under 40: met |
+| After the fifth year | — | 84 | 60 or more: met |
+| Its support in years 3 to 5 of a war / after the fifth | 48.7 / 48.1 | 38.8 / 33.1 | Falls by 8 or more: met |
+| Office abolished | 3 of 20 | 2 of 20 | Under 15%: met |
+| Gap in alignment to the peaceful bot | 156.8 ± 7.2 | 156.7 ± 6.3 | Grows by 10 at most: met |
+| Its wars, and those still on at the end | 33, 16 | 33, 13 | |
+| Its Confidence / colonies | 54.6 / 12.2 | 54.7 / 12.2 | |
+
+- **Who gets exhausted:** the forceful bot in 10 of 20 games, the bot that follows orders in none.
+- **It changes how a war feels at home, not how the bot fares.** Its Confidence and colonies stayed the same. The bot never weighs the cost, so whether weariness changes a decision is for a person to judge.
+- **What tired Sol most** in the forceful bot's games: open war, then colonies cut off and colonies lost.
+- **The peaceful bot** was run on 4 games before and 20 after. The 4 ended with the same alignment on both.

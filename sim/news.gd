@@ -122,6 +122,21 @@ const HEADLINES := {
 		["The fleet learns what became of {place}."],
 		["Descendants of {place}'s settlers gather to hear what became of them."],
 	],
+	"tired": [
+		["The people stand firm behind the war."],
+		["Sol grows tired of the war."],
+		["Marchers fill the capital's squares and ask when the war will end.", "“Bring them home”: crowds gather outside the council."],
+	],
+	"exhausted": [
+		["Shirkers will be found, the council promises."],
+		["After so much war, Sol is worn out."],
+		["Yard workers walk out. “Not one more ship for this war.”"],
+	],
+	"rested": [
+		[],
+		["The capital puts the war behind it."],
+		["Markets are full again, and few talk of the war."],
+	],
 	"home_worse": [
 		["The council thanks citizens for their thrift."],
 		["Conditions at home worsen: {home}."],
@@ -277,6 +292,7 @@ func heard_headline(sim: Simulation, kind: String, star: int) -> void:
 ## what such news usually does.
 func post(sim: Simulation, kind: String, rival: Rival = null, star := -1, words := {}, battle: Battle = null, share := 1.0) -> void:
 	sim.opinion.heard(sim, kind, share)
+	sim.weariness.heard(kind)
 	var item := Item.new()
 	item.kind = kind
 	item.words = words.duplicate()

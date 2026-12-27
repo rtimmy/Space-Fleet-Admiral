@@ -637,9 +637,16 @@ func cost(role: String) -> float:
 	return SHIP_TYPES[role].cost * (RegimeRules.FRIGATE_COST[regime] if role == "frigate" else 1.0)
 
 
+## How much longer ships begun now take because Sol is worn out by war: any ship at Sol's own
+## yards when they strike, and frigates anywhere when nobody signs up.
+var strikes := 1.0
+var crews := 1.0
+
+
 ## How long a ship takes to build under the state's regime.
-func build_days(role: String) -> int:
-	return roundi(SHIP_TYPES[role].days * (RegimeRules.FRIGATE_DAYS[regime] if role == "frigate" else 1.0))
+func build_days(role: String, yard := 0) -> int:
+	return roundi(SHIP_TYPES[role].days * (RegimeRules.FRIGATE_DAYS[regime] * crews if role == "frigate" else 1.0)
+			* (strikes if yard == 0 else 1.0))
 
 
 ## Ships under construction, the next to be finished first.
@@ -661,7 +668,7 @@ func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 	order.role = role
 	order.ship_name = _next_name(role)
 	order.yard = yard
-	order.days = build_days(role) if yard == 0 else ceili(build_days(role) / FORWARD_BUILD_SPEED)
+	order.days = build_days(role) if yard == 0 else ceili(build_days(role, yard) / FORWARD_BUILD_SPEED)
 	order.ready_day = ceili(day) + order.days
 	# Ordered before word came that the shipyard is shut: it waits.
 	if shipyards.has(yard):

@@ -424,6 +424,8 @@ func _storm(sim: Simulation, siege: Siege, fit: Array[Ship], ships: int, day: in
 
 
 func _heard_attack(sim: Simulation, rival: Rival, first: bool, failed: bool) -> void:
+	if not failed and rival.open_war:
+		sim.weariness.home_beaten(rival)
 	if not first:
 		return
 	var gov := sim.government

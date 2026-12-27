@@ -57,6 +57,8 @@ var officers: Array[Officer] = []
 ## This year's applicants.
 var candidates: Array[Officer] = []
 var recruits_left := RECRUITS_PER_YEAR
+## The share of recruits who still sign up.
+var dodging := 1.0
 
 var _rng: SimRng
 var _names_used := {}
@@ -330,12 +332,17 @@ func discharge(sim: Simulation, officer: Officer) -> void:
 
 ## The council changed the Personnel share: this year's recruits change with it.
 func personnel_changed(before: int, after: int) -> void:
-	recruits_left = maxi(0, recruits_left + recruits_for(after) - recruits_for(before))
+	recruits_left = maxi(0, recruits_left + recruits(after) - recruits(before))
 
 
 ## Recruits a year at a Personnel share: 2 at 20%, 1 more for every 10 points over, 1 under 10%.
 static func recruits_for(share: int) -> int:
 	return 1 if share < 10 else RECRUITS_PER_YEAR + maxi(0, floori((share - 20) / 10.0))
+
+
+## The same as things stand: fewer sign up in a forceful state worn out by war.
+func recruits(share: int) -> int:
+	return maxi(1, floori(recruits_for(share) * dodging))
 
 
 ## Officers who can be on a course at once: one for every 10 points of Personnel share.
@@ -652,7 +659,7 @@ func _end_year(sim: Simulation, day: int) -> void:
 		_prove_first_officer(sim, ship, day)
 	var share := _personnel_share(sim)
 	_find_candidates(share >= GENEROUS_SHARE)
-	recruits_left = recruits_for(share)
+	recruits_left = recruits(share)
 	sim.send_report(day, "Personnel: %d candidates are applying." % candidates.size(), "rep", false)
 
 

@@ -10,9 +10,6 @@ const PER_YEAR := 10.0
 const STEP_DAYS := 10
 ## Where support settles, by the home world's condition, from crisis to thriving.
 const HOME: Array[float] = [-15.0, -8.0, -4.0, 0.0, 8.0]
-## A long war wears the appetite down: where it settles falls this much for each year, up to a limit.
-const WAR_WEARY := -10.0
-const MOST_WEARY := -25.0
 
 ## What each kind of news does: [support, appetite].
 const NEWS := {
@@ -167,8 +164,8 @@ func run_day(sim: Simulation, day: int) -> void:
 			statement.answer = Answer.SILENCE
 	if day % STEP_DAYS == 0:
 		var step := PER_YEAR * STEP_DAYS / Economy.YEAR
-		support = move_toward(support, MIDDLE + HOME[sim.economy.condition], step)
-		appetite = move_toward(appetite, MIDDLE + _weariness(sim, day), step)
+		support = move_toward(support, MIDDLE + HOME[sim.economy.condition] - Weariness.SUPPORT * sim.weariness.value, step)
+		appetite = move_toward(appetite, MIDDLE - Weariness.APPETITE * sim.weariness.value, step)
 	if campaign and (day >= campaign.deadline or not holds_elections(sim)):
 		campaign = null
 	if day % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
@@ -179,16 +176,6 @@ func run_day(sim: Simulation, day: int) -> void:
 		sim.send_report(day, "CAMPAIGN: the voters choose in %d days. %s" % [CAMPAIGN_DAYS, forecast(sim)], "cmd", true)
 	if day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR):
 		_take_poll()
-
-
-func _weariness(sim: Simulation, day: int) -> float:
-	var result := 0.0
-	for rival in sim.rivals.list:
-		if rival.at_war:
-			# Open war wears people out twice as fast.
-			var days := day - rival.war_day + (day - rival.open_day if rival.open_war else 0.0)
-			result = minf(result, maxf(MOST_WEARY, days / Economy.YEAR * WAR_WEARY))
-	return result
 
 
 ## Sol hears a piece of news. Its effect may be a share of the usual.

@@ -364,11 +364,12 @@ The council keeps two open while there are no colonies, three with one to three,
 | Relationship Loyal or better / Wary or worse | +0.3 / −0.3 |
 | Confidence at 100 / at 0 | +0.3 / −0.3 |
 | Each refusal by this Admiral in the past three years | −0.3 |
+| Refusing to make peace in a free state tired of war (section 10) | −0.3 |
 
 | | Backed by a majority | Not backed |
 | --- | --- | --- |
 | The mandate | Withdrawn; it doesn't count | Fails at once, with no credit for progress |
-| Confidence | — | −4 |
+| Confidence | — | −4, or −8 for refusing peace in an exhausted free state |
 | The faction that gave the order | −4 | −8, instead of the −5 for a failure |
 | The other of Hawks and Doves | +2 | +4 |
 | The state | 3 away from the order | 3 away from the order |
@@ -522,12 +523,12 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 
 ## 10. Public opinion and the news
 
-*Code: `opinion.gd`, `news.gd`*
+*Code: `opinion.gd`, `weariness.gd`, `news.gd`*
 
 Sol has two opinions, each from 0 to 100 and starting at 50: **support** for the fleet and **appetite** for a fight. They drift back 10 points a year.
 
 - **What moves them:** each kind of headline has a fixed effect. A lost ship costs 4 support; an attack by a rival adds 6 appetite; peace takes 5 off it. The same news within 60 days counts about a third. A cover-up that comes out costs 5 support.
-- **Where they settle:** support settles lower in hard times and higher when home thrives. Appetite settles 10 lower for each year of war, up to 25.
+- **Where they settle:** support settles lower in hard times and higher when home thrives. War-weariness lowers both (below).
 - **Votes:** appetite moves each councillor's vote on war, armistice and peace, by 0.1 at most under a Hegemony, 0.35 under a Republic and 0.75 under a Concord.
 - **Budget:** in a Republic, Commonwealth or Concord, support moves the budget by up to 6% either way, reached at 80 and 20.
 - **Polls** come every quarter and are off by up to 3 points. A Hegemony's own figure for support is never below 80, and it publishes none for appetite.
@@ -542,6 +543,37 @@ Sol has two opinions, each from 0 to 100 and starting at 50: **support** for the
 | Defend the fleet | +2 support if it is 50 or more, otherwise −2; +3 appetite; Hawks +3, Doves −3 |
 
 **Headlines** follow real events once word reaches Sol, two days later or more and at most one every four days. Within 10 of the center all are plain; past 70 all are slanted. Reports to the Admiral never are. A battle stays out of the news until the player has watched it.
+
+### War-weariness
+
+How tired Sol is of war, from 0 to 100, over all its wars together. It goes by what Sol has heard.
+
+| A year | By |
+| --- | --- |
+| A limited war / open war, by the worst one | +6 / +12 |
+| Each further war at the same time | Half as much again |
+| Each colony cut off by a blockade | +10 |
+| Home Strained / in Shortages / in Crisis, during a war | +2 / +5 / +8 |
+| Upkeep above 75% of the budget, during a war | +4 |
+| Peace with everyone | −15 |
+
+| Once | By |
+| --- | --- |
+| A frigate lost to a rival at war | +2 |
+| A colony lost to a blockade | +8 |
+| A world taken from a rival, or its home beaten, once a war | −5 |
+| A peace or a won war / an armistice or a lost war | −15 / −8 |
+
+If the rival struck in the year before the war, or opened it up itself, the war's own rate is halved for a year from then.
+
+**Everywhere,** appetite settles 0.3 lower for each point and support 0.2 lower. The rest depends on the regime, and starts at 40 and 70. Each stage ends 5 points lower than it starts.
+
+| | Tired, from 40 | Exhausted, from 70 |
+| --- | --- | --- |
+| Republic, Commonwealth, Concord | Councillors lean 0.3 further against backing a refusal to make peace | Also: ships begun at Sol take 25% longer, and refusing to make peace without backing costs 8 Confidence, not 4 |
+| Martial Hegemony, Expansionist State | Every colony's loyalty settles 5 lower | 10 lower instead. Half as many recruits a year, and at least 1. Frigates begun anywhere take 25% longer |
+
+The Council screen shows it with the two strongest causes. A Hegemony publishes no figure, but the staff say when people are tired. Reports and headlines come with each stage, the forms for asking for war warn of it, and the epilogue mentions an exhausted Sol. It never forces a peace.
 
 ## 11. Loyalty, uprisings and independence
 
@@ -562,6 +594,7 @@ Each colony has a loyalty to Sol from 0 to 100, separate from unrest. It moves 1
 | Courted by a rival | −10 |
 | No supplies | −35, or −21 at a settlement |
 | Taken by force from people of the Rush, for ten years | −25 |
+| Sol tired / exhausted by war, in a Hegemony or an Expansionist State | −5 / −10 |
 | The regime | Hegemony −10, Expansionist −5, Commonwealth and Concord +3 |
 
 An attack answered in time adds 5, one left unanswered takes 8, and a blockade broken adds 10. The panel shows it in words: Devoted from 70, Loyal from 45, Wavering from 25, and Disloyal below.

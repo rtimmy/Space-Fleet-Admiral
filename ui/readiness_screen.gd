@@ -484,7 +484,7 @@ func _show_request() -> void:
 
 	var personnel := answer.enacted[Economy.Priority.PERSONNEL]
 	var effects := "Personnel at %d%%: %d recruit%s a year, %d course place%s" % [personnel,
-			Roster.recruits_for(personnel), "" if Roster.recruits_for(personnel) == 1 else "s",
+			_sim.roster.recruits(personnel), "" if _sim.roster.recruits(personnel) == 1 else "s",
 			Roster.course_places(personnel), "" if Roster.course_places(personnel) == 1 else "s"]
 	if personnel >= Roster.GENEROUS_SHARE:
 		effects += "; recruits start a point better in their specialty and officers ashore wait a quarter longer"

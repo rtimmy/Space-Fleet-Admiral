@@ -180,6 +180,8 @@ func _causes(sim: Simulation, colony: Colony, guarded: bool) -> Array:
 		causes.append(["courted by a rival" if sim.independence.known_suitor(sim, colony) else "", Independence.COURTED])
 	if sim.now < colony.occupied + OCCUPIED_DAYS:
 		causes.append(["taken by force", OCCUPIED])
+	if sim.weariness.loyalty(sim) < 0.0:
+		causes.append(["tired of the war", sim.weariness.loyalty(sim)])
 	if colony.quota < 1.0:
 		causes.append(["", LOW_QUOTA])
 	if colony.has_say:

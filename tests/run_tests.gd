@@ -261,6 +261,9 @@ func _initialize() -> void:
 	await _test_election_shown()
 	await _test_bars()
 	_test_opinion()
+	_test_weariness()
+	_test_weariness_effects()
+	await _test_weariness_shown()
 	_test_elections()
 	await _test_statements()
 	_test_public_budget()
@@ -7849,6 +7852,165 @@ func _quiet_rng() -> SimRng:
 		if SimRng.new(i).next() > 0.9:
 			return SimRng.new(i)
 	return null
+
+
+# A year of war with a rival, a day at a time, with nothing else going on.
+func _tire_a_year(sim: Simulation, from: int) -> float:
+	var before := sim.weariness.value
+	for day in range(from + 1, from + 366):
+		sim.weariness.run_day(sim, day)
+	return sim.weariness.value - before
+
+
+func _at_war(sim: Simulation, rival: Rival, day: float) -> void:
+	rival.at_war = true
+	rival.war_day = day
+	rival.rules = Rival.Rules.ENGAGE
+
+
+func _test_weariness() -> void:
+	var sim := Simulation.new(42, "Middle")
+	var tired := sim.weariness
+	var rival := sim.rivals.list[0]
+	var other := sim.rivals.list[1]
+	sim.economy.upkeep = 0.0
+	sim.economy.condition = Economy.Condition.STABLE
+	_check(_tire_a_year(sim, 0) == 0.0, "nobody tires in peace")
+	_at_war(sim, rival, 365.0)
+	_check_near(_tire_a_year(sim, 365), 6.0, "a year of war")
+	_at_war(sim, other, 730.0)
+	_check_near(_tire_a_year(sim, 730), 9.0, "a second war adds half as much again")
+	other.at_war = false
+	rival.open_war = true
+	rival.open_day = 1095.0
+	_check_near(_tire_a_year(sim, 1095), 6.0, "open war doesn't count before Sol hears of it")
+	rival.rules = Rival.Rules.WAR
+	_check_near(_tire_a_year(sim, 1460), 12.0, "then it tires twice as fast")
+	sim.economy.condition = Economy.Condition.CRISIS
+	sim.economy.budget = 10.0
+	sim.economy.upkeep = 8.0
+	_check_near(_tire_a_year(sim, 1825), 24.0, "faster in a crisis and with a costly fleet")
+	_check(tired.because().begins_with("open war"), "it knows what tired it most: %s" % tired.because())
+	# Losses, as Sol hears of them, and once each.
+	var before := tired.value
+	sim.combat._lost_to.append([2191.0, rival.id])
+	tired.run_day(sim, 2191)
+	tired.run_day(sim, 2192)
+	_check(tired.value - before > 2.0 and tired.value - before < 2.3, "a frigate lost counts once: %.2f" % (tired.value - before))
+	before = tired.value
+	var blockade := Blockades.Blockade.new()
+	blockade.rival = rival
+	blockade.outcome = Blockades.Outcome.SEIZED
+	blockade.heard = 2100.0
+	blockade.ended_heard = 2194.0
+	sim.rivals.blockades.list.append(blockade)
+	tired.run_day(sim, 2194)
+	tired.run_day(sim, 2195)
+	_check(tired.value - before > 8.0 and tired.value - before < 8.3, "so does a colony: %.2f" % (tired.value - before))
+	# Peace brings relief at once, then slowly.
+	before = tired.value
+	tired.heard("armistice")
+	_check_near(tired.value, before - 8.0, "an armistice is a relief")
+	rival.at_war = false
+	before = tired.value
+	for day in range(2196, 2196 + 365):
+		tired.run_day(sim, day)
+	_check_near(tired.value, before - 15.0, "and a year of peace rests people")
+	_check(tired.value > 0.0, "but a new war starts from what is left")
+	tired.value = 3.0
+	tired.world_taken()
+	_check(tired.value == 0.0, "it never goes below nothing")
+	# A rival that struck first.
+	sim = Simulation.new(42, "Middle")
+	sim.economy.upkeep = 0.0
+	sim.economy.condition = Economy.Condition.STABLE
+	rival = sim.rivals.list[0]
+	rival.struck_heard = 300.0
+	sim.weariness.run_day(sim, 365)
+	_at_war(sim, rival, 365.0)
+	_check_near(_tire_a_year(sim, 365), 3.0, "people bear the first year of a war the rival brought on")
+	rival.struck_heard = 720.0
+	_check_near(_tire_a_year(sim, 730), 6.0, "but not the second")
+	# A save from before this was kept.
+	sim.weariness = Weariness.new()
+	sim.weariness.run_day(sim, 1500)
+	_check(sim.weariness.value < 0.1, "an old save doesn't tire Sol for all the years before: %.2f" % sim.weariness.value)
+	# The home of a rival, beaten once a war.
+	sim.weariness.value = 50.0
+	rival.open_day = 900.0
+	sim.weariness.home_beaten(rival)
+	sim.weariness.home_beaten(rival)
+	_check(sim.weariness.value == 45.0, "beating its home counts once")
+
+
+func _test_weariness_effects() -> void:
+	for regime in 5:
+		var sim := Simulation.new(42, "Middle", true, false, regime)
+		var tired := sim.weariness
+		var free := regime >= Government.Regime.REPUBLIC
+		var name := Government.REGIME_NAMES[regime]
+		var peace := Mandate.new(Mandate.Kind.CONTACT, 1)
+		peace.peace = true
+		var talks := Mandate.new(Mandate.Kind.CONTACT, 1)
+		var member := sim.government.councillors[0]
+		var lean := sim.government.refusals.lean(sim, peace, member)
+		var colony := sim.economy.found_colony(sim, sim.stars[1], sim.stars[1].main_body, 0.0)
+		var yard := sim.economy.build_days("freighter")
+		var frigate := sim.economy.build_days("frigate")
+		tired.value = 39.0
+		tired._restage(sim, 10)
+		_check(tired.stage == Weariness.Stage.RESTED, "39 is not tired yet")
+		tired.value = 45.0
+		tired._restage(sim, 11)
+		_check(tired.stage == Weariness.Stage.TIRED and _reports_with(sim, "WAR-WEARINESS: Sol is tired") == 1, "45 is, and it is reported")
+		_check_near(sim.government.refusals.lean(sim, peace, member) - lean, -0.3 if free else 0.0, "%s: refusing peace is harder" % name)
+		_check_near(sim.government.refusals.lean(sim, talks, member), lean, "%s: other talks are not" % name)
+		var settles: Array = sim.separatism._causes(sim, colony, false).filter(func(c: Array) -> bool: return c[0] == "tired of the war")
+		_check(settles.is_empty() if free else settles[0][1] == -5.0, "%s: colonies turn only where nobody may complain" % name)
+		_check(sim.economy.build_days("freighter") == yard and sim.roster.recruits(30) == 3, "%s: nothing slows yet" % name)
+		tired.value = 90.0
+		tired._restage(sim, 12)
+		_check(tired.stage == Weariness.Stage.EXHAUSTED, "90 is exhausted")
+		_check_near(tired.refusal_confidence(sim, peace), 8.0 if free else 4.0, "%s: what refusing peace costs" % name)
+		_check_near(tired.refusal_confidence(sim, talks), 4.0, "%s: and refusing other orders" % name)
+		_check(sim.economy.build_days("freighter") == (roundi(yard * 1.25) if free else yard), "%s: strikes" % name)
+		_check(absi(sim.economy.build_days("frigate") - roundi(frigate * 1.25)) <= 1, "%s: a frigate takes longer either way" % name)
+		_check((sim.economy.build_days("freighter", 5) == yard) and sim.roster.recruits(30) == (3 if free else 1), "%s: recruits" % name)
+		_check(Epilogue.write(sim).text().contains("worn out by war"), "the epilogue says so")
+		_check(tired.note(sim).contains("worn out") and tired.note(sim).contains("90") == (regime > 0), "%s: the war form warns" % name)
+		tired.value = 66.0
+		tired._restage(sim, 13)
+		_check(tired.stage == Weariness.Stage.EXHAUSTED, "it doesn't flicker at the edge")
+		tired.value = 10.0
+		tired._restage(sim, 14)
+		_check(tired.stage == Weariness.Stage.RESTED and sim.economy.build_days("freighter") == yard
+				and sim.roster.recruits(30) == 3 and tired.note(sim) == "", "%s: and it all ends" % name)
+	# Where the public settles.
+	var sim := Simulation.new(42, "Middle")
+	sim.economy.condition = Economy.Condition.STABLE
+	sim.weariness.value = 100.0
+	for i in 200:
+		sim.opinion.run_day(sim, (i + 1) * 10 + 14600 * 10 + 5 - 5)
+		sim.weariness.value = 100.0
+	_check_near(sim.opinion.appetite, 20.0, "a worn-out public wants peace")
+	_check_near(sim.opinion.support, 30.0, "and thinks less of the fleet")
+
+
+func _test_weariness_shown() -> void:
+	for regime in [0, 2]:
+		var sim := Simulation.new(42, "Middle", true, false, regime)
+		sim.weariness.value = 80.0
+		sim.weariness.from = {"war": 50.0, "cut_off": 30.0}
+		sim.weariness._restage(sim, 5)
+		var screen := CouncilScreen.new()
+		root.add_child(screen)
+		screen.show_council(sim)
+		_check((screen.find_child("Weariness", true, false) != null) == (regime == 2), "a Hegemony publishes no figure")
+		var notes := screen.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.text.contains(
+				"years of war and colonies cut off" if regime == 2 else "Your staff say people are worn out"))
+		_check(notes.size() == 1, "the screen says what tired Sol, or what the staff think")
+		screen.queue_free()
+	await process_frame
 
 
 func _test_opinion() -> void:
