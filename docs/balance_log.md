@@ -353,3 +353,25 @@ No rules changed. The reason is the entry above: in 10 years conquest and its pe
 
 - **Do the endings still differ?** Forceful and peaceful bots, Republic start, 3 eras, seeds 213 to 216: the 12 pairs shared 0 to 10% of their sentences, and all 12 ended in different regimes, the 4 Early pairs included.
 - **Length:** the middle epilogue of 72 twenty-year games had 284 words. Two went over the 350-word aim, both at 363.
+
+## 2026-12-27: transport convoys built
+
+The forceful bot, 20-year games from a Republic start, Middle and Late eras, seeds 201 to 212 and 221 to 240: 64 games for each build. "Before" sends frigates first and transports after them. "Convoys" gathers three transports at Sol, waiting up to 200 days, and sends one order.
+
+| | Before | Convoys |
+| --- | --- | --- |
+| Transports built | 202 | 200 |
+| Caught with no frigate there | 12 (5.9%) | 2 (1.0%) |
+| Lost in all | 56 | 51 |
+| Failed landings | 16 | 10 |
+| Attacks the guard beat off | 13 | 28 |
+| Games that took a world | 30 | 31 |
+| Worlds taken | 47 | 48 |
+| Wars ended in peace | 36 | 31 |
+| Alignment at the end | −63.6 | −64.3 |
+
+- **Aims:** caught uncovered under 2% of those built, met. No fewer games that take a world, met.
+- **Gap between the forceful and peaceful bots** (seeds 221 to 230, 20 pairs): 147.1 ± 6.3, against 145.2 ± 6.1 before. Aim: within 10. Met.
+- **The two still caught** were together, in one game.
+- **Beaten-off attacks** come from a few games where the same frigates try again and again: 2 games before, 5 with convoys. Too few to say whether convoys cause it, and just as many worlds were taken.
+- **Never seen:** no convoy lost its last frigate, so the 35% chance of getting away is tested but not played.

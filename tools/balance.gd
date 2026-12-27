@@ -41,6 +41,8 @@ const HUNTS := ["hunter", "group", "force", "giveback"]
 const TAKES := ["force", "giveback"]
 ## Troop transports they build for a war with a rival that has colonies in reach.
 const REGIMENTS := 3
+## How long frigates wait at Sol for transports to sail with.
+const CONVOY_WAIT := 200.0
 ## How long the frigates stay at a world taken from a rival, for its counterattack.
 const STAY_DAYS := 240.0
 const HUNTERS := 3
@@ -59,6 +61,8 @@ var _relief: Array[Ship] = []
 ## Frigates sent to win back an occupied colony, and where.
 var _retakers: Array[Ship] = []
 var _retake_star := -1
+## When the frigates for a landing were first all at Sol, or -1.
+var _gathered := -1.0
 var _relief_star := -1
 var _reviewing := {}
 var _drilling := {}
@@ -85,6 +89,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 	_relief.clear()
 	_retakers.clear()
 	_retake_star = -1
+	_gathered = -1.0
 	_relief_star = -1
 	var sim := Simulation.new(seed_value, era_name)
 	var eco := sim.economy
@@ -1078,6 +1083,10 @@ func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 					sim.combat.join(sim, ship, null)
 				elif (ship.ordered_leader < 0 and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0 and not ship.damage_known
 						and not eco.can_lay_up(sim, ship)):
+					# One regiment stays to keep order.
+					var troops := Convoys.known(sim, ship)
+					if Convoys.lifts_troops(sim, ship, 0):
+						Convoys.leave(sim, troops[0])
 					sim.order_ship(ship, 0)
 			if _retakers.all(func(s: Ship) -> bool: return eco.can_lay_up(sim, s) and s.ordered_leader < 0):
 				_retakers.clear()
@@ -1118,12 +1127,23 @@ func _win_back(sim: Simulation, held: Dictionary, style: String) -> void:
 		if not home.has(ship) and ship.ordered_star != 0 and ship.unconfirmed_orders() == 0 and not ship.damage_known:
 			sim.order_ship(ship, 0)
 	if home.size() == _retakers.size():
+		var ready: Array[Ship] = []
+		if sim.landings.target_at(_retake_star):
+			ready.assign(sim.ships.filter(func(s: Ship) -> bool:
+				return s.role == "transport" and not s.gone and eco.can_lay_up(sim, s)))
+			if _gathered < 0.0:
+				_gathered = sim.now
+			if ready.size() < REGIMENTS and sim.now - _gathered < CONVOY_WAIT:
+				return
+		_gathered = -1.0
 		home.sort_custom(func(a: Ship, b: Ship) -> bool:
 			var first := sim.roster.captain_of(a)
 			var second := sim.roster.captain_of(b)
 			return (first.rank if first else -1) > (second.rank if second else -1))
 		for ship: Ship in home.slice(1):
 			sim.combat.join(sim, ship, home[0])
+		for ship in ready:
+			Convoys.join(sim, ship, home[0])
 		sim.order_ship(home[0], _retake_star, null, false, true)
 
 
@@ -1167,6 +1187,10 @@ func _send_troops(sim: Simulation, style: String, held: Dictionary) -> void:
 		if ship.role != "transport" or ship.gone or ship.laid_up or ship.unconfirmed_orders() > 0:
 			continue
 		var star := sim.last_known(ship).state.star
+		if Convoys.known_lead(sim, ship):
+			if star == 0 and _retake_star < 0:
+				Convoys.leave(sim, ship)
+			continue
 		if star == 0 and Roster.is_at_sol(sim, ship):
 			ready.append(ship)
 		elif ship.ordered_retaking < 0 and ship.ordered_star > 0 and star == ship.ordered_star and sim.landings.target_at(star) == null:
@@ -1178,6 +1202,13 @@ func _send_troops(sim: Simulation, style: String, held: Dictionary) -> void:
 			if lost == null and (colony == null or others or sim.now - colony.occupied > 2.0 * Economy.YEAR):
 				sim.order_ship(ship, 0)
 	var prize := _conquest(sim, style)
+	# Those built since go after the convoy.
+	for head in _retakers:
+		if prize and prize.star == _retake_star and head.ordered_leader < 0 and head.ordered_retaking == _retake_star:
+			for ship: Ship in ready.duplicate():
+				if Convoys.known(sim, head).size() < REGIMENTS and Combat.can_send_to_join(sim, ship, head):
+					sim.combat.send_to_join(sim, ship, head)
+					ready.erase(ship)
 	if prize and prize.star == _retake_star and prize.known_guard == 0 and _retakers.any(func(s: Ship) -> bool:
 			return sim.last_known(s).state.star == prize.star and not s.gone):
 		var there := sim.ships.filter(func(s: Ship) -> bool:

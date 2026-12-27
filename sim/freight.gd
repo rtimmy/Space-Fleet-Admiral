@@ -86,8 +86,8 @@ func end_route(sim: Simulation, ship: Ship) -> void:
 	sim.send_move(ship, 0)
 
 
-func can_escort(frigate: Ship, freighter: Ship) -> bool:
-	return (frigate.role == "frigate" and not frigate.laid_up and not frigate.gone and frigate.ordered_leader < 0 and freighter.ordered_duty != null
+func can_escort(sim: Simulation, frigate: Ship, freighter: Ship) -> bool:
+	return (frigate.role == "frigate" and Convoys.known(sim, frigate).is_empty() and not frigate.laid_up and not frigate.gone and frigate.ordered_leader < 0 and freighter.ordered_duty != null
 			and (frigate.ordered_duty == null or frigate.ordered_duty.is_same_route(freighter.ordered_duty)))
 
 
@@ -96,7 +96,7 @@ func set_escort(sim: Simulation, freighter: Ship, frigate: Ship) -> void:
 	var duty := freighter.ordered_duty
 	if duty == null or duty.escort == (frigate.id if frigate else -1):
 		return
-	if frigate and not can_escort(frigate, freighter):
+	if frigate and not can_escort(sim, frigate, freighter):
 		return
 	_leave_convoy(sim, freighter)
 	if frigate == null:

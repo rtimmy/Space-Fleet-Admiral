@@ -84,6 +84,9 @@ var searched := {}
 ## The frigate this one sails with, or -1 if it leads or is alone.
 var leader := -1
 var ordered_leader := -1
+## The frigate a transport sails with in convoy, or -1, and as headquarters last ordered or heard.
+var escort := -1
+var ordered_escort := -1
 ## Where a frigate sits in the formation it sails in: its group and its squadron within that group.
 ## Ships with the same numbers under the same lead ship are one squadron. Set at Sol, by orders.
 var group_no := 0

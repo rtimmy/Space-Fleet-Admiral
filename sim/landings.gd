@@ -444,7 +444,7 @@ func _heard_fell(sim: Simulation, world: World, lost: Array[Ship]) -> void:
 # at a world we hold are another matter.
 func _catch_transports(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
-		if ship.role != "transport" or not ship.alive or ship.laid_up:
+		if ship.role != "transport" or not ship.alive or ship.laid_up or ship.arrival_pending:
 			continue
 		var star := sim.economy.system_of(ship, day)
 		# Under way it is too hard to catch: only where it stops do warships find it.
@@ -491,6 +491,19 @@ func _heard_lost(sim: Simulation, lost: Array[Ship], _star: int, where: String) 
 		ship.gone_day = sim.now
 		sim.readiness.heard_of_loss(sim, ship, sim.now, where)
 		sim.government.add_rival_note("Lost %s with a regiment aboard" % ship.name, LOST_REVIEW)
+
+
+## Headquarters hears what became of the transports of a convoy that lost its last frigate.
+func heard_scattered(sim: Simulation, head_id: int, lost: Array[Ship], home: Array[Ship], holding: Array[Ship], star: int) -> void:
+	_heard_lost(sim, lost, star, "at " + sim.stars[star].full_name())
+	for ship in lost:
+		ship.ordered_escort = -1
+	for ship: Ship in home + holding:
+		# Unless headquarters has given it other orders since.
+		if ship.ordered_escort == head_id:
+			ship.ordered_escort = -1
+			ship.ordered_retaking = -1
+			ship.ordered_star = 0 if home.has(ship) else star
 
 
 # ---------- What the Hawks want ----------
@@ -629,7 +642,7 @@ func _send_away(sim: Simulation, star: int) -> void:
 	leaving[star] = sim.now + LEAVE_DAYS
 	for ship in sim.ships:
 		if (ship.role in ["frigate", "transport"] and not ship.gone and not ship.laid_up and not ship.damage_known
-				and ship.ordered_leader < 0 and sim.last_known(ship).state.next_star() == star):
+				and ship.ordered_leader < 0 and Convoys.known_lead(sim, ship) == null and sim.last_known(ship).state.next_star() == star):
 			sim.order_ship(ship, 0)
 
 

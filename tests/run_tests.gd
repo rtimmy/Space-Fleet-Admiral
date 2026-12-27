@@ -231,6 +231,12 @@ func _initialize() -> void:
 	_test_conquest_mandate()
 	await _test_landing_screens()
 	_test_landings_saved()
+	_test_convoys_form()
+	_test_convoy_joined_later()
+	_test_convoy_lands()
+	_test_convoy_beaten()
+	await _test_convoy_screens()
+	_test_convoy_saved()
 	_test_winning_over()
 	_test_rival_takes_lost_colony()
 	_test_proposed_envoy()
@@ -1261,7 +1267,7 @@ func _test_convoys() -> void:
 		var frigate := _ship_of(sim, "frigate")
 		var first := _ship_of(sim, "freighter")
 		var second := _add_ship(sim, "freighter")
-		_check(not freight.can_escort(frigate, first), "nothing to escort without a route")
+		_check(not freight.can_escort(sim, frigate, first), "nothing to escort without a route")
 		freight.assign(sim, first, 0, colony.star.id)
 		if late:
 			# The first is already well on its way, and the frigate is at the colony.
@@ -2255,7 +2261,7 @@ func _test_convoy_changes_hands() -> void:
 	sim.combat.join(sim, mate, head)
 	sim.freight.assign(sim, freighter, 0, place)
 	sim.freight.set_escort(sim, freighter, head)
-	_check(not sim.freight.can_escort(mate, freighter), "only a leader can be given a convoy")
+	_check(not sim.freight.can_escort(sim, mate, freighter), "only a leader can be given a convoy")
 	sim.advance(400.0, false)
 	_check(mate.track.state_at(sim.now).star == head.track.state_at(sim.now).star, "the whole squadron escorts")
 	sim.combat._hand_over(sim, head, mate)
@@ -11965,6 +11971,187 @@ func _test_landing_screens() -> void:
 		advise.pressed.emit()
 	_check(world.advice == Landings.Advice.GIVE_BACK, "and one click advises it")
 	main.free()
+
+
+# Frigates and transports at Sol, the transports in convoy with the first frigate.
+func _convoy(sim: Simulation, frigates: int, transports: int) -> Array[Ship]:
+	var result: Array[Ship] = []
+	for i in frigates + transports:
+		var ship := _add_ship(sim, "frigate" if i < frigates else "transport")
+		_place(ship, 0)
+		result.append(ship)
+	for i in range(1, frigates):
+		sim.combat.join(sim, result[i], result[0])
+	for i in range(frigates, frigates + transports):
+		Convoys.join(sim, result[i], result[0])
+	return result
+
+
+func _test_convoys_form() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	var ships := _convoy(sim, 1, 3)
+	var lead := ships[0]
+	_check(Convoys.known(sim, lead).size() == 2 and ships[3].escort == -1, "a frigate covers two transports and no more")
+	var mate := _add_ship(sim, "frigate")
+	_place(mate, 0)
+	sim.combat.join(sim, mate, lead)
+	Convoys.join(sim, ships[3], lead)
+	_check(Convoys.transports(sim, lead).size() == 3 and Convoys.room(sim, lead) == 1, "another frigate covers two more")
+	_check(Combat.known_squadron(sim, lead).size() == 2 and Combat.squadron(sim, lead).size() == 2, "transports are no part of the squadron")
+	_check(not sim.can_patrol(lead), "a convoy can't patrol")
+	sim.set_hunting(lead, true)
+	_check(not lead.ordered_hunting, "or hunt")
+	sim.combat.change_lead(sim, mate)
+	_check(Convoys.known(sim, mate).size() == 3 and Convoys.transports(sim, mate).size() == 3, "a new lead ship takes the convoy over")
+	sim.order_ship(mate, world.star, null, false, true)
+	for ship: Ship in ships + ([mate] as Array[Ship]):
+		_check(ship.track.legs.size() == 1, "nobody leaves before the order is given")
+	sim.advance(12.0, false)
+	for ship: Ship in ships:
+		_check(ship.arrival_pending and is_equal_approx(ship.arrival_time, mate.arrival_time) and ship.arrival_star == world.star, "one order moves them all")
+	sim.order_ship(ships[3], 0)
+	_check(ships[3].ordered_escort == -1 and Convoys.known(sim, mate).size() == 2, "orders of its own take a transport out")
+	sim.advance(30.0, false)
+	_check(ships[3].escort == -1 and ships[1].escort == mate.id, "and only that one")
+	# Laying up the only frigate ends the convoy.
+	var others := _convoy(sim, 1, 1)
+	sim.economy.lay_up(sim, others[0])
+	_check(others[1].escort == -1 and others[1].ordered_escort == -1, "a lead ship laid up covers nobody")
+
+
+func _test_convoy_joined_later() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	made[1].at_war = false
+	var lead := _add_ship(sim, "frigate")
+	var near: int = sim.lanes[0][0]
+	_place(lead, near)
+	lead.ordered_star = near
+	lead.station = near
+	var ship := _add_ship(sim, "transport")
+	_place(ship, 0)
+	_check(not Convoys.can_join(sim, ship, lead) and Combat.can_send_to_join(sim, ship, lead), "away from Sol it is sent to join")
+	sim.combat.send_to_join(sim, ship, lead)
+	_check(Convoys.room(sim, lead) == 1, "it takes its place at once")
+	sim.advance(200.0, false)
+	_check(ship.escort == lead.id and ship.ordered_escort == lead.id and ship.leader == -1, "it falls in, and headquarters hears")
+	sim.order_ship(lead, 0)
+	sim.advance(200.0, false)
+	_check(ship.track.state_at(sim.now).star == 0 and lead.track.state_at(sim.now).star == 0, "and moves with the lead ship from then on")
+
+
+func _test_convoy_lands() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	_run_landings(sim, 10, 10)
+	var ships := _convoy(sim, 6, 4)
+	for ship in ships:
+		_place(ship, world.star)
+	ships[0].retaking = world.star
+	_force_luck(sim, 4, true)
+	_run_landings(sim, 11, 30)
+	_check(world.taken > 0.0 and ships.slice(6).all(func(s: Ship) -> bool: return s.alive), "one order beats the guard and lands the troops")
+	# Its troops hold the ground when the last frigate has to go home.
+	world.counter = Retaking.Counter.DONE
+	var lead := ships[0]
+	for ship in ships.slice(1, 6):
+		ship.alive = false
+	lead.station = world.star
+	sim.combat.go_home(sim, lead, 31.0)
+	_check(lead.arrival_pending and not ships[6].arrival_pending and ships[6].escort == lead.id, "troops on the ground stay when it goes for repairs")
+	Convoys.catch_up(sim, ships[6], 32)
+	_check(not ships[6].arrival_pending, "and don't go after it")
+
+
+func _test_convoy_beaten() -> void:
+	# Damaged, the last frigate takes the transports home with it.
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	_run_landings(sim, 10, 10)
+	var ships := _convoy(sim, 1, 2)
+	for ship in ships:
+		_place(ship, world.star)
+	sim.combat.go_home(sim, ships[0], 11.0)
+	_check(ships[1].arrival_pending and ships[1].arrival_star == ships[0].arrival_star, "transports go with a beaten frigate")
+	sim.landings._catch_transports(sim, 11)
+	_check(ships[1].alive and ships[2].alive, "and aren't caught as they leave")
+	# With every frigate destroyed they are on their own.
+	var away := 0
+	var gone := 0
+	for i in 60:
+		var group := _convoy(sim, 1, 2)
+		for ship in group:
+			_place(ship, world.star)
+		var battle := Battle.new()
+		battle.rival = made[1]
+		battle.star = sim.stars[world.star]
+		battle.day = 12
+		battle.add_frigate(group[0], null, false, 0)
+		group[0].alive = false
+		Convoys.scatter(sim, battle, 12)
+		for ship in group.slice(1):
+			away += int(ship.alive and ship.arrival_pending and ship.arrival_star == 0)
+			gone += int(not ship.alive)
+			_check(ship.escort == -1, "the convoy is no more")
+	_check(away + gone == 120 and away > 25 and away < 60, "about a third get away: %d" % away)
+	var last := sim.ships[-1]
+	_check(last.ordered_escort >= 0, "headquarters hasn't heard")
+	_hear_until(sim, 14 + ceili(sim.courier_delay(world.star, 0.0)))
+	_check(last.ordered_escort == -1 and (last.gone if not last.alive else last.ordered_star == 0), "and then has")
+	# Raiders have no use for soldiers.
+	var pair := _convoy(sim, 1, 1)
+	for ship in pair:
+		_place(ship, world.star)
+	var raid := Battle.new()
+	raid.star = sim.stars[world.star]
+	raid.day = roundi(sim.now)
+	raid.add_frigate(pair[0], null, false, 0)
+	pair[0].alive = false
+	Convoys.scatter(sim, raid, raid.day)
+	_check(pair[1].alive and pair[1].arrival_star == 0, "raiders let them go")
+
+
+func _test_convoy_screens() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var world: Landings.World = made[2]
+	main.sim = sim
+	var lead := _add_ship(sim, "frigate")
+	var transport := _add_ship(sim, "transport")
+	for ship: Ship in [lead, transport]:
+		_place(ship, 0)
+	main.refresh()
+	main.select_ship(transport.id)
+	var offered := sim.combat.options(sim, transport).filter(func(o: Combat.Option) -> bool: return o.move == Combat.Move.JOIN)
+	_check(offered.size() == 1 and offered[0].label == "In convoy with " + lead.name, "a transport's card offers the frigate")
+	main.set_formation(offered[0], transport)
+	_check(Convoys.known_lead(sim, transport) == lead, "and picking it forms the convoy")
+	main.select_ship(lead.id)
+	main.select_star(world.star)
+	_check(main._system._retake.text.begins_with("Attack and land"), main._system._retake.text)
+	main._system._retake.pressed.emit()
+	_check(lead.ordered_retaking == world.star and ShipList.mission(sim, ShipList.head_of(sim, transport)).begins_with("Attacking"), "one order covers both")
+	main.select_ship(transport.id)
+	main.select_star(world.star)
+	_check(main._system._order_note.text.contains("out of the convoy"), "the form warns before splitting it")
+	main.free()
+
+
+func _test_convoy_saved() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var ships := _convoy(sim, 3, 4)
+	sim.order_ship(ships[0], made[2].star, null, false, true)
+	sim.advance(20.0, false)
+	_check_saved(sim, "a convoy on its way", 200)
+	_clear_saves()
 
 
 func _test_landings_saved() -> void:

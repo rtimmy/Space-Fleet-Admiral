@@ -48,7 +48,10 @@ func _group_of(sim: Simulation, ship: Ship) -> Array:
 			var role := ROLES.find(ship.role)
 			return [role, ROLE_TITLES[role]]
 		Group.FORMATION:
-			var members := Combat.known_squadron(sim, ship) if ship.role == "frigate" else ([] as Array[Ship])
+			var head := head_of(sim, ship)
+			var members := Combat.known_squadron(sim, head) if head.role == "frigate" else ([] as Array[Ship])
+			if members.size() == 1 and not Convoys.known(sim, head).is_empty():
+				return [0, "With " + head.name]
 			if members.size() < 2:
 				return [1, "Sailing alone"]
 			var whole := Combat.organize(sim, members, members[0]).whole()
@@ -68,6 +71,12 @@ func _order_of(sim: Simulation, ship: Ship) -> Array:
 	return near
 
 
+## The ship whose orders a ship follows, as far as headquarters knows: its own, unless it sails with another.
+static func head_of(sim: Simulation, ship: Ship) -> Ship:
+	var covered_by := Convoys.known_lead(sim, ship)
+	return covered_by if covered_by else sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+
+
 ## What a ship is doing, as far as headquarters knows.
 static func status(sim: Simulation, ship: Ship) -> Status:
 	if ship.laid_up:
@@ -76,7 +85,7 @@ static func status(sim: Simulation, ship: Ship) -> Status:
 		return Status.ASKING
 	if ship.damage_known or ship.known_needs_repair() and Roster.is_at_sol(sim, ship):
 		return Status.REPAIR
-	var head := sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+	var head := head_of(sim, ship)
 	if mission(sim, head) != "":
 		return Status.MISSION
 	var state := sim.last_known(ship).state

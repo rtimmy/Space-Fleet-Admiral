@@ -471,7 +471,7 @@ func set_exploring(ship: Ship, on: bool) -> void:
 ## Tells a frigate and its squadron to chase raiders on their own, or to hold where they are.
 func set_hunting(ship: Ship, on: bool) -> void:
 	if (ship.role != "frigate" or ship.laid_up or ship.damage_known or ship.ordered_leader >= 0
-			or ship.ordered_hunting == on):
+			or ship.ordered_hunting == on or on and not Convoys.known(self, ship).is_empty()):
 		return
 	freight.release_convoy(self, ship)
 	var order := CourierOrder.new(now, _delivery_time(ship), -1)
@@ -494,7 +494,7 @@ const PATROL_STAY: Array[float] = [20.0, 40.0]
 ## Can headquarters send this frigate on patrol?
 func can_patrol(ship: Ship) -> bool:
 	return (ship.role == "frigate" and not ship.gone and not ship.laid_up and not ship.damage_known
-			and ship.ordered_leader < 0 and combat != null)
+			and ship.ordered_leader < 0 and combat != null and Convoys.known(self, ship).is_empty())
 
 
 ## Tells a frigate and its squadron to patrol some systems, in a new random order each
@@ -694,6 +694,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 		# Given orders of its own, a frigate leaves its squadron.
 		order.leaves = ship.ordered_leader
 		ship.ordered_leader = -1
+		ship.ordered_escort = -1
 		if roster:
 			for mate in Combat.known_squadron(self, ship):
 				roster.order_given(self, mate)
@@ -980,6 +981,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.leader = -1
 		ship.joined_day = -1.0
 	if not order.keeps_course():
+		ship.escort = -1
 		ship.joining = order if order.is_join else null
 		ship.hunting = order.is_hunt and order.hunt
 		ship.patrol = order.patrol.duplicate() if order.is_patrol else ([] as Array[int])
@@ -1189,7 +1191,7 @@ func _arrive(ship: Ship) -> void:
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
 		return
-	if ship.duty or ship.leader >= 0 or ship.joining:
+	if ship.duty or ship.leader >= 0 or ship.escort >= 0 or ship.joining:
 		# An escort doesn't report every stop, a squadron's leader reports for all, and a ship
 		# joining another reports once it has found it, or hasn't.
 		return

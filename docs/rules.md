@@ -1135,11 +1135,21 @@ A game saved before there was a record says "some" instead of how often, and tha
 
 ## 23. Troops and conquest
 
-*Code: `landings.gd`, `retaking.gd`, `lost_colonies.gd`*
+*Code: `landings.gd`, `convoys.gd`, `retaking.gd`, `lost_colonies.gd`*
 
 A transport carries one regiment. The ship waits in orbit while the troops are ashore, and ordering it away takes them off again. Troops help at a lost colony (section 21) and at one of ours that a rival took (section 16). They are the only way to take a rival's colony.
 
 **Danger:** a transport that stops in a system with an enemy's warships and no fit frigate of ours is lost with all aboard, unless its troops hold the world. On its way through a system it is safe. Each one lost costs 8 points at the review, as two frigates do.
+
+### Transport convoys
+
+- **Forming one:** pick a lead frigate on the transport's card. At Sol it joins at once; elsewhere it sails to the frigate. Each frigate in the formation covers two transports.
+- **Orders** go to the lead ship and move everything. A convoy can't patrol, hunt or run a supply route. Transports aren't part of the squadron and don't count toward its bonus.
+- **One order to land:** "Attack and land" has the frigates fight the guard while the transports stand off. The troops land together after the 10 days in orbit. The order form shows the odds of the fight and of the landing.
+- **Beaten frigates:** any still fit stay, and the transports with them. When the last one has to go for repairs, the transports go with it and come back with it. Troops on the ground at a world of ours stay.
+- **If every frigate is destroyed** by warships, each transport gets away 35% of the time and goes to Sol. Raiders let them all go.
+- **Leaving:** an order of its own takes a transport out of the convoy. The form warns about that, and before an order takes troops off a world taken in the last two years.
+- A transport can still be sent alone.
 
 ### Taking a rival's colony
 

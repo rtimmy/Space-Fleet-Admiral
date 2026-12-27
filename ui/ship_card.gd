@@ -225,6 +225,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
 	elif ship.role == "freighter":
 		notes.append("No route")
+	elif Convoys.known_lead(sim, ship):
+		notes.append("Sails in convoy with %s, which gives it its orders" % Convoys.known_lead(sim, ship).name)
 	elif ship.role == "transport":
 		notes.append("Unarmed, with a regiment of 600 aboard. It needs a frigate where there are warships")
 	elif ship.role == "envoy":
@@ -235,6 +237,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Patrol plan: " + SystemPanel.patrol_names(sim, ship.patrol_draft))
 	if ship.role == "frigate":
 		notes.append_array(_frigate_notes(sim, ship))
+		var convoy := Convoys.known(sim, ship)
+		if not convoy.is_empty():
+			notes.append("Covers %s, and can cover %d more" % [Combat.names(convoy), maxi(0, Convoys.room(sim, ship))])
 	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):
 		notes.append("Hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
 	if ship.role == "frigate":
@@ -273,7 +278,7 @@ static func brief(sim: Simulation, ship: Ship) -> String:
 	var place := sim.stars[state.next_star()].short_name()
 	if state.is_jumping():
 		place = "%s → %s" % [sim.stars[state.from_star].short_name(), place]
-	var head := sim.ships[ship.ordered_leader] if ship.ordered_leader >= 0 else ship
+	var head := ShipList.head_of(sim, ship)
 	match doing:
 		ShipList.Status.MISSION:
 			var work := ShipList.mission(sim, head)
@@ -420,6 +425,8 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_squadron.visible = false
 	_squadron_note.visible = false
 	_fleet_name.visible = false
+	if selected and ship.role == "transport" and not ship.laid_up:
+		_show_squadrons(sim, ship)
 	if not shown:
 		return
 	if not _posture.get_popup().visible:
@@ -506,7 +513,9 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 		_fleet_name.text = ship.formation_name
 	var options := sim.combat.options(sim, ship)
 	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
-	_squadron_note.visible = not _squadron.visible
+	_squadron_note.visible = not _squadron.visible and ship.role == "frigate"
+	_squadron.tooltip_text = ("The frigate that covers it. Orders to the lead ship move the whole convoy. Each frigate covers %d transports." % Convoys.PER_FRIGATE
+			if ship.role == "transport" else "")
 	_squadron_note.text = ("There is no other frigate free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
 			else "It takes no orders until it is repaired" if ship.damage_known
 			else "It leads a group, which others can join. See Groups." if ship.ordered_leader < 0
@@ -575,7 +584,7 @@ func _show_escort(sim: Simulation, ship: Ship) -> void:
 		for label in labels:
 			_escort.add_item(label)
 	for i in _frigates.size():
-		_escort.set_item_disabled(i + 1, not sim.freight.can_escort(_frigates[i], ship))
+		_escort.set_item_disabled(i + 1, not sim.freight.can_escort(sim, _frigates[i], ship))
 	if not _escort.get_popup().visible and chosen < _escort.item_count:
 		_escort.select(chosen)
 

@@ -746,6 +746,12 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.ordered_leader >= 0:
 		_order_note.text = "%s sails with %s. Sending it here takes it out of the squadron." % [
 				ship.name, sim.ships[ship.ordered_leader].name]
+	var convoy := Convoys.known(sim, ship)
+	if not convoy.is_empty():
+		_order_note.text += " %s sail%s with it." % [Combat.names(convoy), "s" if convoy.size() == 1 else ""]
+	elif Convoys.known_lead(sim, ship):
+		_order_note.text = "%s sails in convoy with %s. Sending it here takes it out of the convoy, with no frigate to cover it." % [
+				ship.name, Convoys.known_lead(sim, ship).name]
 	if Roster.needs_captain(ship) and ship.captain < 0:
 		_warning.visible = true
 		_show_warning(sim, ship)
@@ -755,6 +761,9 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_show_tours(sim, ship, plan)
 	_show_patrol(sim, star, ship)
 	var breaks := sim.diplomacy.order_warnings(sim, ship, star.id) if sim.diplomacy else ([] as Array[String])
+	var left := Convoys.lifts_troops(sim, ship, star.id)
+	if left:
+		breaks.append("This takes the troops off %s, which won't stay quiet without them." % left.name)
 	if not breaks.is_empty():
 		_breaks.visible = true
 		_breaks.text = "\n".join(breaks)
@@ -777,6 +786,10 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 			rows.append_array(_garrison_odds(sim, occupation.rival, occupation.known_ships, ship))
 		elif world:
 			rows.append_array(_garrison_odds(sim, world.rival, world.known_guard, ship))
+			var convoy_size := Convoys.known(sim, ship).size()
+			if convoy_size:
+				rows.append(["Odds of the landing", ""])
+				rows.append(["  %d regiment%s" % [convoy_size, "" if convoy_size == 1 else "s"], "%d%%" % roundi(Landings.chance(convoy_size) * 100.0)])
 		else:
 			rows.append_array(_odds(sim, star, ship))
 	elif ship.role == "transport" and world:
@@ -868,6 +881,11 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_retake.tooltip_text = ("The troops go in together once every transport you have sent has arrived and a frigate has held orbit "
 				+ "%d days. If they fail, half the transports are lost with everyone aboard. With no frigate there, warships will "
 				+ "destroy them. Taking a world pushes the state hard toward Force, angers the Doves and frightens every other rival.") % Landings.ORBIT_DAYS
+	elif not Convoys.known(sim, ship).is_empty():
+		_retake.text = "Already sent to attack and land" if under_way else "Attack and land at %s" % star.short_name()
+		_retake.tooltip_text = ("The frigates fight the warships that guard it while the transports stand off. After %d days in orbit the troops "
+				+ "land together. If the frigates are beaten, the transports go home with them. If a world is taken, %s is likely to try once "
+				+ "to take it back, with up to %d warships.") % [Landings.ORBIT_DAYS, world.rival.name, Blockades.MOST_SHIPS]
 	else:
 		_retake.text = "Already sent to attack" if under_way else "Attack %s" % star.short_name()
 		_retake.tooltip_text = ("Fight the warships that guard it, then hold orbit so that troops can land after %d days. If a world is "

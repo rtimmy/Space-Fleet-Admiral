@@ -200,7 +200,7 @@ The Admiral boards a flagship and leaves with a fleet.
 ## War and force
 
 - **Open war** `Proposed` — a vote for war sets the rules to Engage, and frigates sent to attack fight at a rival's colonies. This adds a War rule, which only a declaration sets: anything goes, including the rival's home system.
-- **Convoys for transports** `Proposed` — a frigate can't escort a transport as it does a freighter, because convoys follow a supply route. Transports are safe on their way through a system instead, and the player sends frigates ahead.
+- **Danger on the way for transports** `Proposed` — in a war, a rival's warships in a system would find transports crossing it half the time. A lone one then gets away 35% of the time, and an escort fights first. The order form names systems where warships were last reported, and how old the report is. Build it only if convoys leave the player nothing to decide: the risk is a chore.
 - **More on conquest** `Deferred` — a rival's home world, rivals landing on ours, troops against an uprising, sieges, and regiments with experience.
 - **Orbital bombardment** `Deferred` — wins faster and moves the state sharply toward Force.
 - **Doctrine** `Proposed` — standing orders such as "protect transports" or "no strikes on civilian targets". Only when to withdraw is built.
