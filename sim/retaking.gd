@@ -92,6 +92,8 @@ class Occupation:
 	var asked := -INF
 	var leave_until := -1.0
 	var leave_used := false
+	## The latest attack on it, as the council will judge it.
+	var act: Conduct.Act
 	var mandate: Mandate
 	var demanded := false
 	## The attack under way: when it was last pressed, and what has been judged of it.
@@ -274,6 +276,8 @@ func _demand(sim: Simulation, occupation: Occupation, day: int) -> void:
 	if (occupation.demanded or occupation.freed >= 0.0 or gov.ending or day - occupation.began > DEMAND_DAYS
 			or gov.seats(Councillor.Faction.HAWKS) == 0 or is_barred(sim, occupation)):
 		return
+	if gov.refusals.rests(Mandate.Kind.RETAKE, day):
+		return
 	if _rng.next() >= DEMANDED[gov.regime()]:
 		return
 	occupation.demanded = true
@@ -370,11 +374,16 @@ func _begin(sim: Simulation, occupation: Occupation, day: int) -> void:
 	var rival := occupation.rival
 	occupation.beaten = false
 	occupation.leave_used = true
+	occupation.act = null
 	rival.stirred += Rivals.FIRED_ON * rival.trait_of("grudge")
 	if rival.at_war:
 		return
 	rival.change_trust(Rival.TRUST_FIRED, day)
-	if has_leave(occupation, day):
+	var allowed := has_leave(occupation, day)
+	occupation.act = sim.government.conduct.add(RegimeDrift.RETAKING if allowed else RegimeDrift.RETAKING_DEFIED,
+			day + sim.courier_delay(occupation.star, 0.0), "attacked %s to win back %s%s" % [
+			rival.name, occupation.name(), "" if allowed else " without leave"], Conduct.wants_talks(sim, rival))
+	if allowed:
 		sim.government.drift.shift(RegimeDrift.RETAKING, day, "fought to win back a colony")
 		return
 	sim.government.drift.shift(RegimeDrift.RETAKING_DEFIED, day, "attacked a rival against the council's will")
@@ -560,6 +569,8 @@ func _heard_open(occupation: Occupation, day: int, safe: float) -> void:
 func _heard_failed(sim: Simulation, occupation: Occupation, day: int, left: int, first: bool) -> void:
 	occupation.known_ships = left
 	occupation.known_day = day
+	if occupation.act:
+		occupation.act.failed = true
 	if not first:
 		return
 	var gov := sim.government

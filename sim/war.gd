@@ -302,6 +302,9 @@ func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -
 func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
 	if not rival.at_war or sim.government.ending or day - rival.war_day < PEACE_AFTER:
 		return
+	# The Admiral refused the last peace envoy, and the council doesn't ask again so soon.
+	if sim.government.refusals.rests(Mandate.Kind.CONTACT, day):
+		return
 	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival):
 		return
 	# Not while an envoy is already suing for peace, or out on talks the council won't cut short.
@@ -506,6 +509,8 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 		sim.news.post(sim, "war_refused", rival)
 	if motion.passed:
 		sim.government.drift.shift(RegimeDrift.WAR, day, "went to war with %s" % rival.name)
+		if motion.requested:
+			gov.conduct.add(RegimeDrift.WAR, day, "asked for the war with %s" % rival.name, Conduct.wants_talks(sim, rival))
 		sim.news.post(sim, "war", rival)
 		var inquiry := RegimeRules.INQUIRY_CONFIDENCE[gov.regime()]
 		if inquiry > 0.0:
@@ -644,6 +649,7 @@ func _heard_armistice(sim: Simulation, armistice: Armistice) -> void:
 	rival.rules = Rival.Rules.DEFEND
 	rival.rules_day = roundi(sim.now)
 	sim.government.drift.shift(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
+	sim.government.conduct.add(RegimeDrift.ARMISTICE, sim.now, "made an armistice with %s" % rival.name)
 	sim.news.post(sim, "armistice", rival)
 	sim.add_log(sim.now, "COUNCIL: the war with %s ends in an armistice. %s" % [rival.name,
 			Rival.RULES_TIPS[Rival.Rules.DEFEND]], "cmd")

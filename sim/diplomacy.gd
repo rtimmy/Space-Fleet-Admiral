@@ -401,7 +401,7 @@ func recognized_ours(star: int, rival: Rival = null) -> Treaty:
 ## worst rival the fleet has no treaty with, more often when it is rated Substantial or worse.
 func consider_mandate(sim: Simulation, assessment: Intel.Assessment) -> void:
 	var current := active_envoy()
-	if assessment == null or current and current.stage != Stage.RETURNING or sim.government.ending:
+	if assessment == null or sim.government.refusals.rests(Mandate.Kind.CONTACT, sim.now) or current and current.stage != Stage.RETURNING or sim.government.ending:
 		return
 	if sim.government.mandates.any(func(m: Mandate) -> bool:
 			return m.kind in [Mandate.Kind.CONTACT, Mandate.Kind.TREATY] and m.state == Mandate.State.OPEN):
@@ -580,6 +580,8 @@ func _follow(sim: Simulation, envoy: Envoy, day: int) -> void:
 			if envoy.stage == Stage.AWAITING and day >= envoy.delegation_day:
 				envoy.stage = Stage.TALKS
 				sim.government.drift.shift(RegimeDrift.TALKS, day, "held talks with %s" % envoy.rival.name)
+				sim.government.conduct.add(RegimeDrift.TALKS, day + sim.courier_delay(envoy.border, 0.0),
+						"held talks with %s" % envoy.rival.name)
 				envoy.talks_end = day + _between(TALKS_DAYS) / RegimeRules.DIPLOMACY_SPEED[sim.government.regime()]
 				envoy.next_round = day + ROUND_DAYS
 				_report(sim, envoy, day, "%s's delegation reached %s, and talks begin." % [
@@ -952,13 +954,16 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		sim.war.end_armistice(rival, sim.now, "The %s with %s took its place." % ["peace" if treaty.peace else "treaty", rival.name])
 	if treaty.peace:
 		sim.government.drift.shift(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
+		sim.government.conduct.add(RegimeDrift.PEACE, sim.now, "made peace with %s" % rival.name)
 		sim.news.post(sim, "peace", rival)
 		_heard_peace(sim, treaty)
 		return
 	sim.government.drift.shift(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
+	sim.government.conduct.add(RegimeDrift.TREATY, sim.now, "signed a treaty with %s" % rival.name)
 	sim.news.post(sim, "treaty", rival)
 	if not treaty.recognized.is_empty():
 		sim.government.drift.shift(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)
+		sim.government.conduct.add(RegimeDrift.RECOGNIZED, sim.now, "recognized claims of %s" % rival.name)
 	rival.rules = Rival.Rules.HOLD_FIRE
 	rival.rules_day = roundi(sim.now)
 	if rival.step > Rival.Step.CLAIMS:

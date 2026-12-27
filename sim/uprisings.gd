@@ -35,7 +35,6 @@ const CRUSHED_LOYALTY := 5.0
 const ELSEWHERE := -12.0
 const FORCE_FEELINGS := {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -8.0}
 
-const REFUSED_HAWKS := -5.0
 const CALM_UNREST := 40.0
 ## The chance that a captain refuses to fire on a colony.
 const REFUSES := 0.1
@@ -186,6 +185,8 @@ func _brief(sim: Simulation, uprising: Uprising) -> void:
 	uprising.briefed = true
 	uprising.news += 1
 	sim.news.post(sim, "uprising", null, uprising.star)
+	if sim.government.refusals.rests(Mandate.Kind.UPRISING, sim.now):
+		return
 	uprising.mandate = sim.government.add_mandate(sim, Mandate.Kind.UPRISING, uprising.star, -1, "The council answers the uprising", DAYS_THERE)
 
 
@@ -281,21 +282,6 @@ func choose(sim: Simulation, uprising: Uprising, choice: Choice) -> void:
 	if choice == Choice.CHARTER:
 		_load_offer(sim, uprising, sim.now)
 	sim.add_log(sim.now, "%s: %s." % [uprising.colony.name, orders_text(uprising).trim_suffix(".")], "cmd")
-
-
-## Turns down a mandate to end it. It fails at once, and the Hawks take it badly.
-func refuse_mandate(sim: Simulation, uprising: Uprising) -> void:
-	if not can_refuse(uprising):
-		return
-	uprising.mandate.state = Mandate.State.FAILED
-	uprising.mandate.settled = sim.now
-	sim.government.factions_feel({Councillor.Faction.HAWKS: REFUSED_HAWKS})
-	sim.add_log(sim.now, "You refuse the council's order to end the uprising at %s. The mandate has failed." % uprising.colony.name, "cmd")
-
-
-static func can_refuse(uprising: Uprising) -> bool:
-	return (uprising.mandate != null and uprising.mandate.state == Mandate.State.OPEN
-			and uprising.mandate.sponsor() == Councillor.Faction.HAWKS)
 
 
 static func orders_text(uprising: Uprising) -> String:
@@ -432,7 +418,7 @@ func _settle_charter(sim: Simulation, uprising: Uprising, day: int) -> void:
 	colony.quota = CHARTER_QUOTA
 	sim.separatism.move(colony, CHARTER_LOYALTY)
 	_end(sim, uprising, Outcome.CHARTER, day, "%s has accepted a charter. It governs itself from now on, and sends home half of what it makes." % colony.name,
-			"charter").then(_heard_charter.bind(sim))
+			"charter").then(_heard_charter.bind(sim, uprising))
 
 
 func _heard_refusal(uprising: Uprising) -> void:
@@ -440,9 +426,16 @@ func _heard_refusal(uprising: Uprising) -> void:
 		uprising.choice = Choice.NONE
 
 
-func _heard_charter(sim: Simulation) -> void:
+func _heard_charter(sim: Simulation, uprising: Uprising = null) -> void:
 	sim.government.factions_feel(CHARTER_FEELINGS)
 	sim.government.drift.shift(RegimeDrift.CHARTER, sim.now, "gave a colony a charter")
+	sim.government.conduct.add(RegimeDrift.CHARTER, sim.now, "gave %s a charter" % (uprising.colony.name if uprising else "a colony"),
+			_wanted_by(uprising, Councillor.Faction.HAWKS))
+
+
+# Whether the council, and which side of it, told the Admiral how to end an uprising.
+static func _wanted_by(uprising: Uprising, faction: Councillor.Faction) -> bool:
+	return uprising != null and uprising.mandate != null and not uprising.mandate.refused and uprising.mandate.sponsor() == faction
 
 
 # ---------- A show of force ----------
@@ -517,6 +510,9 @@ func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
 func _heard_crushed(sim: Simulation, colony: Colony) -> void:
 	sim.government.factions_feel(FORCE_FEELINGS)
 	sim.government.drift.shift(RegimeDrift.CRUSHED, sim.now, "crushed an uprising")
+	var over := list.filter(func(u: Uprising) -> bool: return u.colony == colony)
+	sim.government.conduct.add(RegimeDrift.CRUSHED, sim.now, "took the port of %s by force" % colony.name,
+			_wanted_by(over.back() if over else null, Councillor.Faction.DOVES))
 	for other in sim.economy.colonies:
 		if other != colony:
 			shock(sim, other, ELSEWHERE)

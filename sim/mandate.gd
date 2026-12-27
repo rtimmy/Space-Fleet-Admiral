@@ -64,6 +64,8 @@ var deadline_year := 0
 var state := State.OPEN
 ## When it was met or failed.
 var settled := -1.0
+## The Admiral refused it.
+var refused := false
 ## How near the colony a frigate must be for a frontier mandate.
 const FRONTIER_JUMPS := 1
 
@@ -191,7 +193,7 @@ func progress_text(sim: Simulation) -> String:
 	if state == State.MET:
 		return "Done"
 	if state == State.FAILED:
-		return "Failed"
+		return "Refused" if refused else "Failed"
 	var done := _tally(sim) - baseline
 	match kind:
 		Kind.SURVEY_COUNT, Kind.FRIGATES:

@@ -18,12 +18,21 @@ extends SceneTree
 ## patrol: like dutiful, but each free frigate patrols two or three nearby colonies that no
 ##   other frigate covers, rather than standing guard at one.
 ## greedy: settles anything, anywhere, and builds only colony ships.
+## force: like hunter, but refuses orders to talk, shows the flag in rivals' claims, puts uprisings
+##   down by force, stands by officers who fire first, never gives in to an ultimatum, asks for no
+##   armistice and recognizes no new state.
+## peace: like dutiful, but refuses orders to use force and won't show the flag, punishes officers
+##   who fire first, gives in to every ultimatum, asks for an armistice as soon as it can,
+##   dissents from every war and leaves lost colonies be.
 ##
 ## The bots that follow mandates (dutiful, hunter, group, alone and patrol) also give in to an
 ## ultimatum when they are outgunned, and refuse it otherwise. The rest let it lapse. They relieve
 ## a blockaded colony when they have as many free frigates as there are warships.
 
 const YEARS := 20
+## The bots that follow mandates, and those that hunt raiders in formation.
+const FOLLOWS := ["dutiful", "alone", "hunter", "group", "patrol", "force", "peace"]
+const HUNTS := ["hunter", "group", "force"]
 const HUNTERS := 3
 const GROUP_HUNTERS := 9
 const SEEDS := [1977, 42, 7, 99, 1234, 5150]
@@ -47,7 +56,7 @@ var _drilling := {}
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy", "force", "peace"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -78,7 +87,7 @@ func _play(seed_value: int, era_name: String, style: String) -> void:
 			# A player has to approve each readiness report to restart the clock. Bots ask
 			# for no change to the split, so the council's answer is its own pull.
 			if sim.readiness.draft():
-				if style in ["hunter", "group"] and sim.readiness.draft().quarter == 4:
+				if style in HUNTS and sim.readiness.draft().quarter == 4:
 					_ask_for_ships(sim)
 				sim.readiness.approve(sim)
 			if style != "idle":
@@ -244,31 +253,37 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive and ship.ordered_star >= 0:
 			targeted[ship.role + str(ship.ordered_star)] = true
 
-	var obeys := style in ["dutiful", "alone", "hunter", "group", "patrol"]
+	var obeys := style in FOLLOWS
 	for petition in sim.separatism.waiting(sim):
 		# Those that never send a frigate where it is asked for don't promise one.
 		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
 	for declaration in sim.independence.open():
-		sim.independence.answer(sim, declaration, true, sim.now)
+		sim.independence.answer(sim, declaration, style != "force", sim.now)
 	for uprising in sim.uprisings.known(sim):
-		if uprising.choice == Uprisings.Choice.NONE:
+		if style == "force":
+			sim.uprisings.choose(sim, uprising, Uprisings.Choice.FORCE)
+		elif uprising.choice == Uprisings.Choice.NONE:
 			sim.uprisings.choose(sim, uprising, Uprisings.Choice.PROMISE if Uprisings.can_promise(uprising) else Uprisings.Choice.CHARTER)
 	var held := {}
-	if style in ["hunter", "group"]:
+	if style in HUNTS:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
 		_hold_red_lines(sim)
-	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
+	if style in ["force", "peace"]:
+		_take_sides(sim, style)
+	if style in FOLLOWS:
 		_review_fleet(sim, held)
 		_relieve(sim, held)
-		_win_back(sim, held)
+		if style != "peace":
+			_win_back(sim, held)
 		_drill(sim, held)
 		_draw_asked_line(sim)
-		_obey(sim, targeted, held)
+		_obey(sim, targeted, held, style)
 		_watch_rival(sim, held)
 		_carry_envoy(sim, held)
 		_report_breaches(sim)
-		_seek_armistice(sim, style, held)
-		_answer_ultimatums(sim)
+		if style != "force":
+			_seek_armistice(sim, style, held)
+		_answer_ultimatums(sim, style)
 		_keep_promises(sim)
 
 	# Every request to come home for repairs is granted.
@@ -309,7 +324,7 @@ func _command(sim: Simulation, style: String) -> void:
 	if eco.construction.size() > 0:
 		return
 	# Saving up for the shipyard the council asked for.
-	if style in ["dutiful", "alone", "hunter", "group", "patrol"] and _asked(sim, Mandate.Kind.BASING) != null \
+	if style in FOLLOWS and _asked(sim, Mandate.Kind.BASING) != null \
 			and not eco.shipyards.has(_asked(sim, Mandate.Kind.BASING).star):
 		return
 	if style == "greedy":
@@ -321,10 +336,10 @@ func _command(sim: Simulation, style: String) -> void:
 		if ship.alive:
 			count[ship.role] += 1
 	var want := "colony"
-	if style in ["dutiful", "alone", "hunter", "group", "patrol"]:
+	if style in FOLLOWS:
 		count.frigate -= (int(_asked(sim, Mandate.Kind.GUARD) != null) + int(_asked(sim, Mandate.Kind.FRIGATES) != null)
 				+ int(_asked(sim, Mandate.Kind.FRONTIER) != null))
-	if style in ["hunter", "group"] and eco.colonies.size() >= 5:
+	if style in HUNTS and eco.colonies.size() >= 5:
 		count.frigate -= GROUP_HUNTERS if style == "group" else HUNTERS
 	if count.freighter < sim.freight.total_wanted(sim):
 		want = "freighter"
@@ -333,9 +348,9 @@ func _command(sim: Simulation, style: String) -> void:
 	elif count.colony > 0:
 		return
 	# An envoy ship, when the Doves ask for one, or for the dutiful bot once they hold two seats.
-	if count.envoy == 0 and want != "freighter" and style in ["dutiful", "alone", "hunter", "group", "patrol"] and (
+	if count.envoy == 0 and want != "freighter" and style in FOLLOWS and (
 			_asked(sim, Mandate.Kind.ENVOY_SHIP) != null
-			or style == "dutiful" and sim.government.seats(Councillor.Faction.DOVES) >= 2):
+			or style in ["dutiful", "peace"] and sim.government.seats(Councillor.Faction.DOVES) >= 2):
 		want = "envoy"
 	# Leave room in the budget for the new ship's upkeep. Frigates are built at a forward
 	# shipyard when one is open.
@@ -608,7 +623,7 @@ func _build_shipyard(sim: Simulation, style: String) -> void:
 	var eco := sim.economy
 	var star := -1
 	var asked := _asked(sim, Mandate.Kind.BASING)
-	if asked and style in ["dutiful", "alone", "hunter", "group", "patrol"]:
+	if asked and style in FOLLOWS:
 		star = asked.star
 	elif (style in ["hunter", "group", "patrol"] and eco.colonies.size() >= 5 and eco.shipyards.is_empty() and sim.rivals
 			and eco.funds >= Economy.SHIPYARD_COST + eco.cost("frigate") and eco.upkeep + 3.0 <= eco.budget * 0.9):
@@ -647,18 +662,22 @@ func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 
 # Sends ships where the council wants them, if any are free.
 # Leaves alone the hunting squadron and the frigates held for it.
-func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary) -> void:
+func _obey(sim: Simulation, targeted: Dictionary, held: Dictionary, style: String) -> void:
 	# [mandate, role], and a colony that was promised a frigate counts as a mandate to guard it.
 	var jobs := []
 	for pair: Array in [[Mandate.Kind.GUARD, "frigate"], [Mandate.Kind.FRONTIER, "frigate"], [Mandate.Kind.SHOW_FLAG, "frigate"],
 			[Mandate.Kind.SURVEY_STAR, "survey"]]:
-		if _asked(sim, pair[0]) != null:
+		if _asked(sim, pair[0]) != null and not (style == "peace" and pair[0] == Mandate.Kind.SHOW_FLAG):
 			jobs.append([_asked(sim, pair[0]), pair[1]])
 	for promise in sim.separatism.promises(sim):
 		if promise.demand == Separatism.Demand.PROTECTION:
 			jobs.append([Mandate.new(Mandate.Kind.GUARD, promise.star), "frigate"])
 	for uprising in sim.uprisings.known(sim):
 		jobs.append([Mandate.new(Mandate.Kind.GUARD, uprising.star), "frigate"])
+	if style == "force":
+		var claim := _claim_to_visit(sim)
+		if claim >= 0:
+			jobs.append([Mandate.new(Mandate.Kind.SHOW_FLAG, claim), "frigate"])
 	for pair: Array in jobs:
 		var mandate: Mandate = pair[0]
 		if targeted.has(pair[1] + str(mandate.star)) or pair[1] == "frigate" and _demilitarized(sim, mandate.star):
@@ -746,7 +765,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
 	var best := -1
 	var best_score := 0.0
-	var rich := (style in ["dutiful", "alone", "hunter", "group", "patrol"] and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
+	var rich := (style in FOLLOWS and _asked(sim, Mandate.Kind.SETTLE_RICH) != null and sim.stars.any(
 			func(s: StarSystem) -> bool:
 				return (s.id != 0 and s.surveyed and not s.outpost and s.resources == "exotic"
 						and sim.economy.hub_jumps[s.id] <= Economy.REACH)))
@@ -820,12 +839,38 @@ func _report_breaches(sim: Simulation) -> void:
 
 # Gives in to an ultimatum when the rival is thought to have more warships than the fleet has
 # frigates, counting as the staff do for a war estimate: unsure, they plan for the worst.
-func _answer_ultimatums(sim: Simulation) -> void:
+func _answer_ultimatums(sim: Simulation, style: String) -> void:
 	for ultimatum in sim.rivals.open_ultimatums():
 		var fleet := sim.intel.fleet_estimate(ultimatum.rival, roundi(sim.now))
 		var warships := float(fleet.fleet_high) if fleet.fleet_sure == Intel.Sure.LOW else (fleet.fleet_low + fleet.fleet_high) / 2.0
 		sim.rivals.answer(sim, ultimatum,
-				Rivals.Answer.GIVE_IN if Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
+				Rivals.Answer.GIVE_IN if style == "peace" or style != "force" and Mandate.frigates(sim) < warships else Rivals.Answer.REFUSE)
+
+
+# What the forceful and the peaceful bot refuse, and how they treat officers and wars.
+func _take_sides(sim: Simulation, style: String) -> void:
+	var unwanted := Councillor.Faction.DOVES if style == "force" else Councillor.Faction.HAWKS
+	for mandate: Mandate in sim.government.mandates.duplicate():
+		if mandate.sponsor() == unwanted:
+			sim.government.refusals.refuse(sim, mandate)
+	for incident in sim.rivals.open_incidents():
+		sim.rivals.decide(sim, incident, Rivals.Choice.STAND_BY if style == "force" else Rivals.Choice.RELIEVE)
+	if style == "peace":
+		for motion in sim.war.open_motions():
+			if not motion.armistice and not motion.requested:
+				sim.war.set_dissent(motion, true)
+
+
+# The nearest system a rival claims, where the flag can be shown without breaking a treaty.
+func _claim_to_visit(sim: Simulation) -> int:
+	var hops := sim.count_hops([0])
+	var best := -1
+	for star in sim.stars:
+		if star.rival_claim_known < 0 or star.rival >= 0 or sim.diplomacy.treaty_with(sim.rivals.by_id(star.rival_claim_known)):
+			continue
+		if best < 0 or hops[star.id] < hops[best]:
+			best = star.id
+	return best
 
 
 # Sends as many frigates as there are warships to a blockaded colony, in one formation: they
@@ -979,7 +1024,7 @@ func _seek_armistice(sim: Simulation, style: String, held: Dictionary) -> void:
 			continue
 		var edge := sim.war.sunk_heard(rival, rival.war_day, sim.now) \
 				- sim.combat.frigates_lost_to(rival.id, rival.war_day, sim.now)
-		if edge <= (-2 if style in ["hunter", "group"] else -1):
+		if style == "peace" or edge <= (-2 if style in HUNTS else -1):
 			sim.war.request_armistice(sim, rival, sim.now)
 
 

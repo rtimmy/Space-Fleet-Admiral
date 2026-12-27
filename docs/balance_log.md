@@ -221,3 +221,28 @@ Blockades were capped at three warships. The bots that follow mandates send as m
 
 - A modest effort is close to breaking even. A major one still costs more than it returns.
 - Calling a bluff can't pay for agents by itself: there is less than one colony ultimatum a game, and agents changed the answer in 11 of 130.
+
+## 2026-12-26: conduct, refusals, and two bots that take sides
+
+**The changes.** The review scores the Admiral's own acts (1.5 points for each point of drift, up to 15 for each councillor). Orders about force or talks can be refused, which moves the state 3. Failed mandates no longer move it. In 60 games before the change they made up 33% of all movement.
+
+**The test.** A forceful bot and a peaceful one, both new in `tools/balance.gd`, on the same seeds from a Republic start. The aim, set beforehand: at least 40 apart in alignment after 10 years, in most games. **It was missed.** 10 new seeds, 3 eras, 30 games for each bot.
+
+| After | Forceful bot | Peaceful bot | Dutiful bot | Gap | Games with a gap of 40 or more |
+| --- | --- | --- | --- | --- | --- |
+| 10 years | −14.2 ± 1.7 | +18.4 ± 1.9 | +5.5 ± 1.8 | 32.6 ± 2.9 | 10 of 30 |
+| 20 years | −39.2 ± 3.2 | +49.6 ± 4.8 | +23.2 ± 3.9 | 88.8 ± 6.7 | 28 of 30 |
+
+- After 20 years the forceful bot has left the Republic for Force in 25 of 30 games, and the peaceful one for Diplomacy in 26 of 30.
+- Over 20 years, refusals moved the state 22 points a game for each of the two. Next came showing the flag, 14, for the forceful bot and a kept treaty, 16, for the peaceful one. Uprisings crushed and first shots moved it less than 1 together: they hardly ever come up.
+- Both refuse 7.5 orders in 20 years, 23% of them backed. Both are removed more than the dutiful bot: 0.5 and 0.8 times a game, against 0.07.
+
+**Stronger refusals.** Same seeds, 10 years, 30 games for each bot. Not confirmed on other seeds.
+
+| A refusal moves the state | Gap | Games with a gap of 40 or more | Refusals' share of the movement |
+| --- | --- | --- | --- |
+| 3 (built) | 32.6 ± 2.9 | 10 of 30 | 46% to 51% |
+| 4 | 38.9 ± 3.3 | 12 of 30 | 52% to 58% |
+| 5 | 44.5 ± 3.6 | 17 of 30 | 58% to 63% |
+
+**Conduct barely changes grades.** Of the years after an Admiral's first review, in the 4-point and 5-point games it changed the grade in 11 of 1,064, though 33% of those years had acts that counted. In 32 games that started as a Hegemony or a Concord it changed 6 of 276, and 8 of 276 at 3 points instead of 1.5. The acts that come up are small, such as a flag shown.

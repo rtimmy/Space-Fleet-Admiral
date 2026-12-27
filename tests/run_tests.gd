@@ -208,6 +208,10 @@ func _initialize() -> void:
 	await _test_petition_card()
 	_test_uprising()
 	_test_uprising_endings()
+	_test_conduct()
+	_test_conduct_recorded()
+	_test_refusals()
+	await _test_refusal_button()
 	await _test_uprising_card()
 	_test_independence()
 	_test_courting()
@@ -7021,13 +7025,180 @@ func _test_uprising() -> void:
 		var parts := _revolt(Separatism.Demand.SAY, regime as Government.Regime)
 		var mandate: Mandate = parts[2].mandate
 		_check(CouncilVoice.ask(parts[0], mandate).begins_with(texts[regime]), CouncilVoice.ask(parts[0], mandate))
-		_check(Uprisings.can_refuse(parts[2]) == (regime < 2), "only an order can be refused")
+		_check(parts[0].government.refusals.can_refuse(parts[0], mandate), "any order about it can be refused")
 		if regime == 0:
 			parts[0].government.alignment = 80.0
 			_check(mandate.describe(parts[0]).begins_with("Pacify"), "a mandate keeps its wording")
-			parts[0].uprisings.refuse_mandate(parts[0], parts[2])
-			_check(mandate.state == Mandate.State.FAILED and parts[2].is_active() and not Uprisings.can_refuse(parts[2]),
+			parts[0].government.refusals.refuse(parts[0], mandate)
+			_check(mandate.state == Mandate.State.FAILED and parts[2].is_active() and not parts[0].government.refusals.can_refuse(parts[0], mandate),
 					"refused, the mandate fails and the uprising goes on")
+
+
+func _judge(faction: Councillor.Faction) -> Councillor:
+	var member := Councillor.new()
+	member.faction = faction
+	member.character = Councillor.Trait.IDEALIST
+	return member
+
+
+# Hawks like force, Doves like diplomacy, and the seats decide.
+func _test_conduct() -> void:
+	var hawk := _judge(Councillor.Faction.HAWKS)
+	var dove := _judge(Councillor.Faction.DOVES)
+	var trader := _judge(Councillor.Faction.INDUSTRIALISTS)
+	var plain := hawk.score(Review.new(), 50.0)
+	var conduct := Conduct.new()
+	conduct.add(-4.0, 10.0, "retook a colony")
+	conduct.add(2.0, 500.0, "held talks")
+	var review := Review.new()
+	review.conduct = conduct.take(365.0)
+	_check(review.conduct.size() == 1 and conduct.acts.size() == 1, "news still on its way counts next year")
+	_check_near(hawk.score(review, 50.0), plain + 6.0, "Hawks like force")
+	_check_near(dove.score(review, 50.0), plain - 6.0, "Doves don't")
+	_check_near(trader.score(review, 50.0), plain, "Industrialists don't mind")
+	_check(Conduct.line(review.conduct[0]) == "Conduct: retook a colony (Hawks +6, Doves −6)", Conduct.line(review.conduct[0]))
+	var lost := conduct.add(-6.0, 0.0, "fired first", false, true)
+	_check(Conduct.points([lost] as Array[Conduct.Act], Councillor.Faction.HAWKS) == 0.0
+			and Conduct.points([lost] as Array[Conduct.Act], Councillor.Faction.DOVES) == -9.0, "force that fails pleases nobody")
+	var defied := conduct.add(-4.0, 0.0, "attacked", true)
+	_check(defied.weight == -8.0 and defied.text.ends_with("when the council wanted talks"), "defying the council counts double")
+	var much: Array[Conduct.Act] = [defied, defied]
+	_check(Conduct.points(much, Councillor.Faction.HAWKS) == 15.0 and Conduct.points(much, Councillor.Faction.DOVES) == -15.0,
+			"up to 15 points either way")
+
+
+# Acts reach the review from where they happen.
+func _test_conduct_recorded() -> void:
+	for regime: Government.Regime in [Government.Regime.MARTIAL_HEGEMONY, Government.Regime.CONCORD]:
+		var parts := _revolt(Separatism.Demand.SAY, regime)
+		var sim: Simulation = parts[0]
+		sim.government.conduct.acts.clear()
+		sim.uprisings._heard_crushed(sim, parts[1])
+		var acts := sim.government.conduct.acts
+		_check(acts.size() == 1 and acts[0].weight == RegimeDrift.CRUSHED * (2.0 if regime == Government.Regime.CONCORD else 1.0),
+				"crushing an uprising counts, double where the council wanted talks")
+		sim.uprisings._heard_charter(sim, parts[2])
+		_check(acts.size() == 2 and acts[1].weight == RegimeDrift.CHARTER * (1.0 if regime == Government.Regime.CONCORD else 2.0),
+				"so does a charter, double where it wanted force")
+	# A year reviewed: the acts are named, and a new Admiral starts clean.
+	var sim := Simulation.new(42, "Middle")
+	sim.government.conduct.add(-6.0, 100.0, "fired first")
+	sim.advance(365.0, false)
+	var review: Review = sim.government.reviews.back()
+	_check(review.notes.has("Conduct: fired first (Hawks +9, Doves −9)") and sim.government.conduct.acts.is_empty(), "the review names them")
+	sim.government.conduct.add(-6.0, 400.0, "fired first")
+	sim.government.lose_confidence(sim, 200.0)
+	_check(sim.government.conduct.acts.is_empty(), "a successor doesn't answer for them")
+	# Failing a mandate no longer moves the state; only refusing does.
+	var other := Simulation.new(42, "Middle")
+	for mandate in other.government.mandates:
+		mandate.state = Mandate.State.FAILED
+	other.advance(365.0, false)
+	_check(not other.government.drift.totals.keys().any(func(k: String) -> bool: return k.begins_with("refused a")), "failing isn't refusing")
+
+
+func _test_refusals() -> void:
+	for regime in 5:
+		var sim := Simulation.new(42, "Middle", true, false, regime)
+		var gov := sim.government
+		var refusals := gov.refusals
+		gov.confidence = 50.0
+		for member in gov.councillors:
+			member.relationship = 50.0
+		var flag := Mandate.new(Mandate.Kind.SHOW_FLAG, 1, 30.0)
+		var contact := Mandate.new(Mandate.Kind.CONTACT, 1)
+		var patrol := Mandate.new(Mandate.Kind.GUARD, 1)
+		for mandate: Mandate in [flag, contact, patrol]:
+			mandate.rival_id = sim.rivals.list[0].id
+			mandate.deadline_year = 2
+			mandate.start(sim)
+			gov.mandates.append(mandate)
+		_check(not refusals.can_refuse(sim, patrol), "routine orders can't be refused")
+		var backs_peace := Refusals.is_backed(refusals.votes(sim, flag))
+		var backs_force := Refusals.is_backed(refusals.votes(sim, contact))
+		_check(backs_peace == (gov.seats(Councillor.Faction.DOVES) * 2 > gov.councillors.size()), "a council of Doves backs refusing force: %d" % regime)
+		_check(backs_force == (gov.seats(Councillor.Faction.HAWKS) * 2 > gov.councillors.size()), "a council of Hawks backs refusing talks: %d" % regime)
+		var refused := flag if regime >= 2 else contact
+		var backed := backs_peace if regime >= 2 else backs_force
+		var side := -1.0 if refused == contact else 1.0
+		var pending := gov.drift.pending()
+		refusals.refuse(sim, refused)
+		_check(gov.mandates.has(refused) != backed, "a refusal the council backs is withdrawn")
+		_check(gov.confidence == (50.0 if backed else 46.0), "and one it doesn't costs Confidence")
+		_check(gov.drift.pending() == pending + side * Refusals.DRIFT, "the state moves away from the order")
+		for member in gov.councillors:
+			var feels := 0.0
+			if member.faction == refused.sponsor():
+				feels = -4.0 if backed else -8.0
+			elif member.faction != Councillor.Faction.INDUSTRIALISTS:
+				feels = 2.0 if backed else 4.0
+			_check(member.relationship == 50.0 + feels, "each side takes it its own way")
+		_check(refusals.bar(sim, contact if refused == flag else flag) != "", "one a year")
+		_check(refusals.rests(refused.kind, sim.now + 700.0) and not refusals.rests(refused.kind, sim.now + 731.0), "no such order for two years")
+	# Industrialists decide in a Republic, if they like the Admiral and trust is high.
+	var sim := Simulation.new(42, "Middle")
+	var gov := sim.government
+	gov.confidence = 90.0
+	var flag := Mandate.new(Mandate.Kind.SHOW_FLAG, 1, 30.0)
+	flag.rival_id = sim.rivals.list[0].id
+	flag.start(sim)
+	gov.mandates.append(flag)
+	for member in gov.councillors:
+		member.relationship = 50.0
+	_check(not Refusals.is_backed(gov.refusals.votes(sim, flag)), "a Republic doesn't stand behind just anyone")
+	for member in gov.councillors:
+		member.relationship = 65.0
+	_check(Refusals.is_backed(gov.refusals.votes(sim, flag)), "but it does behind an Admiral it likes")
+	flag.issued = sim.now - 61.0
+	_check(not Refusals.is_open_to(sim, flag), "only within 60 days")
+	# Refused and kept, through a save.
+	flag.issued = sim.now
+	gov.refusals.refuse(sim, flag)
+	gov.conduct.add(-6.0, 100.0, "fired first")
+	var loaded := _check_saved(sim, "a refusal", 10)
+	_check(loaded.government.refusals.list.size() == 1 and loaded.government.conduct.acts.size() == 1, "saves keep both")
+	# An unbacked refusal isn't also punished as a failure at the review.
+	var other := Simulation.new(42, "Middle")
+	var order := Mandate.new(Mandate.Kind.SHOW_FLAG, 1, 30.0)
+	order.deadline_year = 1
+	order.rival_id = other.rivals.list[0].id
+	order.start(other)
+	other.government.mandates.assign([order])
+	other.government.refusals.refuse(other, order)
+	_check(order.refused and order.progress_text(other) == "Refused", "it says so")
+	other.advance(365.0, false)
+	_check(other.government.reviews[0].settled.has(order) and other.government.reviews[0].partial[order] == 0.0, "and earns nothing")
+
+
+func _test_refusal_button() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var flag := Mandate.new(Mandate.Kind.SHOW_FLAG, 1, 30.0)
+	flag.rival_id = sim.rivals.list[0].id
+	flag.deadline_year = 2
+	flag.start(sim)
+	sim.government.mandates.append(flag)
+	var panel: MandatesPanel = main._mandates
+	panel.show_mandates(sim)
+	var button: Button
+	for card in panel._cards:
+		if card.mandate == flag:
+			button = card._refuse
+		elif not card.mandate.kind in Refusals.KINDS:
+			_check(not card._refuse.visible, "routine orders have no such button")
+	_check(button.visible and button.text.begins_with("Refuse the order (not backed, "), "the vote is on the button: %s" % button.text)
+	_check(button.tooltip_text.contains(sim.government.councillors[0].name), "and who votes how in the tooltip")
+	button.pressed.emit()
+	panel.show_mandates(sim)
+	_check(not flag.refused and button.text.begins_with("Press again"), "one press asks")
+	button.pressed.emit()
+	_check(flag.refused, "the second refuses")
+	panel.show_mandates(sim)
+	_check(not button.visible, "and the button goes")
+	main.queue_free()
+	await process_frame
 
 
 func _test_uprising_endings() -> void:
@@ -7181,7 +7352,7 @@ func _test_uprising_card() -> void:
 	_check(_icon_of(panel) == "Uprising", "an uprising has its own icon")
 	var labels := func() -> Array:
 		return panel._incidents.get_child(0).find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
-	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go", "Refuse the order"], "every choice is on the card: %s" % [labels.call()])
+	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go"], "every choice is on the card: %s" % [labels.call()])
 	(panel._incidents.get_child(0).find_children("*", "Button", true, false)[3] as Button).pressed.emit()
 	panel.show_mandates(parts[0])
 	_check(parts[2].choice == Uprisings.Choice.FORCE and not labels.call().has("Use force"), "a choice is passed on, and leaves the card")
@@ -9439,12 +9610,12 @@ func _test_regime_drift() -> void:
 	drift.shift(RegimeDrift.WAR, 10.0, "test")
 	drift.shift(RegimeDrift.TREATY, 20.0, "test")
 	_check(gov.alignment == 0.0, "nothing moves until the review")
-	drift.apply(sim, Review.new(), 365)
+	drift.apply(sim, 365)
 	_check_near(gov.alignment, -2.0, "the review applies the year's drift")
 	_check(drift.shifts.is_empty(), "and starts a new year")
 	for i in 4:
 		drift.shift(RegimeDrift.BROKE_TREATY, 30.0, "test")
-	drift.apply(sim, Review.new(), 730)
+	drift.apply(sim, 730)
 	_check_near(gov.alignment, -2.0 - RegimeDrift.MOST_A_YEAR, "at most 25 in a year")
 
 	# Crossing into a new regime.
@@ -9461,33 +9632,20 @@ func _test_regime_drift() -> void:
 	# Inertia: far from the center, it is hard to pull back.
 	gov.alignment = -75.0
 	drift.shift(20.0, 800.0, "test")
-	drift.apply(sim, Review.new(), 1095)
+	drift.apply(sim, 1095)
 	_check_near(gov.alignment, -75.0 + 20.0 * (1.0 - 75.0 / RegimeDrift.INERTIA), "moving back toward the center is slower")
 	gov.alignment = 10.0
 	drift.shift(-20.0, 1100.0, "test")
-	drift.apply(sim, Review.new(), 1460)
+	drift.apply(sim, 1460)
 	_check_near(gov.alignment, 10.0 - 20.0 * (1.0 - 10.0 / RegimeDrift.INERTIA), "near the center, hardly at all")
 
 	# Warnings as a threshold nears.
 	gov.alignment = -5.0
 	var headlines := _reports_with(sim, "NEWS:")
 	drift.shift(-8.0, 1500.0, "test")
-	drift.apply(sim, Review.new(), 1825)
+	drift.apply(sim, 1825)
 	_check(gov.regime() == Government.Regime.REPUBLIC and _reports_with(sim, "NEWS:") == headlines + 1,
 			"close to a new regime, the news warns of it")
-
-	# Refusing a faction's mandate while Confidence holds pushes back.
-	gov.alignment = 0.0
-	gov.confidence = 60.0
-	var review := Review.new()
-	var refused := Mandate.new(Mandate.Kind.FRIGATES)
-	refused.state = Mandate.State.FAILED
-	review.settled.append(refused)
-	drift.apply(sim, review, 2190)
-	_check_near(gov.alignment, RegimeDrift.PUSHBACK, "failing a Hawk mandate pulls toward Diplomacy")
-	gov.confidence = 30.0
-	drift.apply(sim, review, 2555)
-	_check_near(gov.alignment, RegimeDrift.PUSHBACK, "but not when Confidence is low")
 
 	# A state that starts away from the center has a council to match.
 	var republic := Simulation.new(42, "Middle")
@@ -10092,7 +10250,7 @@ func _test_regime_rules() -> void:
 	# Crossing into a regime changes the economy's rules too.
 	republic.government.alignment = -15.0
 	republic.government.drift.shift(-10.0, 300.0, "test")
-	republic.government.drift.apply(republic, Review.new(), 365)
+	republic.government.drift.apply(republic, 365)
 	_check(republic.government.regime() == Government.Regime.EXPANSIONIST_STATE and is_equal_approx(republic.economy.cost("frigate"), 5.4),
 			"an Expansionist State builds frigates for a tenth less")
 

@@ -123,6 +123,8 @@ class Answer:
 ## it and drifts with what the fleet and the council do: see RegimeDrift.
 var alignment := 0.0
 var drift := RegimeDrift.new()
+var conduct := Conduct.new()
+var refusals := Refusals.new()
 
 
 ## The regime its alignment puts it in.
@@ -517,7 +519,8 @@ func _check_mandates(sim: Simulation, day: int, review_due: bool) -> void:
 ## The Hawks answer the threat assessment with a mandate for the year: keep frigates near the
 ## colony nearest a rival, or watch its space.
 func add_threat_mandate(sim: Simulation, kind: Mandate.Kind, star: int, rival_id: int, days: float) -> void:
-	if mandates.any(func(m: Mandate) -> bool: return m.kind == kind and m.state == Mandate.State.OPEN):
+	if (refusals.rests(kind, sim.now)
+			or mandates.any(func(m: Mandate) -> bool: return m.kind == kind and m.state == Mandate.State.OPEN)):
 		return
 	var mandate := Mandate.new(kind, star, days)
 	mandate.rival_id = rival_id
@@ -605,7 +608,7 @@ func _review(sim: Simulation, day: int) -> void:
 	for mandate in mandates:
 		if mandate.state != Mandate.State.OPEN:
 			review.settled.append(mandate)
-			review.partial[mandate] = mandate.progress(sim)
+			review.partial[mandate] = 0.0 if mandate.refused else mandate.progress(sim)
 	mandates = mandates.filter(func(m: Mandate) -> bool: return m.state == Mandate.State.OPEN)
 	_weigh_the_rest(sim, review, day)
 
@@ -626,7 +629,7 @@ func _review(sim: Simulation, day: int) -> void:
 	_update_relationships(review)
 	_settle_confidence(sim, review)
 	if ending == "":
-		drift.apply(sim, review, day)
+		drift.apply(sim, day)
 		if review.verdict == "":
 			review.remark = CouncilVoice.remark(alignment, review.grade)
 
@@ -652,6 +655,9 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 		else:
 			review.add_note(note[0], note[1])
 	_rival_notes.clear()
+	review.conduct = conduct.take(day)
+	for act in review.conduct:
+		review.notes.append(Conduct.line(act))
 	var raids := sim.economy.raids_heard(day - Economy.YEAR, day)
 	if raids:
 		var sent := raids + sim.economy.deliveries_since(day - Economy.YEAR)
@@ -739,7 +745,7 @@ func _weigh_the_rest(sim: Simulation, review: Review, day: int) -> void:
 func _update_relationships(review: Review) -> void:
 	for member in councillors:
 		for mandate in review.settled:
-			if mandate.sponsor() == member.faction:
+			if mandate.sponsor() == member.faction and not mandate.refused:
 				member.feel(5.0 if mandate.state == Mandate.State.MET else -5.0)
 		# Patience with an ignored project runs out.
 		if member.project and review.year * Economy.YEAR - member.project.issued > Economy.YEAR * 3:
@@ -778,11 +784,18 @@ func _relieve(sim: Simulation) -> String:
 	_grace = true
 	for member in councillors:
 		member.relationship = Councillor.NEUTRAL
+	_start_afresh()
 	sim.roster.change_admiral(true)
 	for mandate in mandates:
 		mandate.deadline_year += 1
 	return text + " Admiral %s takes over, and you carry on with Confidence at %d." % [
 			admiral, SUCCESSOR_CONFIDENCE]
+
+
+# A new Admiral doesn't answer for what the last one did.
+func _start_afresh() -> void:
+	conduct.acts.clear()
+	refusals.start_afresh()
 
 
 ## Why the Admiral can't retire and name a successor now, or "" if they can.
@@ -813,6 +826,7 @@ func retire(sim: Simulation, successor: Officer) -> void:
 	removals = 0
 	_failing_reviews = 0
 	_grace = true
+	_start_afresh()
 	sim.roster.change_admiral(false)
 	for mandate in mandates:
 		mandate.deadline_year += 1
@@ -865,7 +879,7 @@ func _options(sim: Simulation, for_year: int) -> Array:
 	var economy := sim.economy
 	var result := []
 	var add := func(mandate: Mandate, need: float, days: float) -> void:
-		if (days == INF or mandate.kind in _just_settled
+		if (days == INF or mandate.kind in _just_settled or refusals.rests(mandate.kind, sim.now)
 				or mandates.any(func(m: Mandate) -> bool: return m.kind == mandate.kind)):
 			return
 		mandate.deadline_year = _deadline(sim, for_year, days)

@@ -31,10 +31,6 @@ const REFUSED_STATE := -2.0
 ## Attacking a rival to win back a colony it took, with the council's leave and without.
 const RETAKING := -4.0
 const RETAKING_DEFIED := -8.0
-## Failing a faction's mandate while Confidence holds is read as principled refusal: a Hawk
-## mandate pulls toward Diplomacy, a Dove mandate toward Force.
-const PUSHBACK := 2.0
-const PUSHBACK_CONFIDENCE := 50.0
 ## At most this much in a year, either way.
 const MOST_A_YEAR := 25.0
 ## Moving back toward the center is harder the farther out the state is: the share of a
@@ -84,12 +80,14 @@ func voted_down(rival: Rival, day: float) -> void:
 		shift(WAR_VOTED_DOWN, day, "voted down war with %s" % rival.name)
 
 
-## Showing the flag in a rival's claims counts once a year for each rival.
-func flag_shown(rival: Rival, day: float) -> void:
+## Showing the flag in a rival's claims counts once a year for each rival. Returns whether it did.
+func flag_shown(rival: Rival, day: float) -> bool:
 	var year := floori(day / Economy.YEAR)
 	if _flag_year.get(rival.id, -1) != year:
 		_flag_year[rival.id] = year
 		shift(FLAG, day, "showed the flag in %s's claims" % rival.name)
+		return true
+	return false
 
 
 func shift(amount: float, day: float, why: String) -> void:
@@ -106,18 +104,9 @@ func pending() -> float:
 	return total
 
 
-## At the review: pushback, then the year's drift with inertia, then any crossing.
-func apply(sim: Simulation, review: Review, day: int) -> void:
+## At the review: the year's drift with inertia, then any crossing.
+func apply(sim: Simulation, day: int) -> void:
 	var gov := sim.government
-	if gov.confidence >= PUSHBACK_CONFIDENCE:
-		for mandate in review.settled:
-			if mandate.state != Mandate.State.FAILED:
-				continue
-			match mandate.sponsor():
-				Councillor.Faction.HAWKS:
-					shift(PUSHBACK, day, "refused a Hawk mandate")
-				Councillor.Faction.DOVES:
-					shift(-PUSHBACK, day, "refused a Dove mandate")
 	var amount := clampf(pending(), -MOST_A_YEAR, MOST_A_YEAR)
 	shifts.clear()
 	var before := gov.regime()

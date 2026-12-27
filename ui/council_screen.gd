@@ -205,7 +205,7 @@ func _show_review(sim: Simulation, review: Review) -> void:
 
 	for mandate in review.settled:
 		var met := mandate.state == Mandate.State.MET
-		var line := _label("%s  %s" % ["✓ Met" if met else "✗ Failed", mandate.describe(sim)], "Value")
+		var line := _label("%s  %s" % ["✓ Met" if met else "✗ Refused" if mandate.refused else "✗ Failed", mandate.describe(sim)], "Value")
 		line.add_theme_color_override("font_color", MandateCard.OUTCOME_COLORS[mandate.state])
 		_report.add_child(line)
 	if review.settled.is_empty():
@@ -373,7 +373,9 @@ func _member_row(sim: Simulation, member: Councillor, vote: int) -> Control:
 		fresh.add_theme_color_override("font_color", ConsoleTheme.FRIENDLY)
 		under.add_child(fresh)
 	elif vote >= 0:
-		var cast := _label("Voted", "Note")
+		var points := Conduct.points(sim.government.reviews.back().conduct, member.faction)
+		var cast := _label("Voted" if roundi(points) == 0 else "Conduct %s · Voted" % Conduct.signed(points), "Note")
+		cast.name = "Cast"
 		cast.autowrap_mode = TextServer.AUTOWRAP_OFF
 		under.add_child(cast)
 		var voted := _label(Review.GRADES[vote], "DataBold")

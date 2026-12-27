@@ -251,6 +251,8 @@ class Incident:
 	var exposed := false
 	## Waiting for the ship to reach Sol to put the captain ashore.
 	var relieve_pending := false
+	## The council had asked for talks with the rival.
+	var defied := false
 
 	func is_open() -> bool:
 		return choice == Choice.NONE
@@ -474,7 +476,9 @@ func weigh(sim: Simulation, rival: Rival, day: int) -> void:
 	if sim.credibility:
 		sim.credibility.flag_shown(sim, rival, rival.flag_days, day)
 	if rival.flag_days >= Credibility.FLAG_PER_DAYS:
-		sim.government.drift.flag_shown(rival, day)
+		if sim.government.drift.flag_shown(rival, day):
+			sim.government.conduct.add(RegimeDrift.FLAG, day + sim.courier_delay(rival.flag_star, 0.0),
+					"showed the flag in %s's claims" % rival.name, Conduct.wants_talks(sim, rival))
 		sim.credibility.roll_tests(rival)
 	rival.flag_days = 0.0
 	rival.flag_since = day
@@ -929,7 +933,7 @@ func claim_star(sim: Simulation, rival: Rival, star: StarSystem, day: int) -> vo
 func _heard_claim(sim: Simulation, rival: Rival, star: int) -> void:
 	var gov := sim.government
 	var hawks := gov.seats(Councillor.Faction.HAWKS)
-	if hawks == 0 or gov.ending or not rival.claims.has(star) or rival.at_war:
+	if hawks == 0 or gov.ending or gov.refusals.rests(Mandate.Kind.SHOW_FLAG, sim.now) or not rival.claims.has(star) or rival.at_war:
 		return
 	if gov.mandates.any(func(m: Mandate) -> bool: return m.kind == Mandate.Kind.SHOW_FLAG and m.state == Mandate.State.OPEN):
 		return
@@ -1008,6 +1012,9 @@ func _incursion(sim: Simulation, rival: Rival, ship: Ship, star: int, day: int) 
 	if treaty and treaty.heard >= 0.0:
 		sim.diplomacy.fleet_violated(sim, treaty, day, what, Rival.TRUST_INCURSION)
 		return
+	# A violation has points of its own.
+	sim.government.conduct.add(RegimeDrift.INCURSION, day + sim.courier_delay(star, 0.0),
+			"sent %s into %s's space" % [ship.name, rival.name], Conduct.wants_talks(sim, rival))
 	rival.change_trust(Rival.TRUST_INCURSION, day)
 	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0),
 			"INCURSION: %s protests that on Day %d %s. Short of war, the rules of engagement keep our warships out of a rival's space." % [
@@ -1661,6 +1668,8 @@ func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
 	match choice:
 		Choice.STAND_BY:
 			gov.factions_feel({Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0})
+			gov.conduct.add(RegimeDrift.FIRST_STRIKE, sim.now, "stood by an officer who fired first on %s" % rival.name,
+					incident.defied, not incident.battle.ours(true).is_empty())
 			rival.stirred += 0.5 * FIRED_ON * rival.trait_of("grudge")
 			if captain:
 				captain.feel(5.0)
@@ -1707,6 +1716,8 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 	var rival := battle.rival
 	var gov := sim.government
 	var lost := not battle.ours(true).is_empty()
+	# Asked now, as firing on a rival can end the talks.
+	var defied := Conduct.wants_talks(sim, rival)
 	# Who fired first matters to the Director: a clash, or only warships where ours found them.
 	var opened := battle.cause == Battle.Cause.THEY_FIRED
 	sim.intel.note(rival, day, battle.day, Rival.Step.CLASHES if opened else Rival.Step.SHADOWING,
@@ -1722,6 +1733,7 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 					"after its warships fired on the fleet at %s" % battle.star.short_name(), roundi(day))
 		Battle.Cause.BREACH:
 			rival.breach_heard = day
+			gov.conduct.add(RegimeDrift.FIRST_STRIKE, day, "fired first on %s's warships" % rival.name, defied, lost)
 			gov.drift.shift(RegimeDrift.FIRST_STRIKE, day, "fired first on %s's warships" % rival.name)
 			if sim.diplomacy:
 				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
@@ -1740,6 +1752,7 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 				sim.diplomacy.fired_on(sim, rival, battle.day, battle.star.id)
 			var incident := Incident.new()
 			incident.rival = rival
+			incident.defied = defied
 			incident.ship = sim.ships[battle.instigator.id] if battle.instigator else sim.ships[battle.ours()[0].ship]
 			incident.captain = sim.roster.captain_of(incident.ship)
 			for unit in battle.ours():

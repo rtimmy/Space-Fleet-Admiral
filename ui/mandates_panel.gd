@@ -12,9 +12,10 @@ signal threats_requested
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
 ## The Admiral answered an ultimatum.
-## The Admiral picks how to deal with an uprising, or refuses the council's order to end it.
+## The Admiral refused to carry out an order.
+signal mandate_refused(mandate: Mandate)
+## The Admiral picks how to deal with an uprising.
 signal uprising_ordered(uprising: Uprisings.Uprising, choice: Uprisings.Choice)
-signal uprising_mandate_refused(uprising: Uprisings.Uprising)
 ## The Admiral tells the council that an uprising is a small dispute.
 signal uprising_played_down(uprising: Uprisings.Uprising)
 ## The Admiral tells the council about it after all.
@@ -53,7 +54,6 @@ static var DEFEND_TIP := "The Hawks approve and the Doves object, and voters gro
 		roundi(Opinion.DEFEND_SUPPORT), roundi(Opinion.DEFEND_SUPPORT)]
 const PLAY_DOWN_TIP := "Tell the council it is a small dispute. It gives no mandate and the news media report nothing, so you have time to settle it. But people talk: first come rumors, then the council finds out. A frigate sent there makes talk likelier, and force or losing the colony gives it away at once. Being found out counts as a misreport, and the public thinks less of you."
 static var OWN_UP_TIP := "Tell the council before it finds out. It costs %d Confidence for telling it late, but isn't a misreport. The council gives its mandate and the news media report it." % roundi(Uprisings.LATE_CONFIDENCE)
-const REFUSE_ORDER_TIP := "The mandate fails now, and the Hawks think less of you. If Confidence is 50 or more at the review, it slows the drift toward Force."
 const PETITION_TIPS: Array[String] = [
 	"A promise: supplies must reach it within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20.",
 	"A promise: a frigate must stand guard there for 60 days within a year of your answer. Kept, its loyalty rises by 15. Broken, it falls by 20. Keeping one there after that helps more.",
@@ -169,7 +169,9 @@ func show_mandates(sim: Simulation) -> void:
 	_show_incidents(sim)
 	while _cards.size() < government.mandates.size():
 		var card := MandateCard.new()
+		card.offers_refusal = true
 		card.picked.connect(_pick.bind(card))
+		card.refused.connect(mandate_refused.emit)
 		_list.add_child(card)
 		_cards.append(card)
 	for i in _cards.size():
@@ -265,7 +267,7 @@ func _show_incidents(sim: Simulation) -> void:
 			return "%d-%d-%d" % [it.get_instance_id(), it.heard_as(Diplomacy.Heard.NEW).size(),
 					it.heard_as(Diplomacy.Heard.PENDING).size()]
 		if it is Uprisings.Uprising:
-			return "%d-%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_refuse(it)), int(Uprisings.can_play_down(it)),
+			return "%d-%d-%d-%d-%d" % [it.get_instance_id(), it.choice, it.news, int(Uprisings.can_play_down(it)),
 					roundi(sim.uprisings.talk_chance(sim, it) * 100.0) if Uprisings.can_own_up(it) else -1]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
@@ -362,8 +364,6 @@ func _show_incidents(sim: Simulation) -> void:
 			choices.append(["Play it down", PLAY_DOWN_TIP, func() -> void: uprising_played_down.emit(uprising)])
 		if Uprisings.can_own_up(uprising):
 			choices.append(["Tell the council", OWN_UP_TIP, func() -> void: uprising_owned_up.emit(uprising)])
-		if Uprisings.can_refuse(uprising):
-			choices.append(["Refuse the order", REFUSE_ORDER_TIP, func() -> void: uprising_mandate_refused.emit(uprising)])
 		_add_card(null, "UPRISING AT %s" % uprising.colony.name.to_upper(), _days_left(sim, uprising),
 				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",

@@ -17,6 +17,8 @@ var year: int
 var settled: Array[Mandate] = []
 ## How far each of those had got, from 0 to 1.
 var partial := {}
+## What the Admiral did by force or by diplomacy this year.
+var conduct: Array[Conduct.Act] = []
 ## Points for things other than mandates, with the reason for each.
 var notes: Array[String] = []
 var adjustment := 0.0

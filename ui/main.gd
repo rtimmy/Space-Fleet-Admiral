@@ -153,8 +153,8 @@ func _ready() -> void:
 	_mandates.uprising_ordered.connect(func(uprising: Uprisings.Uprising, choice: Uprisings.Choice) -> void:
 		sim.uprisings.choose(sim, uprising, choice)
 		refresh())
-	_mandates.uprising_mandate_refused.connect(func(uprising: Uprisings.Uprising) -> void:
-		sim.uprisings.refuse_mandate(sim, uprising)
+	_mandates.mandate_refused.connect(func(mandate: Mandate) -> void:
+		sim.government.refusals.refuse(sim, mandate)
 		refresh())
 	_mandates.uprising_played_down.connect(func(uprising: Uprisings.Uprising) -> void:
 		sim.uprisings.play_down(sim, uprising)

@@ -231,6 +231,8 @@ func answer(sim: Simulation, declaration: Declaration, recognize: bool, day: flo
 	sim.government.factions_feel(RECOGNIZE_FEELINGS if recognize else REFUSE_FEELINGS)
 	sim.government.drift.shift(RegimeDrift.RECOGNIZED_STATE if recognize else RegimeDrift.REFUSED_STATE, day,
 			"recognized a colony that broke away" if recognize else "refused to recognize a colony that broke away")
+	sim.government.conduct.add(RegimeDrift.RECOGNIZED_STATE if recognize else RegimeDrift.REFUSED_STATE, day,
+			"%s %s" % ["recognized" if recognize else "refused to recognize", state.name])
 	if not recognize and declaration.forced:
 		state.set_intention(Rival.Intention.HOSTILE, roundi(day))
 	sim.add_log(day, "You recognize %s. It is a neighbor now, and an envoy can offer it a treaty." % state.name if recognize else

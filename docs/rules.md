@@ -340,6 +340,35 @@ The council keeps two open while there are no colonies, three with one to three,
 - **Basing:** asked while there are fewer than two shipyards.
 - A mandate is withdrawn, and doesn't count, when a rival claims the system or the colony is gone.
 
+### Refusing a mandate
+
+*Code: `refusals.gd`*
+
+**Which orders.** Retake a colony, show the flag, guard a frontier, draw a red line, build a forward shipyard, open contact or sue for peace, and end an uprising. An order to conclude a treaty comes only once talks have begun, so it can't be refused.
+
+**When.** Within 60 days of the order, one a year, and before it is begun: no line drawn, no shipyard started, no frigates sent to retake the colony, no envoy sailed.
+
+**Who stands behind the Admiral.** The vote is certain, and shown on the button before it is pressed. A councillor backs the refusal if these add up to more than 0:
+
+| What moves the vote | By |
+| --- | --- |
+| Their own faction gave the order | −0.8 |
+| Hawk or Dove, and the other of the two gave it | +0.8 |
+| Industrialist | −0.3 |
+| Relationship Loyal or better / Wary or worse | +0.3 / −0.3 |
+| Confidence at 100 / at 0 | +0.3 / −0.3 |
+| Each refusal by this Admiral in the past three years | −0.3 |
+
+| | Backed by a majority | Not backed |
+| --- | --- | --- |
+| The mandate | Withdrawn; it doesn't count | Fails at once, with no credit for progress |
+| Confidence | — | −4 |
+| The faction that gave the order | −4 | −8, instead of the −5 for a failure |
+| The other of Hawks and Doves | +2 | +4 |
+| The state | 3 away from the order | 3 away from the order |
+
+"Away from the order" is toward Diplomacy for a Hawk order and toward Force for a Dove one. The council doesn't give the same kind of order again for two years. After a refused envoy that includes suing for peace.
+
 ### The yearly review
 
 Each councillor scores the year from 0 to 100, and the average sets the grade.
@@ -368,6 +397,20 @@ Each councillor scores the year from 0 to 100, and the average sets the grade.
 | Misreported readiness found out | −5 each, up to −15 |
 
 Hawks count misreporting double, Industrialists undelivered fixes double, and Doves lost ships 1.5 times. Dealings with rivals add their own points, given in the sections below.
+
+### Conduct
+
+*Code: `conduct.gd`*
+
+The review also judges how the Admiral did the job. Each of the Admiral's own acts counts, with its weight in section 9, once the council has heard of it.
+
+- **Force:** crushing an uprising, attacking to retake a colony, asking for a war the council approves, firing first, entering a rival's space, refusing to recognize a state, showing the flag. An officer who fired first counts only if the Admiral stands by them.
+- **Diplomacy:** a treaty or peace, an armistice, a charter, recognizing a state, talks held, recognizing claims.
+- **Hawks** gain 1.5 points for each point of force and lose 1.5 for each point of diplomacy. **Doves** do the opposite. **Industrialists** don't count it. At most 15 points either way for each councillor.
+- **Force that fails**, a battle lost or a colony not retaken, earns nothing from the Hawks.
+- **Defying the council counts double:** force against a rival while a mandate for contact or a treaty with it is open, force against a colony the Doves want settled, or a charter where the Hawks want the port retaken.
+- **What doesn't count:** wars the council started, votes, a year a treaty held, and treaty violations, which have points of their own.
+- A new Admiral doesn't answer for the last one's conduct.
 
 ### Confidence and removal
 
@@ -450,7 +493,7 @@ The state has a hidden alignment from −100 (Force) to +100 (Diplomacy).
 
 - **Once a year** the review applies the year's drift, at most 25 either way.
 - **Inertia:** a shift back toward the center counts for 1 − |alignment|/150 of itself, and never less than 0.3.
-- **Failed mandates count as refusal** while Confidence is 50 or more after the review: 2 toward Diplomacy for each Hawk mandate and 2 toward Force for each Dove one.
+- **Refusing an order** moves it 3 away from that order (section 7). Failing a mandate moves nothing.
 - **Crossing into a new regime** changes the government's name, the title, the emblem and the council's room, and moves one seat toward the Hawks or the Doves.
 - **Warning:** a headline comes when the state is within 10 of the next regime.
 - **Seats abolished:** past −40, one for each 10 points, down to one Hawk at −100. The Doves' go first. A faction without seats has no mandates. Seats come back as the state moves away.
@@ -530,7 +573,7 @@ A colony rises after a slowdown of 180 days and a petition turned down, below 30
 | Use force | The first frigate there whose officer will fire | Ends it. 15% of its people die, loyalty falls to 5, and every other colony loses 12. Doves −8, Hawks +3. A guard there does nothing for loyalty for five years. |
 | Let it go | Word by courier | The colony leaves and is recognized |
 
-- **Refusing an order:** where the council gives orders, the Admiral can refuse. The mandate fails at once and the Hawks lose 5.
+- **Refusing the mandate** works as for other orders (section 7).
 - **Officers who won't fire:** 10%; Humanitarian +45%, Cautious +25%, guarded that colony for 180 days +25%, By-the-book or Bold −5%, Glory-seeker −10%. A first officer refuses 20% of the time. Nobody is asked twice.
 - **Playing it down:** the council hears 10 days after the Admiral, who can first call it a small dispute. Then there is no mandate or headline, but each month people may talk: 6% under a Hegemony to 21% under a Concord, and half as much again once a frigate is sent. The first time brings rumors and the second the truth. It also comes out if the fleet uses force, an officer refuses or the colony leaves. It counts as a misreport. Telling the council first costs 2 Confidence.
 

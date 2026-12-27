@@ -1100,7 +1100,7 @@ func _mandate_failed(sim: Simulation, watch: Watch) -> bool:
 	if not sim.government.reviews.is_empty():
 		settled.append_array(sim.government.reviews.back().settled)
 	return settled.any(func(m: Mandate) -> bool:
-		return (m.kind in watch.mandate_kinds and m.state == Mandate.State.FAILED
+		return (m.kind in watch.mandate_kinds and m.state == Mandate.State.FAILED and not m.refused
 				and m.settled > watch.since and m.settled <= watch.until
 				and (m.star < 0 or watch.star < 0 or m.star == watch.star)))
 

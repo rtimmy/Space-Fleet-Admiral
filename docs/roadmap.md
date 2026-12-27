@@ -61,9 +61,10 @@ Replace the colony ship with several personnel transports and freighters. The pl
 
 The design's main question is whether how you do the job changes the job you're given. These items bear on it most.
 
-- **Conduct in the grade** `Proposed` — part of the review scores how well the player's methods match what the government prefers. The spec left its points open "until regimes are built", and they now are. The spec's fourth part of a grade, cost against what was achieved, isn't scored either.
-- **Refusing a mandate** `Proposed` — an order the player can refuse outright, judged by its result, by council backing and by the regime. Principled defiance refuses force; expedient defiance uses force when told to negotiate. Only an uprising order can be refused today, and any failed mandate counts as refusal while Confidence is 50 or more.
-- **Inquiries and court-martial of the Admiral** `Proposed` — for repeated defiance without backing, a disaster or a scandal.
+- **More ways to use force or talks** `Proposed` — conduct and refusing orders are built, but bots that take a side are only 33 points apart after 10 years, and half of that is refusals. Few years offer a real choice of method. Occupying a lost colony, or an envoy the Admiral can send, would add some.
+- **How far a refusal moves the state** `Proposed` — 5 instead of 3 brings the two bots 44 points apart, but makes refusals about 60% of all movement.
+- **Cost in the grade** `Proposed` — the spec wanted spending scored against what was achieved. The budget already punishes waste, so this may not be needed.
+- **Inquiries and court-martial of the Admiral** `Proposed` — for repeated refusals without backing, a disaster or a scandal.
 - **More that moves alignment** `Deferred` — conquering an inhabited world, martial law, shared worlds, trade pacts, refugees and aid. Each waits for the action itself.
 
 ## Campaign and endings
