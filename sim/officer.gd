@@ -21,8 +21,8 @@ const FIT_SCORES: Array[float] = [0.0, 35.0, 50.0, 65.0]
 const MAX_SKILL := 5
 const NEUTRAL := 50.0
 const RETIREMENT_AGE := 60
-## Years in command it takes to learn the next point of a skill, from 1, 2, 3 and 4.
-const LEARNING_YEARS: Array[int] = [1, 2, 3, 3]
+## Days in command it takes to learn the next point of a skill, from 1, 2, 3 and 4.
+const LEARNING_DAYS: Array[int] = [182, 365, 548, 548]
 ## At each rank.
 const MAX_COURSES := 2
 
@@ -193,7 +193,7 @@ func learning_left(role: String) -> int:
 	var skill := next_skill(role)
 	if skill < 0:
 		return 0
-	return maxi(1, ceili(LEARNING_YEARS[skills[skill] - 1] * Economy.YEAR - (learned if skill == learning else 0.0)))
+	return maxi(1, ceili(LEARNING_DAYS[skills[skill] - 1] - (learned if skill == learning else 0.0)))
 
 
 ## The day the tour they are on ends.

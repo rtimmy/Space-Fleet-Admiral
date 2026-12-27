@@ -2631,14 +2631,14 @@ func _test_learning_in_command() -> void:
 	var frigate := _ship_of(sim, "frigate")
 	var officer := roster.captain_of(frigate)
 	officer.skills.assign([1, 4, 1, 1, 1])
-	_check(officer.next_skill("frigate") == Officer.Skill.TACTICS and officer.learning_left("frigate") == 365, "a beginner needs a year")
+	_check(officer.next_skill("frigate") == Officer.Skill.TACTICS and officer.learning_left("frigate") == 182, "a beginner needs six months")
 	var levels := {}
 	for day in range(1, 365 * 13):
 		roster._learn(sim, day)
 		var level: int = officer.skills[Officer.Skill.TACTICS]
 		if not levels.has(level):
 			levels[level] = day
-	_check(levels == {1: 1, 2: 365, 3: 365 * 3, 4: 365 * 6, 5: 365 * 9}, "then two years and three: %s" % [levels])
+	_check(levels == {1: 1, 2: 182, 3: 182 + 365, 4: 182 + 365 + 548, 5: 182 + 365 + 548 * 2}, "then a year and a year and a half: %s" % [levels])
 	_check(officer.skills[Officer.Skill.LOGISTICS] == 5, "after the main skill comes the second")
 	_check(officer.next_skill("frigate") == -1 and officer.learning_left("frigate") == 0, "until there is no more to learn")
 	# A different kind of ship teaches something else, from the start.
@@ -2646,7 +2646,7 @@ func _test_learning_in_command() -> void:
 	officer.learned = 0.0
 	for day in 100:
 		roster._learn(sim, day)
-	_check(officer.learning_left("frigate") == 265 and officer.learning_left("survey") == 365, "progress is in one skill")
+	_check(officer.learning_left("frigate") == 82 and officer.learning_left("survey") == 182, "progress is in one skill")
 	roster.relieve(sim, officer)
 	roster._learn(sim, 101)
 	_check(officer.learned == 100.0, "and none is made ashore")

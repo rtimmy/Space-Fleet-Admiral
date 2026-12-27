@@ -398,3 +398,21 @@ The forceful bot, 20-year games from a Republic start, Middle and Late eras, see
 - **The peaceful bot** fought no wars on either build, and its games were identical.
 - **Early era:** only 4 games of the forceful bot. Both wars were opened by the rival and lost, and the office was abolished in 2 games, against 1 before. Too few to judge.
 - **A freeze fixed:** in one game on the build before (Late, seed 267), two frigates ended up following each other and the game stopped. A frigate had taken the lead without headquarters hearing, and was then put under the old lead. The "before" column uses that one game replayed with the fix.
+
+## 2026-12-27: faster learning in command
+
+A commanding officer now learns a skill's next point in 182, 365, 548 and 548 days (from 1, 2, 3 and 4), instead of one, two, three and three years. From 1 to 5 takes 4.5 years, down from 9. Courses at Sol stay at 182 days.
+
+The forceful bot played 20 twenty-year games on each build (Middle and Late, seeds 271 to 280):
+
+| | Before | After |
+| --- | --- | --- |
+| Captains' main skill at the end, average | 4.64 | 4.75 |
+| Worlds taken | 19 | 17 |
+| Open wars won / lost | 10 / 8 of 29 | 6 / 7 of 24 |
+| Attacks on a rival's home | 19 | 5 |
+| Colonies, average | 10.9 | 10.6 |
+| Confidence, average | 55.5 | 53.9 |
+| Office abolished | 3 | 2 |
+
+Too few games to read much into the differences in war. Most captains reach 5 by year 20 either way, so what changes is how soon; these games weren't measured partway.

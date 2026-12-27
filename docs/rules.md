@@ -192,7 +192,7 @@ Surveys and landings can go wrong. Frigates are tested in battle instead.
 - **Auto-assign** suggests who fits best.
 - **Waiting:** an officer ashore is patient for a year. Ambitious and Glory-seeking ones wait 0.6 as long, By-the-book ones 1.5 times, and anyone who has taken a course 0.6. After that relationship falls 10 every 60 days. A Hostile officer resigns, after a warning.
 - **Courses** at Sol take 182 days and raise one skill by 1. Each officer can take two at each rank. There is one place for every 10 points of Personnel share.
-- **Learning in command:** the main skill the ship calls for, then the second. It takes one year to go from 1 to 2, two years from 2 to 3 and three years for each point after. Changing to a ship that teaches a different skill starts the count again. Every third battle adds a point of Tactics.
+- **Learning in command:** the main skill the ship calls for, then the second. It takes 182 days to go from 1 to 2, a year from 2 to 3 and a year and a half (548 days) for each point after. Changing to a ship that teaches a different skill starts the count again. Every third battle adds a point of Tactics.
 - **Promotion** needs two years in command and one course, both at the present rank, and a free post.
 
 | Rank | Posts, by ships that need an officer |

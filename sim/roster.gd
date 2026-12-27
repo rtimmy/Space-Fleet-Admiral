@@ -556,7 +556,7 @@ func _learn(sim: Simulation, day: int) -> void:
 			officer.learning = skill as Officer.Skill
 			officer.learned = 0.0
 		officer.learned += 1.0
-		if officer.learned >= Officer.LEARNING_YEARS[officer.skills[skill] - 1] * Economy.YEAR:
+		if officer.learned >= Officer.LEARNING_DAYS[officer.skills[skill] - 1]:
 			officer.skills[skill] += 1
 			officer.learned = 0.0
 			sim.send_report(day, "%s has improved in %s, to %d, in command of %s." % [officer.titled_name(),
