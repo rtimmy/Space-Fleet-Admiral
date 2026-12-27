@@ -152,3 +152,72 @@ Blockades were capped at three warships. The bots that follow mandates send as m
 | Early | 298 days | 0% | 0% | 68% |
 | Middle | 156 days | 67% | 100% | 100% |
 | Late | 41 days | 100% | 100% | 100% |
+
+## 2026-12-26: is giving in to an ultimatum ever right?
+
+20-year games with the dutiful and hunter bots from `tools/balance.gd`, Republic start, run in a scratch copy with only the answer to ultimatums changed. 56 seeds in the Early and Middle eras and 12 in the Late; 96 games had an ultimatum. Each game was played twice: refusing every ultimatum, and giving in to the first and refusing the rest. Figures are giving in minus refusing, with the standard error. Confidence is the average from the first ultimatum to the end.
+
+| First ultimatum | Games | Confidence | Colonies at the end | Frigates lost |
+| --- | --- | --- | --- | --- |
+| All | 96 | −9.0 ± 2.0 | −0.9 ± 0.2 | −0.8 ± 0.2 |
+| A colony, and the staff say the fleet can't win | 60 | −9.0 ± 2.6 | −1.1 ± 0.2 | −0.9 ± 0.3 |
+| A colony, otherwise | 29 | −10.3 ± 3.6 | −0.9 ± 0.2 | −0.7 ± 0.3 |
+| Refusing led to the colony being taken | 20 | −5.2 ± 3.5 | −0.9 ± 0.4 | −0.8 ± 0.5 |
+
+- Refusing is better whether or not the fleet can win, and no worse even when the rival then takes the colony.
+- **Tried, not adopted:** a rival means it more often (95% hostile and 80% expansionist, from 75% and 50%) and stays angry for two years instead of one; giving in buys four years of peace instead of two; handing over a colony costs no Confidence or review points when the fleet can't win.
+
+| With all three changes | Games | Confidence | Colonies at the end |
+| --- | --- | --- | --- |
+| A colony, and the staff say the fleet can't win | 60 | −2.3 ± 2.9 | −0.9 ± 0.2 |
+| A colony, otherwise | 29 | −6.9 ± 3.7 | −0.5 ± 0.3 |
+| Refusing led to the colony being taken | 31 | +6.0 ± 3.6 | 0.0 ± 0.3 |
+
+- The changes were picked on 71 of these games. The other 25, on new seeds, are too few to confirm them: the first row was −4.3 ± 4.6 there, the same as without the changes.
+- They also nearly double the colonies taken in games that refuse, from 0.46 to 0.83 a game.
+
+## 2026-12-26: do agents pay for themselves?
+
+48 games for each row: 8 seeds, 3 eras, dutiful and hunter bots, agents always on the rival the Director rates worst. Figures are against the same games without agents. No agents: 19% of that rival's intentions read correctly.
+
+| Effort | Intention read correctly | Colonies at the end | Average Confidence |
+| --- | --- | --- | --- |
+| Modest, 3% of the budget | 26% | −0.38 ± 0.18 | −1.5 ± 1.5 |
+| Major, 6% | 37% | −1.33 ± 0.21 | −2.7 ± 1.2 |
+| Major, free of charge | 36% | −0.06 ± 0.18 | −0.4 ± 1.2 |
+| Modest at half price | not measured | −0.06 ± 0.19 | +0.3 ± 1.3 |
+| Major at half price | not measured | −0.58 ± 0.16 | −2.1 ± 1.3 |
+
+- Even free agents gain the bots nothing, so price isn't the whole problem. The bots only use the size of a rival's fleet, never its intention, so a player who acts on intentions could do better.
+- Agents don't help with ultimatums either: without them the staff's count of the rival's fleet is usually sure, and led to the same answer as the true count nearly every time.
+
+## 2026-12-26: ultimatums and agents changed, and measured on new seeds
+
+**The changes**
+
+- A rival decides whether it means it when it issues the ultimatum: 95% hostile and 80% expansionist, from 75% and 50%. It stays angry for two years after a refusal instead of one.
+- Giving in buys four years of peace instead of two. Handing over a colony costs no Confidence or review points when the staff say the fleet can't win; it was half price.
+- Agents may find out whether the rival is bluffing: 50% of the time for a modest effort, 90% for a major one. Their price is halved, to 1.5% and 3% of the budget.
+
+**Ultimatums.** 60 new seeds, Early and Middle eras, dutiful and hunter bots; 106 games had an ultimatum. Giving in to the first and refusing the rest, minus refusing them all. Confidence is the average from the first ultimatum to the end.
+
+| First ultimatum | Games | Confidence | Colonies at the end |
+| --- | --- | --- | --- |
+| All | 106 | −0.7 ± 1.8 | −0.6 ± 0.2 |
+| A colony, and the staff say the fleet can't win | 62 | +1.5 ± 2.7 | −0.8 ± 0.2 |
+| A colony, otherwise | 36 | −3.4 ± 2.3 | −0.4 ± 0.2 |
+| It means it, and has more warships than the fleet has frigates | 47 | +4.5 ± 3.0 | −0.3 ± 0.2 |
+| It is bluffing | 36 | −4.6 ± 3.4 | −1.2 ± 0.3 |
+
+- The two answers are now about even overall; before, giving in cost 9.0 ± 2.0.
+- Games that refuse lose 0.74 colonies each to blockades, up from 0.46 on the earlier seeds.
+
+**Agents.** 16 of those seeds, all three eras, 96 games for each row, against the same bot without agents. The bot gives in when outgunned, unless agents say it is a bluff.
+
+| Effort | Average Confidence | Colonies at the end | Colony ultimatums | Answers changed by agents |
+| --- | --- | --- | --- | --- |
+| Modest | +1.0 ± 1.0 | −0.28 ± 0.15 | 66 | 3 |
+| Major | −1.4 ± 1.2 | −0.41 ± 0.14 | 64 | 8 |
+
+- A modest effort is close to breaking even. A major one still costs more than it returns.
+- Calling a bluff can't pay for agents by itself: there is less than one colony ultimatum a game, and agents changed the answer in 11 of 130.

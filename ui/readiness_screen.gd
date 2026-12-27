@@ -511,7 +511,7 @@ func _show_agents(answer: Government.Answer, draft: bool) -> void:
 	var intel := _sim.intel
 	var budget := _sim.economy.budget
 	_request.add_child(_label("Agents can learn more about one rival next year: its values, what it wants, the size of its "
-			+ "fleet and whether it courts our colonies. Ships and outposts near its space still count its fleet "
+			+ "fleet, whether it courts our colonies and whether it is bluffing when it demands one. Ships and outposts near its space still count its fleet "
 			+ "better. You choose this, not the council, and it comes out of the money to build with.", "Note"))
 	var row := HBoxContainer.new()
 	row.name = "Agents"
@@ -524,7 +524,7 @@ func _show_agents(answer: Government.Answer, draft: bool) -> void:
 		button.text = Intel.EFFORT_NAMES[effort]
 		if effort > Intel.Effort.NONE:
 			button.text += " · %.1f" % Intel.effort_cost(effort, budget)
-			button.tooltip_text = "%d%% of the budget" % roundi(Intel.EFFORT_SHARE[effort] * 100.0)
+			button.tooltip_text = "%s%% of the budget" % String.num(Intel.EFFORT_SHARE[effort] * 100.0, 1)
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = effort == intel.asked_effort

@@ -7,7 +7,7 @@ enum Outcome { NONE, BROKEN, SEIZED, LIFTED }
 
 ## The chance a rival means what its ultimatum said, by intention: the rest are bluffing. It
 ## is less sure of itself against an Admiral it believes.
-const MEANS_IT := {Rival.Intention.HOSTILE: 0.75, Rival.Intention.EXPANSIONIST: 0.5}
+const MEANS_IT := {Rival.Intention.HOSTILE: 0.95, Rival.Intention.EXPANSIONIST: 0.8}
 const BELIEVED := 50.0
 const BELIEVED_DOUBT := 0.25
 ## The warships it sends: at least and at most this many, keeping this share of its fleet home.
@@ -102,9 +102,17 @@ static func chance(rival: Rival) -> float:
 	return maxf(0.0, usual - (BELIEVED_DOUBT if rival.credibility >= BELIEVED else 0.0))
 
 
-## The Admiral refused to hand a colony over: the rival means it, or was bluffing.
-func refused(rival: Rival, star: int) -> void:
-	rival.blockade_star = star if _rng.next() < chance(rival) else -1
+## A rival that demands a colony makes up its mind: it means it, or is bluffing.
+func make_up_mind(ultimatum: Rivals.Ultimatum) -> void:
+	ultimatum.threat = Rivals.Threat.MEANT if _rng.next() < chance(ultimatum.rival) else Rivals.Threat.BLUFF
+
+
+## The Admiral refused to hand a colony over.
+func refused(ultimatum: Rivals.Ultimatum) -> void:
+	# In a game saved before rivals decided this when they issued it, it is still open.
+	if ultimatum.threat == Rivals.Threat.UNDECIDED:
+		make_up_mind(ultimatum)
+	ultimatum.rival.blockade_star = ultimatum.star if ultimatum.threat == Rivals.Threat.MEANT else -1
 
 
 # ---------- What a rival does ----------

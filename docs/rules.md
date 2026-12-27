@@ -683,13 +683,13 @@ The Director of Fleet Intelligence drafts it in the fourth quarter, from what HQ
 
 **Money for intelligence:** each year the Admiral can pay for agents against one rival.
 
-| Effort | Cost | Values come to light | Fleet counted each quarter | Courting found out each quarter |
-| --- | --- | --- | --- | --- |
-| None | 0 | ×1 | — | 30% |
-| Modest | 3% of the budget | ×1.6 | 30% | 45% |
-| Major | 6% | ×2.2 | 60% | 60% |
+| Effort | Cost | Values come to light | Fleet counted each quarter | Courting found out each quarter | Bluff found out |
+| --- | --- | --- | --- | --- | --- |
+| None | 0 | ×1 | — | 30% | — |
+| Modest | 1.5% of the budget | ×1.6 | 30% | 45% | 50% |
+| Major | 3% | ×2.2 | 60% | 60% | 90% |
 
-Agents also tip the Director toward the rival's true intention. Hawks gain and Industrialists lose 1 point for a modest effort and 2 for a major one. Doves gain as much if there are talks or a treaty with that rival.
+Agents also tip the Director toward the rival's true intention. When that rival demands a colony, they may find out whether it means it or is bluffing; what they say then is always right, and the ultimatum's card shows it. Hawks gain and Industrialists lose 1 point for a modest effort and 2 for a major one. Doves gain as much if there are talks or a treaty with that rival.
 
 ## 15. Rules of engagement
 
@@ -743,19 +743,19 @@ A rival at the top of its ladder issues one at most every two years. A hostile o
 | Answer | Confidence | Review | Hawks | Doves | Industrialists |
 | --- | --- | --- | --- | --- | --- |
 | Hand over the colony | −8 | −10 | −8 | +3 | −2 to −8, by size |
-| The same, when the staff say the fleet can't win | −4 | −5 | −8 | +3 | −2 to −8, by size |
+| The same, when the staff say the fleet can't win | — | — | −8 | +3 | −2 to −8, by size |
 | Dismantle the shipyard | −6 | −7 | −6 | +3 | −2 |
 | Keep away | −4 | −5 | −5 | +3 | — |
 | Refuse | — | — | +4 | −4 | — |
 
-- **After giving in** the rival climbs no higher than claims for two years. Frigates have 60 days to leave the zone, and one found there later voids the deal. No shipyard may be built at a dismantled site for two years.
-- **After a refusal** it looks for a fight every quarter for a year, with one more warship.
+- **After giving in** the rival climbs no higher than claims for four years. Frigates have 60 days to leave the zone, and one found there later voids the deal. No shipyard may be built at a dismantled site for four years.
+- **After a refusal** it looks for a fight every quarter for two years, with one more warship.
 
 ### Blockades
 
-In the year after a colony is refused, a hostile or expansionist rival at border clashes may blockade it. All of these must hold:
+In the two years after a colony is refused, a hostile or expansionist rival at border clashes may blockade it. All of these must hold:
 
-- It meant it: 75% for a hostile rival and 50% for an expansionist, 25 points less if credibility is 50 or more.
+- It meant it: 95% for a hostile rival and 80% for an expansionist, 25 points less if credibility is 50 or more. It decides this when it issues the ultimatum.
 - It can send two or three warships and keep 30% at home.
 - It hasn't seen as many frigates there as it would send.
 - No red line holds it back, and the colony isn't a core world.

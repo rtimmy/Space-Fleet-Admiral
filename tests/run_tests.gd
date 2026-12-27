@@ -128,6 +128,7 @@ func _initialize() -> void:
 	_test_shipyard_ultimatums()
 	_test_handing_over_when_helpless()
 	_test_blockades_sail()
+	_test_agents_call_bluffs()
 	_test_blockade_seizes()
 	_test_blockade_broken()
 	_test_retaking()
@@ -4618,12 +4619,13 @@ func _test_ultimatums() -> void:
 	sim.rivals.heard_ultimatum(sim, rival, 30.0)
 	_check(ultimatum.is_open() and is_equal_approx(ultimatum.deadline, 30.0 + Rivals.ANSWER_DAYS),
 			"once it arrives the Admiral has a while to answer")
-	var confidence := sim.government.confidence
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	var liked := hawk.relationship
 	sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
 	_check(sim.economy.colony_at(star) == null and sim.stars[star].rival == rival.id
 			and rival.systems.has(star) and not sim.stars[star].outpost, "giving in hands the colony over")
 	_check(freighter.ordered_duty == null, "and ends the route that served it")
-	_check(sim.government.confidence < confidence, "the council thinks less of the fleet")
+	_check(hawk.relationship < liked, "the Hawks think less of the fleet")
 	_check(rival.step <= Rival.Step.CLAIMS and sim.rivals.available_top(sim, rival, roundi(sim.now) + 30) <= Rival.Step.CLAIMS,
 			"the rival is content for a while")
 	_check(sim.rivals.open_ultimatum(rival) == null, "and the ultimatum is settled")
@@ -4721,7 +4723,7 @@ func _test_shipyard_ultimatums() -> void:
 	_check(eco.can_build_shipyard(sim, star), "unless it comes to war")
 	rival.at_war = false
 	rival.content_until = sim.now
-	_check(eco.can_build_shipyard(sim, star), "or the two years are up")
+	_check(eco.can_build_shipyard(sim, star), "or the four years are up")
 
 	# Refusing keeps the shipyard. One gone before the answer is a demand to keep away.
 	eco.shipyards[star] = yard
@@ -4780,13 +4782,14 @@ func _test_handing_over_when_helpless() -> void:
 		var ultimatum := sim.rivals.open_ultimatum(rival)
 		sim.rivals.heard_ultimatum(sim, rival, sim.now)
 		var tip := MandatesPanel._give_in_tip(sim, ultimatum)
-		_check(tip.contains("Costs %d Confidence and %d points" % ([4, 5] if helpless else [8, 10])), "the card says what it costs")
+		_check(tip.contains("Costs no Confidence or points" if helpless else "Costs 8 Confidence and 10 points"), "the card says what it costs")
 		_check(MandatesPanel._outlook_note(sim, ultimatum).contains("cannot win") == helpless, "and what the staff think")
 		var confidence := sim.government.confidence
 		sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
-		_check_near(confidence - sim.government.confidence, 4.0 if helpless else 8.0,
-				"handing it over costs %s" % ("half as much" if helpless else "full price"))
-		_check_near(sim.government._rival_notes.back()[1], -5.0 if helpless else -10.0, "at the review too")
+		_check_near(confidence - sim.government.confidence, 0.0 if helpless else 8.0,
+				"handing it over costs %s" % ("nothing" if helpless else "full price"))
+		_check(sim.government._rival_notes.is_empty() if helpless else is_equal_approx(sim.government._rival_notes.back()[1], -10.0),
+				"at the review too")
 	for stage: Colony.Stage in [Colony.Stage.OUTPOST, Colony.Stage.SETTLEMENT, Colony.Stage.COLONY, Colony.Stage.CORE_WORLD]:
 		var pair := _lone_rival(Rival.Intention.HOSTILE)
 		var sim: Simulation = pair[0]
@@ -4840,11 +4843,11 @@ func _test_blockades_sail() -> void:
 	var pair := _refused_colony(Rival.Intention.HOSTILE)
 	var rival: Rival = pair[1]
 	rival.credibility = 40.0
-	_check_near(Blockades.chance(rival), 0.75, "a hostile state usually means it")
+	_check_near(Blockades.chance(rival), 0.95, "a hostile state nearly always means it")
 	rival.credibility = 50.0
-	_check_near(Blockades.chance(rival), 0.5, "less often against an Admiral it believes")
+	_check_near(Blockades.chance(rival), 0.7, "less often against an Admiral it believes")
 	rival.intention = Rival.Intention.EXPANSIONIST
-	_check_near(Blockades.chance(rival), 0.25, "an expansionist more often bluffs")
+	_check_near(Blockades.chance(rival), 0.55, "an expansionist bluffs more often")
 	rival.intention = Rival.Intention.OPPORTUNIST
 	_check_near(Blockades.chance(rival), 0.0, "an opportunist never does it")
 	# Refusing rolls for it, only over a colony.
@@ -4863,7 +4866,7 @@ func _test_blockades_sail() -> void:
 			ultimatum.heard = 0.0
 			sim.rivals.answer(sim, ultimatum, Rivals.Answer.REFUSE, 0.0)
 			meant += int(rival.blockade_star == pair[2])
-		_check(meant > 125 and meant < 175 if demand == Rivals.Demand.HAND_OVER else meant == 0,
+		_check(meant > 175 and meant < 200 if demand == Rivals.Demand.HAND_OVER else meant == 0,
 				"refused, it means it about as often as it should (%d of 200)" % meant)
 	# What keeps it at home.
 	for case: String in ["sails", "weak", "guarded", "red line", "core world", "content", "calm", "too late", "gone"]:
@@ -4893,7 +4896,7 @@ func _test_blockades_sail() -> void:
 			"calm":
 				rival.step = Rival.Step.SHADOWING
 			"too late":
-				day = 400
+				day = 740
 			"gone":
 				sim.economy.colonies.clear()
 		_check(sim.rivals.blockades.sail(sim, rival, day) == (case == "sails"), "blockade: %s" % case)
@@ -4909,6 +4912,54 @@ func _test_blockades_sail() -> void:
 		var held: Blockades.Blockade = pair[0].rivals.blockades.of(pair[1])
 		_check(absf(held.falls - held.begins - [90.0, 120.0, 180.0][stage] - 2.0 * pair[0].courier_delay(pair[2], 0.0)) <= 1.0,
 				"a blockade of a %s lasts as long as it should" % Colony.STAGE_NAMES[stage])
+
+
+# A rival decides whether it means it when it demands a colony, and agents may find out.
+func _test_agents_call_bluffs() -> void:
+	var pair := _refused_colony(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	rival.credibility = 40.0
+	rival.blockade_star = -1
+	var known: Array[int] = [0, 0, 0]
+	var threats := {}
+	for effort: Intel.Effort in Intel.Effort.values():
+		sim.intel.effort = effort
+		sim.intel.target = rival.id
+		for i in 100:
+			sim.rivals.ultimatums.clear()
+			sim.rivals._issue_ultimatum(sim, rival, 10)
+			var ultimatum := sim.rivals.open_ultimatum(rival)
+			_check(ultimatum.demand == Rivals.Demand.HAND_OVER and ultimatum.threat != Rivals.Threat.UNDECIDED
+					and ultimatum.known_threat() == Rivals.Threat.UNDECIDED, "it has decided, and nobody at home knows yet")
+			sim.rivals.heard_ultimatum(sim, rival, 20.0)
+			known[effort] += int(ultimatum.threat_known)
+			var note: String = MandatesPanel.THREAT_NOTES[ultimatum.known_threat()]
+			var tip := MandatesPanel._refuse_tip(ultimatum)
+			if ultimatum.threat_known:
+				var bluff := ultimatum.threat == Rivals.Threat.BLUFF
+				threats[ultimatum.threat] = true
+				_check(note.contains("bluffing") == bluff and tip.contains("won't blockade") == bluff, "the card says what agents found out")
+			else:
+				_check(note == "" and tip.contains("may be bluffing"), "without word from agents, the card says it may be a bluff")
+			sim.rivals.answer(sim, ultimatum, Rivals.Answer.REFUSE)
+			_check((rival.blockade_star == pair[2]) == (ultimatum.threat == Rivals.Threat.MEANT), "refused, it does what it had decided")
+	_check(known[0] == 0 and known[1] > 30 and known[1] < 70 and known[2] > 78, "a bigger effort finds out more often: %s" % [known])
+	_check(threats.size() == 2, "agents report both threats and bluffs")
+	# Agents working against somebody else don't know, and a demand to keep away has no threat to a colony.
+	sim.intel.target = rival.id + 1
+	sim.rivals.ultimatums.clear()
+	sim.rivals._issue_ultimatum(sim, rival, 10)
+	sim.rivals.heard_ultimatum(sim, rival, 20.0)
+	_check(not sim.rivals.open_ultimatum(rival).threat_known, "agents elsewhere can't tell")
+	sim.intel.target = rival.id
+	sim.rivals.ultimatums.clear()
+	sim.rivals._issue_ultimatum(sim, rival, 10)
+	sim.economy.colonies.clear()
+	sim.rivals.heard_ultimatum(sim, rival, 20.0)
+	var moot := sim.rivals.open_ultimatum(rival)
+	_check(moot.demand == Rivals.Demand.PULL_BACK and moot.known_threat() == Rivals.Threat.UNDECIDED,
+			"with the colony gone there is nothing to find out")
 
 
 # Runs the rivals and the colonies day by day, and lets reports arrive.
@@ -5433,12 +5484,12 @@ func _test_agents() -> void:
 	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
 	hawk.relationship = 50.0
 	var cost := intel.pay_agents(sim)
-	_check(absf(cost - eco.budget * 0.06) < 1e-6 and absf(eco.funds - (10.0 - cost)) < 1e-6, "a major effort takes 6% of the budget, from the money to build with")
+	_check(absf(cost - eco.budget * 0.03) < 1e-6 and absf(eco.funds - (10.0 - cost)) < 1e-6, "a major effort takes 3% of the budget, from the money to build with")
 	_check(adds_up.call(), "and the ledger still balances")
 	_check(hawk.relationship > 50.0, "Hawks approve")
 	_check(intel.effort_on(rival) == Intel.Effort.MAJOR and intel.courting_chance(rival) == 0.6, "agents look out for courting")
-	_check(absf(eco.projection(sim, 1)[0].intelligence - eco.projection(sim, 1)[0].budget * 0.06) < 1e-6, "next year's forecast counts them too")
-	eco.funds = eco.budget * 0.04
+	_check(absf(eco.projection(sim, 1)[0].intelligence - eco.projection(sim, 1)[0].budget * 0.03) < 1e-6, "next year's forecast counts them too")
+	eco.funds = eco.budget * 0.02
 	intel.pay_agents(sim)
 	_check(intel.effort == Intel.Effort.MODEST and eco.funds >= 0.0, "with too little money the effort is a modest one")
 	eco.funds = 0.0

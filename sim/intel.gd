@@ -64,7 +64,7 @@ const INFERRED := 2
 ## budget, paid out of the money to build with. Each list goes by Effort.
 enum Effort { NONE, MODEST, MAJOR }
 const EFFORT_NAMES: Array[String] = ["None", "Modest", "Major"]
-const EFFORT_SHARE: Array[float] = [0.0, 0.03, 0.06]
+const EFFORT_SHARE: Array[float] = [0.0, 0.015, 0.03]
 ## How much likelier its values are to come to light, and wrong ones to be suspected.
 const AGENT_VALUES: Array[float] = [1.0, 1.6, 2.2]
 const AGENT_FALSE_VALUES: Array[float] = [1.0, 0.7, 0.4]
@@ -78,6 +78,8 @@ const AGENT_MISCOUNT_CHANCE := 0.5
 const AGENT_COUNT_WORTH := 0.5
 ## The chance each quarter of finding out that it courts a colony.
 const AGENT_COURTING_CHANCE: Array[float] = [0.3, 0.45, 0.6]
+## The chance of finding out whether a rival that demands a colony means it or is bluffing.
+const AGENT_THREAT_CHANCE: Array[float] = [0.0, 0.5, 0.9]
 const QUARTER := 91
 ## Hawks like it and Industrialists would rather have ships. Doves like it only for a rival the
 ## council is talking to or has a treaty with.
@@ -441,13 +443,31 @@ func courting_chance(rival: Rival) -> float:
 	return AGENT_COURTING_CHANCE[effort_on(rival)]
 
 
+## An ultimatum over a colony has arrived. Agents working against that rival may know whether it
+## would really try to take it.
+func look_into_threat(sim: Simulation, ultimatum: Rivals.Ultimatum) -> void:
+	var its_effort := effort_on(ultimatum.rival)
+	if its_effort == Effort.NONE or ultimatum.threat == Rivals.Threat.UNDECIDED:
+		return
+	_ready_agent_luck(sim)
+	ultimatum.threat_known = _agent_rng.next() < AGENT_THREAT_CHANCE[its_effort]
+	if ultimatum.threat_known:
+		sim.add_log(sim.now, "INTEL: agents report that %s %s." % [ultimatum.rival.name,
+				"means to take the colony it demands" if ultimatum.threat == Rivals.Threat.MEANT
+				else "is bluffing, and won't try to take the colony it demands"], "rep")
+
+
+# A game saved before there were agents has no luck of theirs.
+func _ready_agent_luck(sim: Simulation) -> void:
+	if _agent_rng == null:
+		_agent_rng = SimRng.new(sim.seed_value * 53 + 29)
+
+
 func _agents_count(sim: Simulation, day: int) -> void:
 	var rival := _rival(sim, target)
 	if rival == null or effort == Effort.NONE:
 		return
-	# A game saved before there were agents has no luck of theirs.
-	if _agent_rng == null:
-		_agent_rng = SimRng.new(sim.seed_value * 53 + 29)
+	_ready_agent_luck(sim)
 	if _agent_rng.next() >= AGENT_COUNT_CHANCE[effort]:
 		return
 	var counted := rival.warships

@@ -394,7 +394,7 @@ func _show_incidents(sim: Simulation) -> void:
 			], ConsoleTheme.FRIENDLY, "", "Petition")
 	for ultimatum in ultimatums:
 		_add_card(ultimatum.rival, "ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
-				ultimatum.text(sim) + _outlook_note(sim, ultimatum), [
+				ultimatum.text(sim) + THREAT_NOTES[ultimatum.known_threat()] + _outlook_note(sim, ultimatum), [
 					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
 						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
 					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
@@ -514,14 +514,13 @@ const CHOICE_TIPS := {
 			+ "worse of you, and Doves count it twice at the review."),
 }
 const ANSWER_TIPS := {
-	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. Costs %d Confidence and %d points at the "
-			+ "review%s; Hawks are furious, Doves relieved, and Industrialists angrier the "
-			+ "bigger the colony. The rival stays content for two years."),
+	Rivals.Demand.HAND_OVER: ("The colony and its routes are gone at once. %s; Hawks are furious, Doves relieved, and Industrialists angrier the "
+			+ "bigger the colony. The rival stays content for four years."),
 	Rivals.Demand.PULL_BACK: ("Frigates have 60 days to leave every system within 2 jumps of its space, and must stay "
 			+ "out for a year. Costs 4 Confidence and 5 points at the review. If it finds a frigate there, the deal is off."),
 	Rivals.Demand.DISMANTLE: ("The shipyard is gone at once, with any ship being built there, and none may be built there "
-			+ "for two years. The colony stays yours. Costs 6 Confidence and 7 points at the review; Hawks are angry, "
-			+ "Doves relieved. The rival stays content for two years."),
+			+ "for four years. The colony stays yours. Costs 6 Confidence and 7 points at the review; Hawks are angry, "
+			+ "Doves relieved. The rival stays content for four years."),
 }
 const BREACH_REPORT_TIP := ("Put these sightings in the next quarterly report. The council will protest, suspend the "
 		+ "treaty or let it go. The evidence weighs %.1f: a high-confidence sighting counts 1, a moderate one half, a low one "
@@ -544,11 +543,22 @@ const DISSENT_TIP := ("Put on record that you advise against this war. Councillo
 		+ "frigates lost to this rival count half at the review.")
 const ASK_WAR_TIP := ("The staff draft a war estimate and the council votes in 30 days. Asking answers the red "
 		+ "line, whichever way the vote goes.")
-const REFUSE_TIP := ("Hawks approve, Doves don't. For a year it goes looking for a fight every quarter, with one "
+const REFUSE_TIP := ("Hawks approve, Doves don't. For two years it goes looking for a fight every quarter, with one "
 		+ "more warship. Silence counts as refusing.")
 
-const REFUSE_COLONY_TIP := (" It may be bluffing, or it may blockade the colony and take it if frigates don't "
-		+ "drive it away in time. Frigates on guard there, or a red line it believes in, may keep it from trying.")
+## By what agents say of the threat, if anything.
+const REFUSE_COLONY_TIPS := {
+	Rivals.Threat.UNDECIDED: (" It may be bluffing, or it may blockade the colony and take it if frigates don't "
+			+ "drive it away in time. Frigates on guard there, or a red line it believes in, may keep it from trying."),
+	Rivals.Threat.MEANT: (" It isn't bluffing: it will blockade the colony if it can, and take it if frigates don't "
+			+ "drive it away in time. Frigates on guard there, or a red line it believes in, may keep it from trying."),
+	Rivals.Threat.BLUFF: " It is bluffing: it won't blockade the colony over this refusal.",
+}
+const THREAT_NOTES := {
+	Rivals.Threat.UNDECIDED: "",
+	Rivals.Threat.MEANT: " Your agents say it means to take the colony.",
+	Rivals.Threat.BLUFF: " Your agents say it is bluffing.",
+}
 
 
 # What the staff think of the fleet's chances, which decides what handing a colony over costs.
@@ -560,7 +570,7 @@ static func _outlook_note(sim: Simulation, ultimatum: Rivals.Ultimatum) -> Strin
 
 
 static func _refuse_tip(ultimatum: Rivals.Ultimatum) -> String:
-	return REFUSE_TIP + (REFUSE_COLONY_TIP if ultimatum.demand == Rivals.Demand.HAND_OVER else "")
+	return REFUSE_TIP + (REFUSE_COLONY_TIPS[ultimatum.known_threat()] if ultimatum.demand == Rivals.Demand.HAND_OVER else "")
 
 
 static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:
@@ -568,10 +578,9 @@ static func _give_in_tip(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String
 	if ultimatum.demand != Rivals.Demand.HAND_OVER:
 		return tip
 	var helpless := sim.rivals.fleet_helpless(sim, ultimatum.rival, sim.now)
-	var share := Rivals.NO_CHOICE if helpless else 1.0
-	return tip % [roundi(Rivals.HAND_OVER_CONFIDENCE * share), roundi(Rivals.HAND_OVER_REVIEW * share),
-			", half the usual, since the fleet cannot win" if helpless else
-			" (half that if your staff said the fleet cannot win)"]
+	return tip % ("Costs no Confidence or points at the review, since the fleet cannot win" if helpless else
+			"Costs %d Confidence and %d points at the review (nothing if your staff said the fleet cannot win)" % [
+			roundi(Rivals.HAND_OVER_CONFIDENCE), roundi(Rivals.HAND_OVER_REVIEW)])
 
 
 # Puts a bar on the newest card that fills as its day comes nearer.

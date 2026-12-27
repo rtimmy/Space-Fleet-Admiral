@@ -130,9 +130,9 @@ const ANSWER_DAYS := 90
 const ULTIMATUM_GAP := 730.0
 const PULLBACK_DAYS := 365.0
 const PULLBACK_GRACE := 60.0
-const CONTENT_DAYS := 730.0
-## After a refusal, for a year, it goes looking for a fight every quarter, with one more ship.
-const REFUSED_DAYS := 365.0
+const CONTENT_DAYS := 1460.0
+## After a refusal, for two years, it goes looking for a fight every quarter, with one more ship.
+const REFUSED_DAYS := 730.0
 # Showing the flag: frigates in a system a rival claims and the council doesn't recognize. It
 # breaks no rule. Frigates there on average since the rival last weighed its course provoke an
 # expansionist, defensive or hostile rival and deter an opportunist, by this much each, up to
@@ -172,10 +172,10 @@ const SHIPYARD_RAID_CHANCE := 0.5
 const DISMANTLE_CHANCE := 0.5
 
 ## Handing a colony over costs this much Confidence and this many points at the review, and
-## half as much of both when the staff say the fleet cannot win.
+## neither when the staff say the fleet cannot win.
 const HAND_OVER_CONFIDENCE := 8.0
 const HAND_OVER_REVIEW := 10.0
-const NO_CHOICE := 0.5
+const NO_CHOICE := 0.0
 ## What the Industrialists feel at the lost trade, by the colony's stage.
 const HAND_OVER_TRADE: Array[float] = [-2.0, -4.0, -6.0, -8.0]
 
@@ -190,6 +190,8 @@ const ALARM_EASED := 0.5
 const ALARM_GAP := 182
 
 enum Demand { HAND_OVER, PULL_BACK, DISMANTLE }
+## Whether a rival that demands a colony will try to take it if refused.
+enum Threat { UNDECIDED, BLUFF, MEANT }
 enum Answer { NONE, GIVE_IN, REFUSE }
 
 
@@ -205,9 +207,16 @@ class Ultimatum:
 	var heard := -1.0
 	var deadline := 0.0
 	var answer := Answer.NONE
+	## Decided when it is issued, for a colony only. Headquarters knows it only if agents found out.
+	var threat := Threat.UNDECIDED
+	var threat_known := false
 
 	func is_open() -> bool:
 		return heard >= 0.0 and answer == Answer.NONE
+
+	## What agents say about the threat, or UNDECIDED if they don't know.
+	func known_threat() -> Threat:
+		return threat if threat_known and demand == Demand.HAND_OVER else Threat.UNDECIDED
 
 	func text(sim: Simulation) -> String:
 		if demand == Demand.HAND_OVER:
@@ -216,7 +225,7 @@ class Ultimatum:
 					Rivals._capitalized(rival.name), colony.name if colony else sim.stars[star].full_name()]
 		if demand == Demand.DISMANTLE:
 			var host := sim.economy.colony_at(star)
-			return "%s demands that you dismantle the forward shipyard at %s and build no other there for two years." % [
+			return "%s demands that you dismantle the forward shipyard at %s and build no other there for four years." % [
 					Rivals._capitalized(rival.name), host.name if host else sim.stars[star].full_name()]
 		return "%s demands that you keep your frigates out of every system within %d jumps of its space for a year." % [
 				Rivals._capitalized(rival.name), Rivals.NEAR]
@@ -1482,6 +1491,8 @@ func _issue_ultimatum(sim: Simulation, rival: Rival, day: int) -> void:
 	if yard >= 0 and (wanted < 0 or _yard_rng.next() < DISMANTLE_CHANCE):
 		ultimatum.demand = Demand.DISMANTLE
 		ultimatum.star = yard
+	if ultimatum.demand == Demand.HAND_OVER:
+		blockades.make_up_mind(ultimatum)
 	ultimatums.append(ultimatum)
 	rival.ultimatum_day = day
 	var report := sim.send_report(day + sim.courier_delay(rival.home, 0.0), "ULTIMATUM: " + ultimatum.text(sim), "hos", true)
@@ -1498,6 +1509,8 @@ func heard_ultimatum(sim: Simulation, rival: Rival, day: float) -> void:
 	ultimatum.heard = day
 	ultimatum.deadline = day + ANSWER_DAYS
 	_drop_moot_demand(sim, ultimatum)
+	if ultimatum.demand == Demand.HAND_OVER:
+		sim.intel.look_into_threat(sim, ultimatum)
 	if sim.credibility and ultimatum.demand != Demand.PULL_BACK:
 		sim.credibility.heard_ultimatum(sim, rival, ultimatum.star, day, ultimatum.demand == Demand.DISMANTLE)
 
@@ -1519,7 +1532,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	var gov := sim.government
 	var day := on if on >= 0.0 else sim.now
 	if given == Answer.REFUSE and ultimatum.demand == Demand.HAND_OVER:
-		blockades.refused(rival, ultimatum.star)
+		blockades.refused(ultimatum)
 	if sim.credibility:
 		if given == Answer.REFUSE:
 			sim.credibility.refused_ultimatum(sim, rival, day)
@@ -1539,8 +1552,8 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
 				Councillor.Faction.INDUSTRIALISTS: HAND_OVER_TRADE[colony.stage]})
 		gov.lose_confidence(sim, HAND_OVER_CONFIDENCE * share)
-		gov.add_rival_note("Handed %s over to %s%s" % [colony.name, rival.name,
-				", which the fleet could not have beaten" if helpless else ""], -HAND_OVER_REVIEW * share)
+		if share > 0.0:
+			gov.add_rival_note("Handed %s over to %s" % [colony.name, rival.name], -HAND_OVER_REVIEW * share)
 		sim.add_log(day, "You give in to %s and hand over %s. The settlers are taken home." % [
 				rival.name, colony.name], "hos")
 	elif ultimatum.demand == Demand.DISMANTLE:
