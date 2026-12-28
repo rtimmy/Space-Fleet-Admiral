@@ -391,6 +391,8 @@ func treaty_with(rival: Rival) -> Treaty:
 ## Whether a rival at war has agreed to peace talks still going on: its warships keep their
 ## distance, and the fleet holds fire.
 func ceasefire_with(rival: Rival) -> bool:
+	if rival.offering:
+		return true
 	var envoy := active_envoy()
 	return envoy != null and envoy.peace and envoy.rival == rival and envoy.stage in [Stage.AWAITING, Stage.TALKS]
 

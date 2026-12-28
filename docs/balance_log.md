@@ -436,3 +436,23 @@ Too few games to read much into the differences in war. Most captains reach 5 by
 - **It changes how a war feels at home, not how the bot fares.** Its Confidence and colonies stayed the same. The bot never weighs the cost, so whether weariness changes a decision is for a person to judge.
 - **What tired Sol most** in the forceful bot's games: open war, then colonies cut off and colonies lost.
 - **The peaceful bot** was run on 4 games before and 20 after. The 4 ended with the same alignment on both.
+
+## 2026-12-27: rivals offer peace
+
+20-year games from a Republic start, Middle and Late eras, seeds 321 to 340 for the forceful bots (40 games each) and 321 to 330 for the others (20 each). "Before" is the build with war-weariness. "Force" advises against every offer, "settle" plays the same way but advises taking every one. A first round on seeds 311 to 320 showed rivals giving in too soon in a second war, so the end of a war now gives back half their lost resolve.
+
+| | Force, before | Force | Settle | Aim (for force) |
+| --- | --- | --- | --- | --- |
+| Wars | 65 | 70 | 83 | |
+| Reached three years and never ended | 13 of 35 (37%) | 11 of 39 (28%) | 6 of 34 (18%) | At most a quarter: just missed |
+| Offers / accepted | — | 44 / 17 | 29 / 28 | A third accepted: met |
+| Offers in a war's first two years | — | 4 of 44 | 5 of 29 | One in ten at most: met |
+| Open wars won / lost | 21 / 11 | 13 / 7 | 12 / 8 | |
+| Attacks on a rival's home | 31 | 32 | 31 | |
+| Confidence / colonies | 60.1 / 11.9 | 60.6 / 12.2 | 60.8 / 12.2 | |
+| Office abolished | 3 | 2 | 2 | |
+
+- **The bot that follows orders** (hunter): Confidence 82.0 before and 82.2 after, colonies 13.4 and 13.5. Aim: loses 3 and half a colony at most. Met. It had 2 offers.
+- **Gap in alignment between the forceful and peaceful bots** (20 pairs): 150.1 ± 8.2 before, 148.2 ± 8.2 after. Aim: shrinks by 10 at most. Met.
+- **Fewer outright victories.** The fleet attacks homes and closes yards as often as before, so offers aren't stopping sieges. The council takes peace in wars the bot might have won later.
+- **Taking or refusing offers makes no difference to Confidence or colonies.** Settling frees the bot to start more wars.

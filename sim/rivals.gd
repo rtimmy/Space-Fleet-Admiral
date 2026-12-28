@@ -661,7 +661,7 @@ func _free_tag(place: String) -> String:
 func _new_year(sim: Simulation, rival: Rival, day: int) -> void:
 	rival.year_losses = 0
 	rival.building += (BUILD_PER_YEAR * rival.trait_of("arms") * (YOUNG_BUILD if rival.founded > -INF else 1.0)
-			* (OpenWar.BUILD if rival.open_war else 1.0) * maxf(0.0, 1.0 - float(rival.closed_days) / Economy.YEAR))
+			* (OpenWar.BUILD if rival.open_war else 1.0) * (Overtures.BUILD if sim.overtures.is_tiring(rival) else 1.0) * maxf(0.0, 1.0 - float(rival.closed_days) / Economy.YEAR))
 	rival.closed_days = 0
 	var most := OpenWar.LIMIT_SHIPS if day < rival.limit_until else MAX_WARSHIPS
 	while rival.building >= 1.0:

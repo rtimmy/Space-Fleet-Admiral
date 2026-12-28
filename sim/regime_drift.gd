@@ -23,6 +23,7 @@ const INCURSION := -2.0
 const FLAG := -1.0
 const TREATY := 6.0
 const PEACE := 6.0
+const TURNED_DOWN := -3.0
 const ARMISTICE := 3.0
 const TALKS := 2.0
 const TREATY_HELD := 2.0

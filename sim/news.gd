@@ -14,7 +14,7 @@ const GAP := 4.0
 const STALE := 40.0
 ## Days before another headline of the same kind, except for the kinds that are always news.
 const SAME_KIND := 60.0
-const ALWAYS := ["ship_lost", "battle_loss", "war", "open_war", "war_won", "war_lost", "peace", "armistice", "treaty", "outpost", "grown", "removed",
+const ALWAYS := ["ship_lost", "battle_loss", "war", "open_war", "war_won", "war_lost", "peace", "peace_offer", "peace_refused", "armistice", "treaty", "outpost", "grown", "removed",
 	"uprising", "occupied", "won_over", "crushed", "charter", "calmed", "independence", "joined"]
 ## Every headline is plain this near the center, and none is at the ends.
 const ALL_PLAIN := 10.0
@@ -226,6 +226,16 @@ const HEADLINES := {
 		["The guns fall silent. The state has held firm against {rival}."],
 		["Armistice with {rival}."],
 		["Armistice with {rival}. Strangers embrace in the streets."],
+	],
+	"peace_offer": [
+		["{Rival} pleads for peace."],
+		["{Rival} offers peace. The council will vote."],
+		["{Rival} offers peace! Crowds wait outside the council for its answer."],
+	],
+	"peace_refused": [
+		["The state will not be bought with an easy peace."],
+		["The council turns down peace with {rival}."],
+		["Peace was on the table, and the council said no. Families ask why."],
 	],
 	"peace": [
 		["The state grants peace to {rival}."],

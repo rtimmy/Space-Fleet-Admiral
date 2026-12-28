@@ -322,6 +322,9 @@ func _consider_peace(sim: Simulation, rival: Rival, day: int) -> void:
 	# The Admiral refused the last peace envoy, and the council doesn't ask again so soon.
 	if sim.government.refusals.rests(Mandate.Kind.CONTACT, day) and sim.landings.held(rival).is_empty():
 		return
+	# Nothing to sue for: it has offered peace itself.
+	if rival.offering:
+		return
 	if day - _last_peace.get(rival.id, -INF) < PEACE_GAP or pending_armistice(rival) or rival.open_war and not sim.open_war.is_fought(sim, rival):
 		return
 	# Not while an envoy is already suing for peace, or out on talks the council won't cut short.

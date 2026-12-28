@@ -15,6 +15,8 @@ signal retake_leave_requested(occupation: Retaking.Occupation)
 ## The Admiral's advice on a world taken from a rival.
 signal open_war_requested(rival: Rival)
 signal terms_advised(offer: OpenWar.Offer, term: OpenWar.Term)
+## The Admiral says whether to take the peace a rival offers.
+signal peace_advised(offer: Overtures.Offer, advice: Overtures.Advice)
 signal advice_given(world: Landings.World, advice: Landings.Advice)
 
 const GRADE_COLORS: Array[Color] = [
@@ -143,12 +145,13 @@ func show_council(sim: Simulation) -> void:
 		_show_occupations(sim)
 		_show_taken(sim)
 		_show_offers(sim)
+		_show_overtures(sim)
 		if sim.rivals and not sim.rivals.list.is_empty():
 			_report.add_child(_heading("RULES OF ENGAGEMENT"))
 			for rival in sim.rivals.list:
 				var line := _label("Toward %s: %s%s. %s" % [rival.name, Rival.RULES_NAMES[rival.rules],
 						_war_text(sim, rival) if rival.at_war else _treaty_text(sim, rival),
-						Rival.RULES_TIPS[rival.rules]], "Value")
+						Rival.RULES_TIPS[rival.rules]] + (" " + Overtures.MOOD_TEXT[sim.overtures.mood(sim, rival)] if rival.at_war and sim.overtures and not (rival.offering and sim.overtures.offer_from(rival).heard >= 0.0) else ""), "Value")
 				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				_report.add_child(line)
 				if sim.war and sim.war.can_request_armistice(sim, rival, sim.now):
@@ -300,6 +303,35 @@ func _show_offers(sim: Simulation) -> void:
 				_:
 					button.tooltip_text += "It keeps no more than %d warships for %d years. Doves want this." % [OpenWar.LIMIT_SHIPS, OpenWar.LIMIT_YEARS]
 			button.pressed.connect(func() -> void: terms_advised.emit(offer, term))
+			row.add_child(button)
+		_report.add_child(row)
+
+
+# A rival that has had enough of the war offers peace, and the council votes on it.
+func _show_overtures(sim: Simulation) -> void:
+	for offer in sim.overtures.offers if sim.overtures else ([] as Array[Overtures.Offer]):
+		if not offer.is_open():
+			continue
+		_report.add_child(_heading("PEACE OFFER: %s" % offer.rival.name.trim_prefix("the ").to_upper()))
+		var cast := Overtures.votes(sim, offer)
+		var line := _label("%s offers peace, with each side keeping what it holds%s. The council votes on Day %d. Now it would %s it, %d votes to %d." % [
+				Rivals._capitalized(offer.rival.name), " and %d a year for %d years" % [roundi(OpenWar.PAYMENT), Overtures.PAYMENT_YEARS] if offer.pays else "",
+				roundi(offer.deadline), "accept" if Overtures.would_accept(sim, offer) else "turn down", maxi(cast.x, cast.y), mini(cast.x, cast.y)], "Value")
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_report.add_child(line)
+		var row := HBoxContainer.new()
+		var weight := "Your advice counts as %s. " % ("two votes" if Landings.advice_votes(sim) == 2 else "one vote")
+		for advice: Overtures.Advice in [Overtures.Advice.ACCEPT, Overtures.Advice.REFUSE]:
+			var accepts := advice == Overtures.Advice.ACCEPT
+			var button := Button.new()
+			button.name = "AdvisePeace" if accepts else "AdviseWar"
+			button.text = "Advise accepting it" if accepts else "Advise turning it down"
+			button.disabled = offer.advice == advice
+			button.tooltip_text = weight + (("The war ends and the state moves toward Diplomacy. The Doves approve, the Hawks don't. "
+					+ "Worlds we took from it are kept or given back as the council votes, and colonies it took stay with it.") if accepts
+					else ("The war goes on, and the state moves toward Force. It finds new heart and won't ask again for a year. The Doves are "
+					+ "angry, the Hawks approve, and Sol grows wearier. Beating it at home in open war would win better terms."))
+			button.pressed.connect(func() -> void: peace_advised.emit(offer, advice))
 			row.add_child(button)
 		_report.add_child(row)
 
@@ -580,7 +612,9 @@ static func _war_text(sim: Simulation, rival: Rival) -> String:
 	var pending := sim.war.pending_armistice(rival) if sim.war else null
 	if pending:
 		return text + "; the council has approved an armistice, waiting for a frigate to carry it to the border"
-	if sim.diplomacy and sim.diplomacy.ceasefire_with(rival):
+	if rival.offering and sim.overtures.offer_from(rival) and sim.overtures.offer_from(rival).heard >= 0.0:
+		text += ", in a ceasefire while the council weighs its offer of peace"
+	elif sim.diplomacy and sim.diplomacy.ceasefire_with(rival) and not rival.offering:
 		text += ", in a ceasefire while peace talks go on"
 	else:
 		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null

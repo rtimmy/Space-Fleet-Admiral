@@ -69,6 +69,7 @@ const CAUSES := {
 	"chose open war": ["The council chose open war", "The council chose open war {n} times"],
 	"attacked a home": ["The fleet attacked a rival's home", "The fleet attacked rivals' homes in {n} wars"],
 	"took a colony": ["You took a colony from a beaten rival", "You took {n} colonies from beaten rivals"],
+	"turned down peace": ["You spoke against a peace, and the war went on", "You spoke against peace {n} times, and the wars went on"],
 	"made an armistice": ["You ended a war with an armistice", "You ended {n} wars with armistices"],
 	"voted down war": ["The council voted down a war", "The council voted down {n} wars"],
 	"showed the flag": ["Your frigates showed the flag in a rival's claims", "Your frigates showed the flag on {n} occasions"],
@@ -336,6 +337,10 @@ static func _years(sim: Simulation) -> Array[String]:
 
 static func _unknown(sim: Simulation) -> Array[String]:
 	var result: Array[String] = []
+	for rival in sim.rivals.list:
+		if sim.overtures.was_close(sim, rival):
+			result.append("%s was close to asking for peace." % Rivals._capitalized(rival.name))
+			break
 	if not sim.intel.assessments.is_empty():
 		for estimate in sim.intel.assessments[-1].estimates:
 			var rival := estimate.rival

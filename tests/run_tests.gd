@@ -238,6 +238,9 @@ func _initialize() -> void:
 	await _test_convoy_screens()
 	_test_convoy_saved()
 	_test_lead_never_loops()
+	_test_rival_resolve()
+	_test_rival_offers_peace()
+	await _test_peace_offer_shown()
 	_test_open_war_starts()
 	_test_open_war_campaign()
 	_test_open_war_home()
@@ -12369,6 +12372,174 @@ func _open_war_sim(started := false) -> Array:
 func _seat_all(sim: Simulation, faction: Councillor.Faction) -> void:
 	for member in sim.government.councillors:
 		member.faction = faction
+
+
+# A rival in a limited war that has lost this much resolve and is past its first year.
+func _tired_rival(resolve: float) -> Array:
+	var made := _open_war_sim()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	rival.intention = Rival.Intention.EXPANSIONIST
+	rival.war_day = 100.0
+	sim.overtures._last = 600
+	sim.overtures.lost[rival.id] = resolve
+	return [sim, rival]
+
+
+func _test_rival_resolve() -> void:
+	var made := _tired_rival(0.0)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var over := sim.overtures
+	var advance := func(days: int) -> float:
+		var before: float = over.lost[rival.id]
+		var from := over._last
+		for day in range(from + 1, from + days + 1):
+			over.run_day(sim, day)
+		return over.lost[rival.id] - before
+	_check_near(advance.call(365), 8.0, "a year of a limited war")
+	rival.open_war = true
+	_check_near(advance.call(365), 12.0, "a year of open war")
+	rival.open_war = false
+	rival.losses += 2
+	_check(absf(advance.call(1) - 12.0) < 0.1, "two warships sunk")
+	_check(absf(advance.call(1)) < 0.1, "count once")
+	var blockade := Blockades.Blockade.new()
+	blockade.rival = rival
+	blockade.outcome = Blockades.Outcome.SEIZED
+	blockade.ended = 1.0
+	sim.rivals.blockades.list.append(blockade)
+	_check(absf(advance.call(1) + 8.0) < 0.1, "a colony won gives heart")
+	sim.combat._lost_to.append([700.0, rival.id])
+	_check(absf(advance.call(1) + 2.0) < 0.1, "so does a frigate destroyed")
+	var siege := OpenWar.Siege.new()
+	siege.rival = rival
+	siege.held = 5
+	sim.open_war.sieges.append(siege)
+	_check(absf(advance.call(30) - 5.6) < 0.2, "closed yards wear it down")
+	sim.open_war.sieges.clear()
+	_check(not over.is_tiring(rival), "not tiring yet")
+	over.lost[rival.id] = 45.0
+	_check(over.is_tiring(rival), "from 40 it is")
+	rival.building = 0.0
+	sim.rivals._new_year(sim, rival, 1460)
+	var slow := rival.building
+	over.lost[rival.id] = 0.0
+	rival.building = 0.0
+	sim.rivals._new_year(sim, rival, 1460)
+	_check(slow < rival.building and slow > 0.0, "a tiring rival builds less (%.2f, %.2f)" % [slow, rival.building])
+	rival.at_war = false
+	over.lost[rival.id] = 45.0
+	_check(absf(advance.call(1) + 22.5) < 0.1, "the end of a war gives back half")
+	_check_near(advance.call(365), -15.0, "and peace restores the rest")
+	# A save from before this was kept.
+	sim.overtures = Overtures.new()
+	rival.at_war = true
+	rival.losses = 9
+	sim.overtures.run_day(sim, 3000)
+	_check(sim.overtures.lost[rival.id] < 0.1, "an old save doesn't count what came before")
+
+
+func _test_rival_offers_peace() -> void:
+	# When it asks.
+	for case: Array in [[59.0, 0, 0.0, false], [61.0, 0, 0.0, true], [61.0, 2, 0.0, false], [61.0, 0, 400.0, false]]:
+		var made := _tired_rival(case[0])
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		rival.war_day += case[2]
+		for i in int(case[1]):
+			sim.combat._lost_to.append([500.0, rival.id])
+		sim.overtures.run_day(sim, 601)
+		_check((sim.overtures.offer_from(rival) != null) == case[3], "it offers only when it has had enough, isn't winning and a year has passed: %s" % [case])
+	var hostile := _tired_rival(65.0)
+	hostile[1].intention = Rival.Intention.HOSTILE
+	hostile[0].overtures.run_day(hostile[0], 601)
+	_check(hostile[0].overtures.offer_from(hostile[1]) == null, "a hostile one holds out longer")
+	# What the council does with it.
+	for accepts: bool in [true, false]:
+		var made := _tired_rival(80.0)
+		var sim: Simulation = made[0]
+		var rival: Rival = made[1]
+		var over := sim.overtures
+		rival.losses = rival.war_losses_from + 3
+		rival.clashed_heard = 590.0
+		sim.war.note_sunk(rival, 590.0, 3)
+		over._seen[rival.id] = [rival.losses, 0, 0, 0]
+		over.run_day(sim, 601)
+		var offer := over.offer_from(rival)
+		_check(offer.pays and sim.diplomacy.ceasefire_with(rival) and Landings.is_barred(sim, rival), "a loser pays, and the shooting stops")
+		_check(not offer.is_open(), "the council waits for the courier")
+		over._heard_offer(offer, sim)
+		_check(offer.is_open() and offer.deadline == sim.now + 30.0, "then it takes a month")
+		_seat_all(sim, Councillor.Faction.DOVES if accepts else Councillor.Faction.HAWKS)
+		_check(Overtures.would_accept(sim, offer) == accepts, "Doves take it and Hawks don't")
+		var plain := Overtures.votes(sim, offer)
+		sim.government.confidence = 70.0
+		over.advise(sim, offer, Overtures.Advice.REFUSE)
+		_check(Overtures.votes(sim, offer).y == plain.y + 2, "a trusted Admiral's advice counts twice")
+		var drift := sim.government.drift.pending()
+		sim.weariness.value = 50.0
+		var resolve: float = over.lost[rival.id]
+		over.vote(sim, offer)
+		_check(offer.accepted == accepts and not rival.offering, "the council can end a war against the Admiral's advice")
+		_check(rival.at_war != accepts, "and then it is over")
+		if accepts:
+			_check(sim.government.drift.pending() - drift == 6.0 and sim.weariness.value < 50.0, "a peace like any other")
+			_check(OpenWar.PAYMENT == sim.open_war.payments(sim, sim.now + 1000.0) and sim.open_war.payments(sim, sim.now + 1200.0) == 0.0, "paid for three years")
+			_check(rival.content_until >= sim.now + 730.0, "and it keeps quiet for two")
+		else:
+			_check(sim.government.drift.pending() - drift == -3.0 and sim.weariness.value == 55.0, "turning it down costs at home")
+			_check(over.lost[rival.id] == resolve - 20.0, "and gives the rival heart")
+			over.lost[rival.id] = 90.0
+			over.run_day(sim, 620)
+			_check(over.offer_from(rival) == null, "it doesn't ask again at once")
+	# Another end to the war comes first.
+	var ended := _tired_rival(80.0)
+	var sim: Simulation = ended[0]
+	var rival: Rival = ended[1]
+	sim.overtures.run_day(sim, 601)
+	rival.at_war = false
+	sim.overtures.run_day(sim, 602)
+	_check(sim.overtures.offer_from(rival) == null and not rival.offering, "an offer lapses with the war")
+	# What the staff think, and what agents know.
+	var made := _tired_rival(55.0)
+	sim = made[0]
+	rival = made[1]
+	_check(sim.overtures.mood(sim, rival) == Overtures.Mood.FIRM, "the staff go by what Sol has heard")
+	sim.intel.target = rival.id
+	sim.intel.effort = Intel.Effort.values()[-1]
+	_check(sim.overtures.mood(sim, rival) == Overtures.Mood.BREAKING, "agents know better")
+	_check(Epilogue.write(sim).text().contains("was close to asking for peace"), "and the epilogue tells")
+	# An offer under way survives a save.
+	sim.overtures.lost[rival.id] = 80.0
+	sim.overtures.run_day(sim, 601)
+	_check_saved(sim, "a rival offering peace", 60)
+
+
+func _test_peace_offer_shown() -> void:
+	var made := _tired_rival(80.0)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	sim.overtures.run_day(sim, 601)
+	sim.overtures._heard_offer(sim.overtures.offer_from(rival), sim)
+	var screen := CouncilScreen.new()
+	root.add_child(screen)
+	screen.show_council(sim)
+	var given := []
+	screen.peace_advised.connect(func(_offer: Overtures.Offer, advice: Overtures.Advice) -> void: given.append(advice))
+	for button_name: String in ["AdvisePeace", "AdviseWar"]:
+		(screen.find_child(button_name, true, false) as Button).pressed.emit()
+	_check(given == [Overtures.Advice.ACCEPT, Overtures.Advice.REFUSE], "both kinds of advice can be given")
+	var lines := screen.find_children("*", "Label", true, false).filter(func(l: Label) -> bool:
+		return l.text.contains("weighs its offer of peace") and not l.text.contains("Your staff think"))
+	_check(lines.size() == 1, "the rival's line says so")
+	sim.overtures.vote(sim, sim.overtures.offer_from(rival))
+	rival.at_war = true
+	screen.show_council(sim)
+	_check(screen.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains("Your staff think")),
+			"without an offer it says how the rival bears up")
+	screen.queue_free()
+	await process_frame
 
 
 func _test_open_war_starts() -> void:

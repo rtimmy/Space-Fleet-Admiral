@@ -53,7 +53,8 @@ const CREWS: Array[float] = [1.0, 1.0, 1.25]
 
 ## What tires people, in words.
 const CAUSES := {"war": "years of war", "open": "open war", "cut_off": "colonies cut off", "home": "hard times at home",
-	"cost": "what the fleet costs", "frigates": "frigates lost", "colonies": "colonies lost"}
+	"cost": "what the fleet costs", "frigates": "frigates lost", "colonies": "colonies lost",
+	"refused": "a peace turned down"}
 
 var value := 0.0
 var stage := Stage.RESTED
@@ -150,6 +151,11 @@ func _rest(amount: float) -> void:
 func heard(kind: String) -> void:
 	if ENDINGS.has(kind):
 		_rest(-ENDINGS[kind])
+
+
+## The council turned down a rival's offer.
+func peace_refused() -> void:
+	_change("refused", Overtures.REFUSED_WEARINESS)
 
 
 func world_taken() -> void:

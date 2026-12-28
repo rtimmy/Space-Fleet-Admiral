@@ -208,7 +208,7 @@ The Admiral boards a flagship and leaves with a fleet.
 - **Plasma weapons and nuclear torpedoes** `Proposed` — nuclear ones would be a political choice that angers the Doves.
 - **Blockades beyond ultimatums** `Deferred` — by opportunists, and governing settlers under a rival's rule.
 - **More on retaking** `Deferred` — civilian losses, resistance inside an occupied colony, a peace treaty that returns a colony. Taking back worlds that left by choice is conquest.
-- **Rivals tire too** `Proposed` — a rival gets a weariness of its own, from warships sunk, worlds lost and years at war. From 70 it offers peace, and the council votes with the Admiral's advice counting as it does on worlds taken. Play with Sol's own weariness first.
+- **More on rivals' offers of peace** `Deferred` — colonies a rival took given back in the peace, which needs rules of its own.
 - **Rival ships that fire without orders** `Proposed` — the rival may disown it, and the council decides how to answer.
 
 ## Rivals and other peoples

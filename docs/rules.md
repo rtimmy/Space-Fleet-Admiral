@@ -915,6 +915,40 @@ Once a war is half a year old, and at most once a year, the Doves move to sue fo
 
 **The terms** follow how the war went: the rival's warships sunk less the frigates lost, plus 2 for each world taken from it, from −3 to 3. At −2 or worse the rival takes a colony, which costs 6 Confidence, 10 points at the review and 6 with the Hawks. The council sets the terms, not the Admiral. Section 23 covers worlds taken in the war.
 
+### A rival offers peace
+
+*Code: `overtures.gd`*
+
+A rival tires of its war with us. What it has lost of its resolve runs from 0 to 100, and goes by what really happened, except that our frigates count once Sol hears.
+
+| | By |
+| --- | --- |
+| Each year of a limited war / open war | +8 / +12 |
+| Each warship sunk | +6 |
+| Each world we hold of its own; taken off again if it gets one back | +15 |
+| Each month a fleet keeps its yards closed | +5 |
+| Each colony it takes from us / frigate of ours it destroys | −8 / −2 |
+| The end of a war, then each year without one | Half of it, then −15 |
+
+- **From 40, tiring:** it starts no blockade in a limited war, and builds a quarter fewer warships.
+- **At its breaking point,** it offers peace: 50 for a defensive or opportunist rival, 60 for an expansionist, 70 for a hostile one. One that turned hostile over a world it lost goes by what it was before.
+- **Never** in a war's first year, when it is two or more frigates ahead (a world counts as two), while a fleet holds the orbit of its home, or while talks or an armistice are under way.
+
+**The offer:** each side keeps what it holds. If we are two or more ahead, it adds payments of 4 a year for three years. The shooting stops at once. The council votes 30 days after the news arrives. The Admiral advises on the Council screen, for one vote, or two from 60 Confidence. This is no mandate, so it can't be refused, and the council can accept against that advice.
+
+Each councillor leans as in a vote to sue for peace, 0.3 further toward yes, and 0.3 more if payments come with it. Worlds we took are kept or given back as the council votes (section 23), and colonies the rival took stay with it.
+
+| | Accepted | Turned down |
+| --- | --- | --- |
+| The state | 6 toward Diplomacy | 3 toward Force, if the Admiral advised it |
+| Hawks / Doves | −2 / +4 | +2 / −5 |
+| Sol's weariness | −15 | +5 |
+| The rival | Climbs no higher than claims for two years | Wins back 20 of its resolve, and doesn't ask again for a year |
+
+Advice the council follows counts in Conduct.
+
+The Council screen gives the staff's word for each rival at war: holding firm, tiring from 40, or close to asking from 50. They go by what Sol has heard, and don't count closed yards. With agents there, they know how it really is, and "close" is within 10 of its breaking point. The epilogue names a rival that was that close when the term ended.
+
 ### Armistice
 
 The Admiral can ask for one once a war is half a year old, and again every 180 days. The council votes 30 days later.

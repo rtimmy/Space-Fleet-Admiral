@@ -23,6 +23,8 @@ extends SceneTree
 ##   armistice, recognizes no new state and occupies the lost colonies it finds. In a war it lands
 ##   troops at the rival's nearest colony, and advises the council to keep what it takes.
 ## giveback: like force, but advises the council to give every world taken in a war back.
+## settle: like force, but advises the council to take every peace a rival offers, where
+##   force and giveback advise against it. The peace bot also takes them, and the rest keep quiet.
 ## peace: like dutiful, but refuses orders to use force and won't show the flag, punishes officers
 ##   who fire first, gives in to every ultimatum, asks for an armistice as soon as it can,
 ##   dissents from every war, leaves colonies that rivals took be, wins over the lost colonies it
@@ -35,10 +37,10 @@ extends SceneTree
 
 const YEARS := 20
 ## The bots that follow mandates, and those that hunt raiders in formation.
-const FOLLOWS := ["dutiful", "alone", "hunter", "group", "patrol", "force", "giveback", "peace"]
-const HUNTS := ["hunter", "group", "force", "giveback"]
+const FOLLOWS := ["dutiful", "alone", "hunter", "group", "patrol", "force", "giveback", "settle", "peace"]
+const HUNTS := ["hunter", "group", "force", "giveback", "settle"]
 ## Those that use force wherever they can.
-const TAKES := ["force", "giveback"]
+const TAKES := ["force", "giveback", "settle"]
 ## Troop transports they build for a war with a rival that has colonies in reach.
 const REGIMENTS := 3
 ## How long frigates wait at Sol for transports to sail with.
@@ -70,7 +72,7 @@ var _drilling := {}
 
 func _init() -> void:
 	for era_name in Era.NAMES:
-		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy", "force", "giveback", "peace"]:
+		for style: String in ["idle", "steady", "dutiful", "hunter", "group", "alone", "convoy", "patrol", "greedy", "force", "giveback", "settle", "peace"]:
 			print("\n%s / %s   condition by year (0 crisis .. 4 thriving)" % [era_name, style])
 			for seed_value: int in SEEDS:
 				_play(seed_value, era_name, style)
@@ -286,7 +288,7 @@ func _command(sim: Simulation, style: String) -> void:
 		held = _raise_hunters(sim, GROUP_HUNTERS if style == "group" else HUNTERS)
 	if style in HUNTS:
 		_hold_red_lines(sim)
-	if style in ["force", "giveback", "peace"]:
+	if style in ["force", "giveback", "settle", "peace"]:
 		_take_sides(sim, style)
 	if style in FOLLOWS:
 		_review_fleet(sim, held)
@@ -1208,8 +1210,10 @@ func _transports_wanted(sim: Simulation, style: String) -> int:
 # Transports wait at Sol until the way to a rival's colony is open, then go in together. One stays
 # with a world taken by force, and any go along when a lost colony is to be occupied.
 func _send_troops(sim: Simulation, style: String, held: Dictionary) -> void:
+	for offer in sim.overtures.offers:
+		sim.overtures.advise(sim, offer, Overtures.Advice.REFUSE if style in ["force", "giveback"] else Overtures.Advice.ACCEPT)
 	for offer in sim.open_war.offers:
-		sim.open_war.advise(sim, offer, OpenWar.Term.COLONY if style == "force" and sim.open_war.prize(sim, offer.rival) else OpenWar.Term.LIMIT)
+		sim.open_war.advise(sim, offer, OpenWar.Term.COLONY if style in ["force", "settle"] and sim.open_war.prize(sim, offer.rival) else OpenWar.Term.LIMIT)
 	for rival in sim.rivals.list:
 		if style in TAKES and sim.open_war.can_ask(sim, rival, sim.now) and Mandate.frigates(sim) >= 1.5 * sim.intel.fleet_estimate(rival, roundi(sim.now)).fleet_high:
 			sim.open_war.ask(sim, rival)

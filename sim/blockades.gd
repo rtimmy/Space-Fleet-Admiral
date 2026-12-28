@@ -122,6 +122,8 @@ func sail(sim: Simulation, rival: Rival, day: int) -> bool:
 	var star := rival.blockade_star
 	if star < 0 or rival.step < Rival.Step.CLASHES or not rival.shadow.is_home(day):
 		return false
+	if sim.overtures.is_tiring(rival) and not rival.open_war:
+		return false
 	var colony := sim.economy.colony_at(star)
 	if colony == null or day - rival.refused_day > Rivals.REFUSED_DAYS:
 		rival.blockade_star = -1

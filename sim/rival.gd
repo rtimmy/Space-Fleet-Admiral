@@ -219,6 +219,8 @@ var open_war := false
 var open_day := -1000.0
 var home_attacked := -1000.0
 var closed_days := 0
+## It has offered peace, and holds its fire until the council answers.
+var offering := false
 ## Beaten, it pays Sol until this day, or keeps few warships until this one.
 var pays_until := -1.0
 var limit_until := -1.0
