@@ -162,6 +162,69 @@ Left out on purpose: star age, and stellar winds as a separate rule.
 - **Officers with Diplomacy serving as envoys** `Deferred`
 - **Captains who travel out to a forward shipyard** `Proposed` — they take command at once today.
 
+## Decorations and streamers `Proposed`
+
+From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered. Build it in this order.
+
+### 1. Service records
+
+- **Ships** keep their battles, surveys, landings, convoys, commanding officers and fate, lost ships included. Only the last 20 battles are kept today, and nothing by ship.
+- **Officers** add battles won, surveys and ships lost to the postings and battle count they have now.
+- Records count only what HQ has heard.
+
+### 2. Streamers
+
+- **Campaign streamers** come by themselves to every ship that took part in a war or another major operation, won or lost. Freighters, transports and envoy ships can earn them.
+- **Achievement streamers** come by themselves at milestones. Each is one streamer that goes from bronze to silver to gold.
+
+| Streamer | Counts |
+| --- | --- |
+| Combat | Battles won. Battles don't record which ship made a kill. |
+| Exploration | Systems surveyed |
+| Troop transport | Landings. A transport carries one regiment, so the writeup's 100,000 troops would take over 160 trips. |
+| Diplomatic service | Missions completed |
+| Convoy escort | Convoys brought in |
+| Planetary defense | Attacks on a colony beaten off |
+
+- **The ship's flag** on its information screen carries its streamers. Clicking one shows when and how it was earned, and who was in command.
+- **The fleet memorial** lists lost ships with their dates, streamers and last commanding officer.
+- Streamers are permanent, and are never spent or lost.
+
+### 3. Medals
+
+- **About five medals and a commendation.** Candidates: Reconnaissance Medal, Fleet Combat Medal, Medal of Valor, Distinguished Command Medal and Guardian's Cross (for defending a colony).
+- **The staff recommend** an officer with a citation. The Admiral approves, upgrades, downgrades to a commendation or declines.
+- **When:** in a batch at the yearly review, and at once for the rare exceptional case. A recommendation waits until the news has reached HQ and the player has watched the battle.
+- **Effect:** relationship, and a reputation value for the officer. Relationship already counts a little toward fit, so medals need no bonus of their own.
+- **Inflation:** the more often a medal has been given lately, the less it does.
+- **Traits** change how it is taken:
+
+| Trait | Reaction |
+| --- | --- |
+| Ambitious | Gains more, and expects promotion |
+| Glory-seeker | Gains the most, and may take more risks |
+| Humanitarian | Gains little from a medal, more from an award to the ship |
+| By-the-book | Thinks less of an Admiral who gives awards nobody earned |
+
+- **Promotion:** a medal counts in an officer's favor but is never required.
+
+### 4. Consequences
+
+- **Passed over:** an officer who did as well and got nothing resents it, most of all an Ambitious one or a Glory-seeker.
+- **Unit citations:** rare awards to a ship, recommended by the staff and approved by the Admiral. A ship has a reputation of its own, which outlasts its crew and makes officers readier to serve aboard.
+- **Politics, lightly:** decorating an officer who fired first counts as standing by them. A major award can make a headline.
+
+### Put off `Deferred`
+
+- Rivalries between named officers, and officers who turn down a mission over an old slight.
+- A new ship that takes a lost one's name and honors, kept apart from what it earns itself.
+- Museum ships and retired colors.
+- Medals and streamers the player designs.
+- Rescue streamers, which need lives saved to be counted.
+- Effects on crew morale and crew experience, which the game doesn't have.
+
+**To decide:** the milestones for bronze, silver and gold, once balance games show what a ship does in 10 and 20 years; how much each medal moves relationship; what counts as a major operation; whether an award takes effect when approved, when word reaches the officer or when they are next at Sol; whether a new Admiral inherits any of the goodwill.
+
 ## Commanding in person `Proposed`
 
 The Admiral boards a flagship and leaves with a fleet.

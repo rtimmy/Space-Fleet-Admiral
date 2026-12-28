@@ -80,6 +80,12 @@ If it isn't, players will pick Force because it's more fun, and the core choice 
 
 The home world needs more every year than its own system can supply, and the colonies make up the difference. That is why the player finds planets, settles them and protects them. The civilian government runs the economy. The player never sets a tax, a price or a trade route, but feels the result in the size of the fleet and the mood at home. Only what arrives counts, so protecting a lane matters as much as founding the colony at the end of it.
 
+### The fleet remembers
+
+Medals belong to officers and go where they go. Streamers belong to ships and stay as officers come and go. Two frigates with the same guns should feel different because one has 15 years of history on its flag.
+
+Recognition is a leadership decision, not an upgrade. A medal never makes an officer better at the job. It changes how they feel about the Admiral and how others regard them, and it means less the more freely it is given. Honors a ship has earned are permanent, and a lost ship stays on record.
+
 ### The campaign outlasts any single Admiral
 
 The player expects to play several Admirals in turn. A clean exit is rewarded. A removal costs personal bonds but not the fleet's know-how, so a restart is always surmountable.
