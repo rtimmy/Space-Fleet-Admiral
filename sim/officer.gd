@@ -72,6 +72,8 @@ var idle_since := 0.0
 var restless := false
 ## Courses started since they reached their rank.
 var courses := 0
+## Those of them they left before the end.
+var unfinished := 0
 ## The day they reached their rank.
 var promoted := 0.0
 var studying := Skill.TACTICS
@@ -110,7 +112,7 @@ func close_posting(day: float) -> void:
 	if status == Status.COMMAND and day > took_command:
 		record.append(_posting(took_command, day))
 	elif status == Status.TRAINING:
-		record.append(_posting(back_from_course - Roster.COURSE_DAYS, back_from_course))
+		record.append(_posting(back_from_course - Roster.COURSE_DAYS, minf(day, back_from_course)))
 
 
 func _posting(from: float, to: float) -> Posting:
@@ -176,7 +178,12 @@ func command_days(now: float) -> float:
 
 ## Courses finished since they reached their rank.
 func courses_done() -> int:
-	return courses - (1 if status == Status.TRAINING and courses > 0 else 0)
+	return courses - unfinished - (1 if status == Status.TRAINING and courses > 0 else 0)
+
+
+## Whether the course they are on has started: it does on the day after they are sent.
+func has_begun_course(now: float) -> bool:
+	return status == Status.TRAINING and now > back_from_course - Roster.COURSE_DAYS
 
 
 ## The skill that commanding this kind of ship teaches them next: its main one, then its second.

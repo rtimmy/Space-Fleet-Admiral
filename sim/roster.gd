@@ -354,12 +354,40 @@ func _personnel_share(sim: Simulation) -> int:
 	return sim.economy.split[Economy.Priority.PERSONNEL] if sim.economy else 20
 
 
+func students() -> int:
+	return officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.TRAINING).size()
+
+
+func course_places_now(sim: Simulation) -> int:
+	return course_places(_personnel_share(sim))
+
+
+## Calls an officer back from a course before its end. They learn nothing from it, and it still
+## counts as one they have taken, unless it hasn't started yet.
+func leave_course(sim: Simulation, officer: Officer) -> void:
+	if officer.status != Officer.Status.TRAINING:
+		return
+	var skill := Officer.SKILL_NAMES[officer.studying].to_lower()
+	if not officer.has_begun_course(sim.now):
+		# Nothing has happened yet: they go on waiting as before.
+		officer.courses -= 1
+		officer.status = Officer.Status.IDLE
+		officer.restless = _overdue(sim, officer, sim.now) >= 0.0
+		sim.add_log(sim.now, "%s won't take the course in %s after all." % [officer.titled_name(), skill], "cmd")
+		return
+	officer.close_posting(sim.now)
+	officer.unfinished += 1
+	officer.status = Officer.Status.IDLE
+	officer.idle_since = sim.now
+	sim.add_log(sim.now, "%s leaves the course in %s unfinished." % [officer.titled_name(), skill], "cmd")
+
+
 ## Why an officer can't start a course now, or "" if they can.
 func training_bar(sim: Simulation, officer: Officer) -> String:
 	if not officer.can_train():
 		return "%s has taken both courses open to a %s" % [officer.name, Officer.RANK_NAMES[officer.rank]]
-	var places := course_places(_personnel_share(sim))
-	if officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.TRAINING).size() >= places:
+	var places := course_places_now(sim)
+	if students() >= places:
 		return "All %d course places are taken. The Personnel share pays for one place per 10%%." % places
 	return ""
 
@@ -387,6 +415,7 @@ func promote(sim: Simulation, officer: Officer) -> void:
 	officer.rank = (officer.rank + 1) as Officer.Rank
 	officer.promoted = sim.now
 	officer.courses = 0
+	officer.unfinished = 0
 	officer.feel(15.0)
 	sim.add_log(sim.now, "%s is promoted to %s." % [
 			officer.name, Officer.RANK_NAMES[officer.rank]], "cmd")
@@ -612,9 +641,13 @@ static func overdue_to_leave(sim: Simulation, ship: Ship, by_day := 0.0) -> Arra
 
 
 # Waiting too long sours an officer, and in the end they resign.
+# The days an officer ashore has waited beyond their patience, negative if there is some left.
+func _overdue(sim: Simulation, officer: Officer, day: float) -> float:
+	return day - officer.idle_since - officer.patience() - (EXTRA_PATIENCE if _personnel_share(sim) >= GENEROUS_SHARE else 0.0)
+
+
 func _wait(sim: Simulation, officer: Officer, day: int) -> void:
-	var overdue := day - officer.idle_since - officer.patience() - (
-			EXTRA_PATIENCE if _personnel_share(sim) >= GENEROUS_SHARE else 0.0)
+	var overdue := _overdue(sim, officer, day)
 	if overdue < 0.0:
 		return
 	if not officer.restless:

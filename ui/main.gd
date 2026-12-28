@@ -277,6 +277,10 @@ func _ready() -> void:
 	_personnel.officer_picked.connect(func(officer: Officer) -> void:
 		_personnel.close()
 		go_to(officer))
+	_personnel.moved.connect(move_officer)
+	_personnel.promoted.connect(func(officer: Officer) -> void:
+		promote(officer)
+		_personnel.show_personnel(sim))
 	add_child(_personnel)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
@@ -875,6 +879,19 @@ func assign_captain(officer: Officer, ship: Ship) -> void:
 	elif ship.captain >= 0:
 		sim.roster.relieve(sim, sim.roster.captain_of(ship))
 	refresh()
+
+
+## An officer was dragged to a ship, a course or ashore. Asks first if someone will mind.
+func move_officer(officer: Officer, target: Variant) -> void:
+	var go := func() -> void:
+		PostingMoves.move(sim, officer, target)
+		refresh()
+		_personnel.show_personnel(sim)
+	var costs := PostingMoves.costs(sim, officer, target)
+	if costs.is_empty():
+		go.call()
+	else:
+		_confirm.ask("\n\n".join(costs), "Go ahead", go)
 
 
 func auto_assign() -> void:

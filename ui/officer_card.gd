@@ -11,10 +11,6 @@ signal removal_pressed
 const BAND_COLORS: Array[Color] = [
 	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
 ]
-## Courses on offer. Diplomacy waits until there is someone to talk to.
-const COURSES: Array[Officer.Skill] = [
-	Officer.Skill.TACTICS, Officer.Skill.LOGISTICS, Officer.Skill.EXPLORATION, Officer.Skill.LEADERSHIP,
-]
 
 const FIND_TIP := "\nDouble-click to find them on the map"
 
@@ -52,9 +48,9 @@ func _init() -> void:
 	_recruit.pressed.connect(recruit_pressed.emit)
 	_train.flat = false
 	_train.text = "Send on a course…"
-	for skill in COURSES:
+	for skill in PostingMoves.COURSES:
 		_train.get_popup().add_item("")
-	_train.get_popup().index_pressed.connect(func(index: int) -> void: training_picked.emit(COURSES[index]))
+	_train.get_popup().index_pressed.connect(func(index: int) -> void: training_picked.emit(PostingMoves.COURSES[index]))
 	_promote.pressed.connect(promote_pressed.emit)
 	_remove.pressed.connect(removal_pressed.emit)
 	for button: Button in [_recruit, _train, _promote, _remove]:
@@ -173,10 +169,10 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	_train.tooltip_text = (course_bar if _train.disabled
 			else "Takes %d days at Sol and raises the skill by 1. There is no calling them back early." % Roster.COURSE_DAYS)
 	var menu := _train.get_popup()
-	for i in COURSES.size():
-		var level := officer.skills[COURSES[i]]
-		menu.set_item_text(i, "%s  %d → %d" % [Officer.SKILL_NAMES[COURSES[i]], level, level + 1]
-				if level < Officer.MAX_SKILL else Officer.SKILL_NAMES[COURSES[i]] + "  at its best")
+	for i in PostingMoves.COURSES.size():
+		var level := officer.skills[PostingMoves.COURSES[i]]
+		menu.set_item_text(i, "%s  %d → %d" % [Officer.SKILL_NAMES[PostingMoves.COURSES[i]], level, level + 1]
+				if level < Officer.MAX_SKILL else Officer.SKILL_NAMES[PostingMoves.COURSES[i]] + "  at its best")
 		menu.set_item_disabled(i, level >= Officer.MAX_SKILL)
 	var bar := sim.roster.promotion_bar(sim, officer)
 	_promote.visible = selected and officer.rank < Officer.Rank.COMMODORE

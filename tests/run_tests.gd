@@ -53,6 +53,8 @@ func _initialize() -> void:
 	_test_stop_exploring()
 	_test_budget()
 	_test_personnel_report()
+	_test_posting_moves()
+	await _test_crew_board()
 	_test_ledger()
 	_test_ships_a_year()
 	_test_mandates_count_the_money()
@@ -1062,8 +1064,8 @@ func _test_personnel_report() -> void:
 	var screen := PersonnelScreen.new()
 	root.add_child(screen)
 	screen.show_personnel(sim)
-	_check(screen._next.text.contains(officer.name) and screen._next.text.contains("Day %d" % back),
-			"the report says who is back next: %s" % screen._next.text)
+	_check(screen.find_child("Course%d" % Officer.Skill.LOGISTICS, true, false).find_children("*", "Label", true, false).any(
+			func(l: Label) -> bool: return l.text.contains("Back Day %d" % back)), "the board says when they are back")
 	_check(screen._table.get_child_count() == (roster.serving().size() + 1) * PersonnelScreen.COLUMNS.size(), "one line per officer")
 	var own: Dictionary = screen._officers.rows.filter(func(r: Dictionary) -> bool: return r.officer == officer)[0]
 	_check(own.bars.map(func(b: Dictionary) -> String: return b.kind) == ["command", "wait", "course"]
@@ -1088,6 +1090,107 @@ func _test_personnel_report() -> void:
 	_check(Officer.span(1.0) == "1 day" and Officer.span(364.0) == "364 days"
 			and Officer.span(Economy.YEAR * 3.0) == "3.0 years", "spans in words")
 	screen.queue_free()
+
+
+func _test_posting_moves() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var roster := sim.roster
+	sim.economy.split = [40, 20, 40]
+	var docked := sim.ships.filter(func(s: Ship) -> bool: return Roster.is_open(sim, s))
+	_check(docked.size() >= 2, "two ships at Sol to try: %d" % docked.size())
+	var ship: Ship = docked[0]
+	var other: Ship = docked[1]
+	for one: Ship in [ship, other]:
+		if one.captain >= 0:
+			roster.relieve(sim, roster.captain_of(one))
+	roster.recruits_left = 1
+	var recruit: Officer = roster.candidates[0]
+	var second: Officer = roster.candidates[1]
+	recruit.skills.assign([2, 2, 2, 2, 2])
+	# A recruit to a ship, in one step.
+	_check(PostingMoves.costs(sim, recruit, ship).is_empty(), "nobody minds a recruit")
+	PostingMoves.move(sim, recruit, ship)
+	_check(roster.captain_of(ship) == recruit and roster.recruits_left == 0, "a recruit takes a ship in one step")
+	_check(PostingMoves.bar(sim, second, other) != "" and PostingMoves.bar(sim, second, null) != "", "no more recruits than the year allows")
+	PostingMoves.move(sim, second, other)
+	_check(roster.candidates.has(second) and other.captain < 0, "and a barred move does nothing")
+	_check(PostingMoves.bar(sim, recruit, ship) != "", "not to the ship they have")
+	# A captain to another ship, and to a course.
+	PostingMoves.move(sim, recruit, other)
+	_check(ship.captain < 0 and roster.captain_of(other) == recruit, "a captain changes ships")
+	_check(PostingMoves.costs(sim, recruit, null).size() == 1, "relieving them early is resented")
+	PostingMoves.move(sim, recruit, Officer.Skill.TACTICS)
+	_check(other.captain < 0 and recruit.status == Officer.Status.TRAINING and recruit.courses == 1, "a captain goes to The Academy")
+	_check(PostingMoves.bar(sim, recruit, Officer.Skill.DIPLOMACY) != "" and PostingMoves.bar(sim, recruit, Officer.Skill.TACTICS) != "",
+			"not to a course that isn't taught, or the one they are on")
+	# Second thoughts before it starts cost nothing.
+	recruit.idle_since = -5.0
+	_check(PostingMoves.costs(sim, recruit, null).is_empty(), "a course that hasn't begun can be dropped freely")
+	PostingMoves.move(sim, recruit, null)
+	_check(recruit.status == Officer.Status.IDLE and recruit.courses == 0 and recruit.idle_since == -5.0
+			and recruit.record.all(func(p: Officer.Posting) -> bool: return p.status != Officer.Status.TRAINING), "as if they had never gone")
+	recruit.idle_since = -5000.0
+	roster.train(sim, recruit, Officer.Skill.TACTICS)
+	roster.leave_course(sim, recruit)
+	_check(recruit.restless, "and it doesn't make them patient again")
+	# Leaving one under way.
+	PostingMoves.move(sim, recruit, Officer.Skill.TACTICS)
+	sim.advance(30.0, false)
+	_check(PostingMoves.costs(sim, recruit, ship).size() == 1, "leaving a course has a price")
+	_check(PostingMoves.bar(sim, recruit, ship) == "", "but it can be done: %s" % PostingMoves.bar(sim, recruit, ship))
+	PostingMoves.move(sim, recruit, ship)
+	_check(roster.captain_of(ship) == recruit and recruit.skills[Officer.Skill.TACTICS] == 2, "they take the ship and learn nothing")
+	_check(recruit.courses == 1 and recruit.courses_done() == 0 and roster.promotion_bar(sim, recruit).contains("a course"),
+			"it counts as one taken, but not toward promotion")
+	_check(recruit.record.back().status == Officer.Status.TRAINING and recruit.record.back().to == sim.now, "their record says when they left")
+	_check_saved(sim, "a course left unfinished", 60)
+	_clear_saves()
+	roster.relieve(sim, recruit)
+	# From one course to another, with every place taken.
+	for officer in roster.serving():
+		if officer.status == Officer.Status.TRAINING:
+			roster.leave_course(sim, officer)
+	roster.train(sim, recruit, Officer.Skill.LOGISTICS)
+	sim.economy.split = [40, 10, 50]
+	_check(PostingMoves.bar(sim, recruit, Officer.Skill.LEADERSHIP) == "", "a course that hasn't begun can be changed for another")
+	PostingMoves.move(sim, recruit, Officer.Skill.LEADERSHIP)
+	_check(recruit.status == Officer.Status.TRAINING and recruit.studying == Officer.Skill.LEADERSHIP and recruit.courses == 2, "their place goes with them")
+	sim.advance(3.0, false)
+	_check(PostingMoves.bar(sim, recruit, Officer.Skill.EXPLORATION).contains("both courses"), "but never a third course")
+	var waiting := roster.idle()
+	_check(not waiting.is_empty() and PostingMoves.bar(sim, waiting[0], Officer.Skill.LEADERSHIP).begins_with("All 1 course"), "others wait for a place")
+
+
+func _test_crew_board() -> void:
+	var sim := Simulation.new(7, "Middle")
+	var board := CrewBoard.new()
+	root.add_child(board)
+	board.show_crews(sim)
+	await process_frame
+	var chips := board.find_children("*", "OfficerChip", true, false)
+	_check(chips.size() == sim.roster.serving().size() + sim.roster.candidates.size(), "everyone is on the board once: %d" % chips.size())
+	for ship in sim.ships:
+		_check((board.find_child("Ship%d" % ship.id, true, false) != null) == Roster.needs_captain(ship), "%s has a place if it needs an officer" % ship.name)
+	var ship: Ship = sim.ships.filter(func(s: Ship) -> bool: return Roster.is_open(sim, s) and s.captain >= 0)[0]
+	var box: DropBox = board.find_child("Ship%d" % ship.id, true, false)
+	var candidate: Officer = sim.roster.candidates[0]
+	var asked := []
+	board.dropped.connect(func(officer: Officer, target: Variant) -> void: asked.append([officer, target]))
+	_check(box._can_drop_data(Vector2.ZERO, candidate) and board._hint.text.contains(candidate.name) and board._hint.text.contains("fit"),
+			"it says what a drop would do: %s" % board._hint.text)
+	box._drop_data(Vector2.ZERO, candidate)
+	_check(asked == [[candidate, ship]], "a drop asks for the move")
+	_check(not box._can_drop_data(Vector2.ZERO, "something else"), "only officers can be dropped")
+	var closed: DropBox = board.find_child("Course%d" % Officer.Skill.DIPLOMACY, true, false)
+	_check(not closed._can_drop_data(Vector2.ZERO, candidate) and board._hint.text.contains("diplomacy"), "and it says why not")
+	ship.ordered_hunting = true
+	board.show_crews(sim)
+	await process_frame
+	var captain := sim.roster.captain_of(ship)
+	var chip: OfficerChip = board.find_children("*", "OfficerChip", true, false).filter(func(c: OfficerChip) -> bool: return c.officer == captain)[0]
+	_check(chip.bar != "" and chip._get_drag_data(Vector2.ZERO) == null, "a captain with orders can't be dragged")
+	board.queue_free()
+	await process_frame
 
 
 func _test_build_plans() -> void:

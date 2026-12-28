@@ -191,7 +191,8 @@ Surveys and landings can go wrong. Frigates are tested in battle instead.
 - **Changing command:** only while the ship is at Sol, or docked without orders at a forward shipyard.
 - **Auto-assign** suggests who fits best.
 - **Waiting:** an officer ashore is patient for a year. Ambitious and Glory-seeking ones wait 0.6 as long, By-the-book ones 1.5 times, and anyone who has taken a course 0.6. After that relationship falls 10 every 60 days. A Hostile officer resigns, after a warning.
-- **Courses** at Sol take 182 days and raise one skill by 1. Each officer can take two at each rank. There is one place for every 10 points of Personnel share.
+- **Courses** at Sol take 182 days and raise one skill by 1. Each officer can take two at each rank. There is one place for every 10 points of Personnel share. There is no course in Diplomacy yet.
+- **Leaving a course early:** the officer learns nothing. The course still counts as one of their two at that rank, but not toward promotion. Until it starts, the day after they are sent, dropping it costs nothing.
 - **Learning in command:** the main skill the ship calls for, then the second. It takes 182 days to go from 1 to 2, a year from 2 to 3 and a year and a half (548 days) for each point after. Changing to a ship that teaches a different skill starts the count again. Every third battle adds a point of Tactics.
 - **Promotion** needs two years in command and one course, both at the present rank, and a free post.
 
@@ -1069,7 +1070,8 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
 - **Matters for your decision:** a bar over the bottom of the map, listing what needs the player, most pressing first. Red is urgent, amber can wait, and white is idle ships. It turns small and gray once opened, unless something is urgent.
-- **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel report (officers, and timelines of officers and ships) and battle replays. The last 20 battles can be watched again.
+- **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel and battle replays. The last 20 battles can be watched again.
+- **Personnel**, opened from the Officers tab, has a board above a table of officers and timelines of officers and ships. Officers are dragged between three columns: ashore (those waiting at Sol, and this year's recruits), the ships that need an officer, and The Academy with a box for each skill. Dropping a recruit on a ship or course recruits them too. While one is dragged, places that can take them light up, with their fit for each ship and what each course would teach. The game asks first when someone will resent the move or a course is lost. Officers can't be moved while their ship is away or has orders.
 - **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
 - **Log:** filters for battles, rivals, council, colonies, fleet and news. It keeps 1,000 entries and shows the newest 300 that match. A battle's result stays hidden until the player has seen it.
 - **The console** takes its color from the state's exact alignment, as do portraits and council rooms. Maps, contacts and warnings keep theirs. The room and the government's emblem change with the regime.

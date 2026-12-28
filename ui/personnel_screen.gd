@@ -1,17 +1,25 @@
 class_name PersonnelScreen
 extends ColorRect
-## The personnel report: every officer, what they are doing and what they need for promotion,
-## and timelines of who commands what and who is on a course until when.
+## The personnel screen: a board where officers are dragged between the bench, ships and The
+## Academy. Below it are every officer, what they are doing and what they need for promotion, and
+## timelines of who commands what and who is on a course until when.
 
 signal closed
 ## An officer's name was clicked.
 signal officer_picked(officer: Officer)
+## An officer was dropped on a Ship, an Officer.Skill to study or null for ashore.
+signal moved(officer: Officer, target: Variant)
+signal promoted(officer: Officer)
+
+## The room kept around the screen, and the height of the tabs below the board.
+const MARGIN := 14
+const PAGE_HEIGHT := 190
 
 const COLUMNS: Array[String] = ["OFFICER", "STATUS", "TIME IN POST", "TRAINING", "COURSES", "FOR PROMOTION"]
 
-var _title := BudgetScreen._label("PERSONNEL REPORT", "Title")
+var _title := BudgetScreen._label("PERSONNEL", "Title")
 var _summary := BudgetScreen._label("", "Value")
-var _next := BudgetScreen._label("", "Note")
+var _board := CrewBoard.new()
 var _tabs := TabBar.new()
 var _pages: Array[Control] = []
 var _table := GridContainer.new()
@@ -25,14 +33,11 @@ func _init() -> void:
 	color = Color(ConsoleTheme.BACKGROUND, 0.8)
 	visible = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
 	var frame := PanelContainer.new()
-	center.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, MARGIN)
+	add_child(frame)
 	var rows := VBoxContainer.new()
-	rows.custom_minimum_size.x = 1080
-	rows.add_theme_constant_override("separation", 10)
+	rows.add_theme_constant_override("separation", 8)
 	frame.add_child(rows)
 	var top := HBoxContainer.new()
 	rows.add_child(top)
@@ -43,7 +48,11 @@ func _init() -> void:
 	_close.pressed.connect(close)
 	top.add_child(_close)
 	rows.add_child(_summary)
-	rows.add_child(_next)
+	_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_board.dropped.connect(moved.emit)
+	_board.promoted.connect(promoted.emit)
+	_board.opened.connect(officer_picked.emit)
+	rows.add_child(_board)
 	for its_name: String in ["Officers", "Officer timeline", "Ship timeline"]:
 		_tabs.add_tab(its_name)
 	_tabs.tab_changed.connect(_show_tab)
@@ -53,7 +62,7 @@ func _init() -> void:
 	_table.add_theme_constant_override("v_separation", 10)
 	for page: Control in [_table, _officers, _ships]:
 		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size.y = 420
+		scroll.custom_minimum_size.y = PAGE_HEIGHT
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(page)
@@ -111,12 +120,6 @@ func show_personnel(sim: Simulation) -> void:
 	_summary.text = "%d officers, room for %d · %d in command · %d on a course, places for %d · %d waiting at Sol" % [
 			all.size(), roster.capacity(sim), count.call(Officer.Status.COMMAND), studying,
 			Roster.course_places(roster._personnel_share(sim)), count.call(Officer.Status.IDLE)]
-	_next.text = "Nobody is on a course."
-	for officer in all:
-		if officer.status == Officer.Status.TRAINING:
-			_next.text = "Next back from a course: %s, on Day %d, in %d days." % [officer.titled_name(),
-					officer.back_from_course, ceili(officer.back_from_course - sim.now)]
-			break
 	for child in _table.get_children():
 		_table.remove_child(child)
 		child.queue_free()
@@ -124,6 +127,7 @@ func show_personnel(sim: Simulation) -> void:
 		_table.add_child(BudgetScreen._heading(column))
 	for officer in all:
 		_add_officer(sim, officer)
+	_board.show_crews(sim)
 	_officers.show_roster(sim)
 	_ships.show_roster(sim)
 

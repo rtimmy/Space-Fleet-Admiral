@@ -34,8 +34,8 @@ func _init() -> void:
 	_auto.text = "Auto-assign"
 	_auto.tooltip_text = "Gives every ship at Sol without a commanding officer the best officer who is waiting"
 	_auto.pressed.connect(auto_assign_requested.emit)
-	_report.text = "Personnel report"
-	_report.tooltip_text = "Every officer's status, tour and promotion, and when they are back from courses"
+	_report.text = "Manage personnel"
+	_report.tooltip_text = "Drag officers to ships and courses, and see everyone's status, tour and promotion"
 	_report.pressed.connect(report_requested.emit)
 	_applying.theme_type_variation = "Heading"
 	_applying.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
