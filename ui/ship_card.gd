@@ -33,12 +33,15 @@ signal find_pressed
 signal groups_pressed
 ## The Admiral puts the council's envoy aboard.
 signal envoy_embarked
+## Open the ship's service record.
+signal record_pressed
 
 const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
 ]
 
 var _service := Button.new()
+var _record := Button.new()
 var _escort := OptionButton.new()
 var _explore := Button.new()
 # The frigates listed, after "No escort".
@@ -136,6 +139,10 @@ func _init() -> void:
 	_envoy.pressed.connect(envoy_embarked.emit)
 	_rows.add_child(_envoy)
 	_rows.add_child(_service)
+	_record.text = "Service record"
+	_record.tooltip_text = "What this ship has done, and who has commanded it"
+	_record.pressed.connect(record_pressed.emit)
+	_rows.add_child(_record)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -162,6 +169,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		_tour.show_tour(sim, ship)
 		return
 	_show_compact(false)
+	_record.visible = sim.records != null
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)

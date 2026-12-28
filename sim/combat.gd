@@ -1238,6 +1238,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
+	sim.records.note_battle(sim, battle, report.arrives)
 	return battle
 
 

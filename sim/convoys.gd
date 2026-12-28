@@ -144,6 +144,8 @@ static func scatter(sim: Simulation, battle: Battle, day: int) -> void:
 				ship.arrival_pending = false
 				lost.append(ship)
 		var text := "CONVOY BROKEN: the transports at %s have no frigate left, as of Day %d." % [battle.star.full_name(), day]
+		sim.records.note_all(ServiceRecords.Kind.LOST, lost, battle.star.id, day, day + delay, false,
+				"when its convoy was broken")
 		if not lost.is_empty():
 			text += " Lost with all aboard: %s." % Combat.names(lost)
 		if not home.is_empty():

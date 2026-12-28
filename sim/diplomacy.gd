@@ -1017,6 +1017,8 @@ func _end(sim: Simulation, envoy: Envoy, day: float, outcome: Outcome, text: Str
 	var report := _report(sim, envoy, day, text + ("" if outcome == Outcome.KILLED else " Send %s home to Sol." %
 			sim.ships[envoy.ship].name), "hos" if outcome in [Outcome.KILLED, Outcome.ESCAPED] else "rep", true)
 	report.then(_heard_mission_ended.bind(sim, envoy))
+	sim.records.note(ServiceRecords.Kind.MISSION, sim.ships[envoy.ship], envoy.border, day, report.arrives,
+			outcome == Outcome.TREATY, envoy.rival.name)
 	if envoy.peace and outcome != Outcome.TREATY:
 		sim.landings.forget_instructions(envoy.rival)
 	if outcome in [Outcome.GAVE_UP, Outcome.WALKOUT, Outcome.NO_DEAL]:

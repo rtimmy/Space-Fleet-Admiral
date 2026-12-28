@@ -7,6 +7,8 @@ signal training_picked(skill: Officer.Skill)
 signal promote_pressed
 ## Relieve a captain of command, or let an idle officer go.
 signal removal_pressed
+## Open the officer's service record.
+signal record_pressed
 
 const BAND_COLORS: Array[Color] = [
 	ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleTheme.INK, ConsoleTheme.SURVEYED, ConsoleTheme.SURVEYED,
@@ -24,6 +26,7 @@ var _recruit := Button.new()
 var _train := MenuButton.new()
 var _promote := Button.new()
 var _remove := Button.new()
+var _record := Button.new()
 
 
 func _init() -> void:
@@ -53,7 +56,10 @@ func _init() -> void:
 	_train.get_popup().index_pressed.connect(func(index: int) -> void: training_picked.emit(PostingMoves.COURSES[index]))
 	_promote.pressed.connect(promote_pressed.emit)
 	_remove.pressed.connect(removal_pressed.emit)
-	for button: Button in [_recruit, _train, _promote, _remove]:
+	_record.text = "Service record"
+	_record.tooltip_text = "Their commands, courses, battles and surveys"
+	_record.pressed.connect(record_pressed.emit)
+	for button: Button in [_recruit, _train, _promote, _remove, _record]:
 		_rows.add_child(button)
 
 
@@ -66,7 +72,7 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 	_status.visible = false
 	_band.visible = false
 	_note.visible = false
-	for button: Button in [_train, _promote, _remove]:
+	for button: Button in [_train, _promote, _remove, _record]:
 		button.visible = false
 	_recruit.visible = true
 	_recruit.disabled = not sim.roster.can_recruit(sim)
@@ -162,6 +168,7 @@ static func _whereabouts(sim: Simulation, officer: Officer) -> String:
 
 func _show_actions(sim: Simulation, officer: Officer) -> void:
 	_recruit.visible = false
+	_record.visible = selected
 	var idle := officer.status == Officer.Status.IDLE
 	_train.visible = selected and idle
 	var course_bar := sim.roster.training_bar(sim, officer)

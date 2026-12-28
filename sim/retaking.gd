@@ -546,6 +546,8 @@ func _call_off(sim: Simulation, occupation: Occupation, day: int) -> void:
 
 func _free(sim: Simulation, occupation: Occupation, day: int) -> void:
 	occupation.freed = day
+	sim.records.note_all(ServiceRecords.Kind.LANDING, Landings.regiments(sim, occupation.star, day), occupation.star, day,
+			day + sim.courier_delay(occupation.star, 0.0))
 	var years := floorf(maxf(0.0, day - occupation.began) / Economy.YEAR)
 	var colony := occupation.colony
 	colony.population *= maxf(PEOPLE_LEAST, PEOPLE - PEOPLE_YEAR * years)

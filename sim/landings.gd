@@ -280,6 +280,8 @@ func _land(sim: Simulation, world: World, troops: Array[Ship], day: int) -> void
 	if _rng.next() >= chance(troops.size()):
 		world.retry = day + RETRY_DAYS
 		var lost := troops.slice(0, ceili(troops.size() / 2.0))
+		sim.records.note_all(ServiceRecords.Kind.LANDING, troops, world.star, day, heard, false)
+		sim.records.note_all(ServiceRecords.Kind.LOST, lost, world.star, day, heard, false, "in the landing")
 		for ship: Ship in lost:
 			ship.alive = false
 			ship.arrival_pending = false
@@ -289,6 +291,7 @@ func _land(sim: Simulation, world: World, troops: Array[Ship], day: int) -> void
 				" The rest are in orbit again and can try once more from Day %d." % roundi(world.retry) if left else ""], "hos", true).then(
 				_heard_lost.bind(sim, lost, world.star, "in the landing at " + name))
 		return
+	sim.records.note_all(ServiceRecords.Kind.LANDING, troops, world.star, day, heard)
 	var dead := world.people * DEAD
 	world.people -= dead
 	world.taken = day
@@ -423,6 +426,8 @@ func on_station(sim: Simulation, detachment: Rival.Detachment, star: int, day: i
 	var lost := regiments(sim, star, day)
 	for ship in lost:
 		ship.alive = false
+	sim.records.note_all(ServiceRecords.Kind.LOST, lost, star, day, day + sim.courier_delay(star, 0.0), false,
+			"when the world fell")
 	sim.send_report(day + sim.courier_delay(star, 0.0), "COUNTERATTACK: %s is lost again. The warships of %s are back in force.%s" % [
 			sim.stars[star].full_name(), world.rival.name, "" if lost.is_empty() else " The troops there were lost with their ships."],
 			"hos", true).then(_heard_fell.bind(sim, world, lost))
@@ -472,6 +477,8 @@ func _catch_transports(sim: Simulation, day: int) -> void:
 		ship.alive = false
 		ship.arrival_pending = false
 		var lost: Array[Ship] = [ship]
+		sim.records.note_all(ServiceRecords.Kind.LOST, lost, star, day, day + sim.courier_delay(star, 0.0), false,
+				"to warships, with no frigate to cover it")
 		sim.send_report(day + sim.courier_delay(star, 0.0), "LOST: warships of %s caught %s at %s on Day %d with no frigate to cover it. All aboard are dead." % [
 				enemy.name, ship.name, sim.stars[star].full_name(), day], "hos", true).then(
 				_heard_lost.bind(sim, lost, star, "at " + sim.stars[star].full_name()))

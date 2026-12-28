@@ -217,6 +217,20 @@ Surveys and landings can go wrong. Frigates are tested in battle instead.
 | Ship laid up | −5 |
 | Ship sent out without a commanding officer while they waited | −8 |
 
+### Service records
+
+*Code: `service_records.gd`, `ui/record_screen.gd`*
+
+Every ship and officer has a service record, opened from their card. Names in one record open another.
+
+- **On record:** battles, surveys, troop landings, convoys, envoy missions, and how the ship was lost or where it settled. An officer has what their ships did while they were in command. A ship also lists its commanding officers, and an officer their commands and courses.
+- **When:** from the day HQ hears of it. A battle doesn't show until the player has seen the result.
+- **A survey** by several frigates goes to the lead ship.
+- **A convoy** counts when a frigate and its freighters reach the colony at the far end of a supply route, unless a blockade turns them back. The trip home doesn't count, nor do transports sailing with frigates.
+- **A landing** counts for each transport whose troops attack a rival's colony, help take a lost one or help win one of ours back.
+- **An envoy mission** counts for the ship that carried the envoy, and is a success only if it brings a treaty or peace.
+- **Lost ships** keep their records. A game saved before there were any starts them on the day it is loaded, and the screen says so.
+
 ## 5. Colonies
 
 *Code: `colony.gd`, `economy.gd`*

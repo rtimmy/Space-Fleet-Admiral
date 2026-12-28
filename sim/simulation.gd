@@ -156,6 +156,8 @@ var news: News
 var starting_regime := Government.Regime.REPUBLIC
 ## Events and Admirals for the epilogue. Null when there is no economy.
 var chronicle: Chronicle
+## What each ship and officer has done, or null without an economy.
+var records: ServiceRecords
 ## The review of this year ends the game. 0 for a game with no end.
 var term_years := 0
 ## The term has ended. Time stands still unless the player plays on.
@@ -229,6 +231,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		chronicle = Chronicle.new(self)
+		records = ServiceRecords.new(self)
 		term_years = term
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
@@ -450,6 +453,8 @@ func _report_survey(ship: Ship, star: StarSystem, day: int, heard: float) -> Rep
 			"rep", true)
 	report.effect = Effect.SURVEY_KNOWN
 	report.star = star.id
+	if records:
+		records.note(ServiceRecords.Kind.SURVEY, ship, star.id, day, heard)
 	return report
 
 
@@ -1109,6 +1114,7 @@ func lose_ship(ship: Ship, star: StarSystem, t: float) -> void:
 	report.effect = Effect.SHIP_LOST
 	report.ship = ship
 	report.star = star.id
+	records.note(ServiceRecords.Kind.LOST, ship, star.id, roundf(t), report.arrives, false, "in an accident")
 
 
 # The survey fails and the ship has to go home for repairs.
@@ -1124,6 +1130,7 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 			"" if ship.captain >= 0 else " under its first officer", yard_name(ship.yard)], "hos", true)
 	report.mishap = true
 	report.star = star.id
+	records.note(ServiceRecords.Kind.SURVEY, ship, star.id, day, heard, false)
 	_turn_back(report, ship)
 
 
@@ -1338,6 +1345,7 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 			report.text = "MISHAP: %s came down hard at %s on Day %d%s. Half the settlers and supplies were lost." % [
 					ship.name, body.name, day, "" if ship.captain >= 0 else " under its first officer"]
 			report.type = "hos"
+		records.note(ServiceRecords.Kind.SETTLED, ship, star.id, day, heard, not hard_landing, body.name)
 		report.mishap = hard_landing
 		report.success = not hard_landing
 		report.effect = Effect.OUTPOST_KNOWN

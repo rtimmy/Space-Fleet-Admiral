@@ -1394,6 +1394,7 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
+	sim.records.note_battle(sim, battle, report.arrives)
 	if sim.war:
 		sim.war.clashed(sim, rival, day, battle.star.id)
 	if sim.credibility:

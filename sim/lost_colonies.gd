@@ -561,6 +561,9 @@ func _occupy(sim: Simulation, lost: Lost, ship: Ship, day: int, with_troops := f
 	var dead := lost.people * ((TROOP_DEAD_BITTER if bitter else TROOP_DEAD) if with_troops else DEAD_BITTER if bitter else DEAD)
 	lost.people -= dead
 	lost.fate = Fate.OCCUPIED
+	if with_troops:
+		sim.records.note_all(ServiceRecords.Kind.LANDING, Landings.regiments(sim, lost.star, day), lost.star, day,
+				day + sim.courier_delay(lost.star, 0.0))
 	var colony := _annex(sim, lost, day)
 	colony.loyalty = TROOP_LOYALTY if with_troops else OCCUPIED_LOYALTY
 	colony.unrest = OCCUPIED_UNREST

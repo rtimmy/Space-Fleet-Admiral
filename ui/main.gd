@@ -30,6 +30,7 @@ var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
 var _personnel := PersonnelScreen.new()
+var _record := RecordScreen.new()
 var _threats := ThreatScreen.new()
 var _confirm := ConfirmPanel.new()
 var _saves := SaveScreen.new(_confirm)
@@ -282,6 +283,8 @@ func _ready() -> void:
 		promote(officer)
 		_personnel.show_personnel(sim))
 	add_child(_personnel)
+	_officers.record_requested.connect(open_record)
+	add_child(_record)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
 	%SurveysTab.pressed.connect(show_list.bind(List.SURVEYS))
@@ -414,7 +417,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if typing:
 		return
-	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel]:
+	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record]:
 		if screen.visible:
 			return
 	if key.keycode == KEY_SPACE:
@@ -462,6 +465,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_budget.close()
 	elif event.is_action_pressed("ui_cancel") and _personnel.visible:
 		_personnel.close()
+	elif event.is_action_pressed("ui_cancel") and _record.visible:
+		_record.close()
 	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
 
@@ -543,7 +548,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_battle.stop()
-	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _threats, _saves, _confirm]:
+	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _threats, _saves, _confirm]:
 		screen.visible = false
 
 
@@ -741,6 +746,12 @@ func open_budget() -> void:
 func open_personnel() -> void:
 	set_speed(0.0)
 	_personnel.open(sim)
+
+
+## Shows the service record of a Ship or an Officer. The clock stops while it is open.
+func open_record(whose: Object) -> void:
+	set_speed(0.0)
+	_record.open(sim, whose)
 
 
 # A new report stops the clock until the Admiral approves it, once nothing else is on screen.
@@ -1122,6 +1133,7 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 	var card := ShipCard.new()
 	card.picked.connect(_pick_ship.bind(ship))
 	card.find_pressed.connect(_find_ship.bind(ship))
+	card.record_pressed.connect(open_record.bind(ship))
 	card.service_toggled.connect(toggle_service.bind(ship))
 	card.escort_picked.connect(set_escort.bind(ship))
 	card.explore_toggled.connect(toggle_exploring.bind(ship))

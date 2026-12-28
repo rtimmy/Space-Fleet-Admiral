@@ -54,6 +54,10 @@ func _initialize() -> void:
 	_test_budget()
 	_test_personnel_report()
 	_test_posting_moves()
+	_test_service_records()
+	_test_records_of_convoys()
+	_test_records_of_landings()
+	await _test_record_screen()
 	await _test_crew_board()
 	_test_ledger()
 	_test_ships_a_year()
@@ -1090,6 +1094,138 @@ func _test_personnel_report() -> void:
 	_check(Officer.span(1.0) == "1 day" and Officer.span(364.0) == "364 days"
 			and Officer.span(Economy.YEAR * 3.0) == "3.0 years", "spans in words")
 	screen.queue_free()
+
+
+# Nothing is on record before headquarters hears of it, and ship and officer agree.
+func _test_service_records() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	sim.roster.danger = 0.0
+	var records := sim.records
+	var survey := _ship_of(sim, "survey")
+	var surveyor := sim.roster.captain_of(survey)
+	sim.order_ship(survey, sim.lanes[0][0])
+	while records.entries.is_empty() and sim.now < 1000.0:
+		sim.advance(1.0, false)
+	_check(records.entries.size() == 1 and records.of_ship(sim, survey).is_empty(), "a survey isn't on record until word of it comes")
+	sim.advance(records.entries[0].heard - sim.now + 1.0, false)
+	var known := records.of_ship(sim, survey)
+	_check(known.size() == 1 and known[0].kind == ServiceRecords.Kind.SURVEY and known[0].success
+			and known[0].star == sim.lanes[0][0], "then it is")
+	_check(records.of_officer(sim, surveyor) == known, "on the officer's record as well")
+
+	# A battle, with one ship lost.
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	var battle := Battle.new()
+	battle.star = sim.stars[sim.lanes[0][0]]
+	battle.day = roundi(sim.now)
+	battle.add_frigate(frigate, captain)
+	battle.add_raider(4.0, 1)
+	battle.units[0].destroyed = true
+	battle.outcome = Battle.Outcome.LOST
+	records.note_battle(sim, battle, sim.now)
+	sim.combat.battles.push_front(battle)
+	known = records.of_officer(sim, captain)
+	_check(ServiceRecords.count(known, ServiceRecords.Kind.BATTLE) == 1 and ServiceRecords.count(known, ServiceRecords.Kind.BATTLE, true) == 0
+			and ServiceRecords.count(known, ServiceRecords.Kind.LOST) == 1, "a lost battle and a lost ship")
+	_check(RecordScreen.shown(sim, known).is_empty(), "the screen says nothing of a battle not yet watched")
+	battle.seen = true
+	_check(RecordScreen.shown(sim, known).size() == 2 and RecordScreen.totals(known) == "1 battle, 0 won · 1 ship lost",
+			"and tells it afterwards: " + RecordScreen.totals(known))
+	frigate.gone = true
+	_check(records.of_ship(sim, frigate).size() == 2, "a lost ship keeps its record")
+	frigate.gone = false
+
+	# Those who commanded a ship, in order.
+	var home: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.captain >= 0 and Roster.is_open(sim, s))[0]
+	var first := sim.roster.captain_of(home)
+	sim.roster.relieve(sim, first)
+	sim.advance(3.0, false)
+	sim.roster.recruit(sim, sim.roster.candidates[0])
+	var second: Officer = sim.roster.officers.back()
+	sim.roster.assign(sim, second, home)
+	_check(ServiceRecords.commands_of(sim, home).map(func(c: Array) -> Officer: return c[0]) == [first, second], "its commanding officers, in order")
+	var loaded := _check_saved(sim, "service records", 30)
+	_check(loaded != null and loaded.records.entries.size() >= 3, "they are saved")
+	_clear_saves()
+
+
+func _test_records_of_convoys() -> void:
+	var sim := _with_colonies(1)
+	var colony := sim.economy.colonies[0]
+	var frigate := _ship_of(sim, "frigate")
+	var freighter := _ship_of(sim, "freighter")
+	sim.freight.assign(sim, freighter, 0, colony.star.id)
+	sim.freight.set_escort(sim, freighter, frigate)
+	var trips := 0
+	var was_there := false
+	for i in 1500:
+		sim.advance(1.0, false)
+		var state := freighter.track.state_at(sim.now)
+		var there := state.star == colony.star.id and state.f <= 0.0 and not state.is_jumping()
+		trips += int(there and not was_there)
+		was_there = there
+	sim.advance(sim.courier_delay(colony.star.id, 0.0), false)
+	var mine := sim.records.of_ship(sim, frigate)
+	_check(trips >= 3 and absi(ServiceRecords.count(mine, ServiceRecords.Kind.CONVOY) - trips) <= 1,
+			"each trip counts once: %d of %d" % [mine.size(), trips])
+	_check(ServiceRecords.count(sim.records.of_ship(sim, freighter), ServiceRecords.Kind.CONVOY) == mine.size(), "for the freighter as well")
+	var lines := RecordScreen.deeds(mine)
+	_check(lines.size() == 1 and lines[0].what == "%d convoys brought in" % mine.size(), "convoys to one place share a line")
+	# A freighter on its own is no convoy.
+	sim.freight.set_escort(sim, freighter, null)
+	sim.advance(400.0, false)
+	var before := sim.records.entries.size()
+	sim.advance(600.0, false)
+	_check(sim.records.entries.size() == before, "a lone freighter earns nothing")
+
+
+func _test_records_of_landings() -> void:
+	for wins: bool in [true, false]:
+		var made := _conquest_war()
+		var sim: Simulation = made[0]
+		var world: Landings.World = made[2]
+		_run_landings(sim, 10, 10)
+		var ships := _convoy(sim, 6, 4)
+		for ship in ships:
+			_place(ship, world.star)
+		ships[0].retaking = world.star
+		_force_luck(sim, 4, wins)
+		_run_landings(sim, 11, 22)
+		var noted := sim.records.entries.filter(func(e: ServiceRecords.Entry) -> bool: return e.kind == ServiceRecords.Kind.LANDING)
+		_check(noted.size() == 4 and noted.all(func(e: ServiceRecords.Entry) -> bool: return e.success == wins and e.star == world.star),
+				"every transport has the landing on record: %d" % noted.size())
+		var lost := sim.records.entries.filter(func(e: ServiceRecords.Entry) -> bool: return e.kind == ServiceRecords.Kind.LOST)
+		_check(lost.size() == ships.filter(func(s: Ship) -> bool: return not s.alive).size(), "and every loss: %d" % lost.size())
+
+
+func _test_record_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var ship: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.captain >= 0)[0]
+	var captain := sim.roster.captain_of(ship)
+	main.select_ship(ship.id)
+	main.refresh()
+	var card: ShipCard = main._ships.card_of(ship)
+	_check(card._record.visible, "a selected ship has the button")
+	card._record.pressed.emit()
+	_check(main._record.visible and main._record._title.text.begins_with(ship.name.to_upper()), "it opens the ship's record")
+	_check(not main._record._back.visible and main._record._none.visible, "with nothing done yet")
+	var names: Array = main._record._posts.find_children("*", "LinkButton", true, false)
+	_check(names.size() == 1 and names[0].text == captain.titled_name(), "and its commanding officer")
+	if not names.is_empty():
+		names[0].pressed.emit()
+	_check(main._record._title.text == captain.titled_name().to_upper() and main._record._back.visible, "whose name opens theirs")
+	main._record._back.pressed.emit()
+	_check(main._record._title.text.begins_with(ship.name.to_upper()), "and Back returns")
+	main._record.close()
+	main._officers.record_requested.emit(captain)
+	_check(main._record.visible and main._record._title.text == captain.titled_name().to_upper(), "the Officers tab opens it too")
+	main.free()
 
 
 func _test_posting_moves() -> void:

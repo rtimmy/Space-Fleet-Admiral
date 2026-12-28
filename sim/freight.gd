@@ -223,10 +223,30 @@ func run_convoys(sim: Simulation, day: int) -> void:
 		ready.append(frigate)
 		for ship in ready:
 			sim.replan(ship, day, route.to)
+	_note_arrivals(sim, day)
 	for ship in sim.ships:
 		if (ship.alive and not ship.damaged and ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)
 				and _is_in_orbit(ship, ship.duty.to, day)):
 			sim.replan(ship, day, ship.duty.from)
+
+
+# Convoys that came in at their colony since yesterday, unless a blockade turned them back.
+func _note_arrivals(sim: Simulation, day: int) -> void:
+	for frigate in sim.ships:
+		if frigate.role != "frigate" or frigate.duty == null or not frigate.alive or not _has_come_in(frigate, frigate.duty.to, day):
+			continue
+		var star := frigate.duty.to
+		var with: Array[Ship] = []
+		for id in frigate.duty.convoy:
+			var ship := sim.ships[id]
+			if ship.duty and ship.duty.escort == frigate.id and _has_come_in(ship, star, day):
+				with.append(ship)
+		if not with.is_empty() and sim.rivals.blockades.at(star) == null:
+			sim.records.note_convoy(frigate, with, star, day, day + sim.courier_delay(star, 0.0))
+
+
+func _has_come_in(ship: Ship, star_id: int, day: int) -> bool:
+	return _is_in_orbit(ship, star_id, day) and ship.track.legs.back().t0 > day - 1.0
 
 
 func _is_in_orbit(ship: Ship, star_id: int, day: float) -> bool:

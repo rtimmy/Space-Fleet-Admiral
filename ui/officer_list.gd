@@ -4,6 +4,7 @@ extends GroupedList
 
 signal auto_assign_requested
 signal report_requested
+signal record_requested(officer: Officer)
 ## An officer's card was clicked.
 signal clicked(officer: Officer)
 signal recruited(candidate: Officer)
@@ -127,6 +128,7 @@ func _new_card(officer: Officer) -> OfficerCard:
 	card.training_picked.connect(func(skill: Officer.Skill) -> void: training_picked.emit(officer, skill))
 	card.promote_pressed.connect(promoted.emit.bind(officer))
 	card.removal_pressed.connect(removed.emit.bind(officer))
+	card.record_pressed.connect(record_requested.emit.bind(officer))
 	return card
 
 

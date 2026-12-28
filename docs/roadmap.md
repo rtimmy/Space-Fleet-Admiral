@@ -166,11 +166,7 @@ Left out on purpose: star age, and stellar winds as a separate rule.
 
 From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered. Build it in this order.
 
-### 1. Service records
-
-- **Ships** keep their battles, surveys, landings, convoys, commanding officers and fate, lost ships included. Only the last 20 battles are kept today, and nothing by ship.
-- **Officers** add battles won, surveys and ships lost to the postings and battle count they have now.
-- Records count only what HQ has heard.
+The first step, service records, is built: see [rules.md](rules.md#service-records).
 
 ### 2. Streamers
 
