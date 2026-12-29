@@ -1019,6 +1019,7 @@ func _end(sim: Simulation, envoy: Envoy, day: float, outcome: Outcome, text: Str
 	report.then(_heard_mission_ended.bind(sim, envoy))
 	sim.records.note(ServiceRecords.Kind.MISSION, sim.ships[envoy.ship], envoy.border, day, report.arrives,
 			outcome == Outcome.TREATY, envoy.rival.name)
+	sim.records.note_war(envoy.rival, [sim.ships[envoy.ship]] as Array[Ship], envoy.border, day, report.arrives)
 	if envoy.peace and outcome != Outcome.TREATY:
 		sim.landings.forget_instructions(envoy.rival)
 	if outcome in [Outcome.GAVE_UP, Outcome.WALKOUT, Outcome.NO_DEAL]:

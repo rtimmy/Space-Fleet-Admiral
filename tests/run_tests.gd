@@ -58,6 +58,10 @@ func _initialize() -> void:
 	_test_records_of_convoys()
 	_test_records_of_landings()
 	await _test_record_screen()
+	_test_streamers()
+	_test_campaigns()
+	_test_memorial()
+	await _test_flag_screen()
 	await _test_crew_board()
 	_test_ledger()
 	_test_ships_a_year()
@@ -1129,9 +1133,9 @@ func _test_service_records() -> void:
 	known = records.of_officer(sim, captain)
 	_check(ServiceRecords.count(known, ServiceRecords.Kind.BATTLE) == 1 and ServiceRecords.count(known, ServiceRecords.Kind.BATTLE, true) == 0
 			and ServiceRecords.count(known, ServiceRecords.Kind.LOST) == 1, "a lost battle and a lost ship")
-	_check(RecordScreen.shown(sim, known).is_empty(), "the screen says nothing of a battle not yet watched")
+	_check(ServiceRecords.told(sim, known).is_empty(), "the screen says nothing of a battle not yet watched")
 	battle.seen = true
-	_check(RecordScreen.shown(sim, known).size() == 2 and RecordScreen.totals(known) == "1 battle, 0 won · 1 ship lost",
+	_check(ServiceRecords.told(sim, known).size() == 2 and RecordScreen.totals(known) == "1 battle, 0 won · 1 ship lost",
 			"and tells it afterwards: " + RecordScreen.totals(known))
 	frigate.gone = true
 	_check(records.of_ship(sim, frigate).size() == 2, "a lost ship keeps its record")
@@ -1198,6 +1202,174 @@ func _test_records_of_landings() -> void:
 				"every transport has the landing on record: %d" % noted.size())
 		var lost := sim.records.entries.filter(func(e: ServiceRecords.Entry) -> bool: return e.kind == ServiceRecords.Kind.LOST)
 		_check(lost.size() == ships.filter(func(s: Ship) -> bool: return not s.alive).size(), "and every loss: %d" % lost.size())
+
+
+func _streamer(sim: Simulation, ship: Ship, its_name: String) -> Streamers.Streamer:
+	for streamer in Streamers.of_ship(sim, ship):
+		if streamer.name == its_name:
+			return streamer
+	return null
+
+
+func _test_streamers() -> void:
+	for kind in range(1, Streamers.Kind.size()):
+		var steps: Array = Streamers.MILESTONES[kind]
+		_check(steps.size() == 3 and steps[0] < steps[1] and steps[1] < steps[2], "three rising milestones: " + Streamers.NAMES[kind])
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	var records := sim.records
+	var frigate := _ship_of(sim, "frigate")
+	var star := sim.lanes[0][0]
+	var logged := func() -> Array:
+		return sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("STREAMER")).map(
+				func(e: Simulation.LogEntry) -> String: return e.text)
+	for i in 2:
+		records.note(ServiceRecords.Kind.BATTLE, frigate, star, 0.0, 0.0)
+	records.note(ServiceRecords.Kind.BATTLE, frigate, star, 0.0, 0.0, false)
+	records.note(ServiceRecords.Kind.BATTLE, frigate, star, 1.0, 5.0).at_colony = true
+	sim.advance(3.0, false)
+	_check(Streamers.of_ship(sim, frigate).is_empty() and logged.call().is_empty(), "two wins, a defeat and one not yet heard of earn nothing")
+	var close := Streamers.progress(sim, frigate)
+	_check(close.size() == 1 and close[0].done == 2 and close[0].next() == 3, "but are on the way")
+	sim.advance(3.0, false)
+	var combat := _streamer(sim, frigate, "Combat")
+	_check(combat != null and combat.grade == Streamers.Grade.BRONZE and combat.earned[0].day == 1.0, "the third earns bronze")
+	_check(logged.call() == ["STREAMER: %s earns the bronze Combat streamer." % frigate.name], "and the log says so, once: %s" % [logged.call()])
+	for i in 7:
+		records.note(ServiceRecords.Kind.BATTLE, frigate, star, sim.now, sim.now).at_colony = true
+	sim.advance(2.0, false)
+	combat = _streamer(sim, frigate, "Combat")
+	_check(combat.grade == Streamers.Grade.GOLD and combat.earned.size() == 3 and combat.next() == 0, "one streamer rises to gold")
+	_check(_streamer(sim, frigate, "Colony Defense").grade == Streamers.Grade.GOLD, "wins at a colony count for defense too")
+	_check(Streamers.of_ship(sim, frigate).size() == 2, "two streamers, not six")
+	# A result the player hasn't seen isn't given away.
+	var other := _add_ship(sim, "frigate")
+	for i in 2:
+		records.note(ServiceRecords.Kind.BATTLE, other, star, 0.0, 0.0)
+	var battle := Battle.new()
+	battle.star = sim.stars[star]
+	battle.day = roundi(sim.now)
+	battle.add_frigate(other, null)
+	battle.add_raider(4.0, 1)
+	battle.outcome = Battle.Outcome.DESTROYED
+	records.note_battle(sim, battle, sim.now)
+	sim.combat.battles.push_front(battle)
+	var before: int = logged.call().size()
+	sim.advance(2.0, false)
+	_check(Streamers.of_ship(sim, other).is_empty() and logged.call().size() == before, "a battle not yet watched keeps its streamer secret")
+	battle.seen = true
+	sim.advance(2.0, false)
+	_check(_streamer(sim, other, "Combat") != null and logged.call().size() == before + 1, "until it has been")
+	_check(_check_saved(sim, "streamers", 30) != null, "all of it can be saved")
+	_clear_saves()
+
+
+func _test_campaigns() -> void:
+	var made := _conquest_war()
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var world: Landings.World = made[2]
+	rival.wars = 1
+	_run_landings(sim, 10, 10)
+	var ships := _convoy(sim, 6, 4)
+	for ship in ships:
+		_place(ship, world.star)
+	ships[0].retaking = world.star
+	_force_luck(sim, 4, true)
+	_run_landings(sim, 11, 30)
+	sim.now = 400.0
+	for battle in sim.combat.battles:
+		battle.seen = true
+	var place := sim.stars[world.star].short_name()
+	for ship in [ships[0], ships.back()]:
+		_check(_streamer(sim, ship, "War with " + rival.name) != null, "%s took part in the war" % ship.role)
+		_check(_streamer(sim, ship, "Capture of " + place) != null, "and in taking " + place)
+	_check(_streamer(sim, ships.back(), "Landing").grade == Streamers.Grade.BRONZE, "a landing that holds earns bronze")
+	var stayed: Ship = sim.ships.filter(func(s: Ship) -> bool: return s.role == "survey")[0]
+	_check(Streamers.of_ship(sim, stayed).is_empty(), "a ship that stayed home earns neither")
+	var entries := sim.records.entries.size()
+	sim.records.note_war(rival, [ships[0]] as Array[Ship], world.star, 31.0, 31.0)
+	_check(sim.records.entries.size() == entries, "a war counts once")
+	rival.wars = 2
+	sim.records.note_war(rival, [ships[0]] as Array[Ship], world.star, 31.0, 31.0)
+	_check(_streamer(sim, ships[0], "Second war with " + rival.name) != null, "the next one is another")
+	rival.at_war = false
+	entries = sim.records.entries.size()
+	sim.records.note_war(rival, [stayed] as Array[Ship], world.star, 31.0, 31.0)
+	_check(sim.records.entries.size() == entries, "and in peace there is none")
+	# Convoys take part near the rival's space, and only there.
+	rival.at_war = true
+	rival.wars = 3
+	var guard := _add_ship(sim, "frigate")
+	var freighter := _add_ship(sim, "freighter")
+	var far := 0
+	for other in sim.stars:
+		if rival.reach[other.id] > rival.reach[far]:
+			far = other.id
+	sim.records.note_convoy(sim, guard, [freighter] as Array[Ship], far, 32.0, 32.0)
+	_check(rival.reach[far] > ServiceRecords.WAR_ZONE and Streamers.of_ship(sim, guard).is_empty(), "a convoy far from the war isn't in it")
+	sim.records.note_convoy(sim, guard, [freighter] as Array[Ship], world.star, 33.0, 33.0)
+	for ship: Ship in [guard, freighter]:
+		_check(_streamer(sim, ship, "Third war with " + rival.name) != null, "one near it is, the %s too" % ship.role)
+	# Putting down an uprising.
+	var calm := _with_colonies(1)
+	var colony := calm.economy.colonies[0]
+	var frigate := _ship_of(calm, "frigate")
+	_place(frigate, colony.star.id)
+	calm.records.note_campaign("Pacification of " + colony.name, ServiceRecords.present(calm, colony.star.id, calm.now), colony.star.id, calm.now, calm.now)
+	_check(_streamer(calm, frigate, "Pacification of " + colony.name) != null and Streamers.of_ship(calm, _ship_of(calm, "survey")).is_empty(),
+			"only ships that were there have an operation's streamer")
+
+
+func _test_memorial() -> void:
+	var sim := Simulation.new(42, "Middle")
+	_check(sim.records.lost(sim).is_empty(), "nothing lost at the start")
+	var frigate := _ship_of(sim, "frigate")
+	var settler := _ship_of(sim, "colony")
+	for i in 3:
+		sim.records.note(ServiceRecords.Kind.BATTLE, frigate, 1, 0.0, 0.0)
+	sim.records.note(ServiceRecords.Kind.LOST, frigate, 1, 0.0, 0.0, false, "in battle")
+	sim.records.note(ServiceRecords.Kind.SETTLED, settler, 1, 0.0, 0.0)
+	for ship: Ship in [frigate, settler]:
+		ship.gone = true
+	_check(sim.records.lost(sim) == ([frigate] as Array[Ship]), "a lost ship is remembered, and a colony ship that landed isn't lost")
+	_check(_streamer(sim, frigate, "Combat") != null, "it keeps its streamers")
+
+
+func _test_flag_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	var frigate := _ship_of(sim, "frigate")
+	main.refresh()
+	_check(not main._ships._memorial.visible, "no memorial until a ship is lost")
+	for i in 4:
+		sim.records.note(ServiceRecords.Kind.BATTLE, frigate, 1, 0.0, 0.0)
+	main.select_ship(frigate.id)
+	main.refresh()
+	_check(main._ships.card_of(frigate)._record.text.ends_with("1 streamer"), "the card counts its streamers")
+	main.open_record(frigate)
+	var ribbons: Array = main._record._ribbons.get_children()
+	_check(ribbons.size() == 1 and main._record._goals.text.contains("silver Combat (4 of 6)"), "the flag shows it, and the next: " + main._record._goals.text)
+	if not ribbons.is_empty():
+		ribbons[0].button_pressed = true
+	_check(main._record._story.text.contains(sim.roster.captain_of(frigate).titled_name()), "clicking it tells how it was earned")
+	main._record.close()
+	sim.records.note(ServiceRecords.Kind.LOST, frigate, 1, 0.0, 0.0, false, "in battle")
+	frigate.gone = true
+	main.refresh()
+	_check(main._ships._memorial.visible, "then there is a memorial")
+	main._ships._memorial.pressed.emit()
+	var links: Array = main._record._memorial.find_children("*", "LinkButton", true, false)
+	_check(main._record._title.text == "FLEET MEMORIAL" and links.size() == 2 and links[0].text == frigate.name, "with the ship and its last officer")
+	if not links.is_empty():
+		links[0].pressed.emit()
+	_check(main._record._title.text.begins_with(frigate.name.to_upper()) and main._record._flag.visible, "whose record it opens")
+	main._record._back.pressed.emit()
+	_check(main._record._memorial.visible and not main._record._flag.visible, "and Back returns to it")
+	main.free()
 
 
 func _test_record_screen() -> void:

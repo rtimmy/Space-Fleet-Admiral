@@ -284,6 +284,7 @@ func _ready() -> void:
 		_personnel.show_personnel(sim))
 	add_child(_personnel)
 	_officers.record_requested.connect(open_record)
+	_ships.memorial_requested.connect(func() -> void: open_record(sim))
 	add_child(_record)
 	%FleetTab.pressed.connect(show_list.bind(List.FLEET))
 	%ColoniesTab.pressed.connect(show_list.bind(List.COLONIES))
@@ -748,7 +749,7 @@ func open_personnel() -> void:
 	_personnel.open(sim)
 
 
-## Shows the service record of a Ship or an Officer. The clock stops while it is open.
+## Shows the service record of a Ship or an Officer, or the memorial if given the game. The clock stops while it is open.
 func open_record(whose: Object) -> void:
 	set_speed(0.0)
 	_record.open(sim, whose)

@@ -2,6 +2,9 @@ class_name ShipList
 extends GroupedList
 ## The fleet, as last reported. Only the selected ship's card shows its orders.
 
+## Open the list of ships lost.
+signal memorial_requested
+
 enum Group { STATUS, LOCATION, ROLE, FORMATION, NONE }
 enum Sort { NEAREST, DAMAGED, OLDEST_REPORT, NAME }
 ## What a ship is doing, those that want the Admiral's attention first.
@@ -13,10 +16,17 @@ const STATUS_NAMES: Array[String] = [
 const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy", "transport"]
 const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships"]
 
+var _memorial := Button.new()
+
 
 func _init() -> void:
 	super("ships", ["By status", "By location", "By class", "By formation", "No groups"],
 			["Nearest Sol", "Most damaged", "Oldest report", "By name"])
+	_memorial.text = "Fleet memorial"
+	_memorial.tooltip_text = "Ships lost in service, with their records and streamers"
+	_memorial.pressed.connect(memorial_requested.emit)
+	_memorial.visible = false
+	add_child(_memorial)
 
 
 ## Shows the fleet. make builds the card for a ship that has none yet.
@@ -32,6 +42,7 @@ func show_ships(sim: Simulation, selected_ship: int, make: Callable) -> void:
 		card.show_ship(sim, ship)
 		entries.append(_entry(ship, card, _group_of(sim, ship), _order_of(sim, ship)))
 	_arrange(entries)
+	_memorial.visible = sim.records != null and not sim.records.lost(sim).is_empty()
 
 
 func _group_of(sim: Simulation, ship: Ship) -> Array:

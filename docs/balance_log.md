@@ -456,3 +456,30 @@ Too few games to read much into the differences in war. Most captains reach 5 by
 - **Gap in alignment between the forceful and peaceful bots** (20 pairs): 150.1 ± 8.2 before, 148.2 ± 8.2 after. Aim: shrinks by 10 at most. Met.
 - **Fewer outright victories.** The fleet attacks homes and closes yards as often as before, so offers aren't stopping sieges. The council takes peace in wars the bot might have won later.
 - **Taking or refusing offers makes no difference to Confidence or colonies.** Settling frees the bot to start more wars.
+
+## 2026-12-28: milestones for ships' streamers
+
+20-year games from a Republic start, all three eras, for the hunter, convoy, force and peace bots: 48 games on seeds 401 to 404 to set the milestones, then 48 on seeds 411 to 414 to check them. Ships that reached each count by year 20, a game, in the first 48:
+
+| Count | Ships a game that reached it | Most by one ship |
+| --- | --- | --- |
+| Battles won: 3 / 5 / 10 | 1.8 / 1.0 / 0.4 | 17 |
+| Battles won at our colonies: 2 / 3 / 5 | 1.5 / 0.7 / 0.1 | 6 |
+| Systems surveyed: 10 / 25 / 50 | 2.0 / 1.3 / 0.7 | 66 |
+| Convoys, frigates only: 10 / 25 / 50 | 1.1 / 0.6 / 0.4 | 169 |
+| Landings that held: 1 / 2 / 3 | 0.4 / 0.2 / 0.1 | 3 |
+| Treaties brought back: 1 / 2 / 3 | 0.5 / 0.1 / 0.04 | 3 |
+
+The writeup in `reference/awards.txt` asked for 10, 25 and 50 enemy ships, 5, 15 and 30 defenses, and 3, 6 and 9 missions. Nobody would have reached the higher ones. Its numbers for exploration and convoys were kept.
+
+With the milestones in force, on the second 48 games:
+
+| Streamers a game | Year 10 | Year 20 |
+| --- | --- | --- |
+| Bronze or better / silver or better / gold | 4.0 / 1.7 / 0.3 | 8.6 / 5.0 / 2.1 |
+| Wars / other operations | 0.7 / 0.8 | 3.6 / 2.6 |
+| Ships with any, of all ever built | 4.2 of 19.3 | 8.4 of 34.1 |
+
+- **Most on one ship:** 8, in 20 years.
+- **By bot, at year 20:** force 28.5, convoy 14.2, hunter 12.6, peace 3.7. The peaceful bot earns few, as it fights little and has no more than a few envoys to send. If streamers come to matter for reputation, that gap will need another look.
+- **Frigates surveying** never showed up, because no bot orders it.

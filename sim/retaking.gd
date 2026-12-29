@@ -548,6 +548,10 @@ func _free(sim: Simulation, occupation: Occupation, day: int) -> void:
 	occupation.freed = day
 	sim.records.note_all(ServiceRecords.Kind.LANDING, Landings.regiments(sim, occupation.star, day), occupation.star, day,
 			day + sim.courier_delay(occupation.star, 0.0))
+	var here := ServiceRecords.present(sim, occupation.star, day)
+	var heard := day + sim.courier_delay(occupation.star, 0.0)
+	sim.records.note_war(occupation.rival, here, occupation.star, day, heard)
+	sim.records.note_campaign("Liberation of " + occupation.name(), here, occupation.star, day, heard)
 	var years := floorf(maxf(0.0, day - occupation.began) / Economy.YEAR)
 	var colony := occupation.colony
 	colony.population *= maxf(PEOPLE_LEAST, PEOPLE - PEOPLE_YEAR * years)

@@ -242,7 +242,7 @@ func _note_arrivals(sim: Simulation, day: int) -> void:
 			if ship.duty and ship.duty.escort == frigate.id and _has_come_in(ship, star, day):
 				with.append(ship)
 		if not with.is_empty() and sim.rivals.blockades.at(star) == null:
-			sim.records.note_convoy(frigate, with, star, day, day + sim.courier_delay(star, 0.0))
+			sim.records.note_convoy(sim, frigate, with, star, day, day + sim.courier_delay(star, 0.0))
 
 
 func _has_come_in(ship: Ship, star_id: int, day: int) -> bool:

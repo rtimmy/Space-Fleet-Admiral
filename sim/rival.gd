@@ -210,6 +210,8 @@ var blockaded_heard := -1000.0
 ## The council has declared war on it, and when; and when the last war ended.
 var at_war := false
 var war_day := -1000.0
+## How many times the council has voted for war with it.
+var wars := 0
 ## Its losses when the war began, to measure what the war has cost it.
 var war_losses_from := 0
 var war_ended := -1000.0

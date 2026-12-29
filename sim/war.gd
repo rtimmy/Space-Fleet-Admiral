@@ -548,6 +548,7 @@ func vote(sim: Simulation, motion: Motion, day: float) -> void:
 					+ "every order that led to it.") % [gov.government_name().left(1).to_upper() + gov.government_name().substr(1),
 					rival.name, "" if provoked else ", which it did not start"], "hos", false)
 		rival.at_war = true
+		rival.wars += 1
 		rival.war_losses_from = rival.losses
 		rival.war_day = day
 		rival.rules = Rival.Rules.ENGAGE

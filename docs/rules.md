@@ -231,6 +231,36 @@ Every ship and officer has a service record, opened from their card. Names in on
 - **An envoy mission** counts for the ship that carried the envoy, and is a success only if it brings a treaty or peace.
 - **Lost ships** keep their records. A game saved before there were any starts them on the day it is loaded, and the screen says so.
 
+### Streamers
+
+*Code: `streamers.gd`, `ui/ribbon.gd`*
+
+A ship earns streamers for its flag by itself, once HQ has heard of what it did. They stay with the ship when its officer leaves, are never lost, and change nothing about how it sails or fights. The log tells of each one.
+
+**Campaign streamers**, one for each war or operation a ship took part in, won or lost:
+
+| Campaign | Who earns it |
+| --- | --- |
+| A war with a rival; a second war with the same one is another campaign | Ships that fought its warships, landed troops on its worlds, carried an envoy to it, or brought in a convoy within 3 jumps of its space while the war was on |
+| The capture of a rival's colony, the liberation of one of ours, the occupation of a lost colony, the pacification of a colony in revolt | Every ship in the system when it happened |
+| The siege of a rival's home | Frigates that fought there |
+
+A war that goes on after a broken armistice is the same campaign.
+
+**Achievement streamers** rise from bronze to silver to gold:
+
+| Streamer | Counts | Bronze | Silver | Gold |
+| --- | --- | --- | --- | --- |
+| Combat | Battles won | 3 | 6 | 10 |
+| Colony Defense | Battles won at our colonies | 2 | 3 | 5 |
+| Exploration | Systems surveyed | 10 | 25 | 50 |
+| Convoy | Convoys brought in, for the frigate and each freighter | 10 | 25 | 50 |
+| Landing | Landings that held | 1 | 2 | 3 |
+| Diplomatic Service | Treaties and peaces brought back | 1 | 2 | 3 |
+
+- **The flag** is on the ship's service record, with the government's present emblem. Clicking a streamer tells when each grade was earned and who was in command. Below it is what the ship is working toward.
+- **The fleet memorial**, opened from the end of the Fleet tab once a ship has been lost, lists every lost ship with its dates, its last commanding officer and its streamers. Colony ships that landed aren't in it.
+
 ## 5. Colonies
 
 *Code: `colony.gd`, `economy.gd`*

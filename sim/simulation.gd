@@ -361,7 +361,10 @@ func tick() -> bool:
 		_last_detection_day = day
 	now = target
 	_known_cache.clear()
-	return _deliver_reports()
+	var important := _deliver_reports()
+	if records and now == floorf(now):
+		records.announce(self)
+	return important
 
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be

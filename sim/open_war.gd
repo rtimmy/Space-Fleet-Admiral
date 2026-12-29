@@ -402,6 +402,8 @@ func _storm(sim: Simulation, siege: Siege, fit: Array[Ship], ships: int, day: in
 	var losses := rival.losses
 	var year := rival.year_losses
 	var battle := sim.rivals.fight(sim, guard, fit, day, Battle.Cause.THEY_FIRED, true)
+	sim.records.note_campaign("Siege of " + sim.stars[rival.home].short_name(), fit, rival.home, day,
+			day + sim.courier_delay(rival.home, 0.0))
 	var sunk := battle.raiders_met() - battle.raiders_left()
 	# The yard defenses aren't warships, and are the last to go. A fleet that wins knocks them out.
 	siege.silenced = siege.silenced or sunk > out or battle.is_won()

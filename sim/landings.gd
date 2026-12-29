@@ -281,6 +281,7 @@ func _land(sim: Simulation, world: World, troops: Array[Ship], day: int) -> void
 		world.retry = day + RETRY_DAYS
 		var lost := troops.slice(0, ceili(troops.size() / 2.0))
 		sim.records.note_all(ServiceRecords.Kind.LANDING, troops, world.star, day, heard, false)
+		sim.records.note_war(rival, troops, world.star, day, heard)
 		sim.records.note_all(ServiceRecords.Kind.LOST, lost, world.star, day, heard, false, "in the landing")
 		for ship: Ship in lost:
 			ship.alive = false
@@ -292,6 +293,9 @@ func _land(sim: Simulation, world: World, troops: Array[Ship], day: int) -> void
 				_heard_lost.bind(sim, lost, world.star, "in the landing at " + name))
 		return
 	sim.records.note_all(ServiceRecords.Kind.LANDING, troops, world.star, day, heard)
+	var here := ServiceRecords.present(sim, world.star, day)
+	sim.records.note_war(rival, here, world.star, day, heard)
+	sim.records.note_campaign("Capture of " + sim.stars[world.star].short_name(), here, world.star, day, heard)
 	var dead := world.people * DEAD
 	world.people -= dead
 	world.taken = day

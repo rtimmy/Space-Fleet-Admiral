@@ -166,25 +166,7 @@ Left out on purpose: star age, and stellar winds as a separate rule.
 
 From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered. Build it in this order.
 
-The first step, service records, is built: see [rules.md](rules.md#service-records).
-
-### 2. Streamers
-
-- **Campaign streamers** come by themselves to every ship that took part in a war or another major operation, won or lost. Freighters, transports and envoy ships can earn them.
-- **Achievement streamers** come by themselves at milestones. Each is one streamer that goes from bronze to silver to gold.
-
-| Streamer | Counts |
-| --- | --- |
-| Combat | Battles won. Battles don't record which ship made a kill. |
-| Exploration | Systems surveyed |
-| Troop transport | Landings. A transport carries one regiment, so the writeup's 100,000 troops would take over 160 trips. |
-| Diplomatic service | Missions completed |
-| Convoy escort | Convoys brought in |
-| Planetary defense | Attacks on a colony beaten off |
-
-- **The ship's flag** on its information screen carries its streamers. Clicking one shows when and how it was earned, and who was in command.
-- **The fleet memorial** lists lost ships with their dates, streamers and last commanding officer.
-- Streamers are permanent, and are never spent or lost.
+The first two steps, service records and streamers, are built: see [rules.md](rules.md#service-records).
 
 ### 3. Medals
 
@@ -219,7 +201,7 @@ The first step, service records, is built: see [rules.md](rules.md#service-recor
 - Rescue streamers, which need lives saved to be counted.
 - Effects on crew morale and crew experience, which the game doesn't have.
 
-**To decide:** the milestones for bronze, silver and gold, once balance games show what a ship does in 10 and 20 years; how much each medal moves relationship; what counts as a major operation; whether an award takes effect when approved, when word reaches the officer or when they are next at Sol; whether a new Admiral inherits any of the goodwill.
+**To decide:** how much each medal moves relationship; whether an award takes effect when approved, when word reaches the officer or when they are next at Sol; whether a new Admiral inherits any of the goodwill.
 
 ## Commanding in person `Proposed`
 

@@ -503,6 +503,8 @@ func _crush(sim: Simulation, uprising: Uprising, ship: Ship, day: int) -> void:
 	colony.turned_down = 0
 	colony.crushed = day
 	colony.petitioned = day
+	sim.records.note_campaign("Pacification of " + colony.name, ServiceRecords.present(sim, uprising.star, day),
+			uprising.star, day, day + sim.courier_delay(uprising.star, 0.0))
 	_end(sim, uprising, Outcome.CRUSHED, day, "%s has taken the port of %s by force. About %s people are dead. The port is open." % [
 			ship.name, colony.name, Colony.people_text(dead)], "crushed").then(_heard_crushed.bind(sim, colony))
 

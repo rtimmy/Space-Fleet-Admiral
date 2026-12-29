@@ -170,6 +170,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		return
 	_show_compact(false)
 	_record.visible = sim.records != null
+	if _record.visible:
+		var flown := Streamers.of_ship(sim, ship).size()
+		_record.text = "Service record" + (" · %d streamer%s" % [flown, "" if flown == 1 else "s"] if flown else "")
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)
