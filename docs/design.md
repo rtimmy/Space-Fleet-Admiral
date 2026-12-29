@@ -80,6 +80,10 @@ If it isn't, players will pick Force because it's more fun, and the core choice 
 
 The home world needs more every year than its own system can supply, and the colonies make up the difference. That is why the player finds planets, settles them and protects them. The civilian government runs the economy. The player never sets a tax, a price or a trade route, but feels the result in the size of the fleet and the mood at home. Only what arrives counts, so protecting a lane matters as much as founding the colony at the end of it.
 
+### Fuel ties the fleet to its bases
+
+Ships burn deuterium to cross a system and iridium to jump between them. Stops cost the one and distance the other. Both come from worlds that somebody has to hold, so the fleet can only go as far as the program has built, and a rival can be worth fighting, or befriending, for what lies in its belts. Captains look after their own tanks. The player decides where the fuel is, and who goes without when there isn't enough.
+
 ### The fleet remembers
 
 Medals belong to officers and go where they go. Streamers belong to ships and stay as officers come and go. Two frigates with the same guns should feel different because one has 15 years of history on its flag.

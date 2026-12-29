@@ -102,9 +102,8 @@ The design's main question is whether how you do the job changes the job you're 
 - **Seamless zoom across all four levels** `Deferred` — needs those two views.
 - **Auto-pause by kind of event** `Ready` — each can be turned on or off: courier reports, a jump arrival in a system the player holds, battle reports, offers and ultimatums, a colony's new stage or unrest, reviews and readiness reports. There is one switch for all of them today.
 - **Pace of play** `Proposed` — the spec wanted a year to take 4 to 30 minutes by speed. The speeds in the game make it about 12 seconds to 6 minutes. Decide which is right.
-- **Jump fuel** `Proposed` — refilled at stations or by skimming gas giants, so fuel range sets supply lines.
 - **Tech tree and R&D** `Proposed` — a budget share, a tree that changes with the regime, and something left to research in every era (terraforming, defenses, diplomatic tools, megastructures in a Late start).
-- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict.
+- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel-proposed) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for freighters that need no deuterium.
 
 | Drive | Era | Time to cross (Sun-like star) | Strengths | Weaknesses |
 | --- | --- | --- | --- | --- |
@@ -132,6 +131,118 @@ The design's main question is whether how you do the job changes the job you're 
 
 Left out on purpose: star age, and stellar winds as a separate rule.
 
+## Fuel `Proposed`
+
+From `reference/fuel.txt`. Ships burn two fuels, and each asks something different of the player.
+
+| | Deuterium | Iridium |
+| --- | --- | --- |
+| Powers | Fusion engines, between orbit and the jump limit | Antimatter for the jump drive |
+| Burned by | Each crossing, so **stops** cost it. A ship jumping on through a system doesn't cross it. | Each jump, so **distance** costs it |
+| Held in | A tank on each ship, and stocks at bases | One stockpile for the fleet, at Sol |
+| Comes from | Gas and ice giants | Asteroid belts rich in it |
+| When it runs short | A ship must go back for more | Part of the fleet stays in port |
+
+The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
+
+### The tank
+
+- A tank is counted in crossings. **A frigate's holds 12**, which is three trips out and back: out of one system, into the next, and the same again coming home. The ship card says "7 of 12 crossings left", as of its last report.
+- Bigger ships burn more. A crossing costs the same at every star.
+- Staying in orbit burns nothing. Ships fill up by themselves whenever they are somewhere with fuel.
+
+| Ship | Burns a crossing (frigate = 1) | Tank, in its own crossings | Iridium a jump (frigate = 1) |
+| --- | --- | --- | --- |
+| Survey ship | 0.5 | 24 | 0.5 |
+| Envoy ship | 0.5 | 16 | 0.5 |
+| Frigate | 1 | 12 | 1 |
+| Freighter | 1.5 | 12 | 1 |
+| Tanker | 1.5 | 12, besides its cargo | 1 |
+| Troop transport | 2 | 8 | 2 |
+| Colony ship | 2 | 8 | 2 |
+
+With ship classes, a corvette would burn 0.5, a destroyer 2 and a cruiser 4.
+
+### Running low
+
+- **Commanding officers keep a reserve:** enough to reach the nearest fuel they know of. When only that is left they break off what they were doing, go and refuel, report it, and then carry on with their orders. This goes for patrols, hunts, surveys and freight routes.
+- **An order that would use the reserve** gets a warning on the order form. The player can order the ship to press on past it.
+- **A ship that pressed on and ran dry is stranded.** It keeps its place and can still fight, but can't leave until a tanker or a freighter with fuel reaches it.
+- **News is old here too.** The nearest fuel may have been lost since the officer last heard, which is how a careful one can still be stranded.
+
+### Where deuterium comes from
+
+Sol and colonies refine a limited amount a year and keep up to two years' worth. Better drives and refineries raise it with the era, about as fast as fleets burn more.
+
+| Source | Refines a year | Notes |
+| --- | --- | --- |
+| Sol | 15 frigate crossings in the Early era, 60 in the Middle, 300 in the Late | From Uranus |
+| A colony in a system with a giant | An outpost 5% of Sol's, a settlement 15%, a colony 35%, a core world 50% | A quarter more with an ice giant: lower gravity and calmer winds make it easier to mine |
+| A fuel depot | Nothing: it holds 48 frigate crossings, four full tanks | Freighters bring it |
+| A tanker | Nothing: it carries 48 | Refuels the ships it sails with |
+
+- About half of all systems have a giant, so fuel is a reason to settle a system that has nothing else.
+- **Depots** go in any surveyed system that no rival holds or claims. One costs 6 and takes 180 days from when a freighter arrives with the parts, and 0.5 a year. Until MILCON exists it is paid from Procurement.
+- **Tankers** cost 5, 1 a year in upkeep and 90 days. One joins a formation as a freighter joins a convoy. It is unarmed, and losing it can cost the formation its way home.
+- Ships can't skim fuel from a giant themselves. Every refueling point is something the player holds, built or brought along.
+
+### Where iridium comes from
+
+- **Sol makes a little:** 12 frigate jumps a year in the Early era, 35 in the Middle and 170 in the Late. The fleet starts with two years' worth in reserve. That carries a small fleet for good, so a shortage never ends the game.
+- **Rich belts:** about half of all systems have a belt, and a quarter of belts are rich in iridium. A survey says which. At least one rich belt lies within 3 jumps of Sol, and at least two within 5.
+- **A colony on a rich belt** mines it. It is a barren site under today's rules, so it stays small and always needs supplies. An outpost there yields 20% of what Sol makes and a settlement 40%. Freighters bring the iridium to Sol with the materials, and it counts when it arrives.
+- **A ship draws iridium when it is sent out**, for the trip there and back. One already away always has enough to come home.
+
+By years 16 to 20 a fleet wants about two and a half times what Sol makes, which is about four settled belts.
+
+### When there isn't enough
+
+- The player puts four kinds of traffic in order: warships, freighters, survey ships, and settlers and envoys. The first in line are served first, with either fuel. The rest wait in port, and the attention panel says what is waiting and why.
+- The staff warn when stocks will last less than a year at the present rate, and say what would help.
+- Freighters burn most of both fuels, up to four fifths in the Late era. Putting them last keeps the fleet moving but starves home and the outposts, so the order is a real choice.
+
+### Raiders and rivals
+
+- **Raiders** rob freighters carrying fuel first, and raid depots with no guard. What they take keeps them at large longer.
+- **Rivals** don't track fuel. Their warships operate within 4 jumps of their own worlds and depots, 6 for a hostile rival at war. Taking a base or a depot shortens that reach.
+- **Rivals go for fuel:** harassment, border clashes, blockades and wartime raids favor depots, colonies at giants and rich belts. A blockaded colony refuels nobody.
+- **Rich belts are worth contesting.** Rivals claim systems with one first, an ultimatum may demand one, and either side can seize one in war.
+
+### The council and diplomacy
+
+| Mandate | Sponsor | Weight |
+| --- | --- | --- |
+| Fuel: open a mine at a rich belt | Industrialists | 2 |
+| Fuel: build a depot in or next to a named system | Industrialists, or Hawks near a rival | 1.5 |
+| Fuel: hold a year's iridium in reserve | Industrialists | 1 |
+| Conquest: take a rival's rich belt, in a war | Hawks | 2 |
+
+- **Hawks** want rich belts seized. A shortage of iridium makes them likelier to vote for war with a rival that holds one, and to accept a peace that hands one over.
+- **Doves** want them shared. Treaties gain two terms: **iridium trade**, a yearly amount each way for materials, and **refueling rights** at each other's bases for ships that aren't at war. A rival that breaks a treaty can cut off either one.
+- **Readiness reports:** the Supply area takes the worse of torpedoes and fuel. A tank at half or more is C1, at a third C2, enough to get home C3, and less C4. Low stocks are a problem the report lists, with a depot, a tanker or a mine as the fix. Low deuterium backs a raise for O&M, and a lack of mines or depots backs Procurement.
+
+### Build order
+
+1. **The tank:** crossings, reserves, turning back, refueling at Sol and at colonies near giants, and fuel on the ship card, the order form and the map. Sources don't run out yet.
+2. **Stocks:** yearly output, iridium, rich belts, mines and the order of priority. Balance games come before this step ends, as it touches home's supply of materials.
+3. **Depots and tankers.**
+4. **Raiders and rivals.**
+5. **Mandates, treaties and readiness.**
+
+Old saves: every ship starts with a full tank, stocks start at two years' worth, and belts get their iridium from the seed.
+
+### Put off `Deferred`
+
+- Skimming, and rivals that burn and run out of fuel.
+- Limits on antimatter as a weapon, which wait for drives as research.
+- Extra fuel for battles.
+
+**To decide:**
+
+- Is a 12-crossing tank too generous? In balance games a frigate made about 1.3 crossings a year in the Early era, 2.5 in the Middle and 6 in the Late, so a tank lasted about 9, 5 and 2 years. The bots mostly stand guard, and a player who hunts and patrols will burn more. If fuel still never matters in the Early era, make the tank smaller there.
+- Do Mars or other bodies at Sol ever raise its output, or does only the era?
+- Does the "Fleet supply" idea below still add anything once ships carry fuel?
+
 ## Fleet and ships
 
 - **Corvette deltas, destroyer and cruiser squadrons, combined groups** `Deferred` — need ship classes.
@@ -145,7 +256,7 @@ Left out on purpose: star age, and stellar winds as a separate rule.
 
 - **Capital ships** `Deferred` — need ship classes. Using one moves the state toward Force.
 - **Stations and starbases** `Deferred` — need MILCON. Fixed yard, defense or trade hub that anchors a system.
-- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets.
+- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets. [Fuel](#fuel-proposed) may cover this.
 - **Joining whole squadrons and groups away from Sol** `Proposed` — only a single frigate can today.
 - **Detailed maintenance** `Deferred` — then readiness reports say when one ship was stripped of parts to keep another running.
 

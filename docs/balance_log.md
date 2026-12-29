@@ -483,3 +483,18 @@ With the milestones in force, on the second 48 games:
 - **Most on one ship:** 8, in 20 years.
 - **By bot, at year 20:** force 28.5, convoy 14.2, hunter 12.6, peace 3.7. The peaceful bot earns few, as it fights little and has no more than a few envoys to send. If streamers come to matter for reputation, that gap will need another look.
 - **Frigates surveying** never showed up, because no bot orders it.
+
+## 2026-12-28: what a fleet would burn, before fuel is built
+
+24 games of 20 years from a Republic start: seeds 421 and 422, all three eras, for the hunter, convoy, force and peace bots. Nothing in the game changed. A ship passing through a system makes no crossing there. Fuel for the whole fleet a year, weighted by the ship sizes proposed in the roadmap, so that a frigate's crossing or jump counts 1:
+
+| Years | Early: crossings / jumps | Middle | Late |
+| --- | --- | --- | --- |
+| 1 to 5 | 6 / 6 | 20 / 16 | 140 / 83 |
+| 6 to 10 | 13 / 14 | 52 / 39 | 285 / 190 |
+| 11 to 15 | 20 / 21 | 76 / 62 | 383 / 289 |
+| 16 to 20 | 25 / 29 | 105 / 97 | 553 / 444 |
+
+- **Freighters** made 68%, 77% and 89% of the crossings in years 16 to 20, by era, and 48%, 59% and 80% of the jumps.
+- **Crossings a frigate made in a year,** from years 6 on: about 1.3 in the Early era, 2.5 in the Middle and 6 in the Late. The bots mostly keep frigates on guard.
+- **Giants and belts:** 52 to 54% of systems have a gas or ice giant and 48 to 51% a belt. Within 3 jumps of Sol there were on average 6 systems with a giant and 4 with a belt in the Early era, 14.5 and 14 in the Middle, and 29 and 24 in the Late.
