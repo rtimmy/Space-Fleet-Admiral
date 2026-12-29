@@ -63,6 +63,7 @@ func _initialize() -> void:
 	_test_memorial()
 	await _test_flag_screen()
 	await _test_crew_board()
+	await _test_personnel_scale()
 	_test_ledger()
 	_test_ships_a_year()
 	_test_mandates_count_the_money()
@@ -1499,6 +1500,38 @@ func _test_crew_board() -> void:
 	_check(chip.bar != "" and chip._get_drag_data(Vector2.ZERO) == null, "a captain with orders can't be dragged")
 	board.queue_free()
 	await process_frame
+
+
+func _test_personnel_scale() -> void:
+	_check(PersonnelScreen.zoom_for(Vector2(1917, 1003)) < 1.01, "a 1080p window shows it as it was laid out")
+	_check(PersonnelScreen.zoom_for(Vector2(1440, 900)) == 1.0, "a small one never shrinks it")
+	_check(PersonnelScreen.zoom_for(Vector2(3840, 2000)) == 2.0, "it grows with the window")
+	_check(PersonnelScreen.zoom_for(Vector2(5120, 1500)) == 1.5, "and still fits a very wide one")
+	var before := root.size
+	root.size = Vector2i(3840, 2000)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	for i in 3:
+		await process_frame
+	var map: MapView = main._maps._sector
+	map.zoom_by(3.0, Vector2(100, 100))
+	var view := map.camera()
+	main.open_personnel()
+	for i in 3:
+		await process_frame
+	_check(is_equal_approx(root.content_scale_factor, 2.0) and is_equal_approx(main.size.x, 1920.0), "opening it scales everything: %s" % main.size)
+	root.size = Vector2i(2880, 1500)
+	await process_frame
+	_check(is_equal_approx(root.content_scale_factor, 1.5), "and it follows the window's size")
+	root.size = Vector2i(3840, 2000)
+	await process_frame
+	main._personnel.close()
+	for i in 3:
+		await process_frame
+	_check(root.content_scale_factor == 1.0 and map.camera() == view, "closing it puts the scale and the map back: %s, %s" % [view, map.camera()])
+	main.free()
+	root.size = before
 
 
 func _test_build_plans() -> void:

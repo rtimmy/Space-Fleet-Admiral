@@ -46,6 +46,12 @@ func _process(_delta: float) -> void:
 	_sky.look(lerp_angle(_sector._yaw, _system._yaw, _opening), lerpf(_sector._pitch, _system._pitch, _opening))
 
 
+## Keeps both maps as they are while a screen changes the interface's scale over them.
+func hold(on: bool) -> void:
+	_sector.held = on
+	_system.held = on
+
+
 func show_sim(sim: Simulation) -> void:
 	_sector.sim = sim
 	_sky.hang(sim.seed_value)

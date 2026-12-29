@@ -14,6 +14,9 @@ signal promoted(officer: Officer)
 ## The room kept around the screen, and the height of the tabs below the board.
 const MARGIN := 14
 const PAGE_HEIGHT := 190
+## The window this is laid out for, about a maximized one at 1080p. In a larger one everything grows
+## to match.
+const LAID_OUT_FOR := Vector2(1920, 1000)
 
 const COLUMNS: Array[String] = ["OFFICER", "STATUS", "TIME IN POST", "TRAINING", "COURSES", "FOR PROMOTION"]
 
@@ -76,6 +79,11 @@ func _init() -> void:
 	_legend.add_child(BudgetScreen._swatch(ConsoleTheme.STALE, "End of a %d-year tour" % Roster.TOUR_YEARS))
 	rows.add_child(_legend)
 	_show_tab(0)
+
+
+## How much larger to show everything in a window this size.
+static func zoom_for(window: Vector2) -> float:
+	return maxf(1.0, minf(window.x / LAID_OUT_FOR.x, window.y / LAID_OUT_FOR.y))
 
 
 func open(sim: Simulation) -> void:

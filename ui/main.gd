@@ -30,6 +30,8 @@ var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
 var _personnel := PersonnelScreen.new()
+# The interface's scale on this screen, when the personnel screen isn't open.
+var _screen_scale := 1.0
 var _record := RecordScreen.new()
 var _threats := ThreatScreen.new()
 var _confirm := ConfirmPanel.new()
@@ -283,6 +285,8 @@ func _ready() -> void:
 		promote(officer)
 		_personnel.show_personnel(sim))
 	add_child(_personnel)
+	_personnel.visibility_changed.connect(_scale_personnel)
+	get_window().size_changed.connect(_scale_personnel)
 	_officers.record_requested.connect(open_record)
 	_ships.memorial_requested.connect(func() -> void: open_record(sim))
 	add_child(_record)
@@ -1197,7 +1201,22 @@ func _match_screen_scale() -> void:
 	var screen_scale := DisplayServer.screen_get_dpi(window.current_screen) / 96.0
 	if screen_scale <= 1.0:
 		return
+	_screen_scale = screen_scale
 	window.content_scale_factor = screen_scale
 	var room := Vector2(DisplayServer.screen_get_usable_rect(window.current_screen).size) * 0.92
 	window.size = Vector2i((Vector2(window.size) * screen_scale).min(room))
 	window.move_to_center()
+
+
+# The personnel screen fills the window, so the whole interface grows with it while it is open.
+# That keeps text sharp, and drag previews and tooltips in proportion.
+func _scale_personnel() -> void:
+	var window := get_window()
+	var wanted := _screen_scale
+	if _personnel.visible:
+		_maps.hold(true)
+		wanted *= PersonnelScreen.zoom_for(Vector2(window.size) / _screen_scale)
+	if not is_equal_approx(window.content_scale_factor, wanted):
+		window.content_scale_factor = wanted
+	if not _personnel.visible:
+		_maps.hold(false)

@@ -47,6 +47,9 @@ var _pan := Vector2.ZERO
 var _whole_zoom := 0.0
 var _whole_pan := Vector2.ZERO
 var _dragging := false
+## Set while a screen that changes the interface's scale covers the map, so that the view comes back
+## as it was.
+var held := false
 var _drag_pans := false
 var _drag_distance := 0.0
 # The ship or star being pointed out, or -1, and how far its ring has closed in, from 0 to 1.
@@ -121,6 +124,8 @@ func _remember_whole() -> void:
 # The map changes size when a side panel does. It goes on showing the whole map if it was, and
 # otherwise keeps the same place in the middle at the same zoom.
 func _keep_view() -> void:
+	if held:
+		return
 	if _shows_whole():
 		_fit()
 		return
