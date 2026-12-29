@@ -153,6 +153,7 @@ func _ready() -> void:
 	_system.patrol_toggled.connect(toggle_patrol_stop)
 	_system.investigate_requested.connect(send_to_investigate)
 	_system.retake_requested.connect(send_to_retake)
+	_system.press_on_requested.connect(press_on)
 	_system.red_line_toggled.connect(func() -> void:
 		var line := sim.credibility.line_at(_selected_star)
 		if line:
@@ -869,6 +870,12 @@ func send_to_investigate() -> void:
 	refresh()
 
 
+func press_on() -> void:
+	var ship := sim.ships[_selected_ship]
+	sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null, false, false, true)
+	refresh()
+
+
 func send_to_retake() -> void:
 	sim.order_ship(sim.ships[_selected_ship], _selected_star, null, false, true)
 	refresh()
@@ -1149,6 +1156,9 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 		ship.patrol_draft.clear()
 		refresh())
 	card.repair_pressed.connect(send_home.bind(ship))
+	card.fuel_pressed.connect(func() -> void:
+		sim.fuel.send_fuel(sim, ship)
+		refresh())
 	card.carry_on_pressed.connect(carry_on.bind(ship))
 	card.stance_picked.connect(set_stance.bind(ship))
 	card.engage_toggled.connect(toggle_engage.bind(ship))

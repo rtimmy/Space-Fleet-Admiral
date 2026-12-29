@@ -111,6 +111,8 @@ static func status(sim: Simulation, ship: Ship) -> Status:
 static func mission(sim: Simulation, ship: Ship) -> String:
 	if sim.diplomacy and sim.diplomacy.carrier(sim) == ship:
 		return "Carrying the envoy"
+	if ship.fuel_run >= 0:
+		return "Taking fuel to " + sim.stars[ship.fuel_run].short_name()
 	if ship.ordered_duty:
 		return "Escorting" if ship.role == "frigate" else "On its route"
 	if ship.ordered_exploring:

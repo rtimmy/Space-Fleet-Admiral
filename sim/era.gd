@@ -33,8 +33,8 @@ func _init(p_name := "", p_range := 0.0, p_cross := 0.0, p_courier := 0.0, p_dri
 static func by_name(era_name: String) -> Era:
 	match era_name:
 		"Early":
-			return Era.new("Early", 4.0, 200.0, 80.0, "Chemical", 60, 22.0)
+			return Era.new("Early", 4.0, 200.0, 80.0, "Early fusion", 60, 22.0)
 		"Late":
-			return Era.new("Late", 7.0, 10.0, 3.0, "Fusion", 180, 39.0)
+			return Era.new("Late", 7.0, 10.0, 3.0, "Advanced fusion", 180, 39.0)
 		_:
-			return Era.new("Middle", 5.5, 90.0, 30.0, "Nuclear thermal", 115, 31.0)
+			return Era.new("Middle", 5.5, 90.0, 30.0, "Improved fusion", 115, 31.0)

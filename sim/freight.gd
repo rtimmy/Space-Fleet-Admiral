@@ -222,12 +222,20 @@ func run_convoys(sim: Simulation, day: int) -> void:
 			continue
 		ready.append(frigate)
 		for ship in ready:
-			sim.replan(ship, day, route.to)
+			sim.replan(ship, day, route.to, 0.0, ready)
 	_note_arrivals(sim, day)
 	for ship in sim.ships:
 		if (ship.alive and not ship.damaged and ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)
 				and _is_in_orbit(ship, ship.duty.to, day)):
-			sim.replan(ship, day, ship.duty.from)
+			sim.replan(ship, day, ship.duty.from, 0.0, _convoy_at(sim, ship, ship.duty.to, day))
+
+
+# The ships of a convoy that are in orbit together, as they refuel together.
+func _convoy_at(sim: Simulation, ship: Ship, star_id: int, day: int) -> Array[Ship]:
+	var escort := ship.id if ship.role == "frigate" else ship.duty.escort
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return (s.alive and s.duty != null and (s.id == escort or s.duty.escort == escort) and not s.damaged
+				and _is_in_orbit(s, star_id, day)))
 
 
 # Convoys that came in at their colony since yesterday, unless a blockade turned them back.

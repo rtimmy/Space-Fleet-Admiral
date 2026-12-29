@@ -48,9 +48,9 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 | Era | Jump range | Crossing, Sun-like star | Courier's crossing | Drive | Stars | Radius from Sol |
 | --- | --- | --- | --- | --- | --- | --- |
-| Early | 4 light-years | 200 days | 80 days | Chemical | 60 | 22 light-years |
-| Middle | 5.5 | 90 | 30 | Nuclear thermal | 115 | 31 |
-| Late | 7 | 10 | 3 | Fusion | 180 | 39 |
+| Early | 4 light-years | 200 days | 80 days | Early fusion | 60 | 22 light-years |
+| Middle | 5.5 | 90 | 30 | Improved fusion | 115 | 31 |
+| Late | 7 | 10 | 3 | Advanced fusion | 180 | 39 |
 
 ## 2. Starting a game
 
@@ -91,6 +91,29 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 | Troop transport | 6 | 2 | 120 | 620 | Lands its regiment (section 23); unarmed |
 
 Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
+
+### Fuel
+
+*Code: `fuel.gd`*
+
+Ships burn deuterium to cross between orbit and the jump limit. A ship jumping on through a system doesn't cross it, so stops cost fuel and distance doesn't: any trip is one crossing out and one in. Waiting and fighting burn nothing.
+
+| Ship | Tank, in crossings | Burns a crossing (frigate = 1) |
+| --- | --- | --- |
+| Survey ship | 24 | 0.5 |
+| Envoy ship | 16 | 0.5 |
+| Frigate | 12 | 1 |
+| Freighter | 12 | 1.5 |
+| Troop transport, colony ship | 8 | 2 |
+
+- **Where:** ships fill up at Sol and at any colony in a system with a gas or ice giant, whenever they are in orbit there. A blockade or an uprising stops it. These sources never run out yet. The map marks such colonies with a drop.
+- **Reserve:** a commanding officer keeps two crossings in orbit, enough to reach fuel from anywhere. If a trip would leave less, the ship refuels first, wherever makes the trip shortest, and then carries on with what it was doing. HQ gets a report. A trip that ends at fuel needs no reserve.
+- **Together:** ships that sail together refuel together, when the one with least needs it. One that can't make the trip at all is left behind.
+- **Officers go by known news,** so a colony may have been cut off by the time they get there.
+- **Pressing on:** the order form shows the stop, the days it adds and the fuel left on arrival. The player can order the ship to go straight there instead. That lasts until its next order.
+- **Damaged ships** heading for repairs don't stop for fuel. They go to Sol rather than to a yard without fuel if they have less than four crossings.
+- **Stranded:** a ship in orbit with less than two crossings, and no fuel there, can't leave. HQ is told. It can still fight.
+- **Help:** our other ships in orbit there share what they have beyond their own reserve, by themselves. Otherwise a freighter at Sol without a route can be sent with 36 frigate crossings, three full tanks. It gives them to whoever has least first, and comes home.
 
 ### Surveying
 

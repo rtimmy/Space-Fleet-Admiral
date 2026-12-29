@@ -498,3 +498,17 @@ With the milestones in force, on the second 48 games:
 - **Freighters** made 68%, 77% and 89% of the crossings in years 16 to 20, by era, and 48%, 59% and 80% of the jumps.
 - **Crossings a frigate made in a year,** from years 6 on: about 1.3 in the Early era, 2.5 in the Middle and 6 in the Late. The bots mostly keep frigates on guard.
 - **Giants and belts:** 52 to 54% of systems have a gas or ice giant and 48 to 51% a belt. Within 3 jumps of Sol there were on average 6 systems with a giant and 4 with a belt in the Early era, 14.5 and 14 in the Middle, and 29 and 24 in the Late.
+
+## 2026-12-28: fuel tanks, before and after
+
+24 games of 20 years from a Republic start: seeds 421 and 422, all three eras, for the dutiful, patrol, force and peace bots, on the same seeds without and with tanks. Averages at year 20:
+
+| | Colonies | Materials delivered | Systems surveyed | Ships lost | Stops at Sol for fuel a game |
+| --- | --- | --- | --- | --- | --- |
+| Early | 5.2 → 5.0 | 96 → 96 | 28 → 27 | 1.0 → 1.0 | 1.4 |
+| Middle | 13.1 → 13.0 | 399 → 396 | 51 → 51 | 1.0 → 0.4 | 0.5 |
+| Late | 17.2 → 17.5 | 706 → 706 | 127 → 127 | 1.8 → 2.1 | 5.2 |
+
+- **The economy didn't move,** and no ship was ever stranded.
+- **Fuel seldom matters to the bots.** Survey ships stopped for it most, about once in 4 years of service in the Late era, 10 in the Middle and 25 in the Early. Frigates almost never did, and freighters never, as their routes end at fuel. Stops are counted every 5 days, so a few short ones may be missed.
+- **Hunting raiders** is unchanged: 60 games of 6 years in the Middle era, with a squadron of three hunting, beat 23 clans both before and after. Hunters wait at the jump limit, where moving on costs nothing.

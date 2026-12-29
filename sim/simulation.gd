@@ -105,6 +105,9 @@ class Estimate:
 	var in_days: float
 	var arrival_day: float
 	var report_days: int
+	## The trip's fuel, or null without an economy, and the days a stop to refuel adds.
+	var fuel: Fuel.Course
+	var refuel_days := 0.0
 
 
 var seed_value: int
@@ -158,6 +161,8 @@ var starting_regime := Government.Regime.REPUBLIC
 var chronicle: Chronicle
 ## What each ship and officer has done, or null without an economy.
 var records: ServiceRecords
+## Deuterium for crossing systems. Null when there is no economy.
+var fuel: Fuel
 ## The review of this year ends the game. 0 for a game with no end.
 var term_years := 0
 ## The term has ended. Time stands still unless the player plays on.
@@ -232,6 +237,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		watch = FleetWatch.new(stars.size(), era)
 		chronicle = Chronicle.new(self)
 		records = ServiceRecords.new(self)
+		fuel = Fuel.new(self)
 		term_years = term
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
@@ -337,6 +343,7 @@ func tick() -> bool:
 		if economy:
 			watch.record(self, day)
 			economy.run_day(self, day)
+			fuel.run_day(self, day)
 			combat.run_day(self, day)
 			roster.run_day(self, day)
 			_investigate(day)
@@ -368,8 +375,9 @@ func tick() -> bool:
 
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
-## told which body to settle. Freighters are given routes instead: see Freight.
-func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false) -> void:
+## told which body to settle. Freighters are given routes instead: see Freight. A ship told to press
+## on doesn't stop for fuel.
+func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false, press_on := false) -> void:
 	if ship.laid_up or ship.damage_known:
 		return
 	# Freighters run supply routes; only the one carrying the envoy takes a plain move order.
@@ -381,10 +389,10 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := f
 		freight.release_convoy(self, ship)
 	send_move(ship, dest, body, investigate and can_investigate(ship, dest),
 			retake and (retaking.can_order(self, ship, dest) or landings.can_order(self, ship, dest)
-			or open_war.can_order(self, ship, dest)))
+			or open_war.can_order(self, ship, dest)), press_on)
 
 
-func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false) -> void:
+func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false, press_on := false) -> void:
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
 	ship.ordered_hunting = false
@@ -392,8 +400,9 @@ func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := fa
 	var order := CourierOrder.new(now, _delivery_time(ship), dest, body)
 	order.is_investigate = investigate
 	order.is_retake = retake
-	_send_order(ship, order, "%s to %s %s" % [ship.name, "investigate" if investigate else "retake" if retake
-			else "proceed to", stars[dest].full_name()])
+	order.presses_on = press_on
+	_send_order(ship, order, "%s to %s %s%s" % [ship.name, "investigate" if investigate else "retake" if retake
+			else "proceed to", stars[dest].full_name(), " without stopping for fuel" if press_on else ""])
 
 
 ## A frigate can survey a system too, but it takes months: this many days, less so many for each
@@ -658,6 +667,9 @@ func yard_for(ship: Ship, from_star: int, as_known := false) -> int:
 func send_to_yard(ship: Ship, t: float) -> void:
 	var state := ship.track.state_at(t)
 	ship.yard = yard_for(ship, state.next_star())
+	# At a yard without fuel it could end up unable to leave. Sol has both.
+	if ship.yard != 0 and not Fuel.is_known_source(self, ship.yard) and Fuel.left(ship, t) < 2.0 * Fuel.RESERVE:
+		ship.yard = 0
 	if state.kind == Leg.Kind.STAY and state.star == ship.yard and state.f == 0.0:
 		ship.track.legs.resize(ship.track.leg_index_at(t) + 1)
 		ship.arrival_pending = false
@@ -763,7 +775,7 @@ func _leg_delay(leg: Leg, t: float) -> float:
 
 
 ## Expected timing if a ship were ordered to dest now, or null if there is no route.
-func estimate(ship: Ship, dest: int) -> Estimate:
+func estimate(ship: Ship, dest: int, press_on := false) -> Estimate:
 	var state := last_known(ship).state
 	var route := ship_route(ship, state.next_star(), dest)
 	if route.is_empty():
@@ -776,6 +788,18 @@ func estimate(ship: Ship, dest: int) -> Estimate:
 	result.arrival_day = (now + result.courier_days + result.out_days
 			+ result.jumps * JUMP_DAYS + result.in_days)
 	result.report_days = roundi(courier_delay(dest, 0.0))
+	if fuel:
+		result.fuel = Fuel.forecast(self, ship, dest, press_on)
+		var stop := result.fuel.via
+		if stop >= 0:
+			var there := ship_route(ship, state.next_star(), stop).size() - 1
+			var on := ship_route(ship, stop, dest).size() - 1
+			var days := ((1.0 - state.next_f()) * crossing_days(state.next_star()) + crossing_days(stop) if there
+					else state.next_f() * crossing_days(stop))
+			if on:
+				days += crossing_days(stop) + crossing_days(dest)
+			result.refuel_days = days + (there + on) * JUMP_DAYS - result.out_days - result.jumps * JUMP_DAYS - result.in_days
+			result.arrival_day += result.refuel_days
 	return result
 
 
@@ -1007,6 +1031,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		ship.station = -1
 		ship.investigating = order.dest if order.is_investigate else -1
 		ship.retaking = order.dest if order.is_retake else -1
+		ship.presses_on = order.presses_on
 	if order.is_stance:
 		ship.posture = order.posture
 		ship.withdraw = order.withdraw
@@ -1043,6 +1068,8 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 		replan(ship, order.delivered, order.dest)
 		what = ("orders to investigate " if order.is_investigate else "orders to retake " if order.is_retake
 				else "orders for ") + stars[order.dest].full_name()
+	if fuel and not order.keeps_course():
+		heading += fuel.note_on_orders(self, ship, order.delivered, -1 if order.is_duty or order.is_patrol or order.is_explore or order.is_hunt else order.dest)
 	var heard := order.delivered + report_delay(ship.track.state_at(order.delivered))
 	var report := send_report(heard, "%s acknowledges %s (received Day %d).%s"
 			% [ship.name, what, roundi(order.delivered), heading], "cmd", false)
@@ -1084,12 +1111,14 @@ func _explore_next(ship: Ship, t: float) -> String:
 		replan(ship, t, 0)
 		return " Nothing is left to survey, so it is returning to Sol."
 	replan(ship, t, best)
+	if fuel and ship.refuel_for >= 0:
+		return fuel.note_on_orders(self, ship, t)
 	return " Heading for %s." % stars[best].full_name()
 
 
 func _is_being_surveyed(star_id: int, by_other_than: Ship) -> bool:
 	return ships.any(func(s: Ship) -> bool:
-		return s != by_other_than and s.role == "survey" and s.arrival_pending and s.arrival_star == star_id)
+		return s != by_other_than and s.role == "survey" and (s.arrival_pending and s.arrival_star == star_id or s.refuel_for == star_id))
 
 
 # Headquarters learns from a report where an exploring ship is going, so the map can show it.
@@ -1138,10 +1167,31 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 
 
 ## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first. It
-## stops in orbit, or with stop_at 1 at the jump limit. Followers move with their leader.
-func replan(ship: Ship, t: float, dest: int, stop_at := 0.0) -> void:
+## stops in orbit, or with stop_at 1 at the jump limit. Followers move with their leader. If any of them,
+## or of the company it keeps, would be left short of fuel, it goes to refuel first.
+func replan(ship: Ship, t: float, dest: int, stop_at := 0.0, company: Array[Ship] = []) -> void:
 	var followers := Combat.beside(self, ship, t)
 	var kept := ship.track.leg_index_at(t) + 1
+	ship.refuel_for = -1
+	if fuel:
+		var course := Fuel.plot(self, ship, followers + company, t, dest, stop_at)
+		if course.stuck or course.via >= 0:
+			ship.refuel_for = dest
+			ship.refuel_stop_at = stop_at
+			ship.refuel_told = false
+		if course.stuck:
+			if ship.track.state_at(t).kind == Leg.Kind.STAY:
+				ship.track.legs.resize(kept)
+				ship.arrival_pending = false
+			else:
+				# It can only finish the trip it is on.
+				ship.refuel_for = -1
+			return
+		if course.via >= 0:
+			dest = course.via
+			stop_at = 0.0
+		var need := Fuel._cost(ship.track.state_at(t).next_star(), ship.track.state_at(t).next_f(), dest, stop_at)
+		followers = followers.filter(func(s: Ship) -> bool: return Fuel.can_follow(s, t, need))
 	_plan_legs(ship, t, dest, stop_at)
 	for follower in followers:
 		follower.track.legs.resize(follower.track.leg_index_at(t) + 1)
@@ -1149,6 +1199,7 @@ func replan(ship: Ship, t: float, dest: int, stop_at := 0.0) -> void:
 		follower.arrival_pending = ship.arrival_pending
 		follower.arrival_star = ship.arrival_star
 		follower.arrival_time = ship.arrival_time
+		Fuel.copy_plan(ship, follower)
 
 
 func _plan_legs(ship: Ship, t: float, dest: int, stop_at: float) -> void:
@@ -1201,12 +1252,16 @@ func _arrive(ship: Ship) -> void:
 	if ship.track.legs.back().f0 > 0.0:
 		# Hunters stopping at a jump limit don't report it.
 		return
+	if fuel:
+		fuel.fill_up(self, ship, ship.arrival_time)
 	if roster and star.id == 0:
 		roster.back_at_sol(self, ship, ship.arrival_time)
 		ship.learn()
 	if roster and ship.damaged and economy.has_yard(star.id):
 		ship.yard = star.id
 		_at_yard(ship, ship.arrival_time)
+		return
+	if fuel and fuel.goes_on(self, ship, star.id, ship.arrival_time):
 		return
 	if economy and ship.role == "freighter":
 		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)

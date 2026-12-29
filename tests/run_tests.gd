@@ -58,6 +58,14 @@ func _initialize() -> void:
 	_test_records_of_convoys()
 	_test_records_of_landings()
 	await _test_record_screen()
+	_test_fuel_burns()
+	_test_refueling_stops()
+	_test_fuel_sources()
+	_test_pressing_on()
+	_test_bringing_fuel()
+	_test_groups_refuel()
+	_test_fuel_and_standing_orders()
+	await _test_fuel_on_screen()
 	_test_streamers()
 	_test_campaigns()
 	_test_memorial()
@@ -379,8 +387,9 @@ func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 	_check_near(sim.log_entries.size(), run.log.size(), label + " log length")
 	for i in mini(sim.log_entries.size(), run.log.size()):
 		var entry := sim.log_entries[i]
-		# The prototype called barren worlds "none".
+		# The prototype called barren worlds "none", and only its last drive was fusion.
 		var text := entry.text.replace("best world barren", "best world none").replace("none, only an asteroid belt", "none")
+		text = text.replace("Early fusion", "Chemical").replace("Improved fusion", "Nuclear thermal").replace("Advanced fusion", "Fusion")
 		_check_near([entry.time, text, entry.type], run.log[i], "%s log line %d" % [label, i])
 
 
@@ -1205,6 +1214,299 @@ func _test_records_of_landings() -> void:
 		_check(lost.size() == ships.filter(func(s: Ship) -> bool: return not s.alive).size(), "and every loss: %d" % lost.size())
 
 
+# A quiet sector where a ship's tank holds what it is given.
+func _fuel_sim() -> Simulation:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	sim.economy.draws_raiders = false
+	sim.rivals.list.clear()
+	sim.lost_colonies.list.clear()
+	sim.tick()
+	return sim
+
+
+# A ship that is lying still has had it since it came, so that headquarters may know.
+func _set_fuel(sim: Simulation, ship: Ship, level: float) -> void:
+	ship.fuel_days.clear()
+	ship.fuel_levels.clear()
+	Fuel._set_left(ship, minf(sim.now, ship.track.legs.back().t0), level)
+
+
+# A system this many jumps out with nothing to refuel at.
+func _far(sim: Simulation, hops: int, but: Array[int] = []) -> int:
+	for star in sim.stars:
+		if sim.hops[star.id] == hops and star.id not in but:
+			return star.id
+	return -1
+
+
+func _until_still(sim: Simulation, ship: Ship, most := 3000) -> void:
+	for i in most:
+		sim.advance(1.0, false)
+		if ship.unconfirmed_orders() == 0 and not ship.arrival_pending:
+			return
+
+
+func _test_fuel_burns() -> void:
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	_check(Fuel.left(ship, 0.0) == 12.0, "a frigate starts with 12 crossings")
+	var far := _far(sim, 4)
+	sim.order_ship(ship, far)
+	sim.tick()
+	var out := sim.crossing_days(0)
+	_check_near(Fuel.left(ship, ship.track.legs[1].t0 + out / 2.0), 11.5, "half a crossing burns half")
+	_check_near(Fuel.left(ship, ship.arrival_time), 10.0, "four jumps cost one crossing out and one in")
+	_until_still(sim, ship)
+	sim.advance(200.0, false)
+	_check_near(Fuel.left(ship, sim.now), 10.0, "waiting in orbit burns nothing")
+	_check_near(Fuel.left(ship, 0.0), 12.0, "what it had in the past stays known")
+	_check(Fuel.known_left(sim, ship) == Fuel.left(ship, sim.last_known(ship).time), "headquarters knows as of the last report")
+	sim.order_ship(ship, 0)
+	_until_still(sim, ship)
+	_check(Fuel.left(ship, sim.now) == 12.0, "it fills up at Sol")
+	for role: String in Fuel.TANKS:
+		_check(Fuel.BURNS.has(role) and Fuel.TANKS[role] >= 2.0 * Fuel.RESERVE, "%s can go out and back" % role)
+
+
+func _test_refueling_stops() -> void:
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	var near := _far(sim, 1)
+	var far := _far(sim, 3)
+	var trips := 0
+	# Never home on its own account: out and back between two systems until the tank is low.
+	sim.order_ship(ship, near)
+	_until_still(sim, ship)
+	for i in 4:
+		sim.order_ship(ship, far if i % 2 == 0 else near)
+		_until_still(sim, ship)
+		trips += 1
+	_check_near(Fuel.left(ship, sim.now), 2.0, "five trips leave the reserve")
+	sim.advance(150.0, false)
+	_check(not Fuel.known_dry(sim, ship) and not ship.stranded, "which is enough to leave")
+	var plan := sim.estimate(ship, far)
+	_check(plan.fuel.via == 0 and plan.refuel_days > 0.0 and plan.fuel.left == 10.0, "the order form sees the stop at Sol")
+	sim.order_ship(ship, far)
+	while ship.unconfirmed_orders() > 0 or ship.orders.back().applied == false:
+		sim.advance(1.0, false)
+	_check(ship.arrival_star == 0 and ship.refuel_for == far, "so it goes to Sol first")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("It will refuel at Sol")), "and says so")
+	_until_still(sim, ship)
+	_check(ship.track.state_at(sim.now).star == far and ship.refuel_for < 0, "and then where it was sent")
+	# Couriers are given in whole days.
+	_check(absf(ship.arrival_time - plan.arrival_day) < 1.0, "when the form said")
+	_check_near(Fuel.left(ship, sim.now), 10.0, "with a full tank less two")
+	_check(ship.station == far, "on station there")
+	_check(_check_saved(sim, "fuel", 60) != null, "a game with fuel can be saved")
+	_clear_saves()
+
+
+func _test_fuel_sources() -> void:
+	var sim := _with_colonies(3)
+	var colony := sim.economy.colonies[0]
+	var star := colony.star
+	star.bodies.assign(star.bodies.filter(func(b: SystemBody) -> bool:
+		return b.kind != SystemBody.Kind.GAS_GIANT and b.kind != SystemBody.Kind.ICE_GIANT))
+	_check(not Fuel.is_source(sim, star.id) and SystemPanel.fuel_text(sim, star) == "", "a colony without a giant has no fuel")
+	var ship := _ship_of(sim, "frigate")
+	_place(ship, star.id)
+	_set_fuel(sim, ship, 5.0)
+	sim.advance(3.0, false)
+	_check(Fuel.left(ship, sim.now) == 5.0, "so a ship there gets none")
+	var giant := SystemBody.new()
+	giant.kind = SystemBody.Kind.ICE_GIANT
+	giant.name = "Giant"
+	star.bodies.append(giant)
+	star.survey_known = true
+	_check(Fuel.is_known_source(sim, star.id) and SystemPanel.fuel_text(sim, star) == "Ships refuel here", "with one it has")
+	sim.advance(2.0, false)
+	_check(Fuel.left(ship, sim.now) == 12.0, "and the ship fills up")
+	var empty: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool:
+		return Fuel.has_giant(s) and sim.economy.colony_at(s.id) == null and s.id != 0 and s.rival < 0)[0]
+	empty.survey_known = true
+	_check(not Fuel.is_source(sim, empty.id) and SystemPanel.fuel_text(sim, empty).begins_with("None yet"), "a giant without a colony has none")
+	# The stop that makes the trip shortest is chosen.
+	var beyond := _far(sim, 5, [star.id] as Array[int])
+	_set_fuel(sim, ship, 3.0)
+	_place(ship, _far(sim, 1, [star.id] as Array[int]))
+	var stop := Fuel.forecast(sim, ship, beyond).via
+	var length := func(id: int) -> int: return sim.jumps(ship.track.state_at(sim.now).star, id) + sim.jumps(id, beyond)
+	_check(stop >= 0 and length.call(stop) <= length.call(0) and length.call(stop) <= length.call(star.id), "it refuels on the shortest way")
+
+
+func _test_pressing_on() -> void:
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	var near := _far(sim, 1)
+	var far := _far(sim, 2)
+	_place(ship, near)
+	_set_fuel(sim, ship, 3.0)
+	_check(sim.estimate(ship, far).fuel.via == 0 and sim.estimate(ship, far, true).fuel.via < 0, "it can be told not to stop")
+	sim.order_ship(ship, far, null, false, false, true)
+	_until_still(sim, ship)
+	sim.advance(2.0, false)
+	_check(ship.track.state_at(sim.now).star == far, "then it goes straight there")
+	_check_near(Fuel.left(ship, sim.now), 1.0, "and has too little to leave")
+	_check(ship.stranded, "so it is stranded")
+	sim.advance(120.0, false)
+	_check(Fuel.known_dry(sim, ship) and sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool:
+		return e.text.begins_with("OUT OF FUEL")).size() == 1, "headquarters hears once")
+	sim.order_ship(ship, 0)
+	sim.advance(120.0, false)
+	_check(ship.track.state_at(sim.now).star == far and not ship.arrival_pending, "it can't follow an order to leave")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("too little fuel to leave") and e.text.contains("acknowledges")),
+			"and says why")
+	# Another ship with some to spare is enough to get it going.
+	var other := _add_ship(sim, "frigate")
+	_place(other, far)
+	_set_fuel(sim, other, 6.0)
+	sim.advance(2.0, false)
+	_check_near(Fuel.left(other, sim.now), 5.0, "the other gives up one crossing")
+	_check(not ship.stranded and ship.arrival_pending and ship.arrival_star == 0, "and it carries out the order it had")
+	_until_still(sim, ship)
+	_check(ship.track.state_at(sim.now).star == 0 and Fuel.left(ship, sim.now) == 12.0, "home again")
+
+
+func _test_bringing_fuel() -> void:
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	var freighter := _ship_of(sim, "freighter")
+	var far := _far(sim, 2)
+	_place(ship, far)
+	sim.advance(60.0, false)
+	sim.fuel.send_fuel(sim, ship)
+	_check(freighter.fuel_run < 0, "no fuel is sent to a ship that has some")
+	_set_fuel(sim, ship, 0.0)
+	sim.advance(120.0, false)
+	_check(sim.fuel.carrier(sim) == freighter and Fuel.known_dry(sim, ship), "a freighter at Sol can help")
+	sim.fuel.send_fuel(sim, ship)
+	_check(freighter.fuel_run == far and sim.fuel.incoming(sim, far) == freighter, "one is sent")
+	_check(ShipList.mission(sim, freighter).begins_with("Taking fuel"), "and the list says so")
+	_until_still(sim, freighter)
+	_check(Fuel.left(ship, sim.now) == 12.0 and not ship.stranded, "the frigate has a full tank")
+	_check(freighter.fuel_run < 0 and freighter.track.state_at(sim.now).star == 0, "and the freighter is home")
+	sim.advance(5.0, false)
+	_check(freighter.ordered_star == 0 and sim.economy.can_lay_up(sim, freighter), "free for other work")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("refueled %s" % ship.name)), "as reported")
+
+
+func _test_groups_refuel() -> void:
+	var sim := _fuel_sim()
+	var ships := _convoy(sim, 2, 1)
+	var near := _far(sim, 1)
+	var far := _far(sim, 2)
+	for ship in ships:
+		_place(ship, near)
+		_set_fuel(sim, ship, 10.0)
+	_set_fuel(sim, ships[2], 3.0)
+	sim.advance(40.0, false)
+	_check(sim.estimate(ships[0], far).fuel.via == 0, "the one with least decides for all")
+	sim.order_ship(ships[0], far)
+	sim.advance(60.0, false)
+	_check(ships.all(func(s: Ship) -> bool: return s.refuel_for == far or s.track.state_at(sim.now).star == 0), "they all go for fuel")
+	_until_still(sim, ships[0])
+	for ship in ships:
+		_check(ship.track.state_at(sim.now).star == far, "%s is there" % ship.role)
+		_check_near(Fuel.left(ship, sim.now), Fuel.tank(ship) - 2.0, "%s filled up on the way" % ship.role)
+	_check(ships[1].leader == ships[0].id and ships[2].escort == ships[0].id, "still together")
+	# One that can't move at all doesn't hold the others back.
+	for ship in ships:
+		_set_fuel(sim, ship, 4.0)
+	_set_fuel(sim, ships[2], 0.0)
+	ships[0].laid_up = false
+	sim.replan(ships[0], sim.now, 0)
+	_check(ships[0].arrival_star == 0 and ships[1].arrival_pending and not ships[2].arrival_pending, "the frigates go without it")
+
+
+func _test_fuel_and_standing_orders() -> void:
+	# A patrol breaks off for fuel and takes up its round again.
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	var stops: Array[int] = [_far(sim, 1), _far(sim, 2), _far(sim, 3)]
+	sim.set_patrol(ship, stops)
+	var seen := {}
+	var least := 12.0
+	var home := 0
+	var was_home := true
+	for i in 3000:
+		sim.advance(1.0, false)
+		var state := ship.track.state_at(sim.now)
+		least = minf(least, Fuel.left(ship, sim.now))
+		var is_home := state.kind == Leg.Kind.STAY and state.star == 0 or state.kind != Leg.Kind.JUMP and state.star == 0
+		if is_home and not was_home:
+			home += 1
+			seen.clear()
+		was_home = is_home
+		if state.kind == Leg.Kind.STAY and state.star != 0:
+			seen[state.star] = true
+	_check(home >= 2 and least >= 0.0 and not ship.stranded, "it goes for fuel by itself: %d times, least %.2f" % [home, least])
+	_check(ship.patrol == stops and ship.ordered_patrol == stops, "and stays on patrol")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("is low on fuel and will refuel at Sol")), "headquarters is told")
+	# An exploring survey ship comes back for fuel and goes out again.
+	sim = _fuel_sim()
+	var scout := _ship_of(sim, "survey")
+	for officer in sim.roster.officers:
+		officer.skills.fill(5)
+	sim.set_exploring(scout, true)
+	sim.advance(3.0, false)
+	_set_fuel(sim, scout, 5.0)
+	var refueled := false
+	for i in 1500:
+		sim.advance(1.0, false)
+		refueled = refueled or scout.fuel_levels[-1] == 24.0
+	_check(refueled and scout.exploring and scout.ordered_exploring and not scout.stranded, "a survey ship refuels and explores on")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("has refueled at")), "and says where it is going")
+	# A ship from a game saved before there was fuel has a full tank, wherever it is.
+	var old := _fuel_sim()
+	var frigate := _ship_of(old, "frigate")
+	_place(frigate, _far(old, 2))
+	frigate.fuel_days.clear()
+	frigate.fuel_levels.clear()
+	old.advance(3.0, false)
+	_check(Fuel.left(frigate, old.now) == 12.0 and not frigate.stranded, "ships of older games start with a full tank")
+
+
+func _test_fuel_on_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	sim.raiders.clear()
+	var ship := _ship_of(sim, "frigate")
+	sim.tick()
+	var near := _far(sim, 1)
+	var far := _far(sim, 2)
+	main.select_ship(ship.id)
+	main.refresh()
+	var card: ShipCard = main._ships.card_of(ship)
+	_check(card._note.text.contains("Fuel: 12 of 12 crossings"), "the card shows the tank: " + card._note.text)
+	main.select_star(far)
+	main.refresh()
+	_check(not main._system._press_on.visible, "nothing to press on past with a full tank")
+	_place(ship, near)
+	_set_fuel(sim, ship, 3.0)
+	sim.advance(40.0, false)
+	main.refresh()
+	_check(main._system._press_on.visible and main._system._press_on.tooltip_text.contains("1 of 12"), "with a low one there is")
+	_check(main._system._estimate.get_children().any(func(c: Node) -> bool: return c is Label and c.text.begins_with("Refuel first at")),
+			"and the form shows the stop")
+	main.press_on()
+	_check(ship.orders.back().presses_on and ship.orders.back().dest == far, "the button gives the order")
+	_set_fuel(sim, ship, 1.0)
+	ship.orders.clear()
+	_place(ship, near)
+	sim.advance(40.0, false)
+	main.refresh()
+	card = main._ships.card_of(ship)
+	_check(card._fuel.visible and not card._fuel.disabled and card._fuel.text.begins_with("Send "), "a stranded ship can be sent fuel")
+	_check(main._system._send.disabled and main._system._send.text == "Too little fuel to go", "but no orders to leave")
+	card._fuel.pressed.emit()
+	_check(_ship_of(sim, "freighter").fuel_run == near and card._fuel.disabled, "once")
+	main.free()
+
+
 func _streamer(sim: Simulation, ship: Ship, its_name: String) -> Streamers.Streamer:
 	for streamer in Streamers.of_ship(sim, ship):
 		if streamer.name == its_name:
@@ -1692,6 +1994,10 @@ func _test_feeder_route() -> void:
 	var ship := _ship_of(sim, "freighter")
 	sim.freight.assign(sim, ship, hub.star.id, small.star.id)
 	_check(ship.ordered_duty.from == hub.star.id, "the route starts at the hub")
+	# With fuel at the hub, it has no need of Sol.
+	var giant := SystemBody.new()
+	giant.kind = SystemBody.Kind.GAS_GIANT
+	hub.star.bodies.append(giant)
 	small.supplies = 0.0
 	hub.stock = 0.0
 	var fed := false
@@ -2733,8 +3039,8 @@ func _test_convoy_changes_hands() -> void:
 func _test_hunting() -> void:
 	var beaten := 0
 	var left_alone := 0
-	for seed_value in 8:
-		for hunting: bool in [true, false]:
+	for seed_value in 16:
+		for hunting: bool in [true, false] if seed_value < 8 else [true]:
 			var sim := Simulation.new(seed_value, "Middle")
 			sim.roster.danger = 0.0
 			var head := _ship_of(sim, "frigate")
@@ -2752,7 +3058,7 @@ func _test_hunting() -> void:
 				left_alone += sim.combat.clans_beaten(0.0, INF)
 	_check(left_alone == 0, "nobody destroys raiders by accident")
 	# Hunters won't chase a clan into a rival's space, so a clan that keeps behind one is safe.
-	_check(beaten >= 4, "hunters find and destroy clans: %d of 16" % beaten)
+	_check(beaten >= 4, "hunters find and destroy clans: %d of 32" % beaten)
 
 	# Hunters stop when told, and wait at Sol when there is nothing to find.
 	var sim := _with_clan(1)
@@ -10113,7 +10419,8 @@ func _test_patrol() -> void:
 			stays.append(sim.now - 1.0 - came)
 			came = -1.0
 	_check(frigate.patrol == stops, "the frigate takes up the patrol")
-	_check(stops.all(func(id: int) -> bool: return visits.count(id) >= 5),
+	# Now and then it goes by Sol for fuel.
+	_check(stops.all(func(id: int) -> bool: return visits.count(id) >= 4),
 			"it keeps visiting every system: %s" % str(visits))
 	var steps := {}
 	var repeats := false

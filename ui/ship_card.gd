@@ -35,12 +35,15 @@ signal groups_pressed
 signal envoy_embarked
 ## Open the ship's service record.
 signal record_pressed
+## Send a freighter with fuel to the ship.
+signal fuel_pressed
 
 const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
 ]
 
 var _service := Button.new()
+var _fuel := Button.new()
 var _record := Button.new()
 var _escort := OptionButton.new()
 var _explore := Button.new()
@@ -129,7 +132,8 @@ func _init() -> void:
 	_carry_on.text = "Carry on"
 	_carry_on.tooltip_text = "Refuse the request. The commanding officer will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
-	for control: Control in [_repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
+	_fuel.pressed.connect(fuel_pressed.emit)
+	for control: Control in [_fuel, _repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
 			_patrol_clear, _engage]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
@@ -165,7 +169,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	modulate.a = 0.6 if ship.laid_up and not selected else 1.0
 	if not selected:
 		_show_compact(true, brief(sim, ship),
-				"" if ship.laid_up else "%d d" % roundi(sim.now - sim.last_known(ship).time), " · ".join(alerts(ship)))
+				"" if ship.laid_up else "%d d" % roundi(sim.now - sim.last_known(ship).time), " · ".join(alerts(ship, sim)))
 		_tour.show_tour(sim, ship)
 		return
 	_show_compact(false)
@@ -179,6 +183,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_tour.show_tour(sim, ship)
 	_show_frigate(sim, ship)
 	_show_repairs(sim, ship)
+	_show_fuel(sim, ship)
 	_envoy.visible = selected and sim.diplomacy != null and sim.diplomacy.can_embark(sim, ship)
 	if _envoy.visible:
 		var envoy := sim.diplomacy.active_envoy()
@@ -232,6 +237,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
 				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0
 				else "Can't investigate without a commanding officer")
+	elif ship.fuel_run >= 0:
+		notes.append("Taking fuel to %s" % sim.stars[ship.fuel_run].short_name())
 	elif ship.aid_star >= 0:
 		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
 	elif ship.role == "freighter":
@@ -265,6 +272,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		if ship.known_salvos < Ship.FULL_SALVOS:
 			notes.append("Torpedoes: %d of %d salvos" % [ship.known_salvos, Ship.FULL_SALVOS] if ship.known_salvos > 0
 					else "Out of torpedoes")
+	if sim.fuel:
+		notes.append(fuel_text(sim, ship) + (". Too little to leave" if Fuel.known_dry(sim, ship) else ""))
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
@@ -306,7 +315,7 @@ static func brief(sim: Simulation, ship: Ship) -> String:
 
 
 ## What is wrong with a ship, as far as headquarters knows.
-static func alerts(ship: Ship) -> Array[String]:
+static func alerts(ship: Ship, sim: Simulation = null) -> Array[String]:
 	var wrong: Array[String] = []
 	if ship.laid_up:
 		return wrong
@@ -320,7 +329,14 @@ static func alerts(ship: Ship) -> Array[String]:
 		wrong.append("Point defense out")
 	if ship.role == "frigate" and ship.known_salvos <= 0:
 		wrong.append("Out of torpedoes")
+	if sim and Fuel.known_dry(sim, ship):
+		wrong.append("Too little fuel to leave")
 	return wrong
+
+
+## For example "Fuel: 7 of 12 crossings".
+static func fuel_text(sim: Simulation, ship: Ship) -> String:
+	return "Fuel: %d of %d crossings" % [floori(Fuel.known_left(sim, ship) + 0.01), roundi(Fuel.tank(ship))]
 
 
 func _show_captain(sim: Simulation, ship: Ship) -> void:
@@ -413,6 +429,19 @@ static func _repair_note(sim: Simulation, ship: Ship) -> String:
 		return "Under repair: hull %d%%, waiting for funds" % hull
 	var days := sim.economy.repair_days_left(ship)
 	return "Under repair: hull %d%%, ready in about %d day%s" % [hull, days, "" if days == 1 else "s"]
+
+
+# A ship that can't leave where it is can be brought fuel.
+func _show_fuel(sim: Simulation, ship: Ship) -> void:
+	_fuel.visible = selected and Fuel.known_dry(sim, ship)
+	if not _fuel.visible:
+		return
+	var coming := sim.fuel.incoming(sim, sim.last_known(ship).state.star)
+	_fuel.disabled = coming != null or sim.fuel.carrier(sim) == null
+	_fuel.theme_type_variation = "" if _fuel.disabled else "Primary"
+	_fuel.text = ("%s is bringing fuel" % coming.name if coming else "No freighter free at Sol to bring fuel" if _fuel.disabled
+			else "Send %s with fuel" % sim.fuel.carrier(sim).name)
+	_fuel.tooltip_text = "The freighter must be at Sol without a route. It carries enough to fill three frigates, and comes home afterward."
 
 
 func _show_repairs(sim: Simulation, ship: Ship) -> void:

@@ -346,6 +346,10 @@ func _draw_order_preview() -> void:
 			return
 		start = route_start
 	var route := sim.ship_route(ship, start, selected_star)
+	if sim.fuel and ship.role != "freighter":
+		var stop := Fuel.forecast(sim, ship, selected_star).via
+		if stop >= 0:
+			route = sim.ship_route(ship, start, stop) + sim.ship_route(ship, stop, selected_star).slice(1)
 	for i in range(1, route.size()):
 		draw_line(_flat(_star_place(route[i - 1])), _flat(_star_place(route[i])), Color(1, 1, 1, 0.35), 3.0, true)
 
@@ -406,6 +410,8 @@ func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 func _draw_marks(star: StarSystem, at: Vector2) -> void:
 	var marks := SystemMarks.of(star)
 	marks.erase(SystemMarks.Mark.COLONY)
+	if sim.fuel and Fuel.is_known_source(sim, star.id):
+		marks.append(SystemMarks.Mark.FUEL)
 	if marks.is_empty():
 		return
 	# Names keep clear of the icons.

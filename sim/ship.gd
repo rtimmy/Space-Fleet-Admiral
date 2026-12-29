@@ -153,12 +153,30 @@ var ordered_star := -1
 ## The lost colony a freighter is taking aid to, or -1.
 var aid_star := -1
 
+## When fuel was put in the tank or taken out of it, and the crossings it then held: see Fuel.
+var fuel_days := PackedFloat64Array()
+var fuel_levels := PackedFloat64Array()
+## Where it goes, and how far in, once it has refueled, or -1.
+var refuel_for := -1
+var refuel_stop_at := 0.0
+## Headquarters has been sent word of that stop.
+var refuel_told := false
+## Told to go on without stopping for fuel, whatever it leaves in the tank.
+var presses_on := false
+## It hasn't the fuel to leave, and headquarters has been sent word.
+var stranded := false
+## The system a freighter is taking fuel to, or -1.
+var fuel_run := -1
+
 
 func _init(p_id := 0, p_name := "", p_role := "") -> void:
 	id = p_id
 	name = p_name
 	role = p_role
 	track.legs.append(Leg.stay(0, 0.0, 0.0, Leg.FOREVER))
+	if role:
+		fuel_days.append(0.0)
+		fuel_levels.append(Fuel.tank(self))
 
 
 func unconfirmed_orders() -> int:

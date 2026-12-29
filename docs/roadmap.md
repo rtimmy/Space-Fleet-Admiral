@@ -145,30 +145,23 @@ From `reference/fuel.txt`. Ships burn two fuels, and each asks something differe
 
 The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
 
+The tank is built, with the reserve, stops for fuel and stranded ships: see [rules.md](rules.md#fuel).
+
 ### The tank
 
-- A tank is counted in crossings. **A frigate's holds 12**, which is three trips out and back: out of one system, into the next, and the same again coming home. The ship card says "7 of 12 crossings left", as of its last report.
-- Bigger ships burn more. A crossing costs the same at every star.
-- Staying in orbit burns nothing. Ships fill up by themselves whenever they are somewhere with fuel.
+Tank sizes and what each ship burns in a crossing are in the rules. Still to come:
 
-| Ship | Burns a crossing (frigate = 1) | Tank, in its own crossings | Iridium a jump (frigate = 1) |
-| --- | --- | --- | --- |
-| Survey ship | 0.5 | 24 | 0.5 |
-| Envoy ship | 0.5 | 16 | 0.5 |
-| Frigate | 1 | 12 | 1 |
-| Freighter | 1.5 | 12 | 1 |
-| Tanker | 1.5 | 12, besides its cargo | 1 |
-| Troop transport | 2 | 8 | 2 |
-| Colony ship | 2 | 8 | 2 |
+| Ship | Iridium a jump (frigate = 1) |
+| --- | --- |
+| Survey ship | 0.5 |
+| Envoy ship | 0.5 |
+| Frigate | 1 |
+| Freighter | 1 |
+| Tanker, which burns 1.5 a crossing from a tank of 12, besides its cargo | 1 |
+| Troop transport | 2 |
+| Colony ship | 2 |
 
-With ship classes, a corvette would burn 0.5, a destroyer 2 and a cruiser 4.
-
-### Running low
-
-- **Commanding officers keep a reserve:** enough to reach the nearest fuel they know of. When only that is left they break off what they were doing, go and refuel, report it, and then carry on with their orders. This goes for patrols, hunts, surveys and freight routes.
-- **An order that would use the reserve** gets a warning on the order form. The player can order the ship to press on past it.
-- **A ship that pressed on and ran dry is stranded.** It keeps its place and can still fight, but can't leave until a tanker or a freighter with fuel reaches it.
-- **News is old here too.** The nearest fuel may have been lost since the officer last heard, which is how a careful one can still be stranded.
+With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
 
 ### Where deuterium comes from
 
@@ -223,13 +216,14 @@ By years 16 to 20 a fleet wants about two and a half times what Sol makes, which
 
 ### Build order
 
-1. **The tank:** crossings, reserves, turning back, refueling at Sol and at colonies near giants, and fuel on the ship card, the order form and the map. Sources don't run out yet.
+The first step, the tank, is done.
+
 2. **Stocks:** yearly output, iridium, rich belts, mines and the order of priority. Balance games come before this step ends, as it touches home's supply of materials.
 3. **Depots and tankers.**
 4. **Raiders and rivals.**
 5. **Mandates, treaties and readiness.**
 
-Old saves: every ship starts with a full tank, stocks start at two years' worth, and belts get their iridium from the seed.
+Old saves: stocks start at two years' worth, and belts get their iridium from the seed.
 
 ### Put off `Deferred`
 
@@ -239,7 +233,7 @@ Old saves: every ship starts with a full tank, stocks start at two years' worth,
 
 **To decide:**
 
-- Is a 12-crossing tank too generous? In balance games a frigate made about 1.3 crossings a year in the Early era, 2.5 in the Middle and 6 in the Late, so a tank lasted about 9, 5 and 2 years. The bots mostly stand guard, and a player who hunts and patrols will burn more. If fuel still never matters in the Early era, make the tank smaller there.
+- Is a 12-crossing tank too generous? In balance games a frigate made about 1.3 crossings a year in the Early era, 2.5 in the Middle and 6 in the Late, so a tank lasted about 9, 5 and 2 years. The bots mostly stand guard, and a player who patrols will burn more. With the tank built, bots' ships stopped for fuel a few times a game and none was stranded. If fuel still never matters in the Early era, make the tank smaller there.
 - Do Mars or other bodies at Sol ever raise its output, or does only the era?
 - Does the "Fleet supply" idea below still add anything once ships carry fuel?
 

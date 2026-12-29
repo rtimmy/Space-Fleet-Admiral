@@ -23,6 +23,8 @@ var patrol: Array[int] = []
 var is_investigate := false
 ## The order has a frigate win back the colony there from the rival that took it.
 var is_retake := false
+## The ship is not to stop for fuel on the way, even if it can't leave again.
+var presses_on := false
 ## The order only changes how a frigate fights.
 var is_stance := false
 var posture := Ship.Posture.DEFENSIVE

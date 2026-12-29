@@ -10,6 +10,8 @@ signal route_start_picked
 signal patrol_toggled
 ## Send the selected frigate to survey the system.
 signal investigate_requested
+## Send the ship without letting it stop for fuel.
+signal press_on_requested
 signal retake_requested
 ## What to do about people of the Rush who live here.
 signal lost_colony_ordered(order: LostColonies.Order)
@@ -66,6 +68,7 @@ var _red_line := Button.new()
 # Chooses the richest place to mine where nothing is livable.
 var _site := Button.new()
 var _investigate := Button.new()
+var _press_on := Button.new()
 var _retake := Button.new()
 var _site_body: SystemBody
 var _lost := VBoxContainer.new()
@@ -124,6 +127,10 @@ func _ready() -> void:
 	_investigate.name = "InvestigateButton"
 	_investigate.pressed.connect(investigate_requested.emit)
 	_send.add_sibling(_investigate)
+	_press_on.name = "PressOnButton"
+	_press_on.theme_type_variation = "Danger"
+	_press_on.pressed.connect(press_on_requested.emit)
+	_send.add_sibling(_press_on)
 	_retake.name = "RetakeButton"
 	_retake.pressed.connect(retake_requested.emit)
 	_send.add_sibling(_retake)
@@ -213,6 +220,9 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			facts.append(["Treaty", "Recognized as ours by %s, which may not claim it" % ours.rival.name])
 	if star.id != 0:
 		facts.append(["Reach", _reach(sim, star)])
+	var fuel := fuel_text(sim, star)
+	if fuel:
+		facts.append(["Fuel", fuel])
 	_fill(_facts, facts, "Dim", "Value", false)
 	_show_colony(sim, colony)
 	_show_red_line(sim, star, colony)
@@ -222,6 +232,20 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
 	_show_order_form(sim, star, ship, body)
+
+
+## Whether ships can refuel at a system, as far as headquarters knows, or "" where there is nothing to say.
+static func fuel_text(sim: Simulation, star: StarSystem) -> String:
+	if sim.fuel == null:
+		return ""
+	if Fuel.is_known_source(sim, star.id):
+		return "Ships refuel here"
+	if not Fuel.has_giant(star) or not star.survey_known:
+		return ""
+	var colony := sim.economy.colony_at(star.id)
+	if colony == null or not colony.is_known(sim.now):
+		return "None yet: a colony could refine it from the giant" if star.rival < 0 else ""
+	return "None while the colony is %s" % ("blockaded" if sim.rivals.blockades.known_at(star.id) else "in revolt")
 
 
 # Drawing a red line around a colony, or withdrawing it.
@@ -689,6 +713,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_breaks.visible = false
 	_send.theme_type_variation = "Primary"
 	_investigate.visible = false
+	_press_on.visible = false
 	_retake.visible = false
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
 	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
@@ -774,6 +799,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_send.text = "Send anyway"
 	_show_investigate(sim, star, ship)
 	_show_retake(sim, star, ship)
+	_show_press_on(sim, star, ship, plan)
 	var rows: Array[Array] = [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
@@ -782,6 +808,11 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
 		["Report reaches HQ", "+%d d" % plan.report_days],
 	]
+	if plan.fuel:
+		if plan.fuel.via >= 0:
+			rows.insert(1, ["Refuel first at %s" % sim.stars[plan.fuel.via].short_name(), "+%d d" % roundi(plan.refuel_days)])
+		rows.append(["Fuel on arrival", "Too little to go" if plan.fuel.stuck else "%d of %d" % [
+				floori(plan.fuel.left + 0.01), roundi(Fuel.tank(ship))]])
 	var world := sim.landings.target_at(star.id) if sim.landings else null
 	if ship.role == "frigate":
 		var occupation := sim.retaking.at(star.id) if sim.retaking else null
@@ -927,6 +958,28 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 				+ "taken, %s is likely to try once to take it back, with up to %d warships.") % [Landings.ORBIT_DAYS, world.rival.name, Blockades.MOST_SHIPS]
 	if not under_way and _send.theme_type_variation == &"Primary":
 		_send.theme_type_variation = &""
+
+
+# A ship that would stop for fuel can be told not to, and one without enough to leave says so.
+func _show_press_on(sim: Simulation, star: StarSystem, ship: Ship, plan: Simulation.Estimate) -> void:
+	if plan.fuel == null:
+		return
+	if plan.fuel.stuck:
+		_send.disabled = true
+		_send.text = "Too little fuel to go"
+		_investigate.disabled = true
+		_retake.disabled = true
+		return
+	if plan.fuel.via < 0:
+		return
+	var direct := sim.estimate(ship, star.id, true)
+	if direct.fuel.stuck:
+		return
+	_press_on.visible = true
+	_press_on.text = "Press on without refueling"
+	_press_on.tooltip_text = ("It would be there about Day %d, %d days sooner, with %d of %d crossings left. That is too little to leave "
+			+ "again until another ship brings some.") % [roundi(direct.arrival_day), roundi(plan.refuel_days),
+			floori(direct.fuel.left + 0.01), roundi(Fuel.tank(ship))]
 
 
 # A frigate can survey a system too, if it stays long enough.

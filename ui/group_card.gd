@@ -346,6 +346,9 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.text = "Already sent to " + _sim.stars[_star].short_name()
 	elif _sim.estimate(_head, _star) == null:
 		_send.text = "No route to " + _sim.stars[_star].short_name()
+	elif Fuel.forecast(_sim, _head, _star).stuck:
+		_send.text = "Too little fuel to go"
+		_send.tooltip_text = "Select a ship in the Fleet tab to have a freighter bring some."
 	else:
 		var risks := _sim.diplomacy.order_warnings(_sim, _head, _star) if _sim.diplomacy else ([] as Array[String])
 		if _head.captain < 0:
@@ -356,6 +359,9 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.text = "%s to %s" % ["Send" if risks.is_empty() else "Send anyway", _sim.stars[_star].short_name()]
 		_send.theme_type_variation = "Primary" if risks.is_empty() else "Danger"
 		_send.tooltip_text = "\n".join(risks) if not risks.is_empty() else "One order, carried to %s, moves the whole group." % _head.name
+		var stop := Fuel.forecast(_sim, _head, _star).via
+		if stop >= 0:
+			_send.tooltip_text += "\nThey will refuel at %s first." % _sim.stars[stop].short_name()
 	_home.visible = together and not at_sol and _head.ordered_star != 0 and not _head.damage_known
 	_more.visible = together
 	var open := Combat.can_be_joined(_sim, _head)

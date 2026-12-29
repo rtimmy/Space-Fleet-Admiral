@@ -3,11 +3,12 @@ extends Control
 ## Small icons for what is worth having in a system. The map and the survey list
 ## draw the same ones, always from what headquarters knows.
 
-enum Mark { GOOD_WORLD, MARGINAL_WORLD, EXOTIC, STRATEGIC, COLONY }
+enum Mark { GOOD_WORLD, MARGINAL_WORLD, EXOTIC, STRATEGIC, COLONY, FUEL }
 
 const NAMES := {
 	Mark.GOOD_WORLD: "good world", Mark.MARGINAL_WORLD: "marginal world",
 	Mark.EXOTIC: "exotic resources", Mark.STRATEGIC: "strategic resources", Mark.COLONY: "colony",
+	Mark.FUEL: "ships refuel here",
 }
 const RADIUS := 4.5
 const SPACING := 14.0
@@ -55,6 +56,10 @@ static func draw_mark(canvas: CanvasItem, mark: Mark, at: Vector2) -> void:
 				canvas.draw_colored_polygon(points, ConsoleTheme.RICH)
 			points.append(points[0])
 			canvas.draw_polyline(points, ConsoleTheme.RICH, 1.4, true)
+		Mark.FUEL:
+			# A drop.
+			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(0.0, -RADIUS - 1.5), at + Vector2(3.6, 0.8), at + Vector2(2.6, 3.6),
+					at + Vector2(0.0, 4.8), at + Vector2(-2.6, 3.6), at + Vector2(-3.6, 0.8)]), ConsoleTheme.FRIENDLY)
 		Mark.COLONY:
 			canvas.draw_rect(Rect2(at - Vector2(4, 4), Vector2(8, 8)), ConsoleTheme.FRIENDLY, false, 1.4, true)
 

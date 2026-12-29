@@ -488,7 +488,7 @@ func stop_joining(sim: Simulation, ship: Ship) -> void:
 # if that has moved on, and otherwise holds and says why.
 func _seek_lead(sim: Simulation, ship: Ship, day: int) -> void:
 	var state := ship.track.state_at(day)
-	if ship.arrival_pending or state.kind != Leg.Kind.STAY:
+	if ship.arrival_pending or ship.refuel_for >= 0 or state.kind != Leg.Kind.STAY:
 		return
 	var order := ship.joining
 	var head := sim.ships[order.join]
@@ -558,6 +558,7 @@ static func _sail_with(ship: Ship, head: Ship, day: int) -> void:
 	ship.arrival_pending = head.arrival_pending
 	ship.arrival_star = head.arrival_star
 	ship.arrival_time = head.arrival_time
+	Fuel.copy_plan(head, ship)
 
 
 ## Headquarters hears that a frigate has joined, unless it has given it other orders since.
@@ -939,6 +940,7 @@ func _hand_over(sim: Simulation, from: Ship, to: Ship) -> void:
 	to.investigated_days = from.investigated_days
 	to.investigated_star = from.investigated_star
 	to.retaking = from.retaking
+	to.presses_on = from.presses_on
 	to.searched = from.searched.duplicate()
 	if from.duty:
 		for id in from.duty.convoy:
