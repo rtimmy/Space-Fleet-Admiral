@@ -93,9 +93,9 @@ static func needs_captain(ship: Ship) -> bool:
 	return role_needs_captain(ship.role) and not ship.gone and not ship.laid_up
 
 
-## Freighters, envoy ships and transports sail under their masters, and need no captain from the bench.
+## Freighters, envoy ships, transports and tankers sail under their masters, and need no captain from the bench.
 static func role_needs_captain(role: String) -> bool:
-	return role not in ["freighter", "envoy", "transport"]
+	return role not in ["freighter", "envoy", "transport", "tanker"]
 
 
 func captain_of(ship: Ship) -> Officer:

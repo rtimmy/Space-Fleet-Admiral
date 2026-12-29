@@ -328,6 +328,7 @@ func loads_coming(sim: Simulation, lost: Lost) -> int:
 func send_aid(sim: Simulation, lost: Lost, ship: Ship) -> void:
 	if ship == null or lost.over or lost.heard < 0.0:
 		return
+	sim.depots.take_off(sim, ship)
 	ship.has_supplies = true
 	ship.aid_star = lost.star
 	sim.freight.send_direct(sim, ship, lost.star)

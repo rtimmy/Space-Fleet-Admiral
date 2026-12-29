@@ -6,9 +6,9 @@ extends Control
 
 enum Mode { PURCHASES, FLEET }
 
-const ROLES: Array[String] = ["frigate", "freighter", "survey", "colony", "envoy", "transport"]
+const ROLES: Array[String] = ["frigate", "freighter", "survey", "colony", "envoy", "transport", "tanker"]
 const ROLE_NAMES := {"frigate": "Frigates", "freighter": "Freighters", "survey": "Survey ships", "colony": "Colony ships",
-		"envoy": "Envoy ships", "transport": "Troop transports"}
+		"envoy": "Envoy ships", "transport": "Troop transports", "tanker": "Tankers"}
 const LEFT := 40.0
 const RIGHT := 12.0
 const TOP := 22.0

@@ -573,6 +573,7 @@ func embark(sim: Simulation, ship: Ship) -> void:
 	if not can_embark(sim, ship):
 		return
 	var envoy := active_envoy()
+	sim.depots.take_off(sim, ship)
 	envoy.ship = ship.id
 	envoy.stage = Stage.SAILING
 	if envoy.peace:

@@ -1,9 +1,11 @@
 class_name Convoys
 extends RefCounted
-## Transports that sail with frigates. They follow the lead ship: its orders move them all, and they
+## Transports and tankers that sail with frigates. They follow the lead ship: its orders move them all, and they
 ## go home with it when it is beaten. A landing then takes one order, given to the lead ship.
 
-## Transports each frigate can cover.
+## The unarmed ships that sail this way.
+const ROLES: Array[String] = ["transport", "tanker"]
+## Transports and tankers each frigate can cover.
 const PER_FRIGATE := 2
 
 
@@ -41,7 +43,7 @@ static func known(sim: Simulation, head: Ship) -> Array[Ship]:
 ## How many more transports a lead ship's formation can cover, counting those on their way to it.
 static func room(sim: Simulation, head: Ship) -> int:
 	return (PER_FRIGATE * Combat.known_squadron(sim, head).size() - known(sim, head).size()
-			- Combat.incoming(sim, head).filter(func(s: Ship) -> bool: return s.role == "transport").size())
+			- Combat.incoming(sim, head).filter(func(s: Ship) -> bool: return s.role in ROLES).size())
 
 
 ## Whether a ship can take transports under its protection. One that hunts, patrols or runs a supply
@@ -53,7 +55,7 @@ static func can_lead(sim: Simulation, head: Ship) -> bool:
 
 ## With both at Sol a transport joins at once.
 static func can_join(sim: Simulation, ship: Ship, head: Ship) -> bool:
-	return (ship.role == "transport" and can_lead(sim, head) and known_lead(sim, ship) != head and room(sim, head) > 0
+	return (ship.role in ROLES and can_lead(sim, head) and known_lead(sim, ship) != head and room(sim, head) > 0
 			and sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head))
 
 
@@ -94,7 +96,7 @@ static func moving(sim: Simulation, head: Ship, t: float) -> Array[Ship]:
 ## Its troops are on the ground at a world that is ours.
 static func is_ashore(sim: Simulation, ship: Ship, t: float) -> bool:
 	var star := ship.track.state_at(t).star
-	return star > 0 and Uprisings._in_orbit(ship, star, t) and sim.landings._is_ashore(sim, star)
+	return ship.role == "transport" and star > 0 and Uprisings._in_orbit(ship, star, t) and sim.landings._is_ashore(sim, star)
 
 
 # A transport that was separated from its lead ship goes after it.
@@ -143,7 +145,7 @@ static func scatter(sim: Simulation, battle: Battle, day: int) -> void:
 				ship.alive = false
 				ship.arrival_pending = false
 				lost.append(ship)
-		var text := "CONVOY BROKEN: the transports at %s have no frigate left, as of Day %d." % [battle.star.full_name(), day]
+		var text := "CONVOY BROKEN: the ships covered at %s have no frigate left, as of Day %d." % [battle.star.full_name(), day]
 		sim.records.note_all(ServiceRecords.Kind.LOST, lost, battle.star.id, day, day + delay, false,
 				"when its convoy was broken")
 		if not lost.is_empty():
@@ -160,6 +162,8 @@ static func scatter(sim: Simulation, battle: Battle, day: int) -> void:
 static func lifts_troops(sim: Simulation, ship: Ship, dest: int) -> Colony:
 	var with: Array[Ship] = known(sim, ship) if ship.role == "frigate" else ([ship] as Array[Ship])
 	for one in with:
+		if one.role != "transport":
+			continue
 		var state := sim.last_known(one).state
 		var colony := sim.economy.colony_at(state.star) if state.kind == Leg.Kind.STAY and state.f <= 0.0 else null
 		if colony and state.star != dest and colony.occupied > -INF and sim.now - colony.occupied < 2.0 * Economy.YEAR:

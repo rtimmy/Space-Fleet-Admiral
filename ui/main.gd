@@ -176,6 +176,9 @@ func _ready() -> void:
 	_system.shipyard_requested.connect(func() -> void:
 		sim.economy.build_shipyard(sim, _selected_star)
 		refresh())
+	_system.depot_requested.connect(func() -> void:
+		sim.depots.order(sim, sim.stars[_selected_star])
+		refresh())
 	_system.forward_build_requested.connect(func(role: String) -> void:
 		sim.economy.build_at(sim, role, _selected_star)
 		refresh())
@@ -1165,6 +1168,9 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 	card.repair_pressed.connect(send_home.bind(ship))
 	card.fuel_pressed.connect(func() -> void:
 		sim.fuel.send_fuel(sim, ship)
+		refresh())
+	card.haul_toggled.connect(func() -> void:
+		sim.depots.set_hauling(sim, ship, not ship.hauls)
 		refresh())
 	card.carry_on_pressed.connect(carry_on.bind(ship))
 	card.stance_picked.connect(set_stance.bind(ship))

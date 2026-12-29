@@ -66,6 +66,7 @@ func assign(sim: Simulation, ship: Ship, start: int, dest: int) -> void:
 	if ship.role != "freighter" or ship.laid_up or duty == null or duty.is_same_route(ship.ordered_duty):
 		return
 	_leave_convoy(sim, ship)
+	sim.depots.release(sim, ship)
 	sim.send_duty(ship, duty, "%s to run supplies on the route %s" % [ship.name, route_name(sim, duty)])
 
 
@@ -172,6 +173,7 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 		ship.aid_star = -1
 	if star_id == 0:
 		sim.economy.receive_materials(sim, ship, day)
+		sim.depots.unload(sim, ship, day)
 		ship.has_supplies = true
 	elif sim.rivals and sim.rivals.blockades.at(star_id):
 		# Warships cut the colony off: nothing goes down and nothing comes up.

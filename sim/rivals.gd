@@ -720,6 +720,7 @@ func claim_targets(sim: Simulation, rival: Rival) -> Array[int]:
 	var from := sim.count_hops(Array(rival.systems + rival.claims, TYPE_INT, "", null))
 	for star in sim.stars:
 		if (star.id != 0 and not star.outpost and star.rival < 0 and star.rival_claim < 0
+				and not (sim.depots and sim.depots.at(star.id))
 				and not (sim.lost_colonies and sim.lost_colonies.holds(star.id))
 				and star.main_body != null and from[star.id] == 1
 				and not (sim.diplomacy and sim.diplomacy.recognized_ours(star.id, rival))):

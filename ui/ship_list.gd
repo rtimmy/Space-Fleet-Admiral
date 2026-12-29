@@ -13,8 +13,8 @@ enum Status { ASKING, IDLE, UNDER_WAY, MISSION, ON_STATION, REPAIR, LAID_UP }
 const STATUS_NAMES: Array[String] = [
 	"Asking for repairs", "Waiting for orders", "Under way", "On a mission", "On station", "In for repairs", "Laid up",
 ]
-const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy", "transport"]
-const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships"]
+const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy", "transport", "tanker"]
+const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships", "Troop transports", "Tankers"]
 
 var _memorial := Button.new()
 
@@ -111,8 +111,12 @@ static func status(sim: Simulation, ship: Ship) -> Status:
 static func mission(sim: Simulation, ship: Ship) -> String:
 	if sim.diplomacy and sim.diplomacy.carrier(sim) == ship:
 		return "Carrying the envoy"
+	if ship.depot_run >= 0:
+		return "Building a depot at " + sim.stars[ship.depot_run].short_name()
 	if ship.fuel_run >= 0:
 		return "Taking fuel to " + sim.stars[ship.fuel_run].short_name()
+	if ship.hauls:
+		return "Filling depots"
 	if ship.ordered_duty:
 		return "Escorting" if ship.role == "frigate" else "On its route"
 	if ship.ordered_exploring:

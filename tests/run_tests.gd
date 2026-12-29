@@ -71,6 +71,12 @@ func _initialize() -> void:
 	_test_iridium_priority()
 	_test_iridium_mines()
 	_test_convoys_wait_together()
+	_test_depot_fuel_building()
+	_test_depot_fuel_hauled()
+	_test_depot_fuel_lost()
+	_test_tanker_fuel()
+	_test_tanker_fuel_alone()
+	await _test_depot_fuel_on_screen()
 	await _test_fuel_on_screen()
 	await _test_stocks_on_screen()
 	_test_streamers()
@@ -1397,6 +1403,15 @@ func _test_bringing_fuel() -> void:
 	_until_still(sim, freighter)
 	_check(Fuel.left(ship, sim.now) == 12.0 and not ship.stranded, "the frigate has a full tank")
 	_check(freighter.fuel_run < 0 and freighter.track.state_at(sim.now).star == 0, "and the freighter is home")
+	_check(Fuel.carried(freighter, sim.now) == 0.0 and sim.fuel.deuterium > 100.0, "what it had left is back in store")
+	# Nobody needs it any more when it gets there.
+	sim.advance(5.0, false)
+	_set_fuel(sim, ship, 0.0)
+	sim.advance(120.0, false)
+	sim.fuel.send_fuel(sim, ship)
+	_set_fuel(sim, ship, 12.0)
+	_until_still(sim, freighter)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("nobody in need")), "it says when nobody needs any")
 	sim.advance(5.0, false)
 	_check(freighter.ordered_star == 0 and sim.economy.can_lay_up(sim, freighter), "free for other work")
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("refueled %s" % ship.name)), "as reported")
@@ -1634,6 +1649,235 @@ func _test_convoys_wait_together() -> void:
 	sim.advance(2.0, false)
 	_check(freighter.arrival_star == star and frigate.arrival_star == star and freighter.arrival_time == frigate.arrival_time,
 			"and leaves together")
+
+
+# An open depot with this much in store, that headquarters has known of for a while.
+func _add_depot(sim: Simulation, star: int, fuel: float) -> Depots.Depot:
+	var depot := Depots.Depot.new()
+	depot.star = star
+	depot.ready_day = -1000
+	depot.set_fuel(-1000.0, fuel)
+	sim.depots.list.append(depot)
+	sim.stars[star].survey_known = true
+	sim.stars[star].surveyed = true
+	return depot
+
+
+func _test_depot_fuel_building() -> void:
+	var sim := _fuel_sim()
+	var star := sim.stars[_far(sim, 2)]
+	var freighter := _ship_of(sim, "freighter")
+	_check(not sim.depots.fits(sim, star), "no depot where nothing is surveyed")
+	star.survey_known = true
+	star.surveyed = true
+	_check(sim.depots.fits(sim, star) and not sim.depots.fits(sim, sim.stars[0]), "one fits in a surveyed system, and not at Sol")
+	sim.economy.funds = 5.0
+	_check(sim.depots.problem(sim) != "", "it takes money")
+	sim.economy.funds = 10.0
+	sim.depots.order(sim, star)
+	_check(sim.economy.funds == 4.0 and freighter.depot_run == star.id and sim.depots.problem(sim) != "", "a freighter takes the parts")
+	_check(sim.economy.this_year().depots == 6.0, "the ledger has it")
+	sim.economy.funds = 10.0
+	sim.depots.order(sim, star)
+	_check(sim.economy.funds == 10.0, "it can't be ordered twice")
+	_until_still(sim, freighter)
+	var depot := sim.depots.at(star.id)
+	_check(depot != null and not depot.is_open(sim.now) and freighter.track.state_at(sim.now).star == 0 and freighter.depot_run < 0,
+			"the parts are unloaded and the freighter is home")
+	_check(not Fuel.is_known_source(sim, star.id), "it isn't open yet")
+	var before := sim.economy.total_upkeep(sim)
+	while sim.now < depot.ready_day + sim.courier_delay(star.id, 0.0) + 2.0:
+		sim.advance(5.0, false)
+	_check(depot.is_known(sim) and Fuel.is_known_source(sim, star.id), "it opens after 180 days")
+	_check_near(sim.economy.total_upkeep(sim), before + 0.5, "and costs upkeep")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("fuel depot at") and e.text.contains("is open")), "as reported")
+	_check(_check_saved(sim, "a depot", 200) != null, "a game with a depot can be saved")
+	_clear_saves()
+	# A rival gets there first.
+	sim = _fuel_sim()
+	star = sim.stars[_far(sim, 2)]
+	star.survey_known = true
+	freighter = _ship_of(sim, "freighter")
+	sim.economy.funds = 10.0
+	sim.depots.order(sim, star)
+	star.rival_claim = 0
+	_until_still(sim, freighter)
+	sim.advance(1.0, false)
+	_check(sim.depots.list.is_empty() and freighter.depot_run < 0 and sim.economy.this_year().depots == 0.0, "the parts come home and are paid back")
+	# Changing its orders at Sol gives the money back too.
+	sim = _fuel_sim()
+	star = sim.stars[_far(sim, 2)]
+	star.survey_known = true
+	freighter = _ship_of(sim, "freighter")
+	sim.economy.funds = 10.0
+	sim.depots.order(sim, star)
+	sim.depots.release(sim, freighter)
+	_check(sim.economy.funds == 10.0 and freighter.depot_run < 0, "parts taken off at Sol cost nothing")
+
+
+func _test_depot_fuel_hauled() -> void:
+	var sim := _fuel_sim()
+	var star := _far(sim, 2)
+	var depot := _add_depot(sim, star, 0.0)
+	var freighter := _ship_of(sim, "freighter")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.text.contains("no freighter fills it")), "the staff ask for a freighter")
+	sim.fuel.deuterium = 60.0
+	sim.depots.set_hauling(sim, freighter, true)
+	_check(freighter.hauls and ShipList.status(sim, freighter) == ShipList.Status.MISSION, "a freighter is given the work")
+	sim.advance(2.0, false)
+	_check(freighter.fuel_run < 0, "it leaves Sol half a store")
+	sim.fuel.deuterium = 120.0
+	sim.advance(2.0, false)
+	_check(freighter.fuel_run == star and Fuel.carried(freighter, sim.now) == 36.0 and sim.fuel.deuterium < 85.0, "it takes a load from Sol")
+	_until_still(sim, freighter)
+	_check(depot.fuel() >= 30.0 and depot.fuel() <= 36.0, "and stores it, less what it burns: %.1f" % depot.fuel())
+	_check(Fuel.carried(freighter, sim.now) == 0.0 and freighter.hauls, "it comes home for more")
+	sim.advance(30.0, false)
+	for i in 2000:
+		sim.advance(1.0, false)
+		if depot.fuel() >= Depots.CAPACITY - Depots.LEAST_LOAD and freighter.fuel_run < 0 and not freighter.arrival_pending:
+			break
+	sim.advance(20.0, false)
+	_check(depot.fuel() <= Depots.CAPACITY and freighter.fuel_run < 0, "it waits when there is no room: %.1f" % depot.fuel())
+	# A ship refuels there, and officers count on it.
+	var ship := _ship_of(sim, "frigate")
+	_place(ship, star)
+	_set_fuel(sim, ship, 4.0)
+	var held := depot.fuel()
+	sim.advance(2.0, false)
+	_check(Fuel.left(ship, sim.now) == 12.0, "a frigate fills up at the depot")
+	_check_near(depot.fuel(), held - 8.0, "from what is in store")
+	sim.advance(60.0, false)
+	_check_near(depot.known_fuel(sim), held - 8.0, "headquarters hears of it later")
+	var beyond := -1
+	for id in sim.lanes[star]:
+		if sim.hops[id] == 3:
+			beyond = id
+	if beyond >= 0:
+		_place(ship, beyond)
+		_set_fuel(sim, ship, 3.0)
+		_check(Fuel.plot(sim, ship, [] as Array[Ship], sim.now, _far(sim, 4), 0.0).via == star, "ships go there when it is nearest")
+	sim.depots.set_hauling(sim, freighter, false)
+	_check(not freighter.hauls, "it can be let go")
+
+
+func _test_depot_fuel_lost() -> void:
+	var sim := _fuel_sim()
+	var star := _far(sim, 2)
+	var rival: Rival = Simulation.new(42, "Middle").rivals.list[0]
+	rival.systems.assign([sim.lanes[star][0]])
+	rival.claims.clear()
+	_check(sim.stars[star].main_body == null or sim.rivals.claim_targets(sim, rival).has(star), "a rival next door may claim it")
+	var targets := sim.rivals.claim_targets(sim, rival)
+	_add_depot(sim, star, 20.0)
+	_check(not sim.rivals.claim_targets(sim, rival).has(star) and sim.rivals.claim_targets(sim, rival).size() >= targets.size() - 1, "rivals don't claim a system with a depot")
+	var other := Simulation.new(42, "Middle")
+	_add_depot(other, star, 20.0)
+	other.stars[star].rival = other.rivals.list[0].id
+	other.advance(1.0, false)
+	_check(other.depots.list.is_empty() and not Fuel.is_source(other, star), "one is lost when a rival takes the system")
+
+
+func _test_tanker_fuel() -> void:
+	var sim := _fuel_sim()
+	var ships := _convoy(sim, 2, 0)
+	var tanker := _add_ship(sim, "tanker")
+	_place(tanker, 0)
+	_check(not Roster.needs_captain(tanker) and Fuel.carried(tanker, sim.now) == 0.0, "a tanker is built empty and needs no commanding officer")
+	sim.advance(2.0, false)
+	_check(Fuel.carried(tanker, sim.now) == 48.0 and sim.fuel.deuterium < 75.0, "it loads at Sol")
+	Convoys.join(sim, tanker, ships[0])
+	_check(tanker.escort == ships[0].id and Convoys.room(sim, ships[0]) == 3, "it joins a formation like a transport")
+	var a := _far(sim, 2)
+	var b := _far(sim, 3)
+	for ship: Ship in ships + ([tanker] as Array[Ship]):
+		_place(ship, a)
+	for ship in ships:
+		_set_fuel(sim, ship, 3.0)
+	sim.advance(1.0, false)
+	_check(ships.all(func(s: Ship) -> bool: return Fuel.left(s, sim.now) == 12.0), "it fills the ships it sails with")
+	_check_near(Fuel.carried(tanker, sim.now), 30.0, "from its load")
+	# With 30 to share, the two and the tanker go on for longer than their own tanks last.
+	sim.advance(60.0, false)
+	var trips := 0
+	while trips < 20:
+		var dest := b if trips % 2 == 0 else a
+		if sim.estimate(ships[0], dest).fuel.via >= 0:
+			break
+		sim.order_ship(ships[0], dest)
+		_until_still(sim, ships[0])
+		sim.advance(60.0, false)
+		trips += 1
+	# 24 + 18 aboard and 30 in the load, less three reserves of 7 in all, at 7 a trip.
+	_check(trips == 9, "it takes them %d trips before they need fuel" % trips)
+	_check(ships.all(func(s: Ship) -> bool: return Fuel.left(s, sim.now) >= 2.0 - 0.01) and Fuel.left(tanker, sim.now) >= 2.0 - 0.01, "each keeps its reserve")
+	_check(tanker.track.state_at(sim.now).star == ships[0].track.state_at(sim.now).star, "and it stays with them")
+	_check(_check_saved(sim, "a tanker", 100) != null, "a game with a tanker can be saved")
+	_clear_saves()
+
+
+func _test_tanker_fuel_alone() -> void:
+	var sim := _fuel_sim()
+	var tanker := _add_ship(sim, "tanker")
+	var ship := _ship_of(sim, "frigate")
+	var far := _far(sim, 2)
+	_place(tanker, far)
+	_place(ship, far)
+	Fuel._set_carried(tanker, 0.0, 10.0)
+	_set_fuel(sim, ship, 0.0)
+	sim.advance(2.0, false)
+	_check(Fuel.left(ship, sim.now) == 2.0 and Fuel.carried(tanker, sim.now) == 8.0 and not ship.stranded, "it helps a stranded ship")
+	_set_fuel(sim, tanker, 0.0)
+	sim.advance(2.0, false)
+	_check(Fuel.left(tanker, sim.now) > 5.0 and Fuel.carried(tanker, sim.now) == 0.0, "and can burn its own load")
+	sim.fuel.deuterium = 60.0
+	_place(tanker, 0)
+	_set_fuel(sim, tanker, 12.0)
+	sim.advance(1.0, false)
+	_check(Fuel.carried(tanker, sim.now) == 0.0, "at Sol it leaves half a store")
+	_check(ShipList.ROLE_TITLES.size() == ShipList.ROLES.size(), "every class has a heading")
+	for role: String in Economy.SHIP_TYPES:
+		_check(ShipList.ROLES.has(role) and MapView.SHIP_LETTERS.has(role) and HomePanel.BUILD_NAMES.has(role) and MoneyBar.COLORS.has(role)
+				and FleetChart.ROLE_NAMES.has(role) and Economy.SHIP_NAMES.has(role) and Fuel.TANKS.has(role), "%s is known everywhere" % role)
+
+
+func _test_depot_fuel_on_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	sim.raiders.clear()
+	var star := sim.stars.filter(func(s: StarSystem) -> bool: return sim.hops[s.id] == 2 and s.rival < 0)[0] as StarSystem
+	main.select_star(star.id)
+	main.refresh()
+	_check(not main._system._depot.visible, "no depot in an unknown system")
+	star.survey_known = true
+	star.surveyed = true
+	sim.economy.funds = 20.0
+	main.refresh()
+	_check(main._system._depot.visible and not main._system._depot.disabled, "a surveyed one offers it")
+	main._system._depot.pressed.emit()
+	_check(_ship_of(sim, "freighter").depot_run == star.id and main._system._depot.disabled, "the button sends a freighter")
+	sim.depots.release(sim, _ship_of(sim, "freighter"))
+	_ship_of(sim, "freighter").orders.clear()
+	_ship_of(sim, "freighter").ordered_star = -1
+	_add_depot(sim, star.id, 20.0)
+	main.refresh()
+	_check(not main._system._depot.visible and SystemPanel.fuel_text(sim, star).begins_with("Depot: 20 of 48"), "the panel says what is in store")
+	sim.advance(1.0, false)
+	var freighter := _ship_of(sim, "freighter")
+	main.select_ship(freighter.id)
+	main.refresh()
+	var card: ShipCard = main._ships.card_of(freighter)
+	_check(card._haul.visible, "a freighter can be set to filling it")
+	card._haul.pressed.emit()
+	_check(freighter.hauls and card._haul.text == "Stop filling depots", "with one click")
+	var tanker := _add_ship(sim, "tanker")
+	main.select_ship(tanker.id)
+	main.refresh()
+	_check(main._ships.card_of(tanker)._note.text.contains("Carries fuel for 0 of 48"), "a tanker's card shows its load")
+	main.free()
 
 
 func _test_stocks_on_screen() -> void:

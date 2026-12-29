@@ -365,7 +365,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if eco.can_build("colony"):
 			eco.build(sim, "colony")
 		return
-	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0}
+	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0, "tanker": 0}
 	for ship in sim.ships:
 		if ship.alive:
 			count[ship.role] += 1

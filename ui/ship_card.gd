@@ -37,6 +37,8 @@ signal envoy_embarked
 signal record_pressed
 ## Send a freighter with fuel to the ship.
 signal fuel_pressed
+## Set a freighter to filling the fuel depots, or take it off that work.
+signal haul_toggled
 
 const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
@@ -44,6 +46,7 @@ const POSTURE_TIPS: Array[String] = [
 
 var _service := Button.new()
 var _fuel := Button.new()
+var _haul := Button.new()
 var _record := Button.new()
 var _escort := OptionButton.new()
 var _explore := Button.new()
@@ -133,7 +136,8 @@ func _init() -> void:
 	_carry_on.tooltip_text = "Refuse the request. The commanding officer will take it badly."
 	_carry_on.pressed.connect(carry_on_pressed.emit)
 	_fuel.pressed.connect(fuel_pressed.emit)
-	for control: Control in [_fuel, _repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
+	_haul.pressed.connect(haul_toggled.emit)
+	for control: Control in [_fuel, _haul, _repair, _carry_on, _squadron, _squadron_note, _fleet_name, _posture, _withdraw, _hunt, _patrol,
 			_patrol_clear, _engage]:
 		_rows.add_child(control)
 	_rows.add_child(_escort)
@@ -237,16 +241,22 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Investigating %s: takes about %d days there" % [sim.stars[ship.ordered_investigation].short_name(),
 				sim.investigation_days(ship)] if sim.investigation_days(ship) > 0
 				else "Can't investigate without a commanding officer")
+	elif ship.depot_run >= 0:
+		notes.append("Taking the parts for a fuel depot to %s" % sim.stars[ship.depot_run].short_name())
 	elif ship.fuel_run >= 0:
 		notes.append("Taking fuel to %s" % sim.stars[ship.fuel_run].short_name())
 	elif ship.aid_star >= 0:
 		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
+	elif ship.hauls:
+		notes.append("Keeps the fuel depots filled: waits at Sol until one has room")
 	elif ship.role == "freighter":
 		notes.append("No route")
 	elif Convoys.known_lead(sim, ship):
 		notes.append("Sails in convoy with %s, which gives it its orders" % Convoys.known_lead(sim, ship).name)
 	elif ship.role == "transport":
 		notes.append("Unarmed, with a regiment of 600 aboard. It needs a frigate where there are warships")
+	elif ship.role == "tanker":
+		notes.append("Unarmed. Join it to a frigate, and it refuels the ships it sails with")
 	elif ship.role == "envoy":
 		var envoy := sim.diplomacy.active_envoy() if sim.diplomacy else null
 		notes.append("Carrying the envoy %s" % envoy.name if envoy and envoy.ship == ship.id
@@ -276,6 +286,11 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		if sim.fuel.waiting(sim).has(ship):
 			notes.append("Waits at Sol for " + sim.fuel.lacks(sim, ship))
 		notes.append(fuel_text(sim, ship) + (". Too little to leave" if Fuel.known_dry(sim, ship) else ""))
+	if sim.fuel and (ship.role == "tanker" or ship.hauls or ship.fuel_run >= 0):
+		var load_known := Fuel.known_carried(sim, ship)
+		if ship.role == "tanker" or load_known > 0.0:
+			notes.append("Carries fuel for %d of %d crossings for others" % [floori(load_known + 0.01),
+					roundi(Fuel.TANKER_LOAD if ship.role == "tanker" else Fuel.FREIGHTER_LOAD)])
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
@@ -437,6 +452,11 @@ static func _repair_note(sim: Simulation, ship: Ship) -> String:
 
 # A ship that can't leave where it is can be brought fuel.
 func _show_fuel(sim: Simulation, ship: Ship) -> void:
+	_haul.visible = selected and sim.depots != null and sim.depots.can_haul(sim, ship)
+	_haul.text = "Stop filling depots" if ship.hauls else "Keep the fuel depots filled"
+	_haul.tooltip_text = ("It finishes the trip it is on, then waits at Sol." if ship.hauls
+			else "It waits at Sol and takes up to %d crossings of fuel to any depot with room for it, for as long as Sol has more than half a full store."
+			% roundi(Fuel.FREIGHTER_LOAD))
 	_fuel.visible = selected and Fuel.known_dry(sim, ship)
 	if not _fuel.visible:
 		return
@@ -445,7 +465,7 @@ func _show_fuel(sim: Simulation, ship: Ship) -> void:
 	_fuel.theme_type_variation = "" if _fuel.disabled else "Primary"
 	_fuel.text = ("%s is bringing fuel" % coming.name if coming else "No freighter free at Sol to bring fuel" if _fuel.disabled
 			else "Send %s with fuel" % sim.fuel.carrier(sim).name)
-	_fuel.tooltip_text = "The freighter must be at Sol without a route. It carries enough to fill three frigates, and comes home afterward."
+	_fuel.tooltip_text = "The freighter must be at Sol without a route. It carries up to three frigates' tanks, and comes home afterward."
 
 
 func _show_repairs(sim: Simulation, ship: Ship) -> void:
@@ -469,7 +489,7 @@ func _show_frigate(sim: Simulation, ship: Ship) -> void:
 	_squadron.visible = false
 	_squadron_note.visible = false
 	_fleet_name.visible = false
-	if selected and ship.role == "transport" and not ship.laid_up:
+	if selected and ship.role in Convoys.ROLES and not ship.laid_up:
 		_show_squadrons(sim, ship)
 	if not shown:
 		return
@@ -558,8 +578,8 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 	var options := sim.combat.options(sim, ship)
 	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
 	_squadron_note.visible = not _squadron.visible and ship.role == "frigate"
-	_squadron.tooltip_text = ("The frigate that covers it. Orders to the lead ship move the whole convoy. Each frigate covers %d transports." % Convoys.PER_FRIGATE
-			if ship.role == "transport" else "")
+	_squadron.tooltip_text = ("The frigate that covers it. Orders to the lead ship move the whole convoy. Each frigate covers %d transports or tankers." % Convoys.PER_FRIGATE
+			if ship.role in Convoys.ROLES else "")
 	_squadron_note.text = ("There is no other frigate free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
 			else "It takes no orders until it is repaired" if ship.damage_known
 			else "It leads a group, which others can join. See Groups." if ship.ordered_leader < 0

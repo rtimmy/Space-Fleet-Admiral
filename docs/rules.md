@@ -89,12 +89,13 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 | Colony ship | 8 | 1 | 150 | 30 | Founds a colony, and is used up |
 | Envoy ship | 3 | 1 | 60 | 10 | Carries an envoy; unarmed |
 | Troop transport | 6 | 2 | 120 | 620 | Lands its regiment (section 23); unarmed |
+| Tanker | 5 | 1 | 90 | 12 | Refuels the ships it sails with; unarmed |
 
 Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
 
 ### Fuel
 
-*Code: `fuel.gd`*
+*Code: `fuel.gd`, `depots.gd`, `convoys.gd`*
 
 Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts are counted in what a frigate burns.
 
@@ -105,18 +106,34 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 | Survey ship | 24 | 0.5 | 0.5 |
 | Envoy ship | 16 | 0.5 | 0.5 |
 | Frigate | 12 | 1 | 1 |
-| Freighter | 12 | 1.5 | 1 |
+| Freighter, tanker | 12 | 1.5 | 1 |
 | Troop transport, colony ship | 8 | 2 | 2 |
 
-- **Where:** ships fill up at Sol and at any colony in a system with a gas or ice giant, whenever they are in orbit there. A blockade or an uprising stops it. The map marks such colonies with a drop.
+- **Where:** ships fill up at Sol, at any colony in a system with a gas or ice giant, and at fuel depots, whenever they are in orbit there. A blockade stops it, and an uprising stops the colony. The map marks these systems with a drop.
 - **Stocks:** Sol refines 15 frigate crossings a year in the Early era, 60 in the Middle and 300 in the Late. A colony refines 5% of that as an outpost, 15% as a settlement, 35% as a colony and 50% as a core world, and a quarter more with an ice giant. Unrest and a lack of supplies cut it. Each place stores up to two years' worth, and Sol starts full.
 - **Reserve:** a commanding officer keeps two crossings in orbit, enough to reach fuel from anywhere. If a trip would leave less, the ship refuels first, wherever makes the trip shortest, and then carries on with what it was doing. HQ gets a report. A trip that ends at fuel needs no reserve.
 - **Together:** ships that sail together refuel together, when the one with least needs it. One that can't make the trip at all is left behind.
-- **Officers go by known news,** so a colony may have been cut off or run dry by the time they get there. They only count on a colony that had enough in store for all of them when HQ last heard. At Sol they wait for more.
+- **Officers go by known news,** so a colony may have been cut off or run dry by the time they get there. They only count on a colony or depot that had enough in store for all of them when HQ last heard. At Sol they wait for more.
 - **Pressing on:** the order form shows the stop, the days it adds and the fuel left on arrival. The player can order the ship to go straight there instead. That lasts until its next order.
 - **Damaged ships** heading for repairs don't stop for fuel. They go to Sol rather than to a yard without fuel if they have less than four crossings.
 - **Stranded:** a ship in orbit with less than two crossings, and no fuel there, can't leave. HQ is told. It can still fight.
-- **Help:** our other ships in orbit there share what they have beyond their own reserve, by themselves. Otherwise a freighter at Sol without a route can be sent with 36 frigate crossings, three full tanks. It gives them to whoever has least first, and comes home.
+- **Help:** our other ships in orbit there share what they have beyond their own reserve, by themselves. Otherwise a freighter at Sol without a route can be sent with up to 36 frigate crossings, three full tanks, out of Sol's stock. It always gets at least 6. It gives them to whoever has least first, and brings the rest home. A tanker in the same orbit gives a stranded ship enough to leave.
+
+**Depots.** A depot is a store of deuterium in a system where nobody refines any.
+
+- **Building one:** it costs 6 from the building funds and 0.5 a year once open. It can stand in any surveyed system that no rival holds or claims, unless a colony there already refuels ships. A freighter at Sol without a route takes the parts, and the depot opens 180 days after they arrive. If a rival has got there first, the parts come home and the money is paid back.
+- **What it holds:** 48 frigate crossings, four full tanks. It opens empty.
+- **Filling it:** a freighter at Sol can be told to keep the depots filled. It takes 12 to 36 crossings at a time to the depot that has least, whenever one has room, and waits at Sol in between. It needs no orders for each trip.
+- **What Sol can spare:** loads for depots and tankers come only from what is above half a full store, so ships at Sol don't go short.
+- **News** of what a depot holds comes by courier. The attention panel says when one is nearly empty and no freighter fills it.
+- **Rivals** don't claim a system with a depot. If one takes the system some other way, the depot is lost.
+
+**Tankers.** A tanker sails with frigates as a troop transport does (section 23): it joins a formation from its card, each frigate covers two transports or tankers, and orders go to the lead ship.
+
+- **Its load** is 48 frigate crossings besides its own tank. It is built empty, and loads at Sol or at a colony that refines fuel, from what that place can spare. It doesn't load at depots.
+- **Sharing:** in orbit anywhere but Sol it tops up the ships it sails with, and itself. If there isn't enough, everyone first gets what it takes to leave again.
+- **Planning:** officers count its load when they decide whether to stop for fuel, so a formation with one goes on for longer.
+- **Danger:** it is lost like a transport: to warships that find it in orbit with no frigate, or when every frigate it sails with is destroyed.
 
 **Iridium.** It makes the antimatter for the jump drive, and comes from one stockpile at Sol. The Fleet tab shows what is left of both fuels.
 
@@ -125,7 +142,7 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 - **Sol** makes 18 frigate jumps a year in the Early era, 45 in the Middle and 170 in the Late, and starts with two years' worth. There is no limit to what it can store.
 - **Rich belts:** a quarter of belts are rich in iridium. At least one lies within 3 jumps of Sol and two within 5. A survey finds them, and the map marks them with a hexagon.
 - **Mines:** a colony founded on a rich belt itself mines it, 40% of what Sol makes as an outpost and 70% as a settlement. Unrest and a lack of supplies cut it. Freighters bring the iridium to Sol with the materials, and raiders can take it.
-- **Who goes first:** the player puts freighters, warships with transports, settlers with envoys, and survey ships in order, for both fuels. Each place further down leaves another tenth of a full store (two years' worth) for those ahead. Freighters with an escort go as freighters, and one taking fuel to a stranded ship always goes first.
+- **Who goes first:** the player puts freighters, warships with transports and tankers, settlers with envoys, and survey ships in order, for both fuels. Each place further down leaves another tenth of a full store (two years' worth) for those ahead. Freighters with an escort go as freighters, and one taking fuel to a stranded ship always goes first.
 - **Warnings:** the staff warn when either will run out within a year at the rate of the last one.
 
 ### Surveying
@@ -186,7 +203,7 @@ A second standing order says when to break off a battle: early (25% of the hulls
 
 *Code: `officer.gd`, `roster.gd`*
 
-Survey ships, frigates and colony ships need a commanding officer. Freighters, envoy ships and transports don't. Every officer has:
+Survey ships, frigates and colony ships need a commanding officer. Freighters, envoy ships, transports and tankers don't. Every officer has:
 
 - **Skills** from 1 to 5: Tactics, Logistics, Diplomacy, Exploration and Leadership.
 - **One to three traits:** Bold, Cautious, Humanitarian, Glory-seeker, By-the-book, Maverick, Ambitious or Political. Some stay hidden until they have served a year in command.
@@ -1298,7 +1315,7 @@ A transport carries one regiment. The ship waits in orbit while the troops are a
 
 ### Transport convoys
 
-- **Forming one:** pick a lead frigate on the transport's card. At Sol it joins at once; elsewhere it sails to the frigate. Each frigate in the formation covers two transports.
+- **Forming one:** pick a lead frigate on the transport's card. At Sol it joins at once; elsewhere it sails to the frigate. Each frigate in the formation covers two transports or tankers.
 - **Orders** go to the lead ship and move everything. A convoy can't patrol, hunt or run a supply route. Transports aren't part of the squadron and don't count toward its bonus.
 - **One order to land:** "Attack and land" has the frigates fight the guard while the transports stand off. The troops land together after the 10 days in orbit. The order form shows the odds of the fight and of the landing.
 - **Beaten frigates:** any still fit stay, and the transports with them. When the last one has to go for repairs, the transports go with it and come back with it. Troops on the ground at a world of ours stay.

@@ -529,3 +529,18 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
   - Mines make 40% of what Sol does as outposts and 70% as settlements, not 20% and 40%. A freighter serving a mine burnt about as much as it brought.
   - Freighters go first by default, not warships. With warships first, patrols starved home in the Middle era.
 - **Stranded ships:** 2 in the 56 games, both survey ships that reached a small colony after others had emptied it.
+
+## 2026-12-29: depots and tankers
+
+**A distant campaign.** Three frigates in one formation go back and forth between a system 4 jumps from Sol and one 5 jumps out for 10 years, with no raiders or rivals. Six seeds an era (421, 422, 431, 432, 441 and 442). The depot is ordered on day 0 at the nearer system, with one freighter to fill it. The tanker sails with the frigates. Averages a game:
+
+| | Trips: alone / depot / tanker | Stops for fuel elsewhere: alone / depot / tanker |
+| --- | --- | --- |
+| Early | 8.3 / 9.5 / 8.0 | 2.0 / 0.8 / 1.7 |
+| Middle | 16.2 / 19.0 / 17.3 | 2.3 / 0.0 / 1.5 |
+| Late | 44.8 / 50.0 / 48.0 | 8.0 / 1.3 / 4.0 |
+
+- **A depot** is worth 12 to 17% more trips, and nearly ends the long way back for fuel. No ship was stranded.
+- **A tanker** is worth 7% in the Middle and Late eras and nothing in the Early era, where Sol can spare only a third of a load. Its use is where no depot can stand.
+
+**Whole games.** 24 games of 20 years, seeds 431 and 432. The bots use neither, and in the Middle and Late eras every average is the same as before. With a depot ordered as soon as money and a freighter allowed, home's condition didn't move in any era. But bots rarely have a freighter without a route, so only about 4 games in 10 had one and few loads were hauled. What several depots cost home is not measured.

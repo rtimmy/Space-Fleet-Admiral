@@ -163,6 +163,7 @@ var chronicle: Chronicle
 var records: ServiceRecords
 ## Deuterium for crossing systems. Null when there is no economy.
 var fuel: Fuel
+var depots: Depots
 ## The review of this year ends the game. 0 for a game with no end.
 var term_years := 0
 ## The term has ended. Time stands still unless the player plays on.
@@ -238,6 +239,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		chronicle = Chronicle.new(self)
 		records = ServiceRecords.new(self)
 		fuel = Fuel.new(self)
+		depots = Depots.new(self)
 		term_years = term
 		watch.start(self)
 	add_log(0.0, ("Command established at Sol. Era: %s (%s drives, jump range %s ly).%s Select a ship, "
@@ -343,6 +345,7 @@ func tick() -> bool:
 		if economy:
 			watch.record(self, day)
 			economy.run_day(self, day)
+			depots.run_day(self, day)
 			fuel.run_day(self, day)
 			combat.run_day(self, day)
 			roster.run_day(self, day)

@@ -20,6 +20,8 @@ signal aid_requested
 signal red_line_toggled
 ## Begin a forward shipyard at the selected colony.
 signal shipyard_requested
+## Send a freighter to build a fuel depot in the selected system.
+signal depot_requested
 ## Build a ship of this kind at the selected colony's forward shipyard.
 signal forward_build_requested(role: String)
 
@@ -78,6 +80,7 @@ var _lost_orders: Array[Button] = []
 var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
 var _shipyard_build := Button.new()
+var _depot := Button.new()
 # One above the other, so they fit the panel.
 var _forward_builds := VBoxContainer.new()
 
@@ -102,6 +105,9 @@ func _ready() -> void:
 		_forward_builds.add_child(button)
 	_shipyard.add_child(_forward_builds)
 	_red_line.add_sibling(_shipyard)
+	_depot.name = "DepotButton"
+	_depot.pressed.connect(depot_requested.emit)
+	_open.add_sibling(_depot)
 	_lost.name = "LostColonyBox"
 	_lost_note.theme_type_variation = "Value"
 	_lost_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -230,6 +236,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_show_red_line(sim, star, colony)
 	_show_shipyard(sim, star, colony)
 	_show_lost(sim, star)
+	_show_depot(sim, star)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
@@ -242,9 +249,15 @@ static func fuel_text(sim: Simulation, star: StarSystem) -> String:
 		return ""
 	if star.id == 0:
 		return "Ships refuel here"
-	if Fuel.is_known_source(sim, star.id):
+	var depot := sim.depots.at(star.id) if sim.depots else null
+	if Fuel.refines(sim, star.id):
 		var known := sim.economy.colony_at(star.id).last_known(sim.now)
-		return "Ships refuel here: %d in store, in a frigate's crossings" % floori(known.fuel)
+		return "Ships refuel here: %d in store, in a frigate's crossings" % floori(known.fuel + (depot.known_fuel(sim) if depot and depot.is_known(sim) else 0.0))
+	if depot and not depot.is_known(sim):
+		return "Depot being built, ready about Day %d" % depot.ready_day
+	if depot:
+		return "Depot: %d of %d crossings in store%s" % [floori(depot.known_fuel(sim) + 0.01), roundi(Depots.CAPACITY),
+				", cut off by a blockade" if sim.depots.known_open(sim, star.id) == null else ""]
 	if not Fuel.has_giant(star) or not star.survey_known:
 		return ""
 	var colony := sim.economy.colony_at(star.id)
@@ -322,6 +335,21 @@ func _show_lost(sim: Simulation, star: StarSystem) -> void:
 			LostColonies.Order.NONE:
 				button.visible = lost.order != order
 				button.text = "Call that off"
+
+
+# Ordering a fuel depot, where one can stand.
+func _show_depot(sim: Simulation, star: StarSystem) -> void:
+	_depot.visible = sim.depots != null and sim.depots.fits(sim, star)
+	if not _depot.visible:
+		return
+	var builder := sim.depots.builder(sim, star.id)
+	var problem := sim.depots.problem(sim)
+	_depot.disabled = builder != null or problem != ""
+	_depot.text = ("%s is on its way to build a depot" % builder.name if builder else "Build a fuel depot here (%d)" % roundi(Depots.COST) if problem == ""
+			else "Fuel depot: " + problem)
+	_depot.tooltip_text = ("Costs %d from the building funds and %.1f a year. A freighter at Sol without a route takes the parts, and it opens %d days after they arrive. "
+			+ "Ships can then refuel here. It holds %d crossings for a frigate, and opens empty: set a freighter to keeping the depots filled, on the freighter's card.") % [
+			roundi(Depots.COST), Depots.UPKEEP, Depots.BUILD_DAYS, roundi(Depots.CAPACITY)]
 
 
 # A forward shipyard: begin one at a Colony-stage world, or build ships at one that is open.
@@ -611,6 +639,9 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	var duty := sim.freight.plan(sim, route_start, star.id) if route_start >= 0 else null
 	_estimate_box.visible = duty != null
 	_send.visible = duty != null
+	if duty == null and sim.depots and sim.depots.at(star.id):
+		_order_note.text = "To take fuel to the depot here, use “Keep the fuel depots filled” on the card of a freighter at Sol."
+		return
 	if duty == null:
 		_order_note.text = ("To give %s a supply route, pick a system with a colony." % ship.name
 				if sim.economy.colony_at(star.id) == null or not star.outpost_known
@@ -840,7 +871,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 			rows.append_array(_garrison_odds(sim, occupation.rival, occupation.known_ships, ship))
 		elif world:
 			rows.append_array(_garrison_odds(sim, world.rival, world.known_guard, ship))
-			var convoy_size := Convoys.known(sim, ship).size()
+			var convoy_size := Convoys.known(sim, ship).filter(func(s: Ship) -> bool: return s.role == "transport").size()
 			if convoy_size:
 				rows.append(["Odds of the landing", ""])
 				rows.append(["  %d regiment%s" % [convoy_size, "" if convoy_size == 1 else "s"], "%d%%" % roundi(Landings.chance(convoy_size) * 100.0)])
@@ -964,7 +995,7 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_retake.tooltip_text = ("The troops go in together once every transport you have sent has arrived and a frigate has held orbit "
 				+ "%d days. If they fail, half the transports are lost with everyone aboard. With no frigate there, warships will "
 				+ "destroy them. Taking a world pushes the state hard toward Force, angers the Doves and frightens every other rival.") % Landings.ORBIT_DAYS
-	elif not Convoys.known(sim, ship).is_empty():
+	elif Convoys.known(sim, ship).any(func(s: Ship) -> bool: return s.role == "transport"):
 		_retake.text = "Already sent to attack and land" if under_way else "Attack and land at %s" % star.short_name()
 		_retake.tooltip_text = ("The frigates fight the warships that guard it while the transports stand off. After %d days in orbit the troops "
 				+ "land together. If the frigates are beaten, the transports go home with them. If a world is taken, %s is likely to try once "

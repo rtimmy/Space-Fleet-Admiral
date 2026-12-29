@@ -12,7 +12,7 @@ const FLASH_RADIUS := 46.0
 ## How far a label may be moved from its place to keep it from being cut off, in pixels.
 const MOST_NUDGE := 40.0
 
-const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C", "envoy": "E", "transport": "M"}
+const SHIP_LETTERS := {"survey": "S", "frigate": "F", "freighter": "T", "colony": "C", "envoy": "E", "transport": "M", "tanker": "K"}
 
 var sim: Simulation:
 	set(value):

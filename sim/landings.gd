@@ -469,14 +469,14 @@ func _heard_fell(sim: Simulation, world: World, lost: Array[Ship]) -> void:
 # at a world we hold are another matter.
 func _catch_transports(sim: Simulation, day: int) -> void:
 	for ship in sim.ships:
-		if ship.role != "transport" or not ship.alive or ship.laid_up or ship.arrival_pending:
+		if ship.role not in Convoys.ROLES or not ship.alive or ship.laid_up or ship.arrival_pending:
 			continue
 		var star := sim.economy.system_of(ship, day)
 		# Under way it is too hard to catch: only where it stops do warships find it.
 		if star <= 0 or not Uprisings._in_orbit(ship, star, day) or not sim.rivals._frigates_in(sim, star, day).is_empty():
 			continue
 		var enemy := _enemy_at(sim, star, day)
-		if enemy == null or _is_ashore(sim, star):
+		if enemy == null or ship.role == "transport" and _is_ashore(sim, star):
 			continue
 		ship.alive = false
 		ship.arrival_pending = false
@@ -517,7 +517,8 @@ func _heard_lost(sim: Simulation, lost: Array[Ship], _star: int, where: String) 
 		ship.gone = true
 		ship.gone_day = sim.now
 		sim.readiness.heard_of_loss(sim, ship, sim.now, where)
-		sim.government.add_rival_note("Lost %s with a regiment aboard" % ship.name, LOST_REVIEW)
+		if ship.role == "transport":
+			sim.government.add_rival_note("Lost %s with a regiment aboard" % ship.name, LOST_REVIEW)
 
 
 ## Headquarters hears what became of the transports of a convoy that lost its last frigate.

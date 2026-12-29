@@ -145,16 +145,9 @@ From `reference/fuel.txt`. Ships burn two fuels, and each asks something differe
 
 The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
 
-The tank, the stocks of both fuels, rich belts, mines and the order of priority are built: see [rules.md](rules.md#fuel).
+The tank, the stocks of both fuels, rich belts, mines, the order of priority, depots and tankers are built: see [rules.md](rules.md#fuel).
 
 With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
-
-### Depots and tankers
-
-- **A depot** holds 48 frigate crossings, four full tanks, brought by freighters. **A tanker** carries 48 and refuels the ships it sails with. It burns 1.5 a crossing from a tank of 12 of its own, and 1 iridium a jump.
-- **Depots** go in any surveyed system that no rival holds or claims. One costs 6 and takes 180 days from when a freighter arrives with the parts, and 0.5 a year. Until MILCON exists it is paid from Procurement.
-- **Tankers** cost 5, 1 a year in upkeep and 90 days. One joins a formation as a freighter joins a convoy. It is unarmed, and losing it can cost the formation its way home.
-- Ships can't skim fuel from a giant themselves. Every refueling point is something the player holds, built or brought along.
 
 ### Raiders and rivals
 
@@ -178,20 +171,22 @@ With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a
 
 ### Build order
 
-The first two steps, the tank and the stocks, are done.
+The first three steps are done: the tank, the stocks, and depots and tankers.
 
-3. **Depots and tankers.**
 4. **Raiders and rivals.**
 5. **Mandates, treaties and readiness.**
 
 ### Put off `Deferred`
 
-- Skimming, and rivals that burn and run out of fuel.
+- Skimming fuel from a giant. Every refueling point is something the player holds, built or brought along.
+- Rivals that burn and run out of fuel.
 - Limits on antimatter as a weapon, which wait for drives as research.
 - Extra fuel for battles.
 
 **To decide:**
 
+- Should depots be paid from MILCON once that exists? Now they come out of Procurement.
+- Are tankers worth it in the Early era? Sol can spare only 15 crossings there, a third of a load.
 - Is a 12-crossing tank too generous? Bots' ships stop for fuel a few times a game. The stocks matter more: a big fleet runs short of iridium from about year 14.
 - Do Mars or other bodies at Sol ever raise its output, or does only the era?
 - Does the "Fleet supply" idea below still add anything once ships carry fuel?

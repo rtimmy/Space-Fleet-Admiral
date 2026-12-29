@@ -428,14 +428,14 @@ static func _forget_joining(ship: Ship) -> void:
 static func can_send_to_join(sim: Simulation, ship: Ship, head: Ship) -> bool:
 	return (_can_go(sim, ship) and can_be_joined(sim, head) and ship != head
 			and not (sim.economy.can_lay_up(sim, ship) and sim.economy.can_lay_up(sim, head))
-			and (Convoys.can_lead(sim, head) and Convoys.known_lead(sim, ship) != head and Convoys.room(sim, head) > 0 if ship.role == "transport"
+			and (Convoys.can_lead(sim, head) and Convoys.known_lead(sim, ship) != head and Convoys.room(sim, head) > 0 if ship.role in Convoys.ROLES
 			else _squadron_size(sim, head, head.group_no, head.squadron_no)
 			+ incoming(sim, head).filter(func(s: Ship) -> bool: return s != ship and s.role == "frigate").size() < SQUADRON_MAX)
 			and sim.estimate(ship, _meeting_place(sim, head)) != null)
 
 
 static func _can_go(sim: Simulation, ship: Ship) -> bool:
-	return (ship.role in ["frigate", "transport"] and not ship.gone and not ship.laid_up and not ship.damage_known
+	return ((ship.role == "frigate" or ship.role in Convoys.ROLES) and not ship.gone and not ship.laid_up and not ship.damage_known
 			and Convoys.known(sim, ship).is_empty() and not ship.request_known and ship.ordered_leader < 0 and known_squadron(sim, ship).size() == 1
 			and incoming(sim, ship).is_empty() and not (sim.diplomacy and sim.diplomacy.carrier(sim) == ship))
 
@@ -526,7 +526,7 @@ func _seek_lead(sim: Simulation, ship: Ship, day: int) -> void:
 # The frigate takes its place in the lead ship's squadron, or in a new one if that has filled up,
 # and moves with it from now on. At Sol there is time to drill before they sail.
 func _fall_in(sim: Simulation, ship: Ship, head: Ship, day: int) -> void:
-	if ship.role == "transport":
+	if ship.role in Convoys.ROLES:
 		ship.escort = head.id
 		ship.joining = null
 		ship.station = -1
@@ -570,7 +570,7 @@ func heard_joined(sim: Simulation, ship: Ship, order: CourierOrder, head: Ship, 
 		lead = sim.ships[lead.ordered_leader]
 	ship.ordered_join = null
 	ship.ordered_star = -1
-	if ship.role == "transport":
+	if ship.role in Convoys.ROLES:
 		ship.ordered_escort = lead.id
 		return
 	ship.ordered_leader = lead.id
@@ -619,7 +619,7 @@ class Option:
 ## join another.
 func options(sim: Simulation, ship: Ship) -> Array[Option]:
 	var result: Array[Option] = []
-	if ship.role == "transport":
+	if ship.role in Convoys.ROLES:
 		return _convoy_options(sim, ship)
 	if ship.role != "frigate":
 		return result
@@ -780,7 +780,7 @@ func reorganize(sim: Simulation, ship: Ship, option: Option) -> void:
 	if option.move == Move.LEAVE and ship.ordered_join:
 		stop_joining(sim, ship)
 		return
-	if ship.role == "transport":
+	if ship.role in Convoys.ROLES:
 		if option.move == Move.JOIN:
 			Convoys.join(sim, ship, option.head)
 		else:
@@ -1151,7 +1151,7 @@ func run_day(sim: Simulation, day: int) -> void:
 				raider.hulls[i] = minf(Battle.RAIDER_HULL, raider.hulls[i] + 1.0)
 		_seek_battle(sim, raider, day)
 	for ship in sim.ships:
-		if ship.role == "transport" and ship.alive and not ship.laid_up:
+		if ship.role in Convoys.ROLES and ship.alive and not ship.laid_up:
 			if ship.joining:
 				_seek_lead(sim, ship, day)
 			elif ship.escort >= 0:

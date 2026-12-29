@@ -22,6 +22,7 @@ const SHIP_TYPES := {
 	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150, "crew": 30},
 	"envoy": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 10},
 	"transport": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 620},
+	"tanker": {"cost": 5.0, "upkeep": 1.0, "days": 90, "crew": 12},
 }
 const SHIP_NAMES := {
 	"survey": ["Sandpiper", "Heron", "Petrel", "Swift", "Plover", "Tern"],
@@ -30,6 +31,7 @@ const SHIP_NAMES := {
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 	"envoy": ["Concord", "Amity", "Parley", "Accord", "Covenant"],
 	"transport": ["Bastion", "Rampart", "Citadel", "Bulwark", "Redoubt", "Garrison"],
+	"tanker": ["Cascade", "Wellspring", "Oasis", "Reservoir", "Aquifer", "Fountain"],
 }
 ## What settlers call a world that has only a catalog number, once it outgrows an outpost.
 const COLONY_NAMES: Array[String] = [
@@ -244,6 +246,8 @@ class Year:
 	var other := 0.0
 	## Forward shipyards begun.
 	var shipyards := 0.0
+	## Fuel depots begun.
+	var depots := 0.0
 	## Agents abroad, paid out of the money to build with.
 	var intelligence := 0.0
 	## The council's threat supplement, split like the budget.
@@ -282,7 +286,7 @@ class Year:
 
 	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
 	func spent() -> float:
-		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards + intelligence
+		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards + depots + intelligence
 
 
 ## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
@@ -295,7 +299,7 @@ class Plan:
 
 
 ## Kinds of upkeep, in the order they are shown.
-const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport"]
+const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport", "tanker", "depot"]
 ## Ordering an envoy ship: Hawks see upkeep doing nothing, Doves a fleet that takes diplomacy seriously.
 const ENVOY_SHIP_FEELINGS := {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 2.0}
 
@@ -317,6 +321,8 @@ func upkeep_by_kind(sim: Simulation, with_orders: bool) -> Dictionary:
 			result[order.role] += SHIP_TYPES[order.role].upkeep
 	for colony in known_colonies(sim.now):
 		result["holding"] += holding_upkeep(colony)
+	if sim.depots:
+		result["depot"] = sim.depots.upkeep(sim)
 	return result
 
 
@@ -603,7 +609,7 @@ func total_upkeep(sim: Simulation) -> float:
 			total += SHIP_TYPES[ship.role].upkeep
 	for colony in known_colonies(sim.now):
 		total += holding_upkeep(colony)
-	return total
+	return total + (sim.depots.upkeep(sim) if sim.depots else 0.0)
 
 
 ## Upkeep once everything now being built is in service.
@@ -695,6 +701,7 @@ func can_lay_up(sim: Simulation, ship: Ship) -> bool:
 func lay_up(sim: Simulation, ship: Ship) -> void:
 	if not can_lay_up(sim, ship):
 		return
+	sim.depots.release(sim, ship)
 	ship.laid_up = true
 	sim.combat.stand_down(sim, ship)
 	sim.roster.laid_up(ship, sim.now)
