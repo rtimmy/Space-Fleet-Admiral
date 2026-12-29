@@ -65,14 +65,26 @@ const CASUALTY_SHARE := 0.5
 const SQUADRON_SIZE := Combat.SQUADRON_SIZE
 ## A squadron led by a captain of lower rank is no better than C2 in personnel.
 const LEADER_RANK := Combat.SQUADRON_RANK
+# How the cause of damage begins.
+const DAMAGED := "It was damaged "
 ## Days of true ratings kept for each ship, so a captain's rating can be as of their last report.
 const HISTORY_DAYS := 400
-## How a captain explains a change in the area that moved most, made worse or better.
+## How a captain explains a change in the area that moved most, made worse or better, when the ship
+## has really changed. Damage they put down to what caused it, if headquarters has heard.
 const LOWERED_BECAUSE: Array[String] = [
-	"I'm not the right officer for this ship", "torpedoes are running low", "battle damage", "the crew needs drill",
+	"I'm not the right officer for this ship", "Torpedoes are running low", "We have taken damage", "The crew needs drill",
 ]
 const RAISED_BECAUSE: Array[String] = [
-	"the command has settled", "the magazines are full again", "the repairs are done", "drill is paying off",
+	"The command has settled", "The magazines are full again", "The repairs are done", "Drill is paying off",
+]
+## The same when nothing has changed but their opinion.
+const DOUBTS: Array[String] = [
+	"Nothing has happened, but I have doubts about my command", "We have the torpedoes, but I'd like more in reserve",
+	"There's no damage to report, but I'd like the equipment looked over", "Nothing has happened, but I expect more from the crew at drill",
+]
+const SECOND_THOUGHTS: Array[String] = [
+	"Nothing has changed, but I'm surer of my command", "On reflection, we have torpedoes enough",
+	"On reflection, the equipment is sound", "On reflection, the crew is well enough drilled",
 ]
 
 
@@ -509,7 +521,7 @@ func _entry(sim: Simulation, ship: Ship) -> Entry:
 		entry.captain_id = captain.id
 		# The draft takes the worse of the two, so approving it as written never overrules a captain.
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		_note_change(entry, ship.id, captain)
+		_note_change(entry, ship.id, captain, _truth_on(sim, ship, sim.last_known(ship).time), [ship] as Array[Ship])
 	return entry
 
 
@@ -558,7 +570,7 @@ func _list_unit(sim: Simulation, report: Report, unit: Combat.Unit, depth: int, 
 		entry.captain = _bias(sim, true_rating.copy(), leader)
 		entry.captain_id = leader.id
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		_note_change(entry, "%s %d" % [Combat.LEVEL_NAMES[unit.level], lead.id], leader)
+		_note_change(entry, "%s %d" % [Combat.LEVEL_NAMES[unit.level], lead.id], leader, true_rating, unit.ships)
 	return [[entry.staff, true_rating, entry.age]]
 
 
@@ -570,15 +582,17 @@ static func _led_by(rating: Rating, leader: Officer, rank := LEADER_RANK) -> Rat
 	return rating
 
 
-func _note_change(entry: Entry, key: Variant, captain: Officer) -> void:
+func _note_change(entry: Entry, key: Variant, captain: Officer, truth: Rating, ships: Array[Ship]) -> void:
 	var last: Array = _captain_last.get(key, [])
 	if not last.is_empty() and last[0] == captain.id:
-		_explain_change(entry, last[1])
-	_captain_last[key] = [captain.id, entry.captain]
+		# Older saves don't have the true rating of last time.
+		_explain_change(entry, last[1], truth, last[2] if last.size() > 2 else truth, ships)
+	_captain_last[key] = [captain.id, entry.captain, truth.copy()]
 
 
-# The captain says why their rating went up or down, by the area that moved most.
-func _explain_change(entry: Entry, before: Rating) -> void:
+# The captain says why their rating went up or down, by the area that moved most, and of those
+# by one where something really happened. They never make up an event.
+func _explain_change(entry: Entry, before: Rating, truth: Rating, truth_before: Rating, ships: Array[Ship]) -> void:
 	entry.change = entry.captain.overall() - before.overall()
 	if entry.change == 0:
 		return
@@ -587,13 +601,24 @@ func _explain_change(entry: Entry, before: Rating) -> void:
 		return
 	var moved := 0
 	var most := 0
+	var is_real := false
 	for area in AREA_NAMES.size():
 		var shift := (entry.captain.areas[area] - before.areas[area]) * signi(entry.change)
-		if shift > most:
+		var happened := (truth.areas[area] - truth_before.areas[area]) * signi(entry.change) > 0
+		if shift > most or shift == most and shift > 0 and happened and not is_real:
 			moved = area
 			most = shift
-	var because := (LOWERED_BECAUSE if entry.change > 0 else RAISED_BECAUSE)[moved]
-	entry.reason = because.left(1).to_upper() + because.substr(1) + "."
+			is_real = happened
+	if entry.change > 0:
+		entry.reason = (LOWERED_BECAUSE if is_real else DOUBTS)[moved] + "."
+		if is_real and moved == Area.EQUIPMENT:
+			for ship in ships:
+				var cause: String = _causes.get(ship.id, "")
+				if cause.begins_with(DAMAGED):
+					entry.reason = cause.replace(DAMAGED, ("We were damaged " if ships.size() == 1 else ship.name + " was damaged "))
+					break
+	else:
+		entry.reason = (RAISED_BECAUSE if is_real else SECOND_THOUGHTS)[moved] + "."
 
 
 func _find_problems(sim: Simulation, report: Report) -> void:
@@ -1153,7 +1178,7 @@ func heard_of_loss(sim: Simulation, ship: Ship, day: float, where: String) -> vo
 func heard_of_damage(sim: Simulation, ship: Ship, day: float, hull_lost: float, cause: String,
 		forced_home: bool) -> void:
 	var killed := roundi(Economy.SHIP_TYPES[ship.role].crew * CASUALTY_SHARE * hull_lost / Ship.FULL_HULL)
-	_causes[ship.id] = "It was damaged %s." % cause
+	_causes[ship.id] = DAMAGED + cause + "."
 	_events.append([day, "%s was damaged %s%s." % [ship.name, cause,
 			", with %d crew killed" % killed if killed else ""], killed])
 	if forced_home:

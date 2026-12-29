@@ -113,6 +113,7 @@ func _initialize() -> void:
 	_test_retiring_as_admiral()
 	_test_captains_for_new_ships()
 	_test_readiness_ratings()
+	_test_officers_reasons()
 	_test_readiness_reports()
 	_test_misreporting()
 	_test_doves_and_crews()
@@ -3798,6 +3799,40 @@ func _test_readiness_ratings() -> void:
 	captain.traits.assign([Officer.Trait.CAUTIOUS])
 	truth = Readiness.rate(sim, frigate, false)
 	_check(sim.readiness._captain_rating(sim, frigate, captain).overall() == truth.overall() + 1, "cautious: worse")
+
+
+# An officer who rates a ship differently gives a cause only if something happened to it.
+func _test_officers_reasons() -> void:
+	var sim := _fuel_sim()
+	var part := sim.readiness
+	var ship := _ship_of(sim, "survey")
+	var captain := sim.roster.captain_of(ship)
+	var alone: Array[Ship] = [ship]
+	var rated := func(areas: Array) -> Readiness.Rating:
+		var rating := Readiness.Rating.new()
+		rating.areas = PackedInt32Array(areas)
+		return rating
+	var says := func(own: Array, truth: Array) -> String:
+		var entry := Readiness.Entry.new()
+		entry.captain = rated.call(own)
+		part._note_change(entry, ship.id, captain, rated.call(truth), alone)
+		return entry.reason
+	var fine := [1, 0, 1, 1]
+	says.call(fine, fine)
+	for area: int in [0, 2, 3]:
+		var worse := fine.duplicate()
+		worse[area] = 2
+		_check(says.call(worse, fine) == Readiness.DOUBTS[area] + ".", "an opinion is given as one, area %d" % area)
+		_check(says.call(fine, fine) == Readiness.SECOND_THOUGHTS[area] + ".", "and so is a change of mind")
+	part.heard_of_damage(sim, ship, sim.now, 6.0, "in a mishap at Ross 4574", true)
+	_check(says.call([1, 0, 4, 1], [1, 0, 4, 1]) == "We were damaged in a mishap at Ross 4574.", "real damage has its real cause")
+	part.repaired(ship)
+	_check(says.call(fine, fine) == "The repairs are done.", "and real repairs are told")
+	says.call(fine, fine)
+	_check(says.call([1, 0, 2, 2], [1, 0, 1, 2]) == "The crew needs drill.", "what really changed comes before an opinion")
+	# A save from before the true rating was kept.
+	part._captain_last[ship.id] = [captain.id, rated.call(fine)]
+	_check(says.call([1, 0, 2, 1], fine) == Readiness.DOUBTS[2] + ".", "an older save invents nothing either")
 
 
 func _test_readiness_reports() -> void:

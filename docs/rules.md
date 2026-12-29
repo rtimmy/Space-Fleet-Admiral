@@ -513,6 +513,7 @@ The staff draft a report on days 91, 182 and 273, and with the annual review. Th
 - A ship's rating is its worst area. In a yard or laid up it is C5. A rating is stale after 90 days and unknown after 180.
 - **Formations** get the best rating that two-thirds of their ships meet, but at most one step better than the worst. Without a leader of the right rank they are no better than C2 in personnel.
 - **Commanding officers rate their own ships**, colored by their traits. By-the-book ones are exact, Cautious ones a step worse in the weakest area, Bold ones and Glory-seekers a step better in equipment and supply, Political ones a step better while Confidence is under 50, and the rest within a step at random.
+- **When an officer's own rating changes,** they say why. If the ship really changed, they give the cause, such as the battle or mishap that damaged it. If only their opinion did, they say that nothing has happened.
 - **The draft** gives the worse of the two ratings, so approving it as written is never misreporting.
 
 **Problems and fixes.** The report lists ships that need repairs or torpedoes, stalled repairs, missing or undertrained commanding officers, colonies unguarded with raiders about, and too few frigates. The staff propose a fix for each, with its days and cost. The Admiral can commit to it by one of two later reports. The fix is judged on news that has reached HQ.
