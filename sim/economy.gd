@@ -1271,9 +1271,11 @@ func receive_materials(sim: Simulation, ship: Ship, day: float) -> void:
 	if ship.cargo > 0.0:
 		_deliveries.append(Vector2(day, ship.cargo))
 		total_delivered += ship.cargo
-		sim.send_report(day, "%s delivered %.1f materials from %s." % [
-				ship.name, ship.cargo, ship.cargo_from], "cmd", false)
+	if ship.cargo > 0.0 or ship.iridium_cargo > 0.0:
+		sim.send_report(day, "%s delivered %s from %s." % [ship.name, Fuel.cargo_text(ship), ship.cargo_from], "cmd", false)
 	ship.cargo = 0.0
+	if sim.fuel:
+		sim.fuel.receive(ship, day)
 
 
 func _update_hubs(sim: Simulation) -> void:
@@ -1338,7 +1340,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 		if place.is_jumping() or place.star == 0 or raider.destroyed:
 			continue
 		for ship in sim.ships:
-			if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
+			if ship.role != "freighter" or (ship.cargo <= 0.0 and ship.iridium_cargo <= 0.0 and not ship.has_supplies):
 				continue
 			if system_of(ship, day) != place.star:
 				continue
@@ -1356,7 +1358,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
 			var report := sim.send_report(heard,
 					"RAID: raiders took %s from %s at %s on Day %d. %s"
-					% ["the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo, ship.name,
+					% ["the supplies" if ship.has_supplies else Fuel.cargo_text(ship), ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
 					else "It had no frigate to protect it."], "hos", true)
 			report.then(sim.news.heard_headline.bind(sim, "raid", place.star))
@@ -1367,6 +1369,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			report.count = sim.combat.count_raiders(raider)
 			report.raider_damaged = raider.is_damaged()
 			ship.cargo = 0.0
+			ship.iridium_cargo = 0.0
 			ship.has_supplies = false
 
 

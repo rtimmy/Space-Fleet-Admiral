@@ -59,6 +59,14 @@ func known_bodies() -> Array[SystemBody]:
 	return known
 
 
+## The belt a colony could mine iridium from, or null.
+func rich_belt() -> SystemBody:
+	for body in bodies:
+		if body.iridium:
+			return body
+	return null
+
+
 ## The best world in words. A barren one can still be mined from sealed habitats.
 func best_world() -> String:
 	if world != "none":

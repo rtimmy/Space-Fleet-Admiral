@@ -273,6 +273,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 			notes.append("Torpedoes: %d of %d salvos" % [ship.known_salvos, Ship.FULL_SALVOS] if ship.known_salvos > 0
 					else "Out of torpedoes")
 	if sim.fuel:
+		if sim.fuel.waiting(sim).has(ship):
+			notes.append("Waits at Sol for " + sim.fuel.lacks(sim, ship))
 		notes.append(fuel_text(sim, ship) + (". Too little to leave" if Fuel.known_dry(sim, ship) else ""))
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
@@ -331,6 +333,8 @@ static func alerts(ship: Ship, sim: Simulation = null) -> Array[String]:
 		wrong.append("Out of torpedoes")
 	if sim and Fuel.known_dry(sim, ship):
 		wrong.append("Too little fuel to leave")
+	if sim and sim.fuel and ship.refuel_for > 0 and sim.fuel.waiting(sim).has(ship):
+		wrong.append("Waits for " + sim.fuel.lacks(sim, ship))
 	return wrong
 
 

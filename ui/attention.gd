@@ -30,6 +30,7 @@ static func gather(sim: Simulation) -> Array[Item]:
 	_decisions(sim, items)
 	_colonies(sim, items)
 	_ships(sim, items)
+	_fuel(sim, items)
 	_duties(sim, items)
 	# Sorting isn't stable, so ties keep the order they were found in.
 	var order := {}
@@ -130,6 +131,21 @@ static func _ships(sim: Simulation, items: Array[Item]) -> void:
 	_add_ships(items, Urgency.URGENT, "asking", asking, "%s asks to come home for repairs", "%d ships ask to come home for repairs")
 	_add_ships(items, Urgency.LATER, "idle", idle, "%s waits for orders", "%d ships wait for orders")
 	_add_ships(items, Urgency.LATER, "captain", without, "%s has no commanding officer", "%d ships at Sol have no commanding officer")
+
+
+# Ships that can't leave Sol, and stocks that are running out while something can still be done.
+static func _fuel(sim: Simulation, items: Array[Item]) -> void:
+	if sim.fuel == null:
+		return
+	for what: String in ["iridium", "deuterium"]:
+		var short: Array[Ship] = sim.fuel.waiting(sim).filter(func(s: Ship) -> bool: return sim.fuel.lacks(sim, s) == what)
+		if not short.is_empty():
+			_add_ships(items, Urgency.SOON, what, short, "%s waits at Sol for " + what, "%d ships wait at Sol for " + what)
+			continue
+		var years := sim.fuel.years_left(sim, what == "iridium")
+		if years < Fuel.LOW_YEARS:
+			_add(items, Urgency.SOON, what, "Sol runs out of %s in about %s: %s" % [what, FuelCard.duration(years),
+					Fuel.remedy(sim, what == "iridium")], ["fuel"])
 
 
 ## Ships waiting for orders. Those that sail with another follow its orders, an envoy ship waits

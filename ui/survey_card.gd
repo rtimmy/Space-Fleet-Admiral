@@ -55,4 +55,4 @@ static func worth(star: StarSystem) -> float:
 	if star.outpost_known:
 		return 0.5
 	return ({"good": 4.0, "marginal": 2.0, "none": 0.0}[star.world]
-			+ {"exotic": 3.0, "strategic": 1.5, "common": 0.0}[star.resources])
+			+ {"exotic": 3.0, "strategic": 1.5, "common": 0.0}[star.resources] + (2.0 if star.rich_belt() else 0.0))

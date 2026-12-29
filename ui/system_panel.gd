@@ -178,6 +178,8 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	if star.survey_known:
 		facts.append(["Best world", star.best_world()])
 		facts.append(["Resources", star.resources])
+		if star.rich_belt():
+			facts.append(["Iridium", "Rich: a colony on %s would mine it" % star.rich_belt().name])
 		for settled in star.bodies:
 			if settled.home_people > 0.0:
 				facts.append([settled.name, "Settled: about %s people, governed from Earth" % Colony.people_text(settled.home_people)])
@@ -238,8 +240,11 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 static func fuel_text(sim: Simulation, star: StarSystem) -> String:
 	if sim.fuel == null:
 		return ""
-	if Fuel.is_known_source(sim, star.id):
+	if star.id == 0:
 		return "Ships refuel here"
+	if Fuel.is_known_source(sim, star.id):
+		var known := sim.economy.colony_at(star.id).last_known(sim.now)
+		return "Ships refuel here: %d in store, in a frigate's crossings" % floori(known.fuel)
 	if not Fuel.has_giant(star) or not star.survey_known:
 		return ""
 	var colony := sim.economy.colony_at(star.id)
@@ -509,6 +514,8 @@ func _show_body(body: SystemBody) -> void:
 		if body.moons:
 			facts.append(["Moons", str(body.moons)])
 	facts.append(["Resources", "%s · output %d of 10" % [body.resources.capitalize(), body.output]])
+	if body.iridium:
+		facts.append(["Iridium", "Rich: a colony here mines it for the jump drives"])
 	if body.home_people > 0.0:
 		facts.append(["People", "About %s" % Colony.people_text(body.home_people)])
 		facts.append(["Governed", "From Earth, as part of the home world. What it makes and needs is counted there, "
@@ -538,12 +545,14 @@ func _show_landing(star: StarSystem, ship: Ship) -> void:
 	elif star.bodies.is_empty():
 		_order_note.text = "There is nothing here to settle."
 	elif star.world == "none":
-		_site_body = _best_site(star)
+		_site_body = star.rich_belt() if star.rich_belt() else _best_site(star)
 		_order_note.text = ("Nothing here is livable, so %s won't land unless you choose a site. Miners can live in sealed "
-				+ "habitats, but will always need supplies. The site that yields most is %s: %s resources, output %d of 10.") % [
-				ship.name, _site_body.name, _site_body.resources, _site_body.output]
+				+ "habitats, but will always need supplies. The %s is %s: %s resources, output %d of 10.") % [
+				ship.name, "belt rich in iridium" if _site_body.iridium else "site that yields most", _site_body.name, _site_body.resources, _site_body.output]
 		_site.text = "Choose %s" % _site_body.name
 		_site.visible = not star.outpost_known and star.rival < 0 and star.rival_claim_known < 0
+	elif star.rich_belt() and not star.outpost_known:
+		_order_note.text += " It could mine iridium on the belt instead."
 
 
 # Why the fleet founds no colonies in the home system.
@@ -624,6 +633,7 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		["Courier to ship", "~%d d" % roundi(sim.report_delay(sim.last_known(ship).state))],
 		["Round trip · " + _jumps(sim.find_route(duty.from, duty.to).size() - 1), "%d d" % (days * 2)],
 		["One load lasts", "%d d" % roundi(sim.economy.full_supplies())],
+		["Iridium a round trip", str(2 * (sim.find_route(duty.from, duty.to).size() - 1))],
 		["Freighters on it", "%d of %d" % [sim.freight.freighters_serving(sim, duty.to).size(),
 				sim.freight.freighters_needed(sim, colony, duty.from)]],
 		["Raiders seen", "None lately" if raider == null else "%d d ago" % roundi(sim.now - raider.known_day)],
@@ -811,8 +821,15 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if plan.fuel:
 		if plan.fuel.via >= 0:
 			rows.insert(1, ["Refuel first at %s" % sim.stars[plan.fuel.via].short_name(), "+%d d" % roundi(plan.refuel_days)])
-		rows.append(["Fuel on arrival", "Too little to go" if plan.fuel.stuck else "%d of %d" % [
+		rows.append(["Fuel on arrival", "Waits for more at Sol" if plan.fuel.stuck and plan.fuel.waits else "Too little to go" if plan.fuel.stuck else "%d of %d" % [
 				floori(plan.fuel.left + 0.01), roundi(Fuel.tank(ship))]])
+		if plan.fuel.iridium > 0.0:
+			rows.append(["Iridium%s" % ("" if ship.role == "colony" else ", there and back"), "%s of %d" % [
+					str(snappedf(plan.fuel.iridium, 0.1)).trim_suffix(".0"), roundi(sim.fuel.iridium)]])
+		if plan.fuel.waits:
+			_breaks.text = (_breaks.text + "\n" if _breaks.visible else "") + ("There isn't enough %s for this now. The ship will wait at Sol, and leave when there is."
+					% ("deuterium" if plan.fuel.stuck else "iridium"))
+			_breaks.visible = true
 	var world := sim.landings.target_at(star.id) if sim.landings else null
 	if ship.role == "frigate":
 		var occupation := sim.retaking.at(star.id) if sim.retaking else null
@@ -963,6 +980,8 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 # A ship that would stop for fuel can be told not to, and one without enough to leave says so.
 func _show_press_on(sim: Simulation, star: StarSystem, ship: Ship, plan: Simulation.Estimate) -> void:
 	if plan.fuel == null:
+		return
+	if plan.fuel.waits:
 		return
 	if plan.fuel.stuck:
 		_send.disabled = true

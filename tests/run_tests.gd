@@ -65,7 +65,14 @@ func _initialize() -> void:
 	_test_bringing_fuel()
 	_test_groups_refuel()
 	_test_fuel_and_standing_orders()
+	_test_rich_belts()
+	_test_fuel_stocks()
+	_test_iridium_drawn()
+	_test_iridium_priority()
+	_test_iridium_mines()
+	_test_convoys_wait_together()
 	await _test_fuel_on_screen()
+	await _test_stocks_on_screen()
 	_test_streamers()
 	_test_campaigns()
 	_test_memorial()
@@ -1320,7 +1327,10 @@ func _test_fuel_sources() -> void:
 	giant.name = "Giant"
 	star.bodies.append(giant)
 	star.survey_known = true
-	_check(Fuel.is_known_source(sim, star.id) and SystemPanel.fuel_text(sim, star) == "Ships refuel here", "with one it has")
+	_check(Fuel.is_known_source(sim, star.id) and SystemPanel.fuel_text(sim, star).begins_with("Ships refuel here"), "with one it has")
+	sim.advance(2.0, false)
+	_check(Fuel.left(ship, sim.now) == 5.0, "but nothing in store yet")
+	colony.fuel = 20.0
 	sim.advance(2.0, false)
 	_check(Fuel.left(ship, sim.now) == 12.0, "and the ship fills up")
 	var empty: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool:
@@ -1466,6 +1476,194 @@ func _test_fuel_and_standing_orders() -> void:
 	frigate.fuel_levels.clear()
 	old.advance(3.0, false)
 	_check(Fuel.left(frigate, old.now) == 12.0 and not frigate.stranded, "ships of older games start with a full tank")
+
+
+func _test_rich_belts() -> void:
+	for era_name in Era.NAMES:
+		for seed_value in [1, 7, 42, 1977]:
+			var sim := Simulation.new(seed_value, era_name)
+			var rich := sim.stars.filter(func(s: StarSystem) -> bool: return s.rich_belt() != null)
+			var within := func(hops: int) -> int:
+				return rich.filter(func(s: StarSystem) -> bool: return sim.hops[s.id] <= hops and s.rival < 0).size()
+			_check(within.call(3) >= 1 and within.call(5) >= 2 and sim.stars[0].rich_belt() == null, "%s %d: rich belts near Sol" % [era_name, seed_value])
+			_check(rich.all(func(s: StarSystem) -> bool: return s.rich_belt().is_belt()), "only belts are rich")
+			var again := Simulation.new(seed_value, era_name)
+			_check(rich.all(func(s: StarSystem) -> bool: return again.stars[s.id].rich_belt() != null), "the seed decides which")
+	var bare := Simulation.new(42, "Middle", false)
+	_check(bare.stars.all(func(s: StarSystem) -> bool: return s.rich_belt() == null), "none without an economy")
+
+
+func _test_fuel_stocks() -> void:
+	var sim := _fuel_sim()
+	var fuel := sim.fuel
+	var ship := _ship_of(sim, "frigate")
+	_check(fuel.deuterium == 120.0, "two years' deuterium to start with")
+	sim.advance(100.0, false)
+	_check(fuel.deuterium == 120.0, "and no room for more")
+	_set_fuel(sim, ship, 5.0)
+	sim.advance(1.0, false)
+	_check(Fuel.left(ship, sim.now) == 12.0 and absf(fuel.deuterium - 113.0) < 0.3, "filling up takes it from the stock")
+	# With little left, ships further down the line leave some for those ahead.
+	fuel.line.assign([Fuel.Traffic.WARSHIPS, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.SURVEY, Fuel.Traffic.SETTLERS])
+	var scout := _ship_of(sim, "survey")
+	fuel.deuterium = 20.0
+	_set_fuel(sim, scout, 2.0)
+	_set_fuel(sim, ship, 5.0)
+	sim.advance(1.0, false)
+	_check(Fuel.left(ship, sim.now) == 12.0 and Fuel.left(scout, sim.now) == 2.0, "the first in line are served first")
+	var far := _far(sim, 2)
+	sim.order_ship(scout, far)
+	sim.advance(2.0, false)
+	_check(fuel.waiting(sim) == ([scout] as Array[Ship]) and fuel.lacks(sim, scout) == "deuterium", "the other waits at Sol")
+	_check(not scout.stranded and not Fuel.known_dry(sim, scout), "without being stranded")
+	fuel.deuterium = 60.0
+	sim.advance(2.0, false)
+	_check(fuel.waiting(sim).is_empty() and scout.arrival_star == far, "and leaves once there is enough")
+
+
+func _test_iridium_drawn() -> void:
+	var sim := _fuel_sim()
+	var fuel := sim.fuel
+	var ship := _ship_of(sim, "frigate")
+	var near := _far(sim, 1)
+	var far := _far(sim, 3)
+	var a_day: float = Fuel.SOL_IRIDIUM["Middle"] / Economy.YEAR
+	fuel.iridium = 50.0
+	var start := int(sim.now)
+	sim.order_ship(ship, far)
+	sim.tick()
+	_check_near(fuel.iridium, 44.0, "three jumps out and three back")
+	_until_still(sim, ship)
+	sim.order_ship(ship, 0)
+	_until_still(sim, ship)
+	sim.advance(1.0, false)
+	_check(absf(fuel.iridium - 44.0 - a_day * (sim.now - start)) < 0.3, "and coming home costs no more")
+	# What a ship doesn't use goes back, and what it uses beyond that is made good.
+	fuel.iridium = 50.0
+	start = int(sim.now)
+	sim.order_ship(ship, near)
+	_until_still(sim, ship)
+	sim.order_ship(ship, far)
+	_until_still(sim, ship)
+	sim.order_ship(ship, 0)
+	_until_still(sim, ship)
+	sim.advance(1.0, false)
+	var jumps := 1 + sim.jumps(near, far) + 3
+	_check(absf(fuel.iridium - (50.0 - jumps) - a_day * (sim.now - start)) < 0.3, "%d jumps are charged for a longer trip" % jumps)
+	_check(ship.iridium_held == 0.0, "it holds none at Sol")
+	# Nobody leaves without it, but those away can always come home.
+	_place(ship, far)
+	fuel.iridium = 0.0
+	sim.order_ship(ship, 0)
+	_until_still(sim, ship)
+	_check(ship.track.state_at(sim.now).star == 0, "a ship away comes home with none in stock")
+	fuel.iridium = 0.0
+	var settler := _ship_of(sim, "colony")
+	sim.order_ship(settler, near)
+	sim.advance(2.0, false)
+	_check(fuel.waiting(sim).has(settler) and fuel.lacks(sim, settler) == "iridium", "one at Sol waits")
+	sim.order_ship(settler, 0)
+	sim.advance(1.0, false)
+	_check(fuel.waiting(sim).is_empty(), "until it is told to stay")
+	_check(_check_saved(sim, "fuel stocks", 60) != null, "a game with stocks can be saved")
+	_clear_saves()
+
+
+func _test_iridium_priority() -> void:
+	var sim := _fuel_sim()
+	var fuel := sim.fuel
+	fuel.line.assign([Fuel.Traffic.SURVEY, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.WARSHIPS, Fuel.Traffic.SETTLERS])
+	var ship := _ship_of(sim, "frigate")
+	var scout := _ship_of(sim, "survey")
+	fuel.iridium = 10.0
+	sim.order_ship(ship, _far(sim, 1))
+	sim.order_ship(scout, _far(sim, 2))
+	sim.advance(1.0, false)
+	_check(fuel.waiting(sim) == ([ship] as Array[Ship]) and scout.arrival_pending, "only the first in line leaves")
+	fuel.move_up(Fuel.Traffic.WARSHIPS)
+	fuel.move_up(Fuel.Traffic.WARSHIPS)
+	_check(fuel.line == ([Fuel.Traffic.WARSHIPS, Fuel.Traffic.SURVEY, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.SETTLERS] as Array[int]), "the order can be changed")
+	sim.advance(1.0, false)
+	_check(fuel.waiting(sim).is_empty() and ship.arrival_pending, "which lets it go")
+	fuel.move_up(Fuel.Traffic.WARSHIPS)
+	_check(fuel.line[0] == Fuel.Traffic.WARSHIPS, "the first stays first")
+
+
+func _test_iridium_mines() -> void:
+	var sim := _with_colonies(1)
+	var fuel := sim.fuel
+	var colony := sim.economy.colonies[0]
+	var belt := SystemBody.new()
+	belt.kind = SystemBody.Kind.BELT
+	belt.name = "Belt"
+	belt.capacity = 0.01
+	colony.star.bodies.append(belt)
+	_check(Fuel.mined(sim, colony) == 0.0, "an ordinary colony mines none")
+	belt.iridium = true
+	colony.body = belt
+	colony.supplies = 5000.0
+	colony.unrest = 0.0
+	_check_near(Fuel.mined(sim, colony), Fuel.SOL_IRIDIUM["Middle"] * Fuel.STAGE_IRIDIUM[colony.stage], "one on a rich belt does")
+	colony.iridium = 7.0
+	var freighter := _ship_of(sim, "freighter")
+	sim.freight.assign(sim, freighter, 0, colony.star.id)
+	for i in 1500:
+		sim.advance(1.0, false)
+		if not fuel._iridium_brought.is_empty():
+			break
+	_check(not fuel._iridium_brought.is_empty() and fuel._iridium_brought[0].y >= 7.0, "a freighter brings it to Sol")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("iridium from")), "and the log says so")
+	var ship := Ship.new(0, "x", "freighter")
+	ship.iridium_cargo = 2.0
+	_check(Fuel.cargo_text(ship) == "2.0 iridium", "iridium alone")
+	ship.cargo = 3.0
+	_check(Fuel.cargo_text(ship) == "3.0 materials and 2.0 iridium", "with materials")
+
+
+func _test_convoys_wait_together() -> void:
+	var sim := _with_colonies(1)
+	var star := sim.economy.colonies[0].star.id
+	var freighter := _ship_of(sim, "freighter")
+	var frigate := _ship_of(sim, "frigate")
+	sim.fuel.iridium = -2.0
+	sim.freight.assign(sim, freighter, 0, star)
+	sim.freight.set_escort(sim, freighter, frigate)
+	sim.advance(5.0, false)
+	_check(sim.fuel.waiting(sim).size() == 2, "the whole convoy waits: %d" % sim.fuel.waiting(sim).size())
+	sim.fuel.iridium = 60.0
+	sim.advance(2.0, false)
+	_check(freighter.arrival_star == star and frigate.arrival_star == star and freighter.arrival_time == frigate.arrival_time,
+			"and leaves together")
+
+
+func _test_stocks_on_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	var sim: Simulation = main.sim
+	sim.raiders.clear()
+	var ship := _ship_of(sim, "frigate")
+	sim.fuel.iridium = 0.0
+	main.select_ship(ship.id)
+	main.select_star(_far(sim, 2))
+	main.refresh()
+	_check(main._system._breaks.visible and main._system._breaks.text.contains("isn't enough iridium"), "the order form warns")
+	_check(not main._system._send.disabled, "but the order can be given")
+	main.send_order()
+	sim.advance(2.0, false)
+	main.refresh()
+	_check(main._fuel._waiting.text == "Waiting for iridium: " + ship.name, "the fuel card says who waits")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.text == ship.name + " waits at Sol for iridium"), "and so does the list of things to see to")
+	_check(main._ships.card_of(ship)._note.text.contains("Waits at Sol for iridium"), "and the ship's card")
+	var last: int = sim.fuel.line[3]
+	main._fuel._ups[3].pressed.emit()
+	_check(sim.fuel.line[2] == last and main._fuel._rows[2].text.contains(Fuel.TRAFFIC_NAMES[last]), "the order is changed on the card")
+	var star := sim.stars.filter(func(s: StarSystem) -> bool: return s.rich_belt() != null)[0] as StarSystem
+	_check(not SystemMarks.of(star).has(SystemMarks.Mark.IRIDIUM), "a rich belt is unknown before a survey")
+	star.survey_known = true
+	_check(SystemMarks.of(star).has(SystemMarks.Mark.IRIDIUM) and SurveyCard.worth(star) >= 2.0, "and marked after it")
+	main.free()
 
 
 func _test_fuel_on_screen() -> void:
@@ -7087,6 +7285,9 @@ func _test_find_ship() -> void:
 	var map: StarMap = main._maps._sector
 	var ship: Ship = main.sim.ships[1]
 	var card: ShipCard = main._ships.card_of(ship)
+	(main._ships.find_parent("Scroll") as ScrollContainer).ensure_control_visible(card)
+	for i in 2:
+		await process_frame
 	var at := card.get_global_rect().end - Vector2(12, 8)
 	click.call(at)
 	_check(main._selected_ship == 1 and map._flashed_ship == -1, "one click on a card only selects the ship")

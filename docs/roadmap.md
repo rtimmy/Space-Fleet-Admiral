@@ -145,54 +145,16 @@ From `reference/fuel.txt`. Ships burn two fuels, and each asks something differe
 
 The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
 
-The tank is built, with the reserve, stops for fuel and stranded ships: see [rules.md](rules.md#fuel).
-
-### The tank
-
-Tank sizes and what each ship burns in a crossing are in the rules. Still to come:
-
-| Ship | Iridium a jump (frigate = 1) |
-| --- | --- |
-| Survey ship | 0.5 |
-| Envoy ship | 0.5 |
-| Frigate | 1 |
-| Freighter | 1 |
-| Tanker, which burns 1.5 a crossing from a tank of 12, besides its cargo | 1 |
-| Troop transport | 2 |
-| Colony ship | 2 |
+The tank, the stocks of both fuels, rich belts, mines and the order of priority are built: see [rules.md](rules.md#fuel).
 
 With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
 
-### Where deuterium comes from
+### Depots and tankers
 
-Sol and colonies refine a limited amount a year and keep up to two years' worth. Better drives and refineries raise it with the era, about as fast as fleets burn more.
-
-| Source | Refines a year | Notes |
-| --- | --- | --- |
-| Sol | 15 frigate crossings in the Early era, 60 in the Middle, 300 in the Late | From Uranus |
-| A colony in a system with a giant | An outpost 5% of Sol's, a settlement 15%, a colony 35%, a core world 50% | A quarter more with an ice giant: lower gravity and calmer winds make it easier to mine |
-| A fuel depot | Nothing: it holds 48 frigate crossings, four full tanks | Freighters bring it |
-| A tanker | Nothing: it carries 48 | Refuels the ships it sails with |
-
-- About half of all systems have a giant, so fuel is a reason to settle a system that has nothing else.
+- **A depot** holds 48 frigate crossings, four full tanks, brought by freighters. **A tanker** carries 48 and refuels the ships it sails with. It burns 1.5 a crossing from a tank of 12 of its own, and 1 iridium a jump.
 - **Depots** go in any surveyed system that no rival holds or claims. One costs 6 and takes 180 days from when a freighter arrives with the parts, and 0.5 a year. Until MILCON exists it is paid from Procurement.
 - **Tankers** cost 5, 1 a year in upkeep and 90 days. One joins a formation as a freighter joins a convoy. It is unarmed, and losing it can cost the formation its way home.
 - Ships can't skim fuel from a giant themselves. Every refueling point is something the player holds, built or brought along.
-
-### Where iridium comes from
-
-- **Sol makes a little:** 12 frigate jumps a year in the Early era, 35 in the Middle and 170 in the Late. The fleet starts with two years' worth in reserve. That carries a small fleet for good, so a shortage never ends the game.
-- **Rich belts:** about half of all systems have a belt, and a quarter of belts are rich in iridium. A survey says which. At least one rich belt lies within 3 jumps of Sol, and at least two within 5.
-- **A colony on a rich belt** mines it. It is a barren site under today's rules, so it stays small and always needs supplies. An outpost there yields 20% of what Sol makes and a settlement 40%. Freighters bring the iridium to Sol with the materials, and it counts when it arrives.
-- **A ship draws iridium when it is sent out**, for the trip there and back. One already away always has enough to come home.
-
-By years 16 to 20 a fleet wants about two and a half times what Sol makes, which is about four settled belts.
-
-### When there isn't enough
-
-- The player puts four kinds of traffic in order: warships, freighters, survey ships, and settlers and envoys. The first in line are served first, with either fuel. The rest wait in port, and the attention panel says what is waiting and why.
-- The staff warn when stocks will last less than a year at the present rate, and say what would help.
-- Freighters burn most of both fuels, up to four fifths in the Late era. Putting them last keeps the fleet moving but starves home and the outposts, so the order is a real choice.
 
 ### Raiders and rivals
 
@@ -216,14 +178,11 @@ By years 16 to 20 a fleet wants about two and a half times what Sol makes, which
 
 ### Build order
 
-The first step, the tank, is done.
+The first two steps, the tank and the stocks, are done.
 
-2. **Stocks:** yearly output, iridium, rich belts, mines and the order of priority. Balance games come before this step ends, as it touches home's supply of materials.
 3. **Depots and tankers.**
 4. **Raiders and rivals.**
 5. **Mandates, treaties and readiness.**
-
-Old saves: stocks start at two years' worth, and belts get their iridium from the seed.
 
 ### Put off `Deferred`
 
@@ -233,7 +192,7 @@ Old saves: stocks start at two years' worth, and belts get their iridium from th
 
 **To decide:**
 
-- Is a 12-crossing tank too generous? In balance games a frigate made about 1.3 crossings a year in the Early era, 2.5 in the Middle and 6 in the Late, so a tank lasted about 9, 5 and 2 years. The bots mostly stand guard, and a player who patrols will burn more. With the tank built, bots' ships stopped for fuel a few times a game and none was stranded. If fuel still never matters in the Early era, make the tank smaller there.
+- Is a 12-crossing tank too generous? Bots' ships stop for fuel a few times a game. The stocks matter more: a big fleet runs short of iridium from about year 14.
 - Do Mars or other bodies at Sol ever raise its output, or does only the era?
 - Does the "Fleet supply" idea below still add anything once ships carry fuel?
 

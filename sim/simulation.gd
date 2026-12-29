@@ -459,6 +459,8 @@ func _investigate(day: int) -> void:
 func _report_survey(ship: Ship, star: StarSystem, day: int, heard: float) -> Report:
 	star.surveyed = true
 	var found := "; found " + star.find if star.find else ""
+	if star.rich_belt():
+		found += "; a belt rich in iridium"
 	var report := send_report(heard,
 			"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
 			% [ship.name, day, star.full_name(), star.planets, star.best_world(), star.resources, found],
@@ -668,7 +670,7 @@ func send_to_yard(ship: Ship, t: float) -> void:
 	var state := ship.track.state_at(t)
 	ship.yard = yard_for(ship, state.next_star())
 	# At a yard without fuel it could end up unable to leave. Sol has both.
-	if ship.yard != 0 and not Fuel.is_known_source(self, ship.yard) and Fuel.left(ship, t) < 2.0 * Fuel.RESERVE:
+	if ship.yard != 0 and not Fuel.can_count_on(self, ship.yard, ship) and Fuel.left(ship, t) < 2.0 * Fuel.RESERVE:
 		ship.yard = 0
 	if state.kind == Leg.Kind.STAY and state.star == ship.yard and state.f == 0.0:
 		ship.track.legs.resize(ship.track.leg_index_at(t) + 1)
@@ -1168,8 +1170,9 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 
 ## Replaces a ship's plan from time t on. A ship in mid-jump finishes the jump first. It
 ## stops in orbit, or with stop_at 1 at the jump limit. Followers move with their leader. If any of them,
-## or of the company it keeps, would be left short of fuel, it goes to refuel first.
-func replan(ship: Ship, t: float, dest: int, stop_at := 0.0, company: Array[Ship] = []) -> void:
+## or of the company it keeps, would be left short of fuel, it goes to refuel first. At Sol it waits, until
+## there is iridium for its jumps too. A convoy cleared to leave has drawn that already.
+func replan(ship: Ship, t: float, dest: int, stop_at := 0.0, company: Array[Ship] = [], cleared := false) -> void:
 	var followers := Combat.beside(self, ship, t)
 	var kept := ship.track.leg_index_at(t) + 1
 	ship.refuel_for = -1
@@ -1192,6 +1195,12 @@ func replan(ship: Ship, t: float, dest: int, stop_at := 0.0, company: Array[Ship
 			stop_at = 0.0
 		var need := Fuel._cost(ship.track.state_at(t).next_star(), ship.track.state_at(t).next_f(), dest, stop_at)
 		followers = followers.filter(func(s: Ship) -> bool: return Fuel.can_follow(s, t, need))
+		if not cleared and not fuel.leaves(self, [ship] as Array[Ship] + followers, t, dest):
+			ship.refuel_for = dest
+			ship.refuel_stop_at = stop_at
+			ship.track.legs.resize(kept)
+			ship.arrival_pending = false
+			return
 	_plan_legs(ship, t, dest, stop_at)
 	for follower in followers:
 		follower.track.legs.resize(follower.track.leg_index_at(t) + 1)

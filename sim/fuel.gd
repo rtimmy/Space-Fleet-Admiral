@@ -7,6 +7,41 @@ extends RefCounted
 ##
 ## What a ship has left follows from its track since it last filled up, so headquarters can know it as
 ## of the last report.
+##
+## Jumps burn iridium, which all comes from one stockpile at Sol. A ship draws enough for the trip there
+## and back when it leaves Sol, so one already away can always come home. What it really used is settled
+## at its next call.
+##
+## Sources refine a limited amount of deuterium a year. Amounts in store are in a frigate's crossings
+## and a frigate's jumps.
+
+## Who goes first when there isn't enough: warships with the transports they cover, freighters, survey
+## ships, and colony and envoy ships.
+enum Traffic { WARSHIPS, FREIGHTERS, SURVEY, SETTLERS }
+
+const TRAFFIC_NAMES: Array[String] = ["Warships and transports", "Freighters", "Survey ships", "Settlers and envoys"]
+const TRAFFIC_OF := {"frigate": Traffic.WARSHIPS, "transport": Traffic.WARSHIPS, "freighter": Traffic.FREIGHTERS,
+		"survey": Traffic.SURVEY, "colony": Traffic.SETTLERS, "envoy": Traffic.SETTLERS}
+## Each place further down the line leaves this much more of a full store for those ahead.
+const HELD_BACK := 0.1
+## What Sol makes in a year, by era.
+const SOL_DEUTERIUM := {"Early": 15.0, "Middle": 60.0, "Late": 300.0}
+const SOL_IRIDIUM := {"Early": 18.0, "Middle": 45.0, "Late": 170.0}
+## What a colony makes next to Sol, by its stage.
+const STAGE_DEUTERIUM: Array[float] = [0.05, 0.15, 0.35, 0.5]
+const STAGE_IRIDIUM: Array[float] = [0.4, 0.7, 0.7, 0.7]
+## Ice giants are easier to mine.
+const ICE_GIANT_BONUS := 1.25
+## A full store is this many years of what a place makes. Iridium has no limit, and this is only what
+## places in line are measured by.
+const STORED_YEARS := 2.0
+## The share of belts rich in iridium, and how many there are at least within so many jumps of Sol.
+const RICH_SHARE := 0.25
+const RICH_WITHIN := {3: 1, 5: 2}
+## Iridium a jump, next to a frigate.
+const JUMP_BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "freighter": 1.0, "transport": 2.0, "colony": 2.0}
+## The staff warn when a stock will last less than this many years.
+const LOW_YEARS := 1.0
 
 ## Crossings a full tank lasts, by the ship's role.
 const TANKS := {"survey": 24, "envoy": 16, "frigate": 12, "freighter": 12, "transport": 8, "colony": 8}
@@ -25,6 +60,10 @@ const REMEMBERED := 20
 class Course:
 	## It hasn't the fuel to go.
 	var stuck := false
+	## It is at Sol and goes once there is enough of either fuel.
+	var waits := false
+	## Iridium drawn for the trip, if it starts at Sol.
+	var iridium := 0.0
 	## Where it has to refuel first, or -1.
 	var via := -1
 	## Crossings it burns on the way there, not counting a stop for fuel.
@@ -33,9 +72,275 @@ class Course:
 	var left := 0.0
 
 
+## In store at Sol.
+var deuterium := 0.0
+var iridium := 0.0
+## Who is served first. Freighters start there, as home and the mines depend on them.
+var line: Array[int] = [Traffic.FREIGHTERS, Traffic.WARSHIPS, Traffic.SETTLERS, Traffic.SURVEY]
+## The day the stocks began, or -1 in a game saved before there were any.
+var began := -1.0
+# What was used of each in the last year, and iridium brought in, as (day, amount).
+var _deuterium_used: Array[Vector2] = []
+var _iridium_used: Array[Vector2] = []
+var _iridium_brought: Array[Vector2] = []
+# Iridium used by ships that called at a colony, as (the day Sol hears, amount).
+var _owed: Array[Vector2] = []
+
+
 # Like every part of the game, it can be made for a game saved before there was fuel.
-func _init(_sim: Simulation = null) -> void:
-	pass
+func _init(sim: Simulation = null) -> void:
+	if sim:
+		begin(sim)
+
+
+## Fills the stocks, and decides which belts are rich.
+func begin(sim: Simulation) -> void:
+	began = sim.now
+	deuterium = SOL_DEUTERIUM[sim.era.name] * STORED_YEARS
+	iridium = SOL_IRIDIUM[sim.era.name] * STORED_YEARS
+	_place_iridium(sim)
+	for ship in sim.ships:
+		ship.iridium_since = sim.now
+	for colony in sim.economy.colonies:
+		colony.fuel = yearly(sim, colony.star.id) * STORED_YEARS
+
+
+# Decides which belts are rich. Each has its own luck, so nothing else about a sector changes.
+static func _place_iridium(sim: Simulation) -> void:
+	var others: Array[StarSystem] = []
+	for star in sim.stars:
+		var belts := star.bodies.filter(func(b: SystemBody) -> bool: return b.is_belt())
+		if star.id == 0 or belts.is_empty():
+			continue
+		if SimRng.new(sim.seed_value * 1013 + star.id * 37 + 191).next() < RICH_SHARE:
+			belts[0].iridium = true
+		elif star.rival < 0:
+			others.append(star)
+	others.sort_custom(func(a: StarSystem, b: StarSystem) -> bool: return [sim.hops[a.id], a.id] < [sim.hops[b.id], b.id])
+	for hops: int in RICH_WITHIN:
+		var there := sim.stars.filter(func(s: StarSystem) -> bool:
+			return s.id != 0 and sim.hops[s.id] <= hops and s.rival < 0 and s.rich_belt() != null).size()
+		while there < RICH_WITHIN[hops] and not others.is_empty():
+			var star: StarSystem = others.pop_front()
+			for body in star.bodies:
+				if body.is_belt():
+					body.iridium = true
+			there += 1
+
+
+# ---------- Stocks ----------
+
+## Deuterium refined in a year at Sol or a colony.
+static func yearly(sim: Simulation, star: int) -> float:
+	var sol: float = SOL_DEUTERIUM[sim.era.name]
+	if star == 0:
+		return sol
+	var colony := sim.economy.colony_at(star)
+	return sol * _share(colony, colony.stage, colony.supplies, colony.unrest) if colony else 0.0
+
+
+static func _share(colony: Colony, stage: Colony.Stage, supplies: float, unrest: float) -> float:
+	if not has_giant(colony.star):
+		return 0.0
+	var ice := colony.star.bodies.any(func(b: SystemBody) -> bool: return b.kind == SystemBody.Kind.ICE_GIANT)
+	return STAGE_DEUTERIUM[stage] * (ICE_GIANT_BONUS if ice else 1.0) * _at_work(stage, supplies, unrest)
+
+
+## Iridium mined in a year by a colony on a rich belt.
+static func mined(sim: Simulation, colony: Colony) -> float:
+	return (SOL_IRIDIUM[sim.era.name] * STAGE_IRIDIUM[colony.stage] * _at_work(colony.stage, colony.supplies, colony.unrest)
+			if colony.body.iridium else 0.0)
+
+
+# How much of its work a colony gets done.
+static func _at_work(stage: Colony.Stage, supplies: float, unrest: float) -> float:
+	return (1.0 if supplies > 0.0 else Economy.STAGE_SELF_RELIANCE[stage]) * (1.0 - unrest / 150.0)
+
+
+func _stock(sim: Simulation, star: int) -> float:
+	if star == 0:
+		return deuterium
+	var colony := sim.economy.colony_at(star)
+	return colony.fuel if colony else 0.0
+
+
+## A ship's place in line, from 0. Taking fuel to a stranded ship comes before everything, and
+## freighters with an escort go as freighters.
+func place(ships: Array[Ship]) -> int:
+	if ships.any(func(s: Ship) -> bool: return s.fuel_run >= 0):
+		return 0
+	var traffic: int = TRAFFIC_OF[ships[0].role]
+	if ships.any(func(s: Ship) -> bool: return s.role == "freighter"):
+		traffic = Traffic.FREIGHTERS
+	return line.find(traffic)
+
+
+## What must stay in a store of this size after a ship at this place in line is served.
+static func _held_back(its_place: int, a_year: float) -> float:
+	return its_place * HELD_BACK * a_year * STORED_YEARS
+
+
+## Moves a kind of traffic one place up the line.
+func move_up(traffic: Traffic) -> void:
+	var at := line.find(traffic)
+	if at > 0:
+		line[at] = line[at - 1]
+		line[at - 1] = traffic
+
+
+# Fills a ship's tank as far as the stock and its place in line allow.
+func _fill(sim: Simulation, ship: Ship, star: int, t: float) -> void:
+	var wanted: float = (tank(ship) - left(ship, t)) * BURNS[ship.role]
+	if wanted <= EPS:
+		return
+	var given := minf(wanted, _stock(sim, star) - _held_back(place([ship] as Array[Ship]), yearly(sim, star)))
+	# Not a trickle every day.
+	if given < minf(wanted, BURNS[ship.role]) - EPS:
+		return
+	if star == 0:
+		deuterium -= given
+		_deuterium_used.append(Vector2(t, given))
+	else:
+		sim.economy.colony_at(star).fuel -= given
+	_set_left(ship, t, left(ship, t) + given / BURNS[ship.role])
+
+
+## A freighter has brought iridium to Sol.
+func receive(ship: Ship, day: float) -> void:
+	if ship.iridium_cargo > 0.0:
+		iridium += ship.iridium_cargo
+		_iridium_brought.append(Vector2(day, ship.iridium_cargo))
+	ship.iridium_cargo = 0.0
+
+
+## For example "3.1 materials and 2.0 iridium".
+static func cargo_text(ship: Ship) -> String:
+	var parts: Array[String] = []
+	if ship.cargo > 0.0 or ship.iridium_cargo <= 0.0:
+		parts.append("%.1f materials" % ship.cargo)
+	if ship.iridium_cargo > 0.0:
+		parts.append("%.1f iridium" % ship.iridium_cargo)
+	return " and ".join(parts)
+
+
+# ---------- Drawing iridium ----------
+
+static func _iridium_for(sim: Simulation, ship: Ship, dest: int) -> float:
+	var jumps := maxi(0, sim.ship_route(ship, 0, dest).size() - 1)
+	# Settlers don't come back.
+	return JUMP_BURNS[ship.role] * jumps * (1.0 if ship.role == "colony" else 2.0)
+
+
+static func _iridium_for_all(sim: Simulation, ships: Array[Ship], dest: int) -> float:
+	var need := 0.0
+	for ship in ships:
+		need += _iridium_for(sim, ship, dest)
+	return need
+
+
+func _has_iridium(sim: Simulation, ships: Array[Ship], need: float) -> bool:
+	return need <= EPS or iridium - need >= _held_back(place(ships), SOL_IRIDIUM[sim.era.name]) - EPS
+
+
+## Ships want to leave together, the lead ship first. From orbit at Sol they draw iridium for the trip, or
+## stay if there isn't enough. Anywhere else they may always go.
+func leaves(sim: Simulation, ships: Array[Ship], t: float, dest: int) -> bool:
+	var state := ships[0].track.state_at(t)
+	if dest == 0 or state.star != 0 or not _is_in_orbit(state):
+		return true
+	for ship in ships:
+		_settle(sim, ship, 0, t)
+	var need := _iridium_for_all(sim, ships, dest)
+	if not _has_iridium(sim, ships, need):
+		return false
+	iridium -= need
+	_iridium_used.append(Vector2(t, need))
+	for ship in ships:
+		ship.iridium_held = _iridium_for(sim, ship, dest)
+	return true
+
+
+## The same for a convoy with an escort, which needs enough of both fuels for every ship.
+func convoy_leaves(sim: Simulation, frigate: Ship, ships: Array[Ship], day: int, dest: int) -> bool:
+	var course := plot(sim, frigate, ships, day, dest, 0.0)
+	var goes := not course.stuck and leaves(sim, ships, day, dest)
+	for ship in ships:
+		ship.refuel_for = -1 if goes else dest
+	return goes
+
+
+static func _jumps_made(track: Track, from: float, to: float) -> int:
+	var made := 0
+	for i in range(track.leg_index_at(to), -1, -1):
+		var leg := track.legs[i]
+		if leg.t0 < from:
+			break
+		made += int(leg.kind == Leg.Kind.JUMP and leg.t0 < to)
+	return made
+
+
+# What a ship used is set against what it drew. At Sol the rest goes back; a colony sends word of a debt.
+func _settle(sim: Simulation, ship: Ship, star: int, t: float) -> void:
+	var over: float = JUMP_BURNS[ship.role] * _jumps_made(ship.track, ship.iridium_since, t) - ship.iridium_held
+	if star == 0:
+		_charge(t, over)
+	elif over > EPS:
+		_owed.append(Vector2(t + sim.courier_delay(star, 0.0), over))
+	else:
+		return
+	ship.iridium_held = 0.0
+	ship.iridium_since = t
+
+
+func _charge(day: float, amount: float) -> void:
+	if absf(amount) > EPS:
+		iridium -= amount
+		_iridium_used.append(Vector2(day, amount))
+
+
+# ---------- What the staff can tell ----------
+
+## Years a stock lasts at the rate of the last year, or INF if it isn't shrinking.
+func years_left(sim: Simulation, of_iridium: bool) -> float:
+	var over := clampf(sim.now - began, 90.0, Economy.YEAR)
+	var used := _sum(_iridium_used if of_iridium else _deuterium_used, sim.now - over)
+	var made: float = (SOL_IRIDIUM if of_iridium else SOL_DEUTERIUM)[sim.era.name]
+	var brought := _sum(_iridium_brought, sim.now - over) if of_iridium else 0.0
+	var shrinks := (used - brought) * Economy.YEAR / over - made
+	return maxf(0.0, iridium if of_iridium else deuterium) / shrinks if shrinks > EPS else INF
+
+
+## What would help against a shortage.
+static func remedy(sim: Simulation, of_iridium: bool) -> String:
+	if not of_iridium:
+		return "settle systems with a giant, or send fewer ships out"
+	var free := sim.stars.any(func(s: StarSystem) -> bool:
+		return s.survey_known and s.rich_belt() != null and not s.outpost_known and s.rival < 0 and s.rival_claim_known < 0)
+	return "settle a belt rich in it, or send fewer ships out" if free else "survey for a belt rich in it, or send fewer ships out"
+
+
+static func _sum(entries: Array[Vector2], after: float) -> float:
+	var total := 0.0
+	for entry in entries:
+		if entry.x > after:
+			total += entry.y
+	return total
+
+
+## Ships in orbit at Sol that would have left if there were enough fuel.
+func waiting(sim: Simulation) -> Array[Ship]:
+	return sim.ships.filter(func(s: Ship) -> bool:
+		return s.alive and not s.laid_up and not s.damaged and s.refuel_for > 0 and not s.arrival_pending and _is_at_sol(s, sim.now))
+
+
+## What a ship waiting at Sol waits for.
+func lacks(sim: Simulation, ship: Ship) -> String:
+	return "iridium" if left(ship, sim.now) >= 2.0 * RESERVE - EPS else "deuterium"
+
+
+static func _is_at_sol(ship: Ship, t: float) -> bool:
+	var state := ship.track.state_at(t)
+	return state.star == 0 and _is_in_orbit(state)
 
 
 # ---------- The tank ----------
@@ -84,7 +389,7 @@ static func _set_left(ship: Ship, t: float, level: float) -> void:
 static func known_dry(sim: Simulation, ship: Ship) -> bool:
 	var state := sim.last_known(ship).state
 	return (sim.fuel != null and not ship.gone and not ship.laid_up and _is_in_orbit(state) and known_left(sim, ship) < RESERVE - EPS
-			and not is_known_source(sim, state.star))
+			and state.star != 0)
 
 
 static func _is_in_orbit(state: TrackState) -> bool:
@@ -116,18 +421,29 @@ static func is_known_source(sim: Simulation, star: int) -> bool:
 			and sim.rivals.blockades.known_at(star) == null and sim.uprisings.known_at(sim, star) == null)
 
 
+## Whether there should be enough for so many ships like this to refuel there and leave again. Sol always counts: there
+## is nowhere better to wait.
+static func can_count_on(sim: Simulation, star: int, ship: Ship, ships := 1) -> bool:
+	if star == 0 or not is_known_source(sim, star):
+		return star == 0
+	var colony := sim.economy.colony_at(star)
+	var known := colony.last_known(sim.now)
+	var made: float = SOL_DEUTERIUM[sim.era.name] * _share(colony, known.stage, known.supplies, known.unrest)
+	return known.fuel - _held_back(sim.fuel.place([ship] as Array[Ship]), made) >= 2.0 * RESERVE * BURNS[ship.role] * ships
+
+
 # The place to refuel that makes the trip shortest.
-static func _best_stop(sim: Simulation, here: int, in_orbit: bool, dest: int) -> int:
+static func _best_stop(sim: Simulation, ship: Ship, ships: int, here: int, in_orbit: bool, dest: int) -> int:
 	var from_here := sim.count_hops([here])
 	var from_dest := sim.count_hops([dest])
 	var best := 0
 	var least := INF
 	var stops: Array[int] = [0]
 	for colony in sim.economy.colonies:
-		if is_known_source(sim, colony.star.id):
+		if can_count_on(sim, colony.star.id, ship, ships):
 			stops.append(colony.star.id)
 	for star in stops:
-		# If there were any fuel here, it would have some.
+		# If there were enough fuel here, it would have some.
 		if star == here and in_orbit:
 			continue
 		var hops := float(from_here[star] + from_dest[star])
@@ -146,23 +462,32 @@ static func _cost(here: int, f: float, dest: int, stop_at: float) -> float:
 
 # levels is what each ship going has left, the lead ship first. Those that can't make the trip at all
 # don't hold the others back.
-static func _choose(sim: Simulation, levels: Array[float], here: int, f: float, dest: int, stop_at: float, presses_on: bool) -> Course:
+static func _choose(sim: Simulation, ship: Ship, levels: Array[float], here: int, f: float, dest: int, stop_at: float, presses_on: bool) -> Course:
 	var course := Course.new()
 	course.need = _cost(here, f, dest, stop_at)
 	course.left = levels[0] - course.need
 	if course.need <= EPS:
 		return course
+	var at_sol := here == 0 and f <= 0.0
 	if course.left < -EPS:
 		course.stuck = true
+		course.waits = at_sol
 		return course
 	var least := INF
 	for level in levels:
 		if level >= course.need - EPS:
 			least = minf(least, level)
-	var keep := 0.0 if stop_at <= 0.0 and is_known_source(sim, dest) else RESERVE - stop_at
+	var keep := 0.0 if stop_at <= 0.0 and can_count_on(sim, dest, ship, levels.size()) else RESERVE - stop_at
+	if at_sol:
+		# Nobody is left behind here: they wait for each other.
+		least = levels.min()
 	if presses_on or least - course.need >= keep - EPS:
 		return course
-	var stop := _best_stop(sim, here, f <= 0.0, dest)
+	if at_sol:
+		course.stuck = true
+		course.waits = true
+		return course
+	var stop := _best_stop(sim, ship, levels.size(), here, f <= 0.0, dest)
 	if levels[0] < _cost(here, f, stop, 0.0) - EPS:
 		# Too late to go for fuel. It can still go into orbit where it is.
 		course.stuck = here != dest
@@ -178,7 +503,7 @@ static func plot(sim: Simulation, ship: Ship, company: Array[Ship], t: float, de
 	for other in company:
 		if other != ship:
 			levels.append(left(other, t))
-	return _choose(sim, levels, state.next_star(), state.next_f(), dest, stop_at, ship.presses_on or ship.damaged)
+	return _choose(sim, ship, levels, state.next_star(), state.next_f(), dest, stop_at, ship.presses_on or ship.damaged)
 
 
 ## The same as far as headquarters can tell, for the order form. On arrival by way of fuel, left counts
@@ -186,12 +511,18 @@ static func plot(sim: Simulation, ship: Ship, company: Array[Ship], t: float, de
 static func forecast(sim: Simulation, ship: Ship, dest: int, presses_on := false) -> Course:
 	var state := sim.last_known(ship).state
 	var levels: Array[float] = [known_left(sim, ship)]
+	var going: Array[Ship] = [ship]
 	if ship.ordered_leader < 0 and ship.role == "frigate":
 		for other in Combat.known_squadron(sim, ship) + Convoys.known(sim, ship):
 			if other != ship and Combat.known_together(sim, other, ship):
 				levels.append(known_left(sim, other))
-	var course := _choose(sim, levels, state.next_star(), state.next_f(), dest, 0.0, presses_on)
-	if is_known_source(sim, dest):
+				going.append(other)
+	var course := _choose(sim, ship, levels, state.next_star(), state.next_f(), dest, 0.0, presses_on)
+	if dest != 0 and state.star == 0 and _is_in_orbit(state):
+		course.iridium = _iridium_for_all(sim, going, dest)
+		if not sim.fuel._has_iridium(sim, going, course.iridium):
+			course.waits = true
+	if can_count_on(sim, dest, ship):
 		course.left = tank(ship)
 	elif course.via >= 0:
 		course.left = tank(ship) - RESERVE
@@ -216,6 +547,8 @@ func note_on_orders(sim: Simulation, ship: Ship, t: float, dest := -1) -> String
 		ship.refuel_told = true
 		return " It will refuel at %s first." % sim.stars[ship.arrival_star].full_name()
 	var state := ship.track.state_at(t)
+	if ship.refuel_for >= 0 and _is_at_sol(ship, t):
+		return " It will leave once there is enough %s." % lacks(sim, ship)
 	if ship.refuel_for >= 0 and _is_in_orbit(state):
 		return " It has too little fuel to leave %s." % sim.stars[state.star].full_name()
 	if dest >= 0 and ship.arrival_pending and ship.arrival_star != dest:
@@ -228,11 +561,13 @@ func note_on_orders(sim: Simulation, ship: Ship, t: float, dest := -1) -> String
 ## A ship has reached orbit: it fills up if it can, with those beside it.
 func fill_up(sim: Simulation, ship: Ship, t: float) -> void:
 	var star := ship.track.state_at(t).star
-	if not is_source(sim, star):
-		return
-	for one: Ship in [ship] + Combat.beside(sim, ship, t):
-		if left(one, t) < tank(one) - EPS:
-			_set_left(one, t, tank(one))
+	var together: Array[Ship] = [ship] as Array[Ship] + Combat.beside(sim, ship, t)
+	if star == 0 or sim.economy.colony_at(star):
+		for one in together:
+			_settle(sim, one, star, t)
+	if is_source(sim, star):
+		for one in together:
+			_fill(sim, one, star, t)
 
 
 ## A ship that stopped only for fuel, or brings some, goes on. Returns false if it came for something else.
@@ -266,11 +601,41 @@ func _resume(sim: Simulation, ship: Ship, t: float) -> void:
 	sim.replan(ship, t, dest, stop_at)
 
 
-func run_day(sim: Simulation, day: int) -> void:
-	var dry := {}
+# A day's refining and mining. Old entries are only needed for a year.
+func _make(sim: Simulation, day: int) -> void:
+	deuterium = maxf(deuterium, minf(deuterium + SOL_DEUTERIUM[sim.era.name] / Economy.YEAR, SOL_DEUTERIUM[sim.era.name] * STORED_YEARS))
+	iridium += SOL_IRIDIUM[sim.era.name] / Economy.YEAR
+	for colony in sim.economy.colonies:
+		var a_year := yearly(sim, colony.star.id)
+		colony.fuel = maxf(colony.fuel, minf(colony.fuel + a_year / Economy.YEAR, a_year * STORED_YEARS))
+		colony.iridium += mined(sim, colony) / Economy.YEAR
+	for debt: Vector2 in _owed.duplicate():
+		if debt.x <= day:
+			_owed.erase(debt)
+			_charge(day, debt.y)
+	for entries: Array[Vector2] in [_deuterium_used, _iridium_used, _iridium_brought]:
+		while not entries.is_empty() and entries[0].x < day - Economy.YEAR:
+			entries.pop_front()
+
+
+# Every ship in service, those that go first in line before the others.
+func _in_line(sim: Simulation) -> Array[Ship]:
+	var places: Array[Array] = [[], [], [], []]
 	for ship in sim.ships:
-		if not ship.alive or ship.laid_up:
-			continue
+		if ship.alive and not ship.laid_up:
+			places[place([ship] as Array[Ship])].append(ship)
+	var result: Array[Ship] = []
+	for ships in places:
+		result.append_array(ships)
+	return result
+
+
+func run_day(sim: Simulation, day: int) -> void:
+	if began < 0.0:
+		begin(sim)
+	_make(sim, day)
+	var dry := {}
+	for ship in _in_line(sim):
 		if ship.fuel_days.is_empty():
 			# From a game saved before there was fuel.
 			_set_left(ship, day, tank(ship))
@@ -279,21 +644,35 @@ func run_day(sim: Simulation, day: int) -> void:
 			_tell_of_stop(sim, ship, state, day)
 			continue
 		# A colony may have been founded, or its blockade broken, since the ship arrived.
+		if state.star == 0 and ship.track.legs[ship.track.leg_index_at(day)].t0 > ship.iridium_since:
+			_settle(sim, ship, 0, day)
 		if left(ship, day) < tank(ship) - EPS and is_source(sim, state.star):
-			_set_left(ship, day, tank(ship))
-		if left(ship, day) < RESERVE - EPS and not _is_given_some(sim, ship, state.star, day):
+			_fill(sim, ship, state.star, day)
+		if state.star != 0 and left(ship, day) < RESERVE - EPS and not _is_given_some(sim, ship, state.star, day):
 			if not ship.stranded:
 				ship.stranded = true
 				dry.get_or_add(state.star, []).append(ship)
 			continue
 		ship.stranded = false
 		if ship.refuel_for >= 0 and not ship.arrival_pending:
-			_resume(sim, ship, day)
+			_try_again(sim, ship, day)
 	for star: int in dry:
 		var one: bool = dry[star].size() == 1
 		sim.send_report(day + sim.courier_delay(star, 0.0), ("OUT OF FUEL: %s %s too little fuel to leave %s (dated Day %d). "
 				+ "Any ship with some to spare can help, or a freighter can bring it from Sol.") % [Combat.names(dry[star]),
 				"has" if one else "have", sim.stars[star].full_name(), day], "hos", true)
+
+
+# A ship that couldn't leave yesterday may have the fuel today. Convoys with an escort see to it themselves.
+func _try_again(sim: Simulation, ship: Ship, day: int) -> void:
+	var star := ship.track.state_at(day).star
+	if ship.duty and star == ship.duty.from and (ship.role == "frigate" or ship.duty.escort >= 0):
+		return
+	var head := sim.ships[ship.leader] if ship.leader >= 0 else Convoys.lead(sim, ship)
+	if head and head.alive and Combat._together(head.track.state_at(day), ship.track.state_at(day)):
+		ship.refuel_for = -1
+		return
+	sim.replan(ship, day, ship.refuel_for, ship.refuel_stop_at)
 
 
 # Headquarters hears why a ship isn't where it was sent.

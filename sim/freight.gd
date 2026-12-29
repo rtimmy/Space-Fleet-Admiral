@@ -181,6 +181,8 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 	elif ship.duty and star_id == ship.duty.from:
 		colony.stock += ship.cargo
 		ship.cargo = 0.0
+		colony.iridium += ship.iridium_cargo
+		ship.iridium_cargo = 0.0
 		ship.has_supplies = true
 	elif colony:
 		if ship.has_supplies:
@@ -192,6 +194,9 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 		var loaded := 0.0 if sim.uprisings.at(star_id) else minf(colony.stock, sim.economy.freighter_capacity() - ship.cargo)
 		colony.stock -= loaded
 		ship.cargo += loaded
+		if sim.uprisings.at(star_id) == null:
+			ship.iridium_cargo += colony.iridium
+			colony.iridium = 0.0
 		ship.cargo_from = colony.name
 	if ship.duty and ship.duty.escort < 0:
 		sim.replan(ship, day, ship.duty.other_end(star_id))
@@ -221,8 +226,11 @@ func run_convoys(sim: Simulation, day: int) -> void:
 		if ready.is_empty() or late:
 			continue
 		ready.append(frigate)
+		# They leave Sol all together or not at all.
+		if route.from == 0 and sim.fuel and not sim.fuel.convoy_leaves(sim, frigate, ready, day, route.to):
+			continue
 		for ship in ready:
-			sim.replan(ship, day, route.to, 0.0, ready)
+			sim.replan(ship, day, route.to, 0.0, ready, true)
 	_note_arrivals(sim, day)
 	for ship in sim.ships:
 		if (ship.alive and not ship.damaged and ship.duty and (ship.role == "frigate" or ship.duty.escort >= 0)

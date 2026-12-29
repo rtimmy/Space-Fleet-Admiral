@@ -96,24 +96,37 @@ Sol builds any number at once, limited only by money. Ordering an envoy ship mov
 
 *Code: `fuel.gd`*
 
-Ships burn deuterium to cross between orbit and the jump limit. A ship jumping on through a system doesn't cross it, so stops cost fuel and distance doesn't: any trip is one crossing out and one in. Waiting and fighting burn nothing.
+Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts are counted in what a frigate burns.
 
-| Ship | Tank, in crossings | Burns a crossing (frigate = 1) |
-| --- | --- | --- |
-| Survey ship | 24 | 0.5 |
-| Envoy ship | 16 | 0.5 |
-| Frigate | 12 | 1 |
-| Freighter | 12 | 1.5 |
-| Troop transport, colony ship | 8 | 2 |
+**Deuterium.** Ships burn it to cross between orbit and the jump limit. A ship jumping on through a system doesn't cross it, so stops cost fuel and distance doesn't: any trip is one crossing out and one in. Waiting and fighting burn nothing.
 
-- **Where:** ships fill up at Sol and at any colony in a system with a gas or ice giant, whenever they are in orbit there. A blockade or an uprising stops it. These sources never run out yet. The map marks such colonies with a drop.
+| Ship | Tank, in crossings | Deuterium a crossing (frigate = 1) | Iridium a jump (frigate = 1) |
+| --- | --- | --- | --- |
+| Survey ship | 24 | 0.5 | 0.5 |
+| Envoy ship | 16 | 0.5 | 0.5 |
+| Frigate | 12 | 1 | 1 |
+| Freighter | 12 | 1.5 | 1 |
+| Troop transport, colony ship | 8 | 2 | 2 |
+
+- **Where:** ships fill up at Sol and at any colony in a system with a gas or ice giant, whenever they are in orbit there. A blockade or an uprising stops it. The map marks such colonies with a drop.
+- **Stocks:** Sol refines 15 frigate crossings a year in the Early era, 60 in the Middle and 300 in the Late. A colony refines 5% of that as an outpost, 15% as a settlement, 35% as a colony and 50% as a core world, and a quarter more with an ice giant. Unrest and a lack of supplies cut it. Each place stores up to two years' worth, and Sol starts full.
 - **Reserve:** a commanding officer keeps two crossings in orbit, enough to reach fuel from anywhere. If a trip would leave less, the ship refuels first, wherever makes the trip shortest, and then carries on with what it was doing. HQ gets a report. A trip that ends at fuel needs no reserve.
 - **Together:** ships that sail together refuel together, when the one with least needs it. One that can't make the trip at all is left behind.
-- **Officers go by known news,** so a colony may have been cut off by the time they get there.
+- **Officers go by known news,** so a colony may have been cut off or run dry by the time they get there. They only count on a colony that had enough in store for all of them when HQ last heard. At Sol they wait for more.
 - **Pressing on:** the order form shows the stop, the days it adds and the fuel left on arrival. The player can order the ship to go straight there instead. That lasts until its next order.
 - **Damaged ships** heading for repairs don't stop for fuel. They go to Sol rather than to a yard without fuel if they have less than four crossings.
 - **Stranded:** a ship in orbit with less than two crossings, and no fuel there, can't leave. HQ is told. It can still fight.
 - **Help:** our other ships in orbit there share what they have beyond their own reserve, by themselves. Otherwise a freighter at Sol without a route can be sent with 36 frigate crossings, three full tanks. It gives them to whoever has least first, and comes home.
+
+**Iridium.** It makes the antimatter for the jump drive, and comes from one stockpile at Sol. The Fleet tab shows what is left of both fuels.
+
+- **Drawing it:** a ship leaving Sol draws enough for the trip there and back, or one way for a colony ship. If there isn't enough it waits in orbit and leaves when there is. The attention panel says who waits.
+- **Ships already away** can always jump. Once back at Sol, what they didn't use is returned and anything beyond it is charged. A colony they call at sends word of a debt, so the stockpile can go below zero.
+- **Sol** makes 18 frigate jumps a year in the Early era, 45 in the Middle and 170 in the Late, and starts with two years' worth. There is no limit to what it can store.
+- **Rich belts:** a quarter of belts are rich in iridium. At least one lies within 3 jumps of Sol and two within 5. A survey finds them, and the map marks them with a hexagon.
+- **Mines:** a colony founded on a rich belt itself mines it, 40% of what Sol makes as an outpost and 70% as a settlement. Unrest and a lack of supplies cut it. Freighters bring the iridium to Sol with the materials, and raiders can take it.
+- **Who goes first:** the player puts freighters, warships with transports, settlers with envoys, and survey ships in order, for both fuels. Each place further down leaves another tenth of a full store (two years' worth) for those ahead. Freighters with an escort go as freighters, and one taking fuel to a stranded ship always goes first.
+- **Warnings:** the staff warn when either will run out within a year at the rate of the last one.
 
 ### Surveying
 

@@ -25,6 +25,8 @@ var world := "none"
 var resources := "common"
 ## How much it could yield when fully developed, from 1 to 10.
 var output := 1
+## A belt rich enough in iridium to mine: see Fuel.
+var iridium := false
 ## Settlers it could hold, in millions.
 var capacity := 0.0
 ## People living there as part of the home world, governed from Earth. Not one of the fleet's colonies.

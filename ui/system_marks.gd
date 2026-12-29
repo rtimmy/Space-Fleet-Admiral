@@ -3,12 +3,12 @@ extends Control
 ## Small icons for what is worth having in a system. The map and the survey list
 ## draw the same ones, always from what headquarters knows.
 
-enum Mark { GOOD_WORLD, MARGINAL_WORLD, EXOTIC, STRATEGIC, COLONY, FUEL }
+enum Mark { GOOD_WORLD, MARGINAL_WORLD, EXOTIC, STRATEGIC, COLONY, FUEL, IRIDIUM }
 
 const NAMES := {
 	Mark.GOOD_WORLD: "good world", Mark.MARGINAL_WORLD: "marginal world",
 	Mark.EXOTIC: "exotic resources", Mark.STRATEGIC: "strategic resources", Mark.COLONY: "colony",
-	Mark.FUEL: "ships refuel here",
+	Mark.FUEL: "ships refuel here", Mark.IRIDIUM: "belt rich in iridium",
 }
 const RADIUS := 4.5
 const SPACING := 14.0
@@ -35,6 +35,8 @@ static func of(star: StarSystem) -> Array[Mark]:
 				result.append(Mark.EXOTIC)
 			"strategic":
 				result.append(Mark.STRATEGIC)
+		if star.rich_belt():
+			result.append(Mark.IRIDIUM)
 	if star.outpost_known:
 		result.append(Mark.COLONY)
 	return result
@@ -60,6 +62,13 @@ static func draw_mark(canvas: CanvasItem, mark: Mark, at: Vector2) -> void:
 			# A drop.
 			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(0.0, -RADIUS - 1.5), at + Vector2(3.6, 0.8), at + Vector2(2.6, 3.6),
 					at + Vector2(0.0, 4.8), at + Vector2(-2.6, 3.6), at + Vector2(-3.6, 0.8)]), ConsoleTheme.FRIENDLY)
+		Mark.IRIDIUM:
+			# A hexagon.
+			var corners := PackedVector2Array()
+			for i in 7:
+				corners.append(at + Vector2.from_angle(i * TAU / 6.0) * (RADIUS + 0.3))
+			canvas.draw_polyline(corners, ConsoleTheme.CHROME, 1.6, true)
+			canvas.draw_circle(at, 1.6, ConsoleTheme.CHROME, true, -1.0, true)
 		Mark.COLONY:
 			canvas.draw_rect(Rect2(at - Vector2(4, 4), Vector2(8, 8)), ConsoleTheme.FRIENDLY, false, 1.4, true)
 

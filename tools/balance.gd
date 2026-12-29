@@ -328,9 +328,13 @@ func _command(sim: Simulation, style: String) -> void:
 				dest = _nearest(sim, func(s: StarSystem) -> bool:
 					return not s.surveyed and not targeted.has("survey%d" % s.id))
 			"colony":
-				dest = _best_site(sim, style, targeted)
+				dest = _mine_site(sim, style, targeted)
 				if dest > 0:
-					body = sim.stars[dest].main_body
+					body = sim.stars[dest].rich_belt()
+				else:
+					dest = _best_site(sim, style, targeted)
+					if dest > 0:
+						body = sim.stars[dest].main_body
 			"freighter":
 				_assign_route(sim, ship)
 			"frigate":
@@ -803,6 +807,18 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 			if best < 0 or sim.hops[star.id] < sim.hops[best]:
 				best = star.id
 	return best
+
+
+# The nearest belt rich in iridium, when the stockpile won't last eight years: a mine takes years to pay.
+# Settlers then go first in line.
+func _mine_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
+	if style == "greedy" or sim.fuel.years_left(sim, true) > 8.0:
+		return -1
+	while sim.fuel.line[0] != Fuel.Traffic.SETTLERS:
+		sim.fuel.move_up(Fuel.Traffic.SETTLERS)
+	return _nearest(sim, func(s: StarSystem) -> bool:
+		return (s.survey_known and s.rich_belt() != null and not s.outpost and not targeted.has("colony%d" % s.id) and s.rival < 0
+				and s.rival_claim_known < 0 and sim.lost_colonies.known_at(s.id) == null and sim.economy.hub_jumps[s.id] <= Economy.REACH))
 
 
 func _best_site(sim: Simulation, style: String, targeted: Dictionary) -> int:

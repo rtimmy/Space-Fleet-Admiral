@@ -156,6 +156,10 @@ var aid_star := -1
 ## When fuel was put in the tank or taken out of it, and the crossings it then held: see Fuel.
 var fuel_days := PackedFloat64Array()
 var fuel_levels := PackedFloat64Array()
+## Iridium drawn from the stockpile for the jumps since iridium_since, and what a freighter carries as cargo.
+var iridium_held := 0.0
+var iridium_since := 0.0
+var iridium_cargo := 0.0
 ## Where it goes, and how far in, once it has refueled, or -1.
 var refuel_for := -1
 var refuel_stop_at := 0.0

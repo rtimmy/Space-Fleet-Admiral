@@ -21,6 +21,9 @@ class Snapshot:
 	var stock: float
 	## Materials produced per year.
 	var output: float
+	## Deuterium in store, and iridium waiting for a freighter: see Fuel.
+	var fuel := 0.0
+	var iridium := 0.0
 	## 0 is calm, 100 is revolt.
 	var unrest: float
 	## What its people think of Sol, from 0 to 100, and what they complain of. See Separatism.
@@ -45,6 +48,8 @@ var population := STARTING_POPULATION
 var supplies := 0.0
 var stock := 0.0
 var output := 0.0
+var fuel := 0.0
+var iridium := 0.0
 var unrest := 0.0
 var loyalty := Separatism.SETTLES
 var complaints: Array[String] = []
@@ -107,6 +112,8 @@ func record(day: float) -> void:
 	entry.supplies = supplies
 	entry.stock = stock
 	entry.output = output
+	entry.fuel = fuel
+	entry.iridium = iridium
 	entry.unrest = unrest
 	entry.loyalty = loyalty
 	entry.complaints = complaints.duplicate()

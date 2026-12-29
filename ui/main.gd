@@ -68,6 +68,7 @@ var _seed_entered := false
 @onready var _ships: ShipList = %Ships
 @onready var _colonies: ColonyList = %Colonies
 @onready var _freight: FreightCard = %FreightCard
+var _fuel := FuelCard.new()
 @onready var _building: BuildingList = %Building
 @onready var _surveys: SurveyList = %Surveys
 @onready var _officers: OfficerList = %Officers
@@ -112,6 +113,10 @@ func _ready() -> void:
 	regime_label.theme_type_variation = "Dim"
 	regime_label.text = "Government"
 	regime_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_freight.add_sibling(_fuel)
+	_fuel.moved_up.connect(func(traffic: Fuel.Traffic) -> void:
+		sim.fuel.move_up(traffic)
+		refresh())
 	_era.add_sibling(regime_label)
 	regime_label.add_sibling(_regime)
 	for name in Government.REGIME_NAMES:
@@ -1046,6 +1051,7 @@ func show_list(list: List) -> void:
 	_officers.visible = list == List.OFFICERS
 	%Ships.visible = list == List.FLEET
 	_freight.visible = list == List.COLONIES
+	_fuel.visible = list == List.FLEET
 	_building.visible = list == List.FLEET
 	%Colonies.visible = list == List.COLONIES
 	_surveys.visible = list == List.SURVEYS
@@ -1076,6 +1082,7 @@ func go_to(target: Variant) -> void:
 			"council": open_council()
 			"threats": open_threats()
 			"officers": show_list(List.OFFICERS)
+			"fuel": show_list(List.FLEET)
 			_: open_readiness()
 	elif target is StarSystem:
 		open_star(target.id)
@@ -1182,6 +1189,7 @@ func _new_colony_card(colony: Colony) -> ColonyCard:
 
 func _show_lists() -> void:
 	_freight.show_freight(sim)
+	_fuel.show_fuel(sim)
 	_ships.show_ships(sim, _selected_ship, _new_ship_card)
 	var fleet := sim.ships.filter(func(s: Ship) -> bool: return not s.gone).size()
 	var known := _colonies.show_colonies(sim, _selected_star, _new_colony_card)

@@ -539,6 +539,9 @@ class Reader:
 				return null
 		for gap: Array in _missing:
 			_start_new(sim, gap[0], gap[1])
+		# From when ships had tanks, but nothing ran out.
+		if sim.fuel and sim.fuel.began < 0.0:
+			sim.fuel.begin(sim)
 		if not _makes_sense(sim):
 			return _fail(SaveGame.DAMAGED)
 		return sim

@@ -346,7 +346,7 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.text = "Already sent to " + _sim.stars[_star].short_name()
 	elif _sim.estimate(_head, _star) == null:
 		_send.text = "No route to " + _sim.stars[_star].short_name()
-	elif Fuel.forecast(_sim, _head, _star).stuck:
+	elif Fuel.forecast(_sim, _head, _star).stuck and not Fuel.forecast(_sim, _head, _star).waits:
 		_send.text = "Too little fuel to go"
 		_send.tooltip_text = "Select a ship in the Fleet tab to have a freighter bring some."
 	else:
@@ -359,6 +359,8 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.text = "%s to %s" % ["Send" if risks.is_empty() else "Send anyway", _sim.stars[_star].short_name()]
 		_send.theme_type_variation = "Primary" if risks.is_empty() else "Danger"
 		_send.tooltip_text = "\n".join(risks) if not risks.is_empty() else "One order, carried to %s, moves the whole group." % _head.name
+		if Fuel.forecast(_sim, _head, _star).waits:
+			_send.tooltip_text += "\nThere isn't enough fuel at Sol now. They will wait there, and leave when there is."
 		var stop := Fuel.forecast(_sim, _head, _star).via
 		if stop >= 0:
 			_send.tooltip_text += "\nThey will refuel at %s first." % _sim.stars[stop].short_name()
