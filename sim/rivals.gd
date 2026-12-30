@@ -1052,6 +1052,10 @@ func _watch_frigates(sim: Simulation, day: int) -> void:
 					or sim.landings and sim.landings.is_leaving(star, day)):
 				_incursions.erase(ship.id)
 				continue
+			# A port the treaty opens to our ships. One still there when the treaty ends isn't taken for a raid.
+			if sim.diplomacy and sim.diplomacy.port_at(star, day):
+				_incursions[ship.id] = star
+				continue
 			if _incursions.get(ship.id, -1) != star:
 				_incursions[ship.id] = star
 				var owner := by_id(system.rival)

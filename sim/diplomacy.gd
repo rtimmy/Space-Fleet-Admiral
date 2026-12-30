@@ -115,7 +115,7 @@ const WRONG_SUSPEND_CONFIDENCE := 5.0
 const WRONG_DOVES := 4.0
 const SUSPEND_FEELINGS := {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -3.0}
 
-enum Breach { PATROL, BUILDUP, UNMARKED, CLAIM }
+enum Breach { PATROL, BUILDUP, UNMARKED, CLAIM, CUT_OFF }
 enum Decision { IGNORE, PROTEST, SUSPEND }
 const DECISION_NAMES: Array[String] = ["take no action", "protest", "suspend the treaty"]
 enum Heard { NEW, PENDING, SET_ASIDE, DECIDED }
@@ -123,6 +123,18 @@ enum Heard { NEW, PENDING, SET_ASIDE, DECIDED }
 # Recognized claims. The council recognizes some of the rival's claims, more readily with an
 # idealist or timid envoy; the rival recognizes up to two empty sites next to its border that
 # the council wants, more readily with a hard bargainer.
+# Sharing fuel. A side with a rich belt sells iridium to one without: this part of what Sol makes in a year,
+# for this part of the materials home needs. Each side may also let the other's ships refuel at a port.
+const TRADE_CHANCE := 0.5
+const PORT_CHANCE := 0.4
+const SHARE_IDEALIST := 0.2
+const SHARE_TRUST := 0.2
+const TRADE_IRIDIUM := 0.2
+const TRADE_MATERIALS := 0.05
+const TRADE_DAYS := Economy.YEAR / 4.0
+const SHARE_DOVES := 1.0
+const TRADE_INDUSTRIALISTS := 3.0
+
 const RECOGNIZE_THEIRS := 0.4
 const RECOGNIZE_OURS := 0.4
 const MOST_OURS := 2
@@ -247,6 +259,12 @@ class Treaty:
 	## empty systems the rival recognizes as ours, which it may not claim.
 	var recognized: Array[int] = []
 	var ours: Array[int] = []
+	## Iridium a year from the rival, or from us if negative, and the materials that go the other way.
+	var iridium := 0.0
+	var materials := 0.0
+	var next_trade := -1.0
+	## A system of the rival's where our ships may refuel, or -1. Its ships may at Sol.
+	var port := -1
 	## A peace ending a war, and the colony it hands over, or -1.
 	var peace := false
 	var ceded := -1
@@ -295,7 +313,7 @@ class Treaty:
 
 	## Whether a frigate in a system can break the treaty by being there.
 	func watches(star: int) -> bool:
-		return star > 0 and (demilitarized.has(star) or recognized.has(star) or cap >= 0 and rival.reach[star] <= CAP_JUMPS)
+		return star > 0 and (demilitarized.has(star) or recognized.has(star) or cap >= 0 and star != port and rival.reach[star] <= CAP_JUMPS)
 
 	func covers(star: int) -> bool:
 		return in_force and demilitarized.has(star)
@@ -325,7 +343,21 @@ class Treaty:
 			result.append("the council recognizes %s's claim to %s, and keeps its warships out" % [rival.name, _names(sim, recognized)])
 		if not ours.is_empty():
 			result.append("%s recognizes our claim to %s, and will not claim it" % [rival.name, _names(sim, ours)])
+		if iridium != 0.0:
+			result.append(trade_text())
+		if port >= 0:
+			result.append("our ships may refuel at %s, and its merchants at Sol" % sim.stars[port].full_name())
 		return result
+
+	## What changes hands in a year.
+	func trade_text() -> String:
+		return ("%s sends %.1f iridium a year for %.1f materials" if iridium > 0.0
+				else "%s gets %.1f iridium a year for %.1f materials") % [rival.name, absf(iridium), materials]
+
+	## The rival has stopped the trade and shut its port.
+	func is_cut_off(day: float) -> bool:
+		var cheat := active_cheat(day)
+		return cheat != null and cheat.kind == Breach.CUT_OFF
 
 	static func _names(sim: Simulation, stars: Array[int]) -> String:
 		return ", ".join(stars.map(func(star: int) -> String: return sim.stars[star].full_name()))
@@ -363,6 +395,8 @@ var treaties: Array[Treaty] = []
 var _rng: SimRng
 ## Its own stream, so whether the Doves ask for an envoy ship doesn't shift other rolls.
 var _ask_rng: SimRng
+## The same for the terms about fuel.
+var _share_rng: SimRng
 
 
 func _init(sim: Simulation = null) -> void:
@@ -370,6 +404,7 @@ func _init(sim: Simulation = null) -> void:
 		return
 	_rng = SimRng.new(sim.seed_value * 41 + 13)
 	_ask_rng = SimRng.new(sim.seed_value * 47 + 29)
+	_share_rng = SimRng.new(sim.seed_value * 59 + 17)
 
 
 ## The envoy on a mission now, or null.
@@ -609,6 +644,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for treaty in treaties:
 		if treaty.in_force:
 			_credit_treaty(sim, treaty, day)
+			_trade(sim, treaty, day)
 			_watch_treaty(sim, treaty, day)
 		if treaty.in_force:
 			_cheat(sim, treaty, day)
@@ -983,8 +1019,71 @@ func _draft_treaty(sim: Simulation, envoy: Envoy, day: int) -> Treaty:
 				treaty.demilitarized.erase(treaty.withdrawn)
 		elif treaty.cap < 0:
 			treaty.cap = 2
+	_share_fuel(sim, envoy, treaty, edge)
 	treaties.append(treaty)
 	return treaty
+
+
+# Terms about fuel: iridium for materials, and a port where our ships may refuel. A side that lost a war gets less.
+func _share_fuel(sim: Simulation, envoy: Envoy, treaty: Treaty, edge: float) -> void:
+	if sim.fuel == null:
+		return
+	var rival := treaty.rival
+	var more := (SHARE_IDEALIST if envoy.envoy_trait == Trait.IDEALIST else 0.0) + (SHARE_TRUST if rival.trust >= Rival.TRUST_DEEP else 0.0) \
+			- (SHARE_TRUST if edge < 0.0 else 0.0)
+	var trades := _share_rng.next() < TRADE_CHANCE + more
+	var opens := _share_rng.next() < PORT_CHANCE + more
+	var theirs := rival.systems.any(func(star: int) -> bool: return sim.stars[star].rich_belt() != null)
+	if trades and (theirs or Fuel.known_mines(sim) > 0):
+		treaty.iridium = Fuel.SOL_IRIDIUM[sim.era.name] * TRADE_IRIDIUM * (1.0 if theirs else -1.0)
+		treaty.materials = sim.economy.materials_needed(sim.now) * TRADE_MATERIALS
+	if opens:
+		# The nearest of its systems where our ships may be.
+		for star in rival.systems:
+			if (not treaty.demilitarized.has(star) and not treaty.returned.has(star) and not treaty.kept.has(star) and sim.hops[star] < Simulation.UNREACHABLE
+					and (treaty.port < 0 or sim.hops[star] < sim.hops[treaty.port])):
+				treaty.port = star
+
+
+# Each quarter iridium and materials change hands, unless the rival has cut them off.
+func _trade(sim: Simulation, treaty: Treaty, day: int) -> void:
+	if treaty.iridium == 0.0 or not treaty.binds(day):
+		return
+	if treaty.next_trade < 0.0:
+		treaty.next_trade = treaty.bind_day() + TRADE_DAYS
+	if day < treaty.next_trade:
+		return
+	treaty.next_trade += TRADE_DAYS
+	if treaty.is_cut_off(day):
+		return
+	var part := TRADE_DAYS / Economy.YEAR
+	if sim.fuel.trade(day, treaty.iridium * part):
+		sim.economy.trade(day, treaty.materials * part * -signf(treaty.iridium))
+	else:
+		sim.send_report(day, "TREATY: there isn't enough iridium at Sol to send %s its share this quarter, and it sends no materials." % treaty.rival.name,
+				"hos", false)
+
+
+## The treaty that opens a rival's system to our ships on a day, or null.
+func port_at(star: int, day: float) -> Treaty:
+	for treaty in treaties:
+		if treaty.port == star and star > 0 and treaty.binds(day) and treaty.rival.systems.has(star) and not treaty.is_cut_off(day):
+			return treaty
+	return null
+
+
+## Treaties under which a rival's merchants refuel at Sol.
+func open_ports(day: float) -> int:
+	return treaties.filter(func(t: Treaty) -> bool: return t.port >= 0 and t.binds(day)).size()
+
+
+## Trade in iridium under treaties in force, a line for each, or "".
+func trade_text() -> String:
+	var lines: Array[String] = []
+	for treaty in treaties:
+		if treaty.in_force and treaty.heard >= 0.0 and treaty.iridium != 0.0:
+			lines.append("By treaty, %s." % treaty.trade_text())
+	return "\n".join(lines)
 
 
 static func _round_text(envoy: Envoy) -> String:
@@ -1132,6 +1231,11 @@ func _heard_treaty(sim: Simulation, treaty: Treaty) -> void:
 		return
 	treaty.heard = sim.now
 	treaty.bound_from = ceilf(sim.now + _time_to_comply(sim, treaty))
+	# The Doves want fuel shared, and the Industrialists want the trade.
+	if treaty.iridium != 0.0:
+		sim.government.factions_feel({Councillor.Faction.DOVES: SHARE_DOVES, Councillor.Faction.INDUSTRIALISTS: TRADE_INDUSTRIALISTS})
+	if treaty.port >= 0:
+		sim.government.factions_feel({Councillor.Faction.DOVES: SHARE_DOVES})
 	for ship in sim.ships:
 		if ship.role == "frigate" and ship.alive and not ship.laid_up and treaty.watches(sim.economy.system_of(ship, sim.now)):
 			treaty.leaving.append(ship.id)
@@ -1302,7 +1406,7 @@ func _breach(sim: Simulation, treaty: Treaty, day: int) -> String:
 		if treaty.recognized.has(star):
 			where = "%s was at %s, which the treaty recognizes as its own" % [ship.name, sim.stars[star].full_name()]
 			break
-		if rival.reach[star] <= CAP_JUMPS:
+		if star != treaty.port and rival.reach[star] <= CAP_JUMPS:
 			near += 1
 	if where == "" and treaty.cap >= 0 and near > treaty.cap:
 		where = "%d frigates were within %d jumps of its space, more than the treaty allows" % [near, CAP_JUMPS]
@@ -1387,8 +1491,8 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 			if not theirs.is_empty():
 				result.append("This breaks the treaty with %s: the council recognizes %s as its own, and our warships keep out." % [
 						rival.name, ", ".join(theirs)])
-			if treaty.cap >= 0 and rival.reach[dest] <= CAP_JUMPS:
-				var near := _frigates_near(sim, rival, ship)
+			if treaty.cap >= 0 and dest != treaty.port and rival.reach[dest] <= CAP_JUMPS:
+				var near := _frigates_near(sim, treaty, ship)
 				if near + 1 > treaty.cap:
 					result.append("This breaks the treaty with %s: it would put %d frigates within %d jumps of its space, and the treaty allows %d." % [
 							rival.name, near + 1, CAP_JUMPS, treaty.cap])
@@ -1404,7 +1508,7 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 		var held: Array[String] = []
 		for star in passes:
 			var owner := sim.stars[star].rival
-			if owner >= 0 and not sim.rivals.by_id(owner).at_war and not (sim.retaking and sim.retaking.is_allowed(sim, star)):
+			if owner >= 0 and not sim.rivals.by_id(owner).at_war and not Fuel.is_known_port(sim, star) and not (sim.retaking and sim.retaking.is_allowed(sim, star)):
 				held.append("%s (%s)" % [sim.stars[star].full_name(), sim.rivals.by_id(owner).name])
 		if not held.is_empty():
 			result.append(("This breaks the rules of engagement: short of war, our warships keep out of a rival's own "
@@ -1426,13 +1530,13 @@ func order_warnings(sim: Simulation, ship: Ship, dest: int) -> Array[String]:
 
 
 # Frigates headquarters believes are, or are headed, within CAP_JUMPS of a rival's space.
-func _frigates_near(sim: Simulation, rival: Rival, except: Ship) -> int:
+func _frigates_near(sim: Simulation, treaty: Treaty, except: Ship) -> int:
 	var count := 0
 	for other in sim.ships:
 		if other == except or other.role != "frigate" or not other.alive or other.laid_up:
 			continue
 		var star := other.ordered_star if other.ordered_star >= 0 else sim.last_known(other).state.next_star()
-		if star > 0 and rival.reach[star] <= CAP_JUMPS:
+		if star > 0 and star != treaty.port and treaty.rival.reach[star] <= CAP_JUMPS:
 			count += 1
 	return count
 
@@ -1484,12 +1588,15 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 		return sim.stars[star].rival_claim < 0 and not sim.stars[star].outpost)
 	if not open_ours.is_empty():
 		kinds.append(Breach.CLAIM)
+	var shares := treaty.iridium != 0.0 or treaty.port >= 0
+	if shares:
+		kinds.append(Breach.CUT_OFF)
 	var cheat := Cheat.new()
 	cheat.kind = kinds[_rng.index(kinds.size())] if kind < 0 else kind as Breach
 	# A suspicious rival mostly hedges: it masses warships outside the zone.
 	if kind < 0 and rival.trust < Rival.TRUST_LOW and not outside.is_empty() and _rng.next() < 0.7:
 		cheat.kind = Breach.BUILDUP
-	if cheat.kind == Breach.BUILDUP and outside.is_empty() or cheat.kind == Breach.CLAIM and open_ours.is_empty():
+	if cheat.kind == Breach.BUILDUP and outside.is_empty() or cheat.kind == Breach.CLAIM and open_ours.is_empty() or cheat.kind == Breach.CUT_OFF and not shares:
 		cheat.kind = Breach.PATROL
 	var zone: Array[int] = []
 	zone.assign(treaty.demilitarized if not treaty.demilitarized.is_empty() else [rival.home])
@@ -1498,9 +1605,20 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 	cheat.until = day + _between(CHEAT_DAYS)
 	if cheat.kind == Breach.CLAIM:
 		cheat.star = open_ours[_rng.index(open_ours.size())]
+	if cheat.kind == Breach.CUT_OFF:
+		cheat.star = treaty.port if treaty.port >= 0 else rival.home
 	if cheat.kind == Breach.BUILDUP:
 		rival.warships += 1
 	treaty.cheats.append(cheat)
+	# Nobody can miss this one.
+	if cheat.kind == Breach.CUT_OFF:
+		var stopped: Array[String] = []
+		if treaty.iridium != 0.0:
+			stopped.append("stopped the trade in iridium")
+		if treaty.port >= 0:
+			stopped.append("shut its port to our ships")
+		_sighting(sim, treaty, true, Breach.CUT_OFF, cheat.star, null, Intel.Sure.HIGH, day,
+				"%s has %s, though the treaty promises it" % [rival.name, " and ".join(stopped)])
 	# A claim is broadcast: headquarters hears it for certain, and the claim stands.
 	if cheat.kind == Breach.CLAIM:
 		sim.rivals.claim_star(sim, rival, sim.stars[cheat.star], roundi(day))
@@ -1549,7 +1667,7 @@ func _observe(sim: Simulation, treaty: Treaty, day: int) -> void:
 				_sighting(sim, treaty, false, Breach.PATROL, zone, ship, Intel.Sure.LOW, day,
 						"unidentified warships, perhaps from %s" % treaty.rival.name)
 			continue
-		if cheat.kind in [Breach.UNMARKED, Breach.CLAIM] or day - cheat.last_seen < SEEN_GAP:
+		if cheat.kind in [Breach.UNMARKED, Breach.CLAIM, Breach.CUT_OFF] or day - cheat.last_seen < SEEN_GAP:
 			continue
 		var here := star == cheat.star
 		if not here and not sim.lanes[cheat.star].has(star):
@@ -1663,6 +1781,8 @@ func _decide(sim: Simulation, treaty: Treaty, pending: Array[Sighting], day: flo
 				var cheat := treaty.active_cheat(day)
 				if cheat:
 					cheat.until = day
+					if cheat.kind == Breach.CUT_OFF:
+						reply = "%s calls it a misunderstanding, and keeps to its word on fuel again." % _capitalized(rival.name)
 				treaty.chastened_until = day + AFTER_DAYS
 				var taken := treaty.ours.filter(func(star: int) -> bool: return sim.stars[star].rival_claim == rival.id)
 				if not taken.is_empty():

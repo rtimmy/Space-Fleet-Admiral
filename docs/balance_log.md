@@ -558,3 +558,19 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **Rich belts:** rivals claimed 2.2 of them a game by year 20, up from 1.0.
 - **A first version was too harsh** (24 games, seeds 431 and 432): home's condition fell from 2.5 to 1.9. It let rivals reach a jump farther for anything to do with fuel, claim any rich belt first, and wreck empty depots. Now fuel only changes which target in reach they prefer, belts within 3 jumps of Sol don't draw claims, and empty depots are left alone.
 - **Not measured:** how often filled depots are raided. The bots had few: raiders robbed 8 in the 48 games, and warships wrecked 4.
+
+## 2026-12-29: fuel in mandates, treaties and readiness reports
+
+48 games of 20 years, seeds 431 to 434, 16 an era, on the same seeds before and after. The bots that follow mandates now also settle a belt or build a depot when the council asks. Averages a game, before → after:
+
+| | Home's condition (0 to 4) | Materials delivered of those needed | Iridium mines | Depots |
+| --- | --- | --- | --- | --- |
+| Early | 1.8 → 1.6 | 0.89 → 0.87 | 0.5 → 0.9 | 0.5 → 0.6 |
+| Middle | 2.6 → 2.6 | 0.94 → 1.00 | 0.7 → 0.8 | 0.4 → 0.9 |
+| Late | 2.9 → 2.6 | 1.07 → 1.02 | 3.3 → 3.1 | 0.4 → 1.2 |
+| All | 2.4 → 2.3 | 0.97 → 0.96 | 1.5 → 1.6 | 0.4 → 0.9 |
+
+- **Reviews:** the average grade and Confidence hardly moved (Confidence 57.7 → 58.9). Mandates met: 70% → 71%.
+- **The new mandates:** a mine met 40 times and failed 11, a depot 27 and 4, a reserve 0 and 4. The bots do nothing to save iridium, so the reserve is not really tested.
+- **Treaties:** 68 were signed; 17 traded iridium and 17 opened a port.
+- **Stranded ships:** 9 → 31 days a game, all of them survey ships that reached a small colony whose fuel had just run out: 2 ships before and 4 after. The bots don't send help.

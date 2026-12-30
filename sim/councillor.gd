@@ -52,7 +52,7 @@ func score(review: Review, confidence: float) -> float:
 		# With Procurement cut, the council takes half the blame for wanting ships it didn't fund.
 		if mandate.state == Mandate.State.FAILED and review.cuts[Economy.Priority.PROCUREMENT] \
 				and mandate.kind in [Mandate.Kind.FRIGATES, Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH,
-				Mandate.Kind.SETTLE_STAR]:
+				Mandate.Kind.SETTLE_STAR, Mandate.Kind.FUEL_MINE, Mandate.Kind.FUEL_DEPOT]:
 			credit = 1.0 - (1.0 - credit) / 2.0
 		total += weight * credit
 	var result := total / most * 100.0 + review.adjustment

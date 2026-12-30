@@ -103,7 +103,7 @@ The design's main question is whether how you do the job changes the job you're 
 - **Auto-pause by kind of event** `Ready` — each can be turned on or off: courier reports, a jump arrival in a system the player holds, battle reports, offers and ultimatums, a colony's new stage or unrest, reviews and readiness reports. There is one switch for all of them today.
 - **Pace of play** `Proposed` — the spec wanted a year to take 4 to 30 minutes by speed. The speeds in the game make it about 12 seconds to 6 minutes. Decide which is right.
 - **Tech tree and R&D** `Proposed` — a budget share, a tree that changes with the regime, and something left to research in every era (terraforming, defenses, diplomatic tools, megastructures in a Late start).
-- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel-proposed) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for freighters that need no deuterium.
+- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for freighters that need no deuterium.
 
 | Drive | Era | Time to cross (Sun-like star) | Strengths | Weaknesses |
 | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ The design's main question is whether how you do the job changes the job you're 
 
 Left out on purpose: star age, and stellar winds as a separate rule.
 
-## Fuel `Proposed`
+## Fuel
 
 From `reference/fuel.txt`. Ships burn two fuels, and each asks something different of the player.
 
@@ -145,28 +145,9 @@ From `reference/fuel.txt`. Ships burn two fuels, and each asks something differe
 
 The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
 
-The tank, the stocks of both fuels, rich belts, mines, the order of priority, depots and tankers, and raiders and rivals going after fuel, are built: see [rules.md](rules.md#fuel).
+All five steps are built: the tank, the stocks, depots and tankers, raiders and rivals, and mandates, treaties and readiness. See [rules.md](rules.md#fuel). What is left is below.
 
 With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
-
-### The council and diplomacy
-
-| Mandate | Sponsor | Weight |
-| --- | --- | --- |
-| Fuel: open a mine at a rich belt | Industrialists | 2 |
-| Fuel: build a depot in or next to a named system | Industrialists, or Hawks near a rival | 1.5 |
-| Fuel: hold a year's iridium in reserve | Industrialists | 1 |
-| Conquest: take a rival's rich belt, in a war | Hawks | 2 |
-
-- **Hawks** want rich belts seized. A shortage of iridium makes them likelier to vote for war with a rival that holds one, and to accept a peace that hands one over.
-- **Doves** want them shared. Treaties gain two terms: **iridium trade**, a yearly amount each way for materials, and **refueling rights** at each other's bases for ships that aren't at war. A rival that breaks a treaty can cut off either one.
-- **Readiness reports:** the Supply area takes the worse of torpedoes and fuel. A tank at half or more is C1, at a third C2, enough to get home C3, and less C4. Low stocks are a problem the report lists, with a depot, a tanker or a mine as the fix. Low deuterium backs a raise for O&M, and a lack of mines or depots backs Procurement.
-
-### Build order
-
-The first four steps are done: the tank, the stocks, depots and tankers, and raiders and rivals.
-
-5. **Mandates, treaties and readiness.**
 
 ### Put off `Deferred`
 
@@ -196,7 +177,7 @@ The first four steps are done: the tank, the stocks, depots and tankers, and rai
 
 - **Capital ships** `Deferred` — need ship classes. Using one moves the state toward Force.
 - **Stations and starbases** `Deferred` — need MILCON. Fixed yard, defense or trade hub that anchors a system.
-- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets. [Fuel](#fuel-proposed) may cover this.
+- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets. [Fuel](#fuel) may cover this.
 - **Joining whole squadrons and groups away from Sol** `Proposed` — only a single frigate can today.
 - **Detailed maintenance** `Deferred` — then readiness reports say when one ship was stripped of parts to keep another running.
 

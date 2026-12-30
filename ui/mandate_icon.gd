@@ -12,7 +12,7 @@ static var DRAWINGS := {
 	"Exploration": _compass, "Living space": _ringed_planet, "Stability": _scales, "Resources": _cogwheel,
 	"Expansion": _arrows, "Security": _shield, "Prestige": _medal, "Deterrence": _flag, "Intelligence": _eye,
 	"Diplomacy": _speech, "Readiness": _tick, "Training": _target, "Basing": _anchor,
-	"Lost colonies": _ringed_planet, "Conquest": _landing,
+	"Lost colonies": _ringed_planet, "Conquest": _landing, "Fuel": _drop,
 }
 static var DECISIONS := {"Uprising": _flame, "Petition": _document, "Statement": _microphone, "Election": _ballot_box}
 
@@ -180,6 +180,15 @@ static func _flame(on: CanvasItem, color: Color) -> void:
 			Vector2(-3.5, 9.8), Vector2(-7, 6.5), Vector2(-8, 2), Vector2(-6, -3), Vector2(-3.5, -0.5), Vector2(-2.5, -6)], true)
 	on.draw_colored_polygon(PackedVector2Array([Vector2(0.5, -1.5), Vector2(3.8, 3), Vector2(3.4, 6), Vector2(0, 8),
 			Vector2(-3.4, 6), Vector2(-3.6, 3.4)]), color)
+
+
+# The drop that marks fuel on the map.
+static func _drop(on: CanvasItem, color: Color) -> void:
+	var points := [Vector2(0, -11)]
+	for i in 17:
+		points.append(Vector2(0, 3) + Vector2.from_angle(lerpf(-0.45, PI + 0.45, i / 16.0)) * 7.4)
+	_line(on, color, points, true)
+	_dot(on, color, Vector2(0, 4), 3.0)
 
 
 # A page of writing with a seal at the foot.

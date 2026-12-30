@@ -111,7 +111,7 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 | Freighter, tanker | 12 | 1.5 | 1 |
 | Troop transport, colony ship | 8 | 2 | 2 |
 
-- **Where:** ships fill up at Sol, at any colony in a system with a gas or ice giant, and at fuel depots, whenever they are in orbit there. A blockade stops it, and an uprising stops the colony. The map marks these systems with a drop.
+- **Where:** ships fill up at Sol, at any colony in a system with a gas or ice giant, and at fuel depots, whenever they are in orbit there. A treaty can open a rival's port to them too (section 18). A blockade stops it, and an uprising stops the colony. The map marks these systems with a drop.
 - **Stocks:** Sol refines 15 frigate crossings a year in the Early era, 60 in the Middle and 300 in the Late. A colony refines 5% of that as an outpost, 15% as a settlement, 35% as a colony and 50% as a core world, and a quarter more with an ice giant. Unrest and a lack of supplies cut it. Each place stores up to two years' worth, and Sol starts full.
 - **Reserve:** a commanding officer keeps two crossings in orbit, enough to reach fuel from anywhere. If a trip would leave less, the ship refuels first, wherever makes the trip shortest, and then carries on with what it was doing. HQ gets a report. A trip that ends at fuel needs no reserve.
 - **Together:** ships that sail together refuel together, when the one with least needs it. One that can't make the trip at all is left behind.
@@ -438,6 +438,9 @@ The council keeps two open while there are no colonies, three with one to three,
 | Readiness: every frigate rated C3 or better in two reports in a row | Hawks | 1.5 |
 | Training: keep a squadron together for 120 days | Hawks | 1.5 |
 | Basing: build a forward shipyard | Hawks | 2 |
+| Fuel: open a mine on a rich belt | Industrialists | 2 |
+| Fuel: build a depot at or next to a named system | Hawks within 3 jumps of a rival's space, otherwise Industrialists | 1.5 |
+| Fuel: hold a year's iridium in reserve | Industrialists | 1 |
 | Lost colonies: take one, or win its people over | Hawks where the council gives orders, otherwise Doves | 2 |
 
 - **Fleet review:** half the frigates, and at least two, must be in orbit at Sol on a day at least 180 days off. It is asked at most every second year, or every year under a Martial Hegemony.
@@ -445,6 +448,10 @@ The council keeps two open while there are no colonies, three with one to three,
 - **Training:** asks for a group of three squadrons once there are nine frigates.
 - **Red line:** the line must be drawn within 60 days, around the colony nearest a rival and within 3 jumps of its space.
 - **Basing:** asked while there are fewer than two shipyards.
+- **A mine:** asked while there are fewer than three, once a survey has found a rich belt in reach. The colony must be on the belt itself. The council wants it most when iridium is short.
+- **A depot:** asked while there are fewer than three, for the colony furthest from fuel, if that is two jumps or more. It must be open by the review, but needn't hold any fuel. If no place is left to build one, the mandate is withdrawn.
+- **A reserve:** the goal is the iridium used in the past year, or what Sol makes in one if that is more. It is asked only when the stock is lower, and judged only at the review.
+- **Taking a rival's colony:** the Hawks go up to two jumps further for a world whose system has a rich belt.
 - A mandate is withdrawn, and doesn't count, when a rival claims the system or the colony is gone.
 
 ### Refusing a mandate
@@ -539,17 +546,28 @@ The staff draft a report on days 91, 182 and 273, and with the annual review. Th
 | Area | C1 | C2 | C3 | C4 |
 | --- | --- | --- | --- | --- |
 | Personnel | Good or Excellent fit | Fair fit | Poor fit | First officer in command |
-| Supply (frigates) | 6 to 8 salvos | 4 or 5 | 2 or 3 | 0 or 1 |
+| Supply: torpedoes (frigates) | 6 to 8 salvos | 4 or 5 | 2 or 3 | 0 or 1 |
+| Supply: fuel | Tank half full or more | A third | 2 crossings | Less |
 | Equipment | Hull 90% or more | 70% or more | 50% or more, or a system out | Under 50% |
 | Training | Main skill 4 or 5 | 3 | 2 | 1, or a first officer |
 
+- Supply is the worse of torpedoes and fuel.
 - A ship's rating is its worst area. In a yard or laid up it is C5. A rating is stale after 90 days and unknown after 180.
 - **Formations** get the best rating that two-thirds of their ships meet, but at most one step better than the worst. Without a leader of the right rank they are no better than C2 in personnel.
 - **Commanding officers rate their own ships**, colored by their traits. By-the-book ones are exact, Cautious ones a step worse in the weakest area, Bold ones and Glory-seekers a step better in equipment and supply, Political ones a step better while Confidence is under 50, and the rest within a step at random.
 - **When an officer's own rating changes,** they say why. If the ship really changed, they give the cause, such as the battle or mishap that damaged it. If only their opinion did, they say that nothing has happened.
 - **The draft** gives the worse of the two ratings, so approving it as written is never misreporting.
 
-**Problems and fixes.** The report lists ships that need repairs or torpedoes, stalled repairs, missing or undertrained commanding officers, colonies unguarded with raiders about, and too few frigates. The staff propose a fix for each, with its days and cost. The Admiral can commit to it by one of two later reports. The fix is judged on news that has reached HQ.
+**Problems and fixes.** The report lists ships that need repairs or torpedoes, stalled repairs, missing or undertrained commanding officers, colonies unguarded with raiders about, too few frigates, and trouble with fuel (below). The staff propose a fix for each, with its days and cost. The Admiral can commit to it by one of two later reports. The fix is judged on news that has reached HQ.
+
+**Fuel problems:**
+
+| Problem | The staff's fix | Backs |
+| --- | --- | --- |
+| A ship has too little fuel to leave | A freighter brings some | O&M |
+| Frigates on guard three jumps or more from fuel; only the furthest post is listed | A depot there | Procurement |
+| Sol's deuterium won't last a year | Settle a system with a giant, or send fewer ships out | O&M |
+| Sol's iridium won't last a year | A mine at the nearest rich belt, or a survey for one | Procurement |
 
 **Asking for funds.** One request a quarter, up to a quarter of the year's budget. It comes out of next year's budget and costs no Confidence. Each councillor votes for it if their lean is above 0:
 
@@ -1011,6 +1029,7 @@ Each quarter the Hawks may move for war if they have a reason from the past year
 | | By |
 | --- | --- |
 | Hawk / Dove / Industrialist | +0.8 / −0.8 / −0.3 (+0.3 if the rival harassed or blockaded shipping in the past year) |
+| Hawks, while Sol's iridium won't last a year and the rival holds a rich belt we know of | +0.3 |
 | Each threat level sent above or below Moderate | ±0.25 |
 | The outlook, from cannot win to can win | −0.8, −0.4, +0.2, +0.6 |
 | Confidence at 100 or 0 | ±0.3 |
@@ -1024,7 +1043,7 @@ After half a year, a second vote can turn it into open war: see section 24.
 
 ### Peace
 
-Once a war is half a year old, and at most once a year, the Doves move to sue for peace. Losses, harassed shipping, raids, a quiet half-year and each year of war lean the council toward it. Holding a world taken from the rival leans it further toward peace, and lets the council ask at once. Victories, a hostile rival and a refused ultimatum lean it away. If it passes, the council sends an envoy, and a ceasefire holds during the talks.
+Once a war is half a year old, and at most once a year, the Doves move to sue for peace. Losses, harassed shipping, raids, a quiet half-year and each year of war lean the council toward it. Holding a world taken from the rival leans it further toward peace, and lets the council ask at once. Victories, a hostile rival and a refused ultimatum lean it away. While Sol's iridium won't last a year, Hawks lean 0.6 toward peace if we hold a world taken from the rival that mines it. If the vote passes, the council sends an envoy, and a ceasefire holds during the talks.
 
 **The terms** follow how the war went: the rival's warships sunk less the frigates lost, plus 2 for each world taken from it, from −3 to 3. At −2 or worse the rival takes a colony, which costs 6 Confidence, 10 points at the review and 6 with the Hawks. The council sets the terms, not the Admiral. Section 23 covers worlds taken in the war.
 
@@ -1138,10 +1157,14 @@ The council ratifies whatever is signed, except by an envoy sent in secret. A tr
 - **A frigate cap:** one or two within 2 jumps of the rival's space.
 - **Withdrawal** from a claim.
 - **Recognized claims:** ours for the rival, and up to two empty systems the rival leaves to us.
+- **Iridium trade:** a side with a rich belt sells to one without. Each year a fifth of what Sol makes changes hands for 5% of the materials home needs, a quarter at a time. If the rival has none and we have a mine, we are the ones who sell. If Sol can't send its share, neither side sends anything that quarter.
+- **Refueling rights:** our ships may fill up at the rival's nearest system, frigates too: it breaks no rule, and one there doesn't count toward a frigate cap. In return its merchants take a tenth of the deuterium Sol refines.
+
+Trade comes up in half of all treaties where one side has iridium to sell, and refueling rights in 40%. Both are 20 points likelier with an Idealist envoy or Trust of 60 or more, and less likely after a war that went badly. When the council ratifies them, Doves gain 1 for each and Industrialists 3 for the trade.
 
 **The fleet's side.** Frigates have as long as an order takes to arrive and a ship to leave, plus 30 days. A violation costs 3 Confidence, 4 with the Doves and 15 Trust. The second one ends the treaty. The order form warns before an order that would break a term.
 
-**The rival's side.** Each month it may start a breach that lasts 30 to 90 days: warships in the zone, a buildup next to it, unmarked ships stopping freighters, or a claim on a system it left to us. Ships in or next to the place may see it, and some sightings are false. Reported sightings go to the council with the next quarterly report:
+**The rival's side.** Each month it may start a breach that lasts 30 to 90 days: warships in the zone, a buildup next to it, unmarked ships stopping freighters, a claim on a system it left to us, or a stop to the iridium trade and refueling rights. Everyone hears of that last one, and a protest ends it. Ships in or next to the place may see it, and some sightings are false. Reported sightings go to the council with the next quarterly report:
 
 | Decision | Effect |
 | --- | --- |

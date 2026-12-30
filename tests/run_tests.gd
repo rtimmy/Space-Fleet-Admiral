@@ -79,6 +79,11 @@ func _initialize() -> void:
 	_test_rival_range()
 	_test_rivals_raid_depots()
 	_test_rivals_want_fuel()
+	_test_fuel_mandates()
+	_test_hawks_want_depots_and_belts()
+	_test_treaty_shares_fuel()
+	_test_treaties_draft_fuel()
+	_test_fuel_readiness()
 	_test_claims_in_war()
 	_test_tanker_fuel()
 	_test_tanker_fuel_alone()
@@ -1979,6 +1984,257 @@ func _test_claims_in_war() -> void:
 	_check(not Fuel.mines(colony) and Fuel.mined(sim, colony) == 0.0, "a colony on a planet mines no belt")
 	colony.digs_belt = true
 	_check(Fuel.mines(colony) and Fuel.mined(sim, colony) > 0.0, "one that was a rival's does")
+
+
+# A settled system that headquarters has heard of.
+func _settle_far(sim: Simulation, star: int, stage := Colony.Stage.OUTPOST) -> Colony:
+	sim.stars[star].survey_known = true
+	sim.stars[star].surveyed = true
+	var colony := sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, -3000.0)
+	colony.stage = stage
+	colony._history.clear()
+	colony.record(-1000.0)
+	sim.stars[star].outpost_known = true
+	return colony
+
+
+func _wants(sim: Simulation, kind: Mandate.Kind) -> Mandate:
+	for option: Array in sim.government._options(sim, floori(sim.now / Economy.YEAR) + 1):
+		if option[0].kind == kind:
+			return option[0]
+	return null
+
+
+func _test_fuel_mandates() -> void:
+	var sim := _fuel_sim()
+	var gov := sim.government
+	gov.mandates.clear()
+	for star in sim.stars:
+		for body in star.bodies:
+			body.iridium = false
+	_check(_wants(sim, Mandate.Kind.FUEL_MINE) == null, "no mine is asked for while no rich belt is known")
+	_check(_wants(sim, Mandate.Kind.FUEL_RESERVE) == null and _wants(sim, Mandate.Kind.FUEL_DEPOT) == null, "nor a reserve or a depot with nothing to go by")
+	var near := _far(sim, 1)
+	sim.stars[near].main_body.iridium = true
+	_check(_wants(sim, Mandate.Kind.FUEL_MINE) == null, "nor when only the player could know")
+	sim.stars[near].survey_known = true
+	var mine := _wants(sim, Mandate.Kind.FUEL_MINE)
+	_check(mine != null and mine.sponsor() == Councillor.Faction.INDUSTRIALISTS and mine.weight() == 2.0, "a known one draws the Industrialists")
+	mine.start(sim)
+	mine.check(sim, false)
+	_check(mine.state == Mandate.State.OPEN, "it isn't met yet")
+	_settle_far(sim, near)
+	mine.check(sim, false)
+	_check(Fuel.known_mines(sim) == 1 and mine.state == Mandate.State.MET, "a colony on the belt meets it")
+	# A depot, for a colony far from any fuel.
+	var far := _far(sim, 4)
+	for star in sim.stars:
+		star.bodies.assign(star.bodies.filter(func(b: SystemBody) -> bool: return b.kind not in [SystemBody.Kind.GAS_GIANT, SystemBody.Kind.ICE_GIANT]))
+	_settle_far(sim, far)
+	var depot := _wants(sim, Mandate.Kind.FUEL_DEPOT)
+	_check(depot != null and depot.star == far and depot.sponsor() == Councillor.Faction.INDUSTRIALISTS, "the colony furthest from fuel should have a depot")
+	gov.mandates.append(depot)
+	depot.start(sim)
+	_check(gov._money_promised(sim) >= Depots.COST and depot.progress_text(sim) == "Not begun", "its cost is set aside")
+	var beside: int = sim.lanes[far][0]
+	var built := _add_depot(sim, beside, 0.0)
+	built.ready_day = roundi(sim.now) + 50
+	depot.check(sim, false)
+	_check(depot.state == Mandate.State.OPEN and depot.progress_text(sim).begins_with("Being built"), "one being built next door is on the way")
+	built.ready_day = -1000
+	depot.check(sim, false)
+	_check(depot.state == Mandate.State.MET, "and meets it once open")
+	gov.mandates.clear()
+	# A reserve counts only at the review.
+	sim.fuel.began = sim.now - 800.0
+	sim.fuel.iridium = 10.0
+	var reserve := _wants(sim, Mandate.Kind.FUEL_RESERVE)
+	_check(reserve != null and reserve.goal == Fuel.SOL_IRIDIUM["Middle"], "a year's worth is at least what Sol makes")
+	reserve.start(sim)
+	sim.fuel.iridium = reserve.goal + 5.0
+	reserve.check(sim, false)
+	_check(reserve.state == Mandate.State.OPEN and reserve.progress(sim) == 1.0, "having it early settles nothing")
+	sim.fuel.iridium = reserve.goal - 1.0
+	reserve.check(sim, true)
+	_check(reserve.state == Mandate.State.FAILED, "short at the review, it fails")
+	reserve = Mandate.new(Mandate.Kind.FUEL_RESERVE, -1, 45.0)
+	sim.fuel.iridium = 45.0
+	reserve.check(sim, true)
+	_check(reserve.state == Mandate.State.MET, "with enough it is met")
+
+
+func _test_hawks_want_depots_and_belts() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	sim.lost_colonies.list.clear()
+	for star in sim.stars:
+		star.bodies.assign(star.bodies.filter(func(b: SystemBody) -> bool: return b.kind not in [SystemBody.Kind.GAS_GIANT, SystemBody.Kind.ICE_GIANT]))
+	var at := -1
+	for star in sim.stars:
+		if star.rival < 0 and star.rival_claim < 0 and star.main_body and rival.reach[star.id] <= 3 and sim.hops[star.id] >= 2 and sim.hops[star.id] < 99:
+			at = star.id
+	_settle_far(sim, at)
+	var depot := _wants(sim, Mandate.Kind.FUEL_DEPOT)
+	_check(depot != null and depot.star == at and depot.sponsor() == Councillor.Faction.HAWKS, "near a rival the Hawks want the depot")
+	# A shortage and a rival with a belt.
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	var motion := War.Motion.new()
+	motion.rival = rival
+	for star in sim.stars:
+		for body in star.bodies:
+			body.iridium = false
+	var before := sim.war.lean(sim, motion, hawk, sim.now)
+	sim.fuel.iridium = 1.0
+	sim.fuel.began = -400.0
+	sim.fuel._iridium_used.append(Vector2(sim.now, 200.0))
+	_check(sim.fuel.is_short(sim), "iridium is short")
+	_check_near(sim.war.lean(sim, motion, hawk, sim.now), before, "but the rival has none")
+	var home := sim.stars[rival.home]
+	home.survey_known = true
+	home.main_body.iridium = true
+	_check_near(sim.war.lean(sim, motion, hawk, sim.now), before + War.IRIDIUM_LEAN, "with a rich belt, war looks better to the Hawks")
+
+
+func _test_treaty_shares_fuel() -> void:
+	var made := _treaty_sim(Rival.Intention.DEFENSIVE)
+	var sim: Simulation = made[0]
+	var rival: Rival = made[1]
+	var treaty: Diplomacy.Treaty = made[2]
+	treaty.cheats.clear()
+	treaty.port = rival.home
+	treaty.demilitarized.erase(rival.home)
+	treaty.iridium = 8.0
+	treaty.materials = 2.0
+	treaty.bound_from = 10.0
+	_check(treaty.terms(sim).any(func(t: String) -> bool: return t.contains("8.0 iridium a year for 2.0 materials")), "the terms say what is traded")
+	_check(sim.diplomacy.port_at(rival.home, 5.0) == null and sim.diplomacy.port_at(rival.home, 20.0) == treaty, "the port opens when the treaty binds")
+	var iridium := sim.fuel.iridium
+	var ratio := sim.economy.materials_ratio(0.0)
+	treaty.next_trade = -1.0
+	for day in range(10, 10 + 365 + 1):
+		sim.diplomacy._trade(sim, treaty, day)
+	_check_near(sim.fuel.iridium - iridium, 8.0, "a year brings the year's iridium")
+	_check(sim.economy.materials_ratio(0.0) < ratio and sim.economy.total_delivered == 0.0, "for materials home would have had")
+	treaty.iridium = -8.0
+	sim.fuel.iridium = 1.0
+	treaty.next_trade = 400.0
+	sim.diplomacy._trade(sim, treaty, 400)
+	_check(sim.fuel.iridium == 1.0, "we can't send what we don't have")
+	sim.fuel.iridium = 9.0
+	treaty.next_trade = 500.0
+	sim.diplomacy._trade(sim, treaty, 500)
+	_check_near(sim.fuel.iridium, 7.0, "a quarter's share goes to the rival")
+	# A frigate calls at the port.
+	sim.now = 600.0
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, rival.home)
+	_set_fuel(sim, frigate, 3.0)
+	var incursions := sim.rivals.incursions
+	sim.rivals._watch_frigates(sim, 600)
+	_check(sim.rivals.incursions == incursions and sim.diplomacy._breach(sim, treaty, 600) == "", "it may be there")
+	_check(Fuel.is_known_port(sim, rival.home) and Fuel.is_source(sim, rival.home), "and refuel")
+	sim.fuel._fill(sim, frigate, rival.home, 600.0)
+	_check(Fuel.left(frigate, 600.0) == 12.0, "to a full tank")
+	_check(SystemPanel.fuel_text(sim, sim.stars[rival.home]).contains("by treaty"), "the panel says so")
+	_check(not sim.diplomacy.order_warnings(sim, frigate, rival.home).any(func(t: String) -> bool: return t.contains("rules of engagement")), "sending one there breaks no rule")
+	# The rival shuts it.
+	var cheat := sim.diplomacy.start_cheat(sim, treaty, 600.0, Diplomacy.Breach.CUT_OFF)
+	_check(cheat.kind == Diplomacy.Breach.CUT_OFF and sim.diplomacy.port_at(rival.home, 601.0) == null, "a rival that breaks its word shuts the port")
+	_check(treaty.sightings.back().real and treaty.sightings.back().sure == Intel.Sure.HIGH, "which nobody can miss")
+	_check(not Fuel.is_source(sim, rival.home), "no more fuel there")
+	sim.rivals._watch_frigates(sim, 601)
+	_check(sim.rivals.incursions == incursions, "a frigate caught there isn't taken for a raid")
+	treaty.next_trade = 610.0
+	iridium = sim.fuel.iridium
+	sim.diplomacy._trade(sim, treaty, 610)
+	_check(sim.fuel.iridium == iridium, "and the trade has stopped")
+	treaty.iridium = 0.0
+	treaty.port = -1
+	_check(sim.diplomacy.start_cheat(sim, treaty, 900.0, Diplomacy.Breach.CUT_OFF).kind != Diplomacy.Breach.CUT_OFF, "with nothing shared there is nothing to cut off")
+
+
+func _test_treaties_draft_fuel() -> void:
+	var trades := 0
+	var ports := 0
+	for i in 60:
+		var pair := _lone_rival(Rival.Intention.DEFENSIVE) if i == 0 else []
+		if i == 0:
+			_draft_sim = pair
+		var sim: Simulation = _draft_sim[0]
+		var rival: Rival = _draft_sim[1]
+		sim.stars[rival.home].main_body.iridium = i % 2 == 0
+		for star in rival.systems:
+			if star != rival.home:
+				for body in sim.stars[star].bodies:
+					body.iridium = false
+		sim.diplomacy.envoys.clear()
+		var treaty := sim.diplomacy._draft_treaty(sim, sim.diplomacy.appoint(sim, rival, Diplomacy.border_system(sim, rival)), 0)
+		_check(treaty.iridium >= 0.0 and (treaty.iridium == 0.0 or i % 2 == 0), "it sells only what it has")
+		_check(treaty.port < 0 or rival.systems.has(treaty.port) and not treaty.demilitarized.has(treaty.port), "a port is its own, and warships may be there")
+		trades += int(treaty.iridium > 0.0)
+		ports += int(treaty.port >= 0)
+	_check(trades > 5 and trades < 28 and ports > 10 and ports < 50, "some treaties share fuel: %d trades, %d ports" % [trades, ports])
+	_draft_sim = []
+
+
+var _draft_sim: Array = []
+
+
+func _test_fuel_readiness() -> void:
+	var sim := _fuel_sim()
+	var ship := _ship_of(sim, "frigate")
+	for pair: Array in [[12.0, 1], [6.0, 1], [5.0, 2], [4.0, 2], [3.0, 3], [2.0, 3], [1.0, 4]]:
+		_check(Readiness.fuel_rating(ship, pair[0]) == pair[1], "%s crossings rate %d" % pair)
+	var far := _far(sim, 4)
+	for star in sim.stars:
+		star.bodies.assign(star.bodies.filter(func(b: SystemBody) -> bool: return b.kind not in [SystemBody.Kind.GAS_GIANT, SystemBody.Kind.ICE_GIANT]))
+	sim.stars[far].survey_known = true
+	_place(ship, far)
+	_set_fuel(sim, ship, 1.0)
+	_check(Readiness.rate(sim, ship, true).areas[Readiness.Area.SUPPLY] == 4, "a dry frigate is C4 in supply, torpedoes or not")
+	_check(Readiness._short_of(sim, [ship] as Array[Ship]) == "Fuel is running low", "and its officer says why")
+	_set_fuel(sim, ship, 12.0)
+	ship.known_salvos = 2
+	_check(Readiness.rate(sim, ship, true).areas[Readiness.Area.SUPPLY] == 3, "the worse of the two counts")
+	_check(Readiness._short_of(sim, [ship] as Array[Ship]) == "Torpedoes are running low", "whichever it is")
+	ship.known_salvos = 8
+	_set_fuel(sim, ship, 1.0)
+	sim.fuel.began = -400.0
+	sim.fuel.iridium = 1.0
+	sim.fuel.deuterium = 1.0
+	sim.fuel._iridium_used.append(Vector2(sim.now, 300.0))
+	sim.fuel._deuterium_used.append(Vector2(sim.now, 300.0))
+	for star in sim.stars:
+		for body in star.bodies:
+			body.iridium = false
+	sim.stars[_far(sim, 1)].main_body.iridium = true
+	sim.stars[_far(sim, 1)].survey_known = true
+	var report := Readiness.Report.new()
+	report.day = roundi(sim.now)
+	report.approved = true
+	sim.readiness._find_problems(sim, report)
+	var found := {}
+	for issue in report.issues:
+		sim.readiness._plan_fix(sim, issue, report.day)
+		found[issue.kind] = issue
+	for kind: Readiness.Problem in [Readiness.Problem.DRY, Readiness.Problem.NO_DEPOT, Readiness.Problem.DEUTERIUM, Readiness.Problem.IRIDIUM]:
+		_check(found.has(kind) and found[kind].fix != "" and found[kind].estimate > 0, "%s is listed with a fix" % Readiness.Problem.keys()[kind])
+	_check(found[Readiness.Problem.NO_DEPOT].star == far and found[Readiness.Problem.NO_DEPOT].cost == Depots.COST, "a depot would do for the far post")
+	_check(found[Readiness.Problem.IRIDIUM].fix.begins_with("Open a mine at"), "and a mine for the iridium")
+	sim.readiness.reports.append(report)
+	var backing := sim.readiness.problems_backing(sim.now - 10.0, sim.now)
+	_check(backing[Economy.Priority.OM] >= 2 and backing[Economy.Priority.PROCUREMENT] >= 2, "they back O&M and Procurement")
+	for kind: Readiness.Problem in found:
+		if kind in [Readiness.Problem.DRY, Readiness.Problem.NO_DEPOT, Readiness.Problem.DEUTERIUM, Readiness.Problem.IRIDIUM]:
+			sim.readiness._commit(sim, found[kind], sim.now)
+	var open := func() -> Array: return sim.readiness.commitments.filter(func(c: Readiness.Commitment) -> bool: return sim.readiness._delivered(sim, c))
+	_check(open.call().is_empty(), "nothing is delivered yet")
+	_add_depot(sim, far, 40.0)
+	_set_fuel(sim, ship, 12.0)
+	sim.fuel._iridium_used.clear()
+	sim.fuel._deuterium_used.clear()
+	_check(open.call().size() == 4, "each is once headquarters hears it is done")
 
 
 func _test_tanker_fuel() -> void:
@@ -4435,7 +4691,9 @@ func _test_readiness_ratings() -> void:
 	captain.skills[Officer.Skill.TACTICS] = 1
 	_check(Readiness.rate(sim, frigate, false).areas[Readiness.Area.TRAINING] == 4, "a novice is not")
 	var survey := _ship_of(sim, "survey")
-	_check(Readiness.rate(sim, survey, false).areas[Readiness.Area.SUPPLY] == 0, "supply counts only for frigates")
+	_check(Readiness.rate(sim, survey, false).areas[Readiness.Area.SUPPLY] == 1, "a survey ship's supply is its fuel")
+	_set_fuel(sim, survey, 9.0)
+	_check(Readiness.rate(sim, survey, true).areas[Readiness.Area.SUPPLY] == 2, "and falls with it")
 	sim.roster.relieve(sim, sim.roster.captain_of(survey))
 	var alone := Readiness.rate(sim, survey, false)
 	_check(alone.areas[Readiness.Area.PERSONNEL] == 4 and alone.areas[Readiness.Area.TRAINING] == 4,
@@ -10985,6 +11243,9 @@ func _test_peace() -> void:
 	trader.faction = Councillor.Faction.INDUSTRIALISTS
 	trader.relationship = 50.0
 	sim.economy.colony_at(near).stage = Colony.Stage.COLONY
+	# Terms about fuel please them.
+	peace.iridium = 0.0
+	peace.port = -1
 	sim.diplomacy._heard_treaty(sim, peace)
 	_check_near(trader.relationship, 44.0, "the Industrialists mind a bigger colony lost in the peace more")
 	_check(not rival.at_war and rival.war_ended == 800.0 and rival.rules == Rival.Rules.HOLD_FIRE, "a peace ends the war")

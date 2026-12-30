@@ -145,7 +145,7 @@ static func _fuel(sim: Simulation, items: Array[Item]) -> void:
 			continue
 		var years := sim.fuel.years_left(sim, what == "iridium")
 		if years < Fuel.LOW_YEARS:
-			_add(items, Urgency.SOON, what, "Sol runs out of %s in about %s: %s" % [what, FuelCard.duration(years),
+			_add(items, Urgency.SOON, what, "Sol runs out of %s in about %s: %s" % [what, Fuel.duration(years),
 					Fuel.remedy(sim, what == "iridium")], ["fuel"])
 
 

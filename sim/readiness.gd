@@ -7,7 +7,7 @@ extends RefCounted
 ## counts at the annual review.
 
 enum Area { PERSONNEL, SUPPLY, EQUIPMENT, TRAINING }
-enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES, UNTRAINED }
+enum Problem { REPAIRS, STALLED, TORPEDOES, NO_CAPTAIN, UNGUARDED, FRIGATES, UNTRAINED, DRY, NO_DEPOT, DEUTERIUM, IRIDIUM }
 enum Kept { OPEN, MET, MISSED }
 
 const AREA_NAMES: Array[String] = ["Personnel", "Supply", "Equipment", "Training"]
@@ -25,6 +25,8 @@ const STALE_DAYS := 90.0
 const UNKNOWN_DAYS := 180.0
 ## How long after a report news can show it was wrong.
 const WATCH_DAYS := 90.0
+## A post with a frigate on guard should have fuel within fewer jumps than this.
+const FUEL_GAP := 3
 ## What a misreport found out costs with each councillor, and with a Hardliner.
 const COUNCIL_FEELING := 3.0
 const HARDLINER_FEELING := 6.0
@@ -72,18 +74,18 @@ const HISTORY_DAYS := 400
 ## How a captain explains a change in the area that moved most, made worse or better, when the ship
 ## has really changed. Damage they put down to what caused it, if headquarters has heard.
 const LOWERED_BECAUSE: Array[String] = [
-	"I'm not the right officer for this ship", "Torpedoes are running low", "We have taken damage", "The crew needs drill",
+	"I'm not the right officer for this ship", "Our stores are running low", "We have taken damage", "The crew needs drill",
 ]
 const RAISED_BECAUSE: Array[String] = [
-	"The command has settled", "The magazines are full again", "The repairs are done", "Drill is paying off",
+	"The command has settled", "Our stores are full again", "The repairs are done", "Drill is paying off",
 ]
 ## The same when nothing has changed but their opinion.
 const DOUBTS: Array[String] = [
-	"Nothing has happened, but I have doubts about my command", "We have the torpedoes, but I'd like more in reserve",
+	"Nothing has happened, but I have doubts about my command", "We have all we need, but I'd like more in reserve",
 	"There's no damage to report, but I'd like the equipment looked over", "Nothing has happened, but I expect more from the crew at drill",
 ]
 const SECOND_THOUGHTS: Array[String] = [
-	"Nothing has changed, but I'm surer of my command", "On reflection, we have torpedoes enough",
+	"Nothing has changed, but I'm surer of my command", "On reflection, our stores are enough",
 	"On reflection, the equipment is sound", "On reflection, the crew is well enough drilled",
 ]
 
@@ -368,12 +370,25 @@ static func rate(sim: Simulation, ship: Ship, as_known: bool) -> Rating:
 			rating.areas[Area.TRAINING] = 4
 	if ship.role == "frigate":
 		var salvos := ship.known_salvos if as_known else ship.salvos
-		rating.areas[Area.SUPPLY] = 1 if salvos >= 6 else 2 if salvos >= 4 else 3 if salvos >= 2 else 4
+		rating.areas[Area.SUPPLY] = torpedo_rating(salvos)
+	if sim.fuel:
+		rating.areas[Area.SUPPLY] = maxi(rating.areas[Area.SUPPLY],
+				fuel_rating(ship, Fuel.known_left(sim, ship) if as_known else Fuel.left(ship, sim.now)))
 	var hull := (ship.known_hull if as_known else ship.hull) / Ship.FULL_HULL
 	var system_out := (ship.known_drive_hit or ship.known_pdc_hit) if as_known else (ship.drive_hit or ship.pdc_hit)
 	rating.areas[Area.EQUIPMENT] = (4 if hull < 0.5 else 3 if hull < 0.7 or system_out
 			else 2 if hull < 0.9 else 1)
 	return rating
+
+
+static func torpedo_rating(salvos: int) -> int:
+	return 1 if salvos >= 6 else 2 if salvos >= 4 else 3 if salvos >= 2 else 4
+
+
+## By the crossings left in the tank: half full, a third, enough to reach fuel, or less.
+static func fuel_rating(ship: Ship, crossings: float) -> int:
+	var share := (crossings + Fuel.EPS) / Fuel.tank(ship)
+	return 1 if share >= 0.5 else 2 if share >= 1.0 / 3.0 else 3 if crossings >= Fuel.RESERVE - Fuel.EPS else 4
 
 
 ## A squadron's rating from its ships'. In each area it is the best rating that at least
@@ -521,7 +536,7 @@ func _entry(sim: Simulation, ship: Ship) -> Entry:
 		entry.captain_id = captain.id
 		# The draft takes the worse of the two, so approving it as written never overrules a captain.
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		_note_change(entry, ship.id, captain, _truth_on(sim, ship, sim.last_known(ship).time), [ship] as Array[Ship])
+		_note_change(entry, ship.id, captain, _truth_on(sim, ship, sim.last_known(ship).time), [ship] as Array[Ship], sim)
 	return entry
 
 
@@ -570,7 +585,7 @@ func _list_unit(sim: Simulation, report: Report, unit: Combat.Unit, depth: int, 
 		entry.captain = _bias(sim, true_rating.copy(), leader)
 		entry.captain_id = leader.id
 		entry.reported = maxi(entry.reported, entry.captain.overall())
-		_note_change(entry, "%s %d" % [Combat.LEVEL_NAMES[unit.level], lead.id], leader, true_rating, unit.ships)
+		_note_change(entry, "%s %d" % [Combat.LEVEL_NAMES[unit.level], lead.id], leader, true_rating, unit.ships, sim)
 	return [[entry.staff, true_rating, entry.age]]
 
 
@@ -582,17 +597,17 @@ static func _led_by(rating: Rating, leader: Officer, rank := LEADER_RANK) -> Rat
 	return rating
 
 
-func _note_change(entry: Entry, key: Variant, captain: Officer, truth: Rating, ships: Array[Ship]) -> void:
+func _note_change(entry: Entry, key: Variant, captain: Officer, truth: Rating, ships: Array[Ship], sim: Simulation = null) -> void:
 	var last: Array = _captain_last.get(key, [])
 	if not last.is_empty() and last[0] == captain.id:
 		# Older saves don't have the true rating of last time.
-		_explain_change(entry, last[1], truth, last[2] if last.size() > 2 else truth, ships)
+		_explain_change(entry, last[1], truth, last[2] if last.size() > 2 else truth, ships, sim)
 	_captain_last[key] = [captain.id, entry.captain, truth.copy()]
 
 
 # The captain says why their rating went up or down, by the area that moved most, and of those
 # by one where something really happened. They never make up an event.
-func _explain_change(entry: Entry, before: Rating, truth: Rating, truth_before: Rating, ships: Array[Ship]) -> void:
+func _explain_change(entry: Entry, before: Rating, truth: Rating, truth_before: Rating, ships: Array[Ship], sim: Simulation = null) -> void:
 	entry.change = entry.captain.overall() - before.overall()
 	if entry.change == 0:
 		return
@@ -617,8 +632,21 @@ func _explain_change(entry: Entry, before: Rating, truth: Rating, truth_before: 
 				if cause.begins_with(DAMAGED):
 					entry.reason = cause.replace(DAMAGED, ("We were damaged " if ships.size() == 1 else ship.name + " was damaged "))
 					break
+		if is_real and moved == Area.SUPPLY and sim and sim.fuel:
+			entry.reason = _short_of(sim, ships) + "."
 	else:
 		entry.reason = (RAISED_BECAUSE if is_real else SECOND_THOUGHTS)[moved] + "."
+
+
+# What the ships are really short of, by their last report.
+static func _short_of(sim: Simulation, ships: Array[Ship]) -> String:
+	var fuel := 0
+	var torpedoes := 0
+	for ship in ships:
+		fuel = maxi(fuel, fuel_rating(ship, Fuel.known_left(sim, ship)))
+		if ship.role == "frigate":
+			torpedoes = maxi(torpedoes, torpedo_rating(ship.known_salvos))
+	return "Fuel is running low" if fuel > torpedoes else "Torpedoes are running low" if torpedoes > fuel else LOWERED_BECAUSE[Area.SUPPLY]
 
 
 func _find_problems(sim: Simulation, report: Report) -> void:
@@ -658,6 +686,8 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 					ship.name, captain.name, Officer.SKILL_NAMES[Officer.ROLE_SKILLS[ship.role][0]]],
 					_training_advice(sim, ship, captain))
 	_find_unguarded(sim, report)
+	if sim.fuel and sim.depots:
+		_find_fuel_problems(sim, report)
 	for mandate in sim.government.mandates:
 		if mandate.kind == Mandate.Kind.FRIGATES and mandate.state == Mandate.State.OPEN:
 			var have := Mandate.frigates(sim)
@@ -670,6 +700,38 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 						else "The budget can't pay for another." if not sim.economy.can_build("frigate")
 						else "None is being built.")
 				issue.goal = mandate.goal
+
+
+# Ships that can't leave for want of fuel, posts too far from any, and stocks at Sol that won't last a year.
+func _find_fuel_problems(sim: Simulation, report: Report) -> void:
+	for ship in sim.ships:
+		if Fuel.known_dry(sim, ship):
+			var star := sim.last_known(ship).state.star
+			var bringing := sim.fuel.incoming(sim, star)
+			_add_issue(report, Problem.DRY, ship.id, "%s has too little fuel to leave %s." % [ship.name, sim.stars[star].full_name()],
+					"%s is bringing some." % bringing.name if bringing else "No ship has been sent with any.")
+	var sources: Array[int] = []
+	for star in sim.stars:
+		if Fuel.is_known_source(sim, star.id):
+			sources.append(star.id)
+	var gap := sim.count_hops(sources)
+	var furthest := -1
+	for star in sim.stars:
+		if (gap[star.id] >= FUEL_GAP and gap[star.id] < Simulation.UNREACHABLE and (furthest < 0 or gap[star.id] > gap[furthest])
+				and sim.depots.fits(sim, star) and Mandate.is_guarded(sim, star.id)):
+			furthest = star.id
+	if furthest >= 0:
+		var issue := _add_issue(report, Problem.NO_DEPOT, -1, "The frigates at %s are %d jumps from the nearest fuel." % [
+				sim.stars[furthest].full_name(), gap[furthest]],
+				"The parts for a depot are on their way." if sim.depots.builder(sim, furthest) else "There is no depot there.")
+		issue.star = furthest
+	for of_iridium: bool in [false, true]:
+		var years := sim.fuel.years_left(sim, of_iridium)
+		if years < Fuel.LOW_YEARS:
+			var issue := _add_issue(report, Problem.IRIDIUM if of_iridium else Problem.DEUTERIUM, -1, "Sol's %s will last about %s at this rate." % [
+					"iridium" if of_iridium else "deuterium", Fuel.duration(years)],
+					"The fleet burns more than Sol %s." % ("and its mines bring in" if of_iridium else "refines"))
+			issue.goal = Fuel.known_mines(sim) + 1 if of_iridium else 0
 
 
 ## Is the ship rated T4 because its captain is a beginner in the skill it calls for most?
@@ -845,13 +907,9 @@ func evidence(after: float, until: float) -> Array[bool]:
 		for issue in report.issues:
 			if issue.left_out:
 				continue
-			match issue.kind:
-				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
-					result[Economy.Priority.OM] = true
-				Problem.NO_CAPTAIN, Problem.UNTRAINED:
-					result[Economy.Priority.PERSONNEL] = true
-				Problem.FRIGATES:
-					result[Economy.Priority.PROCUREMENT] = true
+			var priority := _priority_for(issue.kind)
+			if priority >= 0:
+				result[priority] = true
 	return result
 
 
@@ -864,14 +922,22 @@ func problems_backing(after: float, until: float) -> Array[int]:
 		for issue in report.issues:
 			if issue.left_out:
 				continue
-			match issue.kind:
-				Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES:
-					result[Economy.Priority.OM] += 1
-				Problem.NO_CAPTAIN, Problem.UNTRAINED:
-					result[Economy.Priority.PERSONNEL] += 1
-				Problem.FRIGATES:
-					result[Economy.Priority.PROCUREMENT] += 1
+			var priority := _priority_for(issue.kind)
+			if priority >= 0:
+				result[priority] += 1
 	return result
+
+
+# The Economy.Priority whose money fixes a kind of problem, or -1.
+static func _priority_for(kind: Problem) -> int:
+	match kind:
+		Problem.REPAIRS, Problem.STALLED, Problem.TORPEDOES, Problem.DRY, Problem.DEUTERIUM:
+			return Economy.Priority.OM
+		Problem.NO_CAPTAIN, Problem.UNTRAINED:
+			return Economy.Priority.PERSONNEL
+		Problem.FRIGATES, Problem.NO_DEPOT, Problem.IRIDIUM:
+			return Economy.Priority.PROCUREMENT
+	return -1
 
 
 # ---------- Requests for funds ----------
@@ -928,7 +994,7 @@ func _request_funds(sim: Simulation, issue: Issue, day: float) -> void:
 	grants.append(grant)
 	issue.grant = grant
 	if grant.granted:
-		sim.economy.grant(grant.amount, grant.kind == Problem.FRIGATES)
+		sim.economy.grant(grant.amount, _priority_for(grant.kind) == Economy.Priority.PROCUREMENT)
 		sim.add_log(day, "The council grants %.1f, %s: %s It comes out of next year's budget." % [
 				grant.amount, grant.tally(), grant.fix], "rep")
 	else:
@@ -1005,6 +1071,44 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 				issue.estimate = building[short - 1].ready_day - day
 			elif sim.economy.funds < issue.cost:
 				issue.estimate += to_year_end
+		Problem.DRY:
+			var star := sim.last_known(ship).state.star
+			issue.fix = "Bring %s fuel." % ship.name
+			issue.estimate = _days_from_sol(sim, star)
+		Problem.NO_DEPOT:
+			issue.fix = "Build a fuel depot at %s." % sim.stars[issue.star].full_name()
+			issue.cost = 0.0 if sim.depots.builder(sim, issue.star) else Depots.COST
+			issue.estimate = _days_from_sol(sim, issue.star) + Depots.BUILD_DAYS
+			if sim.economy.funds < issue.cost:
+				issue.estimate += to_year_end
+		Problem.DEUTERIUM:
+			issue.fix = "Get Sol's deuterium to last a year or more: %s." % Fuel.remedy(sim, false)
+			issue.estimate = Economy.YEAR / 2
+		Problem.IRIDIUM:
+			var best: StarSystem
+			for star in Fuel.free_belts(sim):
+				if best == null or sim.hops[star.id] < sim.hops[best.id]:
+					best = star
+			if best == null:
+				issue.fix = "Get Sol's iridium to last a year or more: %s." % Fuel.remedy(sim, true)
+				issue.estimate = Economy.YEAR
+				return
+			issue.fix = "Open a mine at %s." % best.full_name()
+			issue.estimate = _days_from_sol(sim, best.id)
+			var settlers := sim.ships.any(func(s: Ship) -> bool: return s.role == "colony" and not s.gone and not s.laid_up)
+			var on_order := sim.economy.construction.any(func(c: Economy.Construction) -> bool: return c.role == "colony")
+			if not settlers:
+				issue.estimate += roundi(sim.economy.build_days("colony"))
+				if not on_order:
+					issue.cost = sim.economy.cost("colony")
+					if sim.economy.funds < issue.cost:
+						issue.estimate += to_year_end
+
+
+# Days for a ship to get there from Sol and for headquarters to hear.
+static func _days_from_sol(sim: Simulation, star: int) -> int:
+	return ceili(sim.crossing_days(0) + sim.hops[star] * Simulation.JUMP_DAYS + sim.crossing_days(star)
+			+ sim.courier_delay(star, 0.0) + NEWS_MARGIN)
 
 
 # Days until headquarters could hear a ship reached a star, if it were ordered there now.
@@ -1061,6 +1165,14 @@ func _delivered(sim: Simulation, commitment: Commitment) -> bool:
 			return Mandate.is_guarded(sim, commitment.star)
 		Problem.FRIGATES:
 			return Mandate.frigates(sim) >= commitment.goal
+		Problem.DRY:
+			return not Fuel.known_dry(sim, ship)
+		Problem.NO_DEPOT:
+			return Fuel.is_known_source(sim, commitment.star)
+		Problem.DEUTERIUM:
+			return sim.fuel.years_left(sim, false) >= Fuel.LOW_YEARS
+		Problem.IRIDIUM:
+			return Fuel.known_mines(sim) >= commitment.goal or sim.fuel.years_left(sim, true) >= Fuel.LOW_YEARS
 	return false
 
 

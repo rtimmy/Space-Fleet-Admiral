@@ -336,7 +336,9 @@ func _command(sim: Simulation, style: String) -> void:
 					if dest > 0:
 						body = sim.stars[dest].main_body
 			"freighter":
-				_assign_route(sim, ship)
+				# One at Sol waits for the parts of a depot the council asked for.
+				if not (state.star == 0 and _depot_due(sim, style)):
+					_assign_route(sim, ship)
 			"frigate":
 				if style == "convoy":
 					_assign_escort(sim, ship)
@@ -349,6 +351,7 @@ func _command(sim: Simulation, style: String) -> void:
 			_order(sim, ship, dest, body)
 
 	_build_shipyard(sim, style)
+	_build_depot(sim, style)
 	# The transports for a war are ordered together, as many as there is money for.
 	var wanted := _transports_wanted(sim, style)
 	if eco.construction.all(func(o: Economy.Construction) -> bool: return o.role == "transport"):
@@ -700,6 +703,35 @@ func _forward_yard(sim: Simulation) -> int:
 	return best
 
 
+# The depot the council asked for. With no freighter free, the one whose route is shortest is called home.
+func _build_depot(sim: Simulation, style: String) -> void:
+	if not _depot_due(sim, style):
+		return
+	for star in _asked(sim, Mandate.Kind.FUEL_DEPOT).depot_places(sim):
+		if sim.depots.fits(sim, sim.stars[star]):
+			if sim.fuel.carrier(sim):
+				sim.depots.order(sim, sim.stars[star])
+				return
+			var best: Ship
+			for ship in sim.ships:
+				if ship.role != "freighter" or ship.gone:
+					continue
+				if ship.ordered_duty == null and ship.ordered_star == 0:
+					return
+				if ship.ordered_duty and (best == null or sim.hops[ship.ordered_duty.to] < sim.hops[best.ordered_duty.to]):
+					best = ship
+			if best:
+				sim.freight.end_route(sim, best)
+			return
+
+
+# The council wants a depot, none has been begun, and there is money for it.
+func _depot_due(sim: Simulation, style: String) -> bool:
+	var asked := _asked(sim, Mandate.Kind.FUEL_DEPOT) if style in FOLLOWS else null
+	return (asked != null and sim.economy.funds >= Depots.COST and sim.economy.shortfall <= 0.0
+			and not asked.depot_places(sim).any(func(star: int) -> bool: return sim.depots.at(star) != null or sim.depots.builder(sim, star) != null))
+
+
 func _asked(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 	for mandate in sim.government.mandates:
 		if mandate.kind == kind and mandate.state == Mandate.State.OPEN:
@@ -812,7 +844,7 @@ func _nearest(sim: Simulation, wanted: Callable) -> int:
 # The nearest belt rich in iridium, when the stockpile won't last eight years: a mine takes years to pay.
 # Settlers then go first in line.
 func _mine_site(sim: Simulation, style: String, targeted: Dictionary) -> int:
-	if style == "greedy" or sim.fuel.years_left(sim, true) > 8.0:
+	if style == "greedy" or sim.fuel.years_left(sim, true) > 8.0 and not (style in FOLLOWS and _asked(sim, Mandate.Kind.FUEL_MINE)):
 		return -1
 	while sim.fuel.line[0] != Fuel.Traffic.SETTLERS:
 		sim.fuel.move_up(Fuel.Traffic.SETTLERS)

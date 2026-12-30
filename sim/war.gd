@@ -64,6 +64,9 @@ const VICTORY_RESOLVE := 0.25
 const TAKEN_LEAN := 0.6
 ## A hostile rival, or one whose ultimatum was refused this year, wants something it can't be given.
 const DEMAND_RESOLVE := 0.3
+## Hawks, while iridium runs short: for war with a rival that holds a rich belt, and for a peace that would keep one.
+const IRIDIUM_LEAN := 0.3
+const BELT_WON_LEAN := 0.6
 
 # The armistice: the Admiral's way out of a war. The two fleets stop fighting and nothing is
 # settled. The Admiral may ask once a war is half a year old, at most twice a year; the council
@@ -312,7 +315,19 @@ func peace_lean(sim: Simulation, rival: Rival, member: Councillor, day: float) -
 		result += TAKEN_LEAN
 	if rival.intention == Rival.Intention.HOSTILE or day - rival.refused_day <= Economy.YEAR:
 		result -= DEMAND_RESOLVE
+	if member.faction == Councillor.Faction.HAWKS and wants_iridium(sim) and sim.landings.held(rival).any(func(w: Landings.World) -> bool:
+			return w.colony != null and Fuel.mines(w.colony)):
+		result += BELT_WON_LEAN
 	return result
+
+
+static func wants_iridium(sim: Simulation) -> bool:
+	return sim.fuel != null and sim.fuel.is_short(sim)
+
+
+## A rival holds a belt rich in iridium, as far as headquarters knows.
+static func holds_belt(sim: Simulation, rival: Rival) -> bool:
+	return rival.systems.any(func(star: int) -> bool: return sim.stars[star].known_rich_belt())
 
 
 # Each quarter of a war half a year old, the council may vote to sue for peace.
@@ -487,6 +502,8 @@ func lean(sim: Simulation, motion: Motion, member: Councillor, day: float) -> fl
 	var result: float = FACTION_LEAN[member.faction]
 	if member.faction == Councillor.Faction.INDUSTRIALISTS and day - rival.harassed_heard <= Economy.YEAR:
 		result += SHIPPING_LEAN
+	if member.faction == Councillor.Faction.HAWKS and wants_iridium(sim) and holds_belt(sim, rival):
+		result += IRIDIUM_LEAN
 	var assessment := sim.intel.latest_sent()
 	var estimate := assessment.estimate_for(rival) if assessment else null
 	if estimate:

@@ -59,6 +59,11 @@ func known_bodies() -> Array[SystemBody]:
 	return known
 
 
+## Whether headquarters knows of a belt rich in iridium here.
+func known_rich_belt() -> bool:
+	return survey_known and rich_belt() != null
+
+
 ## The belt a colony could mine iridium from, or null.
 func rich_belt() -> SystemBody:
 	for body in bodies:

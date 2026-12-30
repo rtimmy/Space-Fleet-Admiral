@@ -42,6 +42,8 @@ const RICH_WITHIN := {3: 1, 5: 2}
 const JUMP_BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "freighter": 1.0, "tanker": 1.0, "transport": 2.0, "colony": 2.0}
 ## The staff warn when a stock will last less than this many years.
 const LOW_YEARS := 1.0
+## Under a treaty with refueling rights, a rival's merchants take this part of what Sol refines.
+const GUEST_SHARE := 0.1
 
 ## Crossings a full tank lasts, by the ship's role.
 const TANKS := {"survey": 24, "envoy": 16, "frigate": 12, "freighter": 12, "tanker": 12, "transport": 8, "colony": 8}
@@ -171,6 +173,9 @@ static func _at_work(stage: Colony.Stage, supplies: float, unrest: float) -> flo
 func _stock(sim: Simulation, star: int) -> float:
 	if star == 0:
 		return deuterium
+	# A rival's port has all a ship can take.
+	if _is_port(sim, star):
+		return INF
 	return _refined(sim, star) + _in_depot(sim, star)
 
 
@@ -245,7 +250,7 @@ func _fill(sim: Simulation, ship: Ship, star: int, t: float) -> void:
 	if star == 0:
 		deuterium -= given
 		_deuterium_used.append(Vector2(t, given))
-	else:
+	elif not _is_port(sim, star):
 		var from_depot := maxf(0.0, given - maxf(0.0, _refined(sim, star)))
 		if from_depot > 0.0:
 			sim.depots.at(star).set_fuel(t, sim.depots.at(star).fuel() - from_depot)
@@ -374,19 +379,53 @@ func _charge(day: float, amount: float) -> void:
 func years_left(sim: Simulation, of_iridium: bool) -> float:
 	var over := clampf(sim.now - began, 90.0, Economy.YEAR)
 	var used := _sum(_iridium_used if of_iridium else _deuterium_used, sim.now - over)
-	var made: float = (SOL_IRIDIUM if of_iridium else SOL_DEUTERIUM)[sim.era.name]
+	var made: float = SOL_IRIDIUM[sim.era.name] if of_iridium else _sol_refines(sim)
 	var brought := _sum(_iridium_brought, sim.now - over) if of_iridium else 0.0
 	var shrinks := (used - brought) * Economy.YEAR / over - made
 	return maxf(0.0, iridium if of_iridium else deuterium) / shrinks if shrinks > EPS else INF
+
+
+## Iridium runs out within a year at this rate.
+func is_short(sim: Simulation) -> bool:
+	return years_left(sim, true) < LOW_YEARS
+
+
+func used_in_year(sim: Simulation) -> float:
+	return _sum(_iridium_used, sim.now - Economy.YEAR)
+
+
+## Colonies that mine iridium, as far as headquarters has heard.
+static func known_mines(sim: Simulation) -> int:
+	return sim.economy.known_colonies(sim.now).filter(func(c: Colony) -> bool: return mines(c)).size()
+
+
+## Systems with a rich belt that could be settled, as far as headquarters knows.
+static func free_belts(sim: Simulation) -> Array[StarSystem]:
+	return sim.stars.filter(func(s: StarSystem) -> bool:
+		return (s.id != 0 and s.known_rich_belt() and not s.outpost_known and s.rival < 0 and not sim.rivals.bars_claim(sim, s.id, true)
+				and sim.hops[s.id] < Simulation.UNREACHABLE and (sim.lost_colonies == null or sim.lost_colonies.known_at(s.id) == null)))
+
+
+## For example "8 months".
+static func duration(years: float) -> String:
+	var months := maxi(1, ceili(years * 12.0))
+	return "%.1f years" % years if years >= 1.5 else "%d month%s" % [months, "" if months == 1 else "s"]
+
+
+## Iridium changes hands under a treaty: to us, or from us if it is negative. Returns false if there isn't enough to send.
+func trade(day: float, amount: float) -> bool:
+	if amount < 0.0 and iridium < -amount:
+		return false
+	iridium += amount
+	(_iridium_brought if amount > 0.0 else _iridium_used).append(Vector2(day, absf(amount)))
+	return true
 
 
 ## What would help against a shortage.
 static func remedy(sim: Simulation, of_iridium: bool) -> String:
 	if not of_iridium:
 		return "settle systems with a giant, or send fewer ships out"
-	var free := sim.stars.any(func(s: StarSystem) -> bool:
-		return s.survey_known and s.rich_belt() != null and not s.outpost_known and s.rival < 0 and not sim.rivals.bars_claim(sim, s.id, true))
-	return "settle a belt rich in it, or send fewer ships out" if free else "survey for a belt rich in it, or send fewer ships out"
+	return "settle a belt rich in it, or send fewer ships out" if not free_belts(sim).is_empty() else "survey for a belt rich in it, or send fewer ships out"
 
 
 static func _sum(entries: Array[Vector2], after: float) -> float:
@@ -495,9 +534,18 @@ static func has_giant(star: StarSystem) -> bool:
 
 
 ## Ships can fill up at Sol, at any colony in a system with a giant, and at a depot, unless warships cut
-## it off. A colony in revolt gives nothing.
+## it off, and at a port a treaty opens to them. A colony in revolt gives nothing.
 static func is_source(sim: Simulation, star: int) -> bool:
-	return star == 0 or _is_refinery(sim, star) or _in_depot(sim, star) > 0.0
+	return star == 0 or _is_refinery(sim, star) or _in_depot(sim, star) > 0.0 or _is_port(sim, star)
+
+
+static func _is_port(sim: Simulation, star: int) -> bool:
+	return sim.diplomacy != null and sim.diplomacy.port_at(star, sim.now) != null
+
+
+## A rival's port that a treaty opens to our ships, as far as headquarters has heard.
+static func is_known_port(sim: Simulation, star: int) -> bool:
+	return sim.diplomacy != null and star > 0 and sim.diplomacy.port_at(star, sim.now - sim.courier_delay(star, 0.0)) != null
 
 
 static func _is_refinery(sim: Simulation, star: int) -> bool:
@@ -507,7 +555,7 @@ static func _is_refinery(sim: Simulation, star: int) -> bool:
 
 ## The same as far as headquarters has heard. Commanding officers go by this too.
 static func is_known_source(sim: Simulation, star: int) -> bool:
-	return star == 0 or refines(sim, star) or sim.depots != null and sim.depots.known_open(sim, star) != null
+	return star == 0 or refines(sim, star) or sim.depots != null and sim.depots.known_open(sim, star) != null or is_known_port(sim, star)
 
 
 ## Places others would strike to hurt the fleet: open depots, and colonies that refine deuterium or mine iridium.
@@ -530,6 +578,8 @@ static func refines(sim: Simulation, star: int) -> bool:
 static func can_count_on(sim: Simulation, star: int, ship: Ship, ships := 1) -> bool:
 	if star == 0 or not is_known_source(sim, star):
 		return star == 0
+	if is_known_port(sim, star):
+		return true
 	var there := 0.0
 	if refines(sim, star):
 		var colony := sim.economy.colony_at(star)
@@ -555,6 +605,9 @@ static func _best_stop(sim: Simulation, ship: Ship, ships: int, here: int, in_or
 	for depot in (sim.depots.list if sim.depots else ([] as Array[Depots.Depot])):
 		if not stops.has(depot.star) and can_count_on(sim, depot.star, ship, ships):
 			stops.append(depot.star)
+	for treaty in (sim.diplomacy.treaties if sim.diplomacy else ([] as Array[Diplomacy.Treaty])):
+		if treaty.port >= 0 and is_known_port(sim, treaty.port):
+			stops.append(treaty.port)
 	for star in stops:
 		# If there were enough fuel here, it would have some.
 		if star == here and in_orbit:
@@ -772,8 +825,14 @@ func _resume(sim: Simulation, ship: Ship, t: float) -> void:
 
 
 # A day's refining and mining. Old entries are only needed for a year.
+# What Sol refines in a year for our own ships.
+static func _sol_refines(sim: Simulation) -> float:
+	var guests := sim.diplomacy.open_ports(sim.now) if sim.diplomacy else 0
+	return SOL_DEUTERIUM[sim.era.name] * maxf(0.0, 1.0 - GUEST_SHARE * guests)
+
+
 func _make(sim: Simulation, day: int) -> void:
-	deuterium = maxf(deuterium, minf(deuterium + SOL_DEUTERIUM[sim.era.name] / Economy.YEAR, SOL_DEUTERIUM[sim.era.name] * STORED_YEARS))
+	deuterium = maxf(deuterium, minf(deuterium + _sol_refines(sim) / Economy.YEAR, SOL_DEUTERIUM[sim.era.name] * STORED_YEARS))
 	iridium += SOL_IRIDIUM[sim.era.name] / Economy.YEAR
 	for colony in sim.economy.colonies:
 		var a_year := yearly(sim, colony.star.id)

@@ -8,6 +8,7 @@ enum Kind {
 	FRIGATES, CALM, DESTROY_CLAN, FRONTIER, WATCH, CONTACT, TREATY, ENVOY_SHIP, SHOW_FLAG,
 	FLEET_REVIEW, READINESS, DRILL, RED_LINE, BASING, UPRISING, RETAKE,
 	LOST_COLONY, TAKE_COLONY,
+	FUEL_MINE, FUEL_DEPOT, FUEL_RESERVE,
 }
 enum State { OPEN, MET, FAILED }
 
@@ -41,6 +42,9 @@ const INFO := {
 	Kind.RETAKE: ["Security", Councillor.Faction.HAWKS, 2.0],
 	Kind.LOST_COLONY: ["Lost colonies", Councillor.Faction.DOVES, 2.0],
 	Kind.TAKE_COLONY: ["Conquest", Councillor.Faction.HAWKS, 2.0],
+	Kind.FUEL_MINE: ["Fuel", Councillor.Faction.INDUSTRIALISTS, 2.0],
+	Kind.FUEL_DEPOT: ["Fuel", Councillor.Faction.INDUSTRIALISTS, 1.5],
+	Kind.FUEL_RESERVE: ["Fuel", Councillor.Faction.INDUSTRIALISTS, 1.0],
 }
 ## Reports in a row that must rate every frigate this well or better for a readiness mandate.
 ## Ships in the yard don't count: they are being fixed.
@@ -112,6 +116,9 @@ func sponsor() -> Councillor.Faction:
 	# wants its people won over.
 	if kind in [Kind.UPRISING, Kind.LOST_COLONY] and tone <= CouncilVoice.Tone.ORDER:
 		return Councillor.Faction.HAWKS
+	# A depot near a rival's space is for warships.
+	if kind == Kind.FUEL_DEPOT and rival_id >= 0:
+		return Councillor.Faction.HAWKS
 	return INFO[kind][1]
 
 
@@ -128,7 +135,8 @@ func start(sim: Simulation) -> void:
 	issued = sim.now
 	if kind in [Kind.UPRISING, Kind.LOST_COLONY]:
 		tone = CouncilVoice.tone(sim.government.alignment)
-	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER, Kind.DESTROY_CLAN]:
+	if kind in [Kind.SURVEY_COUNT, Kind.SETTLE_WORLD, Kind.SETTLE_RICH, Kind.DELIVER, Kind.DESTROY_CLAN,
+			Kind.FUEL_MINE]:
 		baseline = _tally(sim)
 
 
@@ -190,7 +198,14 @@ func describe(sim: Simulation) -> String:
 		Kind.RETAKE:
 			return "Retake %s from %s" % [place, sim.rivals.by_id(rival_id).name]
 		Kind.TAKE_COLONY:
-			return "Take %s from %s" % [place, sim.rivals.by_id(rival_id).name]
+			return "Take %s%s from %s" % [place, " and its iridium" if sim.stars[star].known_rich_belt() else "",
+					sim.rivals.by_id(rival_id).name]
+		Kind.FUEL_MINE:
+			return "Open a mine on a belt rich in iridium"
+		Kind.FUEL_DEPOT:
+			return "Build a fuel depot at %s or next to it" % place
+		Kind.FUEL_RESERVE:
+			return "Hold a year's iridium in reserve at Sol: %d at the review" % goal
 	return "Restore calm at %s" % place
 
 
@@ -200,6 +215,10 @@ func needs_text() -> String:
 		return "Select frigates, then the system, and press Retake"
 	if kind == Kind.TAKE_COLONY:
 		return "Send frigates to attack it, then transports to land"
+	if kind == Kind.FUEL_MINE:
+		return "Send a colony ship to settle the belt itself"
+	if kind == Kind.FUEL_DEPOT:
+		return "Select the system and press Build a fuel depot here"
 	if kind == Kind.LOST_COLONY:
 		return "Select the system to choose how"
 	return "Takes a survey ship, or a frigate sent to investigate" if kind in [Kind.SURVEY_COUNT, Kind.SURVEY_STAR] else ""
@@ -221,6 +240,16 @@ func progress_text(sim: Simulation) -> String:
 			return "%.1f of %d" % [done, goal]
 		Kind.SAFE_SHIPPING:
 			return "%d lost so far" % done
+		Kind.FUEL_RESERVE:
+			return "%d of %d in store" % [maxf(0.0, done), goal]
+		Kind.FUEL_DEPOT:
+			for place in depot_places(sim):
+				var depot := sim.depots.at(place)
+				if depot:
+					return "Being built, ready about Day %d" % depot.ready_day
+				if sim.depots.builder(sim, place):
+					return "The parts are on their way"
+			return "Not begun"
 		Kind.GROW:
 			return "%s of %s people" % [
 					Colony.people_text(done), Colony.people_text(Colony.STAGE_POPULATION[int(goal)])]
@@ -243,7 +272,7 @@ func progress_text(sim: Simulation) -> String:
 ## Whether it is done bit by bit, so that a bar can show how far along it is.
 func is_counted() -> bool:
 	return kind in [Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG,
-			Kind.GROW, Kind.DRILL, Kind.READINESS]
+			Kind.GROW, Kind.DRILL, Kind.READINESS, Kind.FUEL_RESERVE]
 
 
 ## How many separate things it asks for, or 1 if it is measured in days, materials or people.
@@ -261,7 +290,7 @@ func progress(sim: Simulation) -> float:
 	if state == State.MET:
 		return 1.0
 	match kind:
-		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG:
+		Kind.SURVEY_COUNT, Kind.FRIGATES, Kind.DELIVER, Kind.FRONTIER, Kind.WATCH, Kind.SHOW_FLAG, Kind.FUEL_RESERVE:
 			return clampf((_tally(sim) - baseline) / goal, 0.0, 1.0)
 		Kind.GROW:
 			return clampf(_tally(sim) / Colony.STAGE_POPULATION[int(goal)], 0.0, 1.0)
@@ -323,7 +352,8 @@ func _settle(sim: Simulation, at_deadline: bool) -> void:
 		elif at_deadline:
 			state = State.MET
 		return
-	var met := done >= goal
+	# A reserve is counted at the review: what is in store before then may be spent.
+	var met := done >= goal and (kind != Kind.FUEL_RESERVE or at_deadline)
 	if kind == Kind.GROW:
 		var colony := _colony(sim)
 		met = colony != null and colony.last_known(sim.now).stage >= int(goal)
@@ -368,6 +398,12 @@ func _tally(sim: Simulation) -> float:
 			return days_done
 		Kind.BASING:
 			return 1.0 if economy.known_shipyard(sim, star) else 0.0
+		Kind.FUEL_MINE:
+			return Fuel.known_mines(sim)
+		Kind.FUEL_DEPOT:
+			return float(depot_places(sim).any(func(place: int) -> bool: return sim.depots.known_open(sim, place) != null))
+		Kind.FUEL_RESERVE:
+			return sim.fuel.iridium
 		Kind.LOST_COLONY:
 			# Ours by any means will do, and for those who want them won over, a pact is enough.
 			var lost := sim.lost_colonies.known_at(star)
@@ -379,6 +415,13 @@ func _tally(sim: Simulation) -> float:
 			var restless := _colony(sim)
 			return 1.0 if restless and restless.last_known(sim.now).unrest < 10.0 else 0.0
 	return 0.0
+
+
+## Where a depot would answer a mandate for one: the system named, and those next to it.
+func depot_places(sim: Simulation) -> Array[int]:
+	var result: Array[int] = [star]
+	result.append_array(sim.lanes[star])
+	return result
 
 
 ## Counts days toward a mandate measured in days, by what headquarters knows.

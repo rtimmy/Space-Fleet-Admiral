@@ -63,6 +63,8 @@ func show_fuel(sim: Simulation) -> void:
 	_stocks.tooltip_text = ("Counted in what a frigate burns: a crossing between orbit and the jump limit takes 1 deuterium, a jump 1 iridium.\n"
 			+ "Sol makes %d deuterium and %d iridium a year. Ships leaving Sol draw iridium for the trip there and back.") % [
 			roundi(Fuel.SOL_DEUTERIUM[sim.era.name]), roundi(Fuel.SOL_IRIDIUM[sim.era.name])]
+	var trade := sim.diplomacy.trade_text() if sim.diplomacy else ""
+	_stocks.tooltip_text += "\n" + trade if trade else ""
 	_stocks.mouse_filter = Control.MOUSE_FILTER_STOP
 	_waiting.text = waiting_text(sim)
 	_waiting.visible = _waiting.text != ""
@@ -74,12 +76,7 @@ func show_fuel(sim: Simulation) -> void:
 
 static func _lasts(sim: Simulation, of_iridium: bool) -> String:
 	var years := sim.fuel.years_left(sim, of_iridium)
-	return " · lasts %s" % duration(years) if years < 10.0 else ""
-
-
-static func duration(years: float) -> String:
-	var months := maxi(1, ceili(years * 12.0))
-	return "%.1f years" % years if years >= 1.5 else "%d month%s" % [months, "" if months == 1 else "s"]
+	return " · lasts %s" % Fuel.duration(years) if years < 10.0 else ""
 
 
 ## For example "Waiting for iridium: Juno, Wren", or "".

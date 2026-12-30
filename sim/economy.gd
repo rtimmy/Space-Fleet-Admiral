@@ -196,6 +196,8 @@ var _names_left: Array[String] = []
 var _name_rounds := 0
 ## Day and amount of each delivery to the home world.
 var _deliveries: Array[Vector2] = []
+# Materials that changed hands under a treaty: ours to them if negative.
+var _traded: Array[Vector2] = []
 # When news of each robbery reaches headquarters.
 var _raid_news: Array[float] = []
 # When news of the last robbery reaches headquarters.
@@ -562,7 +564,7 @@ func materials_needed(day: float) -> float:
 ## because freighters arrive in lumps.
 func materials_delivered(day: float) -> float:
 	var total := 0.0
-	for delivery in _deliveries:
+	for delivery: Vector2 in _deliveries + _traded:
 		if delivery.x > day - YEAR * 2:
 			total += delivery.y
 	return total / 2.0
@@ -1161,6 +1163,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	var before := condition
 	condition = (condition + signi(condition_ahead(day) - condition)) as Condition
 	_deliveries = _deliveries.filter(func(d: Vector2) -> bool: return d.x > day - YEAR * 2)
+	_traded = _traded.filter(func(d: Vector2) -> bool: return d.x > day - YEAR * 2)
 
 	# A shortfall nobody dealt with is settled by the council.
 	if shortfall > 0.0:
@@ -1274,6 +1277,11 @@ func freighter_capacity() -> float:
 
 func full_supplies() -> float:
 	return _numbers.supplies
+
+
+## Materials change hands under a treaty: to us, or from us if negative. They don't count as shipments.
+func trade(day: float, materials: float) -> void:
+	_traded.append(Vector2(day, materials))
 
 
 ## A freighter has brought materials to the home world.

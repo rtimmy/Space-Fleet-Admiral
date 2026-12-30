@@ -22,6 +22,12 @@ const DRILL_DAYS := 120.0
 const RED_LINE_JUMPS := 3
 ## The Hawks stop asking for forward shipyards once there are this many.
 const MOST_SHIPYARDS_ASKED := 2
+## It asks for mines and depots only while there are fewer than this many.
+const MOST_MINES_ASKED := 3
+const MOST_DEPOTS_ASKED := 3
+## It wants a depot this many jumps or more from the nearest fuel. The Hawks want theirs this near a rival's space.
+const DEPOT_GAP := 2
+const DEPOT_NEAR_RIVAL := 3
 const STARTING_CONFIDENCE := 50.0
 const SUCCESSOR_CONFIDENCE := 40.0
 ## An Admiral in good standing can retire after this many years and name a successor.
@@ -575,6 +581,12 @@ func withdraw(sim: Simulation, mandate: Mandate, why: String) -> void:
 # Once headquarters hears that a rival has claimed a system the council wanted settled, the
 # council withdraws the mandate, and a councillor drops the project. Neither counts at the review.
 func _withdraw_claimed(sim: Simulation, day: int) -> void:
+	for mandate: Mandate in mandates.duplicate():
+		if mandate.kind != Mandate.Kind.FUEL_DEPOT or mandate.state != Mandate.State.OPEN:
+			continue
+		if not mandate.depot_places(sim).any(func(place: int) -> bool:
+				return sim.depots.at(place) != null or sim.depots.builder(sim, place) != null or sim.depots.fits(sim, sim.stars[place])):
+			withdraw(sim, mandate, "There is nowhere left to build one.")
 	var claimed := func(m: Mandate) -> bool:
 		return m.kind == Mandate.Kind.SETTLE_STAR and m.state == Mandate.State.OPEN and sim.stars[m.star].rival_claim_known >= 0
 	for mandate: Mandate in mandates.filter(claimed):
@@ -938,7 +950,61 @@ func _options(sim: Simulation, for_year: int) -> Array:
 		add.call(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 1), 1.5 + raids * 0.5,
 				_days_to_build(sim, "frigate"))
 	_add_hawk_options(sim, for_year, add)
+	if sim.fuel and sim.depots:
+		_add_fuel_options(sim, add)
 	return result
+
+
+# A mine at a rich belt, a depot far from fuel, and a year's iridium in store.
+func _add_fuel_options(sim: Simulation, add: Callable) -> void:
+	var fuel := sim.fuel
+	var short := fuel.is_short(sim)
+	if Fuel.known_mines(sim) < MOST_MINES_ASKED:
+		var nearest := INF
+		for star in Fuel.free_belts(sim):
+			if sim.economy.hub_jumps[star.id] <= Economy.REACH:
+				nearest = minf(nearest, _trip_days(sim, star))
+		if nearest < INF:
+			add.call(Mandate.new(Mandate.Kind.FUEL_MINE), 4.0 if short else 2.0 if fuel.years_left(sim, true) < INF else 1.0,
+					nearest + _days_for_colony_ship(sim))
+	if sim.depots.list.size() < MOST_DEPOTS_ASKED:
+		var depot := _depot_wanted(sim)
+		if depot:
+			var carrier := fuel.carrier(sim)
+			var days := Depots.BUILD_DAYS + _trip_days(sim, sim.stars[depot.star]) + _days_to_save(sim, Depots.COST)
+			# With none free, a freighter has to come home first, or be built.
+			add.call(depot, 1.5, days + (0.0 if carrier else sim.economy.build_days("freighter") + _trip_days(sim, sim.stars[depot.star])))
+	# Only once a year's use can be told.
+	if sim.now - fuel.began >= Economy.YEAR:
+		var goal := ceilf(maxf(fuel.used_in_year(sim), Fuel.SOL_IRIDIUM[sim.era.name]))
+		if fuel.iridium < goal:
+			# Half of what Sol makes can be put by.
+			add.call(Mandate.new(Mandate.Kind.FUEL_RESERVE, -1, goal), 2.0 if short else 1.0,
+					(goal - maxf(0.0, fuel.iridium)) / (Fuel.SOL_IRIDIUM[sim.era.name] * 0.5) * Economy.YEAR)
+
+
+# Where the council would have a depot: near a rival for the Hawks, or by a colony far from fuel for the
+# Industrialists, whichever is further from fuel. Null if there is nowhere.
+func _depot_wanted(sim: Simulation) -> Mandate:
+	var sources: Array[int] = [0]
+	for star in sim.stars:
+		# One being built will do.
+		if star.id != 0 and (Fuel.is_known_source(sim, star.id) or sim.depots.at(star.id) or sim.depots.builder(sim, star.id)):
+			sources.append(star.id)
+	var gap := sim.count_hops(sources)
+	var best: Mandate
+	for colony in sim.economy.known_colonies(sim.now):
+		var star := colony.star.id
+		if gap[star] < DEPOT_GAP or gap[star] >= Simulation.UNREACHABLE or best and gap[star] <= gap[best.star]:
+			continue
+		var mandate := Mandate.new(Mandate.Kind.FUEL_DEPOT, star)
+		if not mandate.depot_places(sim).any(func(place: int) -> bool: return sim.depots.fits(sim, sim.stars[place])):
+			continue
+		for rival in sim.rivals.list:
+			if rival.reach[star] <= DEPOT_NEAR_RIVAL:
+				mandate.rival_id = rival.id
+		best = mandate
+	return best
 
 
 # A review of the fleet, a readiness standard, a squadron drill and a red line.
@@ -1112,14 +1178,16 @@ func _days_to_settle(sim: Simulation, exotic: bool) -> float:
 		nearest = 0.0
 		for star: StarSystem in near:
 			nearest += _trip_days(sim, star) * 2.0 / near.size()
-	# Each settlement mandate needs a colony ship of its own.
+	return nearest + _days_for_colony_ship(sim)
+
+
+# Days until a colony ship is ready for one more settlement mandate. Each needs one of its own.
+func _days_for_colony_ship(sim: Simulation) -> float:
 	var ready := sim.ships.filter(func(s: Ship) -> bool:
 		return s.role == "colony" and not s.gone and not s.laid_up and s.ordered_star < 0).size()
 	var promised := mandates.filter(func(m: Mandate) -> bool:
-		return m.kind in [Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH]).size()
-	if ready <= promised:
-		nearest += _days_to_build(sim, "colony") + sim.economy.build_days("colony") * (promised - ready)
-	return nearest
+		return m.kind in [Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH, Mandate.Kind.FUEL_MINE]).size()
+	return 0.0 if ready > promised else _days_to_build(sim, "colony") + sim.economy.build_days("colony") * (promised - ready)
 
 
 # Days until a new ship could be ready, with the wait for the money.
@@ -1154,8 +1222,12 @@ func _money_promised(sim: Simulation) -> float:
 		if mandate.state != Mandate.State.OPEN:
 			continue
 		match mandate.kind:
-			Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH:
+			Mandate.Kind.SETTLE_WORLD, Mandate.Kind.SETTLE_RICH, Mandate.Kind.FUEL_MINE:
 				settlers += 1
+			Mandate.Kind.FUEL_DEPOT:
+				var begun := mandate.depot_places(sim).any(func(place: int) -> bool:
+					return sim.depots.at(place) != null or sim.depots.builder(sim, place) != null)
+				total += 0.0 if begun else Depots.COST
 			Mandate.Kind.GUARD:
 				guards += int(not Mandate.is_guarded(sim, mandate.star) and not _has_free_frigate(sim))
 			Mandate.Kind.FRIGATES:

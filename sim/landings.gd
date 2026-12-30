@@ -58,6 +58,8 @@ const RESENTED := -10.0
 ## The Hawks ask for a colony where the council gives orders, and allow this long.
 const DEMAND_BELOW := -9.5
 const DEMAND_DAYS := 545.0
+## The Hawks go this many jumps further for a world with a belt rich in iridium.
+const BELT_HOPS := 2
 
 
 ## A rival's colony, and what became of it in a war.
@@ -544,14 +546,19 @@ func _demand(sim: Simulation, rival: Rival, day: int) -> void:
 		return
 	var nearest: World
 	for world in list:
+		# A belt rich in iridium is worth going further for.
 		if (world.rival == rival and not world.over and world.heard < 0.0 and sim.hops[world.star] < Simulation.UNREACHABLE
-				and (nearest == null or sim.hops[world.star] < sim.hops[nearest.star])):
+				and (nearest == null or _hops_wanted(sim, world) < _hops_wanted(sim, nearest))):
 			nearest = world
 	if nearest == null:
 		return
 	_demanded[rival.id] = rival.war_day
 	gov.add_mandate(sim, Mandate.Kind.TAKE_COLONY, nearest.star, rival.id, "The Hawks want more than a line on a map from the war with %s" % rival.name,
 			DEMAND_DAYS)
+
+
+func _hops_wanted(sim: Simulation, world: World) -> int:
+	return sim.hops[world.star] - (BELT_HOPS if sim.stars[world.star].known_rich_belt() else 0)
 
 
 # With no war there is nothing to take.

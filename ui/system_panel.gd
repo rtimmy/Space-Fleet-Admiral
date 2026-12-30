@@ -260,6 +260,8 @@ static func fuel_text(sim: Simulation, star: StarSystem) -> String:
 		return ""
 	if star.id == 0:
 		return "Ships refuel here"
+	if Fuel.is_known_port(sim, star.id):
+		return "Our ships may refuel here, by treaty"
 	var depot := sim.depots.at(star.id) if sim.depots else null
 	if Fuel.refines(sim, star.id):
 		var known := sim.economy.colony_at(star.id).last_known(sim.now)
