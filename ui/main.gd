@@ -33,6 +33,7 @@ var _personnel := PersonnelScreen.new()
 # The interface's scale on this screen, when the personnel screen isn't open.
 var _screen_scale := 1.0
 var _record := RecordScreen.new()
+var _awards := AwardsScreen.new()
 var _threats := ThreatScreen.new()
 var _confirm := ConfirmPanel.new()
 var _saves := SaveScreen.new(_confirm)
@@ -297,6 +298,9 @@ func _ready() -> void:
 	add_child(_personnel)
 	_personnel.visibility_changed.connect(_scale_personnel)
 	get_window().size_changed.connect(_scale_personnel)
+	_awards.changed.connect(refresh)
+	_awards.record_requested.connect(open_record)
+	add_child(_awards)
 	_officers.record_requested.connect(open_record)
 	_ships.memorial_requested.connect(func() -> void: open_record(sim))
 	add_child(_record)
@@ -432,7 +436,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if typing:
 		return
-	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record]:
+	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record, _awards]:
 		if screen.visible:
 			return
 	if key.keycode == KEY_SPACE:
@@ -482,6 +486,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_personnel.close()
 	elif event.is_action_pressed("ui_cancel") and _record.visible:
 		_record.close()
+	elif event.is_action_pressed("ui_cancel") and _awards.visible:
+		_awards.close()
 	elif event.is_action_pressed("ui_cancel"):
 		_maps.leave_system()
 
@@ -563,7 +569,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_battle.stop()
-	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _threats, _saves, _confirm]:
+	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _awards, _threats, _saves, _confirm]:
 		screen.visible = false
 
 
@@ -767,6 +773,12 @@ func open_personnel() -> void:
 func open_record(whose: Object) -> void:
 	set_speed(0.0)
 	_record.open(sim, whose)
+
+
+## Shows the staff's recommendations for medals. The clock stops while it is open.
+func open_awards() -> void:
+	set_speed(0.0)
+	_awards.open(sim)
 
 
 # A new report stops the clock until the Admiral approves it, once nothing else is on screen.
@@ -1092,6 +1104,7 @@ func go_to(target: Variant) -> void:
 			"threats": open_threats()
 			"officers": show_list(List.OFFICERS)
 			"fuel": show_list(List.FLEET)
+			"awards": open_awards()
 			_: open_readiness()
 	elif target is StarSystem:
 		open_star(target.id)

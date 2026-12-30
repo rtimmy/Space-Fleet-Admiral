@@ -79,6 +79,10 @@ func _initialize() -> void:
 	_test_rival_range()
 	_test_rivals_raid_depots()
 	_test_rivals_want_fuel()
+	_test_medals_recommended()
+	_test_medals_given()
+	_test_medals_and_promotion()
+	await _test_awards_screen()
 	_test_fuel_mandates()
 	_test_hawks_want_depots_and_belts()
 	_test_treaty_shares_fuel()
@@ -2005,6 +2009,228 @@ func _wants(sim: Simulation, kind: Mandate.Kind) -> Mandate:
 	return null
 
 
+# A battle in the books for this ship, as headquarters would hear of it now.
+func _note_win(sim: Simulation, ship: Ship, odds := 0.5, led := 1, hull := 1.0, at_colony := false) -> ServiceRecords.Entry:
+	var entry := sim.records.note(ServiceRecords.Kind.BATTLE, ship, sim.lanes[0][0], sim.now, sim.now, true, "2 raider ships")
+	entry.odds = odds
+	entry.led = led
+	entry.hull_left = hull
+	entry.at_colony = at_colony
+	return entry
+
+
+func _medal_sim() -> Simulation:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	for officer in sim.roster.officers:
+		officer.traits.assign([Officer.Trait.POLITICAL])
+		officer.relationship = 50.0
+	return sim
+
+
+func _recommend_for(sim: Simulation, officer: Officer, medal: Awards.Medal) -> Awards.Recommendation:
+	var entry := ServiceRecords.Entry.new()
+	entry.officer = officer.id
+	entry.ship = officer.ship
+	entry.star = 0
+	var one := Awards._recommend(entry, medal, "For the test.")
+	sim.awards.open.append(one)
+	return one
+
+
+func _test_medals_recommended() -> void:
+	var sim := _medal_sim()
+	var awards := sim.awards
+	var frigate := _ship_of(sim, "frigate")
+	var survey := _ship_of(sim, "survey")
+	var judged := func(entry: ServiceRecords.Entry) -> int:
+		var one := awards._judge(sim, entry)
+		return one.medal if one else -1
+	_check(judged.call(_note_win(sim, frigate)) == -1, "an easy win earns nothing")
+	_check(judged.call(_note_win(sim, frigate, 1.2)) == Awards.Medal.COMBAT, "beating a stronger force does")
+	_check(judged.call(_note_win(sim, frigate)) == Awards.Medal.COMBAT, "and so does every third win")
+	_check(judged.call(_note_win(sim, frigate, 1.2, 0)) == Awards.Medal.COMMENDATION, "those who followed are commended")
+	_check(judged.call(_note_win(sim, frigate, 0.3, 1, 1.0, true)) == Awards.Medal.GUARDIAN, "defending a colony earns the Guardian's Cross")
+	_check(judged.call(_note_win(sim, frigate, 0.8, 3)) == Awards.Medal.COMMAND, "leading three ships in a hard fight, Distinguished Command")
+	_check(judged.call(_note_win(sim, frigate, 0.5, 0, 0.2)) == Awards.Medal.VALOR, "winning in a wreck, Valor")
+	sim.records.entries.clear()
+	sim.records._unheard.clear()
+	awards._counts.clear()
+	# In a batch at the end of the year, the best for each officer.
+	for i in 10:
+		sim.records.note(ServiceRecords.Kind.SURVEY, survey, 1, 0.0, 0.0)
+	_note_win(sim, frigate, 1.2)
+	_note_win(sim, frigate, 0.3, 1, 1.0, true)
+	sim.advance(300.0, false)
+	_check(awards.open.is_empty(), "nothing is put forward during the year")
+	while sim.now < 366.0:
+		sim.advance(1.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+	var mine := awards.open.filter(func(r: Awards.Recommendation) -> bool: return r.officer in [frigate.captain, survey.captain])
+	_check(mine.size() == 2 and mine[0].medal == Awards.Medal.GUARDIAN and mine[1].medal == Awards.Medal.RECONNAISSANCE,
+			"one each at the year's end, the greatest first")
+	_check(mine[1].citation.contains("10 systems"), "with a citation: " + mine[1].citation)
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "awards"), "the Admiral is told")
+	awards._put_forward(sim, roundi(awards.open[0].day) + 365)
+	_check(awards.open.is_empty(), "undecided, they lapse after a year")
+	# Valor doesn't wait, but a battle not yet watched does.
+	var battle := Battle.new()
+	battle.star = sim.stars[sim.lanes[0][0]]
+	battle.day = roundi(sim.now)
+	battle.add_frigate(frigate, sim.roster.captain_of(frigate))
+	battle.add_raider(6.0, 1)
+	battle.commander = sim.roster.captain_of(frigate)
+	battle.units[0].hull = 2.0
+	battle.outcome = Battle.Outcome.DESTROYED
+	_check_near(battle.odds(), 6.0 / battle.units[0].before, "odds compare the hulls")
+	sim.records.note_battle(sim, battle, sim.now)
+	sim.combat.battles.push_front(battle)
+	sim.advance(2.0, false)
+	_check(awards.open.is_empty(), "a battle the player hasn't watched isn't given away")
+	battle.seen = true
+	sim.advance(1.0, false)
+	_check(awards.open.size() == 1 and awards.open[0].medal == Awards.Medal.VALOR, "valor is put forward at once")
+	_check(_check_saved(sim, "recommendations", 30) != null, "they are saved")
+	# The dead can be honored; those who left can't.
+	var captain := sim.roster.captain_of(frigate)
+	captain.status = Officer.Status.GONE
+	captain.killed = true
+	awards.run_day(sim, 400)
+	_check(awards.open.size() == 1, "it stands if the officer died")
+	awards.give(sim, awards.open[0], Awards.Medal.VALOR)
+	_check(captain.awards.size() == 1 and sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("posthumously")), "and goes on their record")
+	var other := sim.roster.captain_of(survey)
+	_recommend_for(sim, other, Awards.Medal.COMBAT)
+	other.status = Officer.Status.GONE
+	awards.run_day(sim, 401)
+	_check(awards.open.is_empty(), "not if they left the fleet")
+	_clear_saves()
+
+
+func _test_medals_given() -> void:
+	var sim := _medal_sim()
+	var awards := sim.awards
+	var officers := sim.roster.officers
+	var gained := func(officer: Officer, medal: Awards.Medal, given: Awards.Medal) -> float:
+		var before := officer.relationship
+		awards.give(sim, _recommend_for(sim, officer, medal), given)
+		return officer.relationship - before
+	var combat := Awards.Medal.COMBAT
+	_check_near(gained.call(officers[0], combat, combat), 6.0, "the first is worth the most")
+	_check_near(gained.call(officers[0], combat, combat), 5.1, "the next one less")
+	_check(officers[0].awards.size() == 2 and Awards.list_text(officers[0]) == "Fleet Combat Medal ×2", "both are kept")
+	_check_near(officers[0].reputation(), 3.0 * 1.85, "and add to their reputation")
+	_check(Awards.reputation_name(officers[0]) == "Respected" and Awards.reputation_name(officers[1]) == "None yet", "which has a name")
+	for i in 10:
+		awards._given.append(Vector2(combat, sim.now))
+	_check_near(awards.worth(combat, sim.now), Awards.LEAST_WORTH, "handed out freely, it is worth little")
+	_check_near(awards.worth(combat, sim.now + 3.0 * 365.0), 1.0, "until those are three years old")
+	_check_near(awards.worth(Awards.Medal.VALOR, sim.now), 1.0, "other medals keep their worth")
+	awards._given.clear()
+	for pair: Array in [[Officer.Trait.AMBITIOUS, 1.5], [Officer.Trait.GLORY_SEEKER, 2.0], [Officer.Trait.HUMANITARIAN, 0.5]]:
+		officers[1].traits.assign([pair[0]])
+		officers[1].relationship = 50.0
+		awards._given.clear()
+		_check_near(gained.call(officers[1], combat, combat), 6.0 * pair[1], "%s takes it their own way" % Officer.TRAIT_NAMES[pair[0]])
+	# More than was earned.
+	awards._given.clear()
+	officers[2].traits.assign([Officer.Trait.BY_THE_BOOK])
+	var before := officers[2].relationship
+	gained.call(officers[0], combat, Awards.Medal.COMMENDATION)
+	_check(officers[2].relationship == before, "a lesser award offends nobody")
+	gained.call(officers[0], combat, Awards.Medal.VALOR)
+	_check_near(officers[2].relationship, before - Awards.UNEARNED, "a greater one offends a By-the-book officer")
+	var one := _recommend_for(sim, officers[0], combat)
+	awards.give(sim, one, Awards.Medal.RECONNAISSANCE)
+	_check(awards.open.has(one), "only what is on offer can be given")
+	var count := officers[0].awards.size()
+	awards.decline(sim, one)
+	_check(awards.open.is_empty() and officers[0].awards.size() == count, "or nothing")
+	awards.give(sim, one, combat)
+	_check(officers[0].awards.size() == count, "a decision is final")
+	# Fame makes a Glory-seeker hold on longer.
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	captain.traits.assign([Officer.Trait.GLORY_SEEKER])
+	captain.awards.clear()
+	var limits: Array[float] = []
+	for i in 2:
+		var battle := Battle.new()
+		battle.star = sim.stars[1]
+		battle.add_frigate(frigate, captain)
+		battle.add_raider(6.0, 1)
+		battle.fight(SimRng.new(1), 0.4)
+		limits.append(battle._limit)
+		awards.give(sim, _recommend_for(sim, captain, combat), Awards.Medal.VALOR)
+	_check_near(limits[1] - limits[0], Battle.PROUD_LIMIT, "a famous Glory-seeker risks more")
+
+
+func _test_medals_and_promotion() -> void:
+	var sim := _medal_sim()
+	var able: Array[Officer] = []
+	for officer in sim.roster.serving():
+		officer.rank = Officer.Rank.LT_COMMANDER
+		officer.took_command = -3000.0
+		officer.promoted = -3000.0
+		officer.courses = 1
+		able.append(officer)
+	var junior := able[0]
+	var senior := able[1]
+	senior.years_in_command = 9
+	_check(sim.roster.promotion_bar(sim, junior) == "" and sim.roster.promotion_bar(sim, senior) == "", "both qualify")
+	sim.awards.give(sim, _recommend_for(sim, junior, Awards.Medal.COMBAT), Awards.Medal.COMBAT)
+	var before := senior.relationship
+	sim.roster.promote(sim, junior)
+	_check(junior.rank == Officer.Rank.COMMANDER and senior.relationship == before, "nobody minds a decorated officer going first")
+	# An Ambitious one with a medal expects it.
+	senior.traits.assign([Officer.Trait.AMBITIOUS])
+	sim.awards.give(sim, _recommend_for(sim, senior, Awards.Medal.COMBAT), Awards.Medal.COMMENDATION)
+	_check(senior.expects_promotion < 0.0, "a commendation promises nothing")
+	sim.awards.give(sim, _recommend_for(sim, senior, Awards.Medal.COMBAT), Awards.Medal.COMBAT)
+	_check_near(senior.expects_promotion, 730.0, "a medal does")
+	before = senior.relationship
+	sim.awards.run_day(sim, 729)
+	_check(senior.relationship == before, "they wait two years")
+	sim.awards.run_day(sim, 730)
+	_check_near(senior.relationship, before - Awards.LET_DOWN if sim.roster.promotion_bar(sim, senior) == "" else before, "and are let down")
+	_check(senior.expects_promotion < 0.0, "once")
+
+
+func _test_awards_screen() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._council.close()
+	var sim: Simulation = main.sim
+	var captain := sim.roster.captain_of(_ship_of(sim, "frigate"))
+	for i in 3:
+		_recommend_for(sim, captain, Awards.Medal.COMBAT)
+	main.refresh()
+	main.go_to("awards")
+	var screen: AwardsScreen = main._awards
+	_check(screen.visible and screen._rows.get_child_count() == 3 and screen._all.visible, "each has a row")
+	var row: Control = screen._rows.get_child(0)
+	var pick: OptionButton = row.find_children("*", "OptionButton", true, false)[0]
+	_check(pick.item_count == 4 and pick.text == "Fleet Combat Medal (recommended)", "the recommended medal is chosen: " + pick.text)
+	pick.select(0)
+	pick.item_selected.emit(0)
+	(row.find_child("Give", true, false) as Button).pressed.emit()
+	_check(captain.awards.size() == 1 and captain.awards[0].medal == Awards.Medal.COMMENDATION, "another can be given")
+	(screen._rows.get_child(0).find_child("Decline", true, false) as Button).pressed.emit()
+	_check(captain.awards.size() == 1 and screen._rows.get_child_count() == 1, "or none")
+	screen._all.pressed.emit()
+	_check(captain.awards.size() == 2 and not screen.visible, "with the last decided it closes")
+	main.open_record(captain)
+	_check(main._record._medals.get_child_count() == 8 and main._record._summary.text.contains("reputation"), "the record lists both")
+	main._record.close()
+	main.go_to(captain)
+	main.refresh()
+	_check(main._officers.card_of(captain)._medals.visible, "and the card shows their ribbons")
+	main.free()
+
+
 func _test_fuel_mandates() -> void:
 	var sim := _fuel_sim()
 	var gov := sim.government
@@ -3225,6 +3451,7 @@ func _test_investigating() -> void:
 	sim.combat._hand_over_known(sim, frigate, second)
 	_check(second.investigating == star.id and second.ordered_investigation == star.id and frigate.investigating == -1
 			and frigate.ordered_investigation == -1, "and a new lead ship takes over the work")
+	_clear_saves()
 
 
 func _test_investigate_button() -> void:
@@ -5350,6 +5577,7 @@ func _test_joining() -> void:
 	for i in 4:
 		combat.send_to_join(sim, _frigate_with(sim, Officer.Rank.COMMANDER), roving)
 	_check(not Combat.can_send_to_join(sim, _frigate_with(sim, Officer.Rank.COMMANDER), roving), "ships on their way take up room")
+	_clear_saves()
 
 
 func _together_now(sim: Simulation, a: Ship, b: Ship) -> bool:
@@ -7040,6 +7268,7 @@ func _test_retaking_saved() -> void:
 	_retakers(sim, occupation.star)
 	sim.advance(6.0, false)
 	_check_saved(sim, "an occupied colony", 200)
+	_clear_saves()
 
 
 func _test_retake_screens() -> void:
@@ -7295,6 +7524,7 @@ func _test_agents() -> void:
 	intel._agent_rng = null
 	intel._agents_count(sim, 364)
 	_check(intel._agent_rng != null, "an older game gets luck for them")
+	_clear_saves()
 
 
 func _test_agents_request() -> void:
@@ -8920,6 +9150,7 @@ func _test_refusals() -> void:
 	_check(order.refused and order.progress_text(other) == "Refused", "it says so")
 	other.advance(365.0, false)
 	_check(other.government.reviews[0].settled.has(order) and other.government.reviews[0].partial[order] == 0.0, "and earns nothing")
+	_clear_saves()
 
 
 func _test_refusal_button() -> void:
@@ -14227,6 +14458,7 @@ func _test_rival_offers_peace() -> void:
 	sim.overtures.lost[rival.id] = 80.0
 	sim.overtures.run_day(sim, 601)
 	_check_saved(sim, "a rival offering peace", 60)
+	_clear_saves()
 
 
 func _test_peace_offer_shown() -> void:

@@ -28,6 +28,11 @@ class Entry:
 	var success := true
 	## A battle at one of our colonies.
 	var at_colony := false
+	## Of a battle: the enemy's hulls against ours as it began, how many ships this officer led (0 if
+	## someone else did), and how much of the ship's hull was left.
+	var odds := 0.0
+	var led := 0
+	var hull_left := 1.0
 	## Whom it was with, or how the ship was lost, for example "2 raiders".
 	var detail := ""
 
@@ -68,6 +73,9 @@ func note_battle(sim: Simulation, battle: Battle, heard: float) -> void:
 		var ship := sim.ships[unit.ship]
 		var entry := note(Kind.BATTLE, ship, battle.star.id, battle.day, heard, battle.is_won(), battle.enemy_text())
 		entry.at_colony = sim.economy.colony_at(battle.star.id) != null
+		entry.odds = battle.odds()
+		entry.led = battle.ours().size() if unit.captain and unit.captain == battle.commander else 0
+		entry.hull_left = 0.0 if unit.destroyed else unit.hull / unit.full
 		if unit.destroyed:
 			note(Kind.LOST, ship, battle.star.id, battle.day, heard, false, "in battle")
 		if battle.rival:
@@ -111,11 +119,12 @@ static func present(sim: Simulation, star: int, day: float) -> Array[Ship]:
 
 
 ## Once a day: the log tells of streamers earned by what headquarters has just heard. A battle the
-## player hasn't watched waits, so as not to give away how it ended.
-func announce(sim: Simulation) -> void:
+## player hasn't watched waits, so as not to give away how it ended. The staff look at the same news
+## for medals: true if they recommend one at once.
+func announce(sim: Simulation) -> bool:
 	var fresh := told(sim, _unheard.filter(func(e: Entry) -> bool: return e.heard <= sim.now))
 	if fresh.is_empty():
-		return
+		return false
 	var earned := {}
 	for entry in fresh:
 		_unheard.erase(entry)
@@ -130,6 +139,7 @@ func announce(sim: Simulation) -> void:
 	for title: String in earned:
 		sim.add_log(sim.now, "STREAMER: %s earn%s the %s streamer." % [Combat.names(earned[title]),
 				"s" if earned[title].size() == 1 else "", title], "rep")
+	return sim.awards.consider(sim, fresh)
 
 
 # ---------- Reading them, as far as headquarters has heard ----------

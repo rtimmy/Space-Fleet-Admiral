@@ -96,6 +96,9 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 	if sim.opinion:
 		for statement in sim.opinion.open_statements():
 			_add(items, Urgency.SOON, "statement", "The public waits for a statement", [statement], statement.deadline)
+	if sim.awards and not sim.awards.open.is_empty():
+		_add(items, Urgency.SOON, "awards", "The staff recommend %s for a decoration" % (
+				sim.roster.officers[sim.awards.open[0].officer].name if sim.awards.open.size() == 1 else "%d officers" % sim.awards.open.size()), ["awards"])
 	if sim.economy.shortfall > 0.0:
 		_add(items, Urgency.URGENT, "shortfall", "Upkeep is %.1f more than you can pay" % sim.economy.shortfall, ["budget"])
 	if sim.readiness and sim.readiness.draft():

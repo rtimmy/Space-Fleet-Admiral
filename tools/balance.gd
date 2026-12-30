@@ -410,6 +410,8 @@ func _staff(sim: Simulation, style: String) -> void:
 		roster.recruit(sim, best)
 	roster.auto_assign(sim)
 	_rotate(sim)
+	for one in sim.awards.open.duplicate():
+		sim.awards.give(sim, one, one.medal)
 	for officer in roster.serving():
 		roster.promote(sim, officer)
 	for officer in roster.idle():

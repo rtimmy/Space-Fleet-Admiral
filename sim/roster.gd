@@ -407,13 +407,16 @@ func train(sim: Simulation, officer: Officer, skill: Officer.Skill) -> void:
 func promote(sim: Simulation, officer: Officer) -> void:
 	if promotion_bar(sim, officer) != "":
 		return
-	# Those who qualified too, and have served longer, feel passed over.
+	# Those who qualified too, and have served longer, feel passed over, unless the other is better
+	# regarded for their medals.
 	for other in serving():
 		if (other != officer and other.rank == officer.rank
-				and other.years_in_command > officer.years_in_command and promotion_bar(sim, other) == ""):
+				and other.years_in_command > officer.years_in_command and other.reputation() >= officer.reputation()
+				and promotion_bar(sim, other) == ""):
 			other.feel(-5.0)
 	officer.rank = (officer.rank + 1) as Officer.Rank
 	officer.promoted = sim.now
+	officer.expects_promotion = -1.0
 	officer.courses = 0
 	officer.unfinished = 0
 	officer.feel(15.0)

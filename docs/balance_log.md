@@ -574,3 +574,17 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **The new mandates:** a mine met 40 times and failed 11, a depot 27 and 4, a reserve 0 and 4. The bots do nothing to save iridium, so the reserve is not really tested.
 - **Treaties:** 68 were signed; 17 traded iridium and 17 opened a port.
 - **Stranded ships:** 9 → 31 days a game, all of them survey ships that reached a small colony whose fuel had just run out: 2 ships before and 4 after. The bots don't send help.
+
+## 2026-12-29: medals
+
+24 games of 20 years, seeds 431 and 432, 8 an era, on the same seeds before and after. The bots approve every recommendation and watch every battle.
+
+| | Medals a game | Of them commendations | Officers' average relationship | Frigates lost |
+| --- | --- | --- | --- | --- |
+| Early | 7.5 | 5.0 | 50.8 → 49.0 | 1.1 → 1.0 |
+| Middle | 17.9 | 10.2 | 48.9 → 50.0 | 2.0 → 2.0 |
+| Late | 33.1 | 15.8 | 46.6 → 51.3 | 2.4 → 2.2 |
+
+- **How often:** from one every two or three years in the Early era to almost two a year in the Late. Valor came up 0, 0.8 and 1.6 times a game.
+- **Reconnaissance Medals** are common in the Late era (11 a game), where a few survey ships do dozens of systems each. Inflation makes them worth less there.
+- **Not tested:** no Ambitious officer was let down, because the bots promote everyone who qualifies.

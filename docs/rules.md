@@ -272,6 +272,7 @@ Surveys and landings can go wrong. Frigates are tested in battle instead.
 | Passed over for a ship by someone who waited 90 days less | −5 |
 | Ship laid up | −5 |
 | Ship sent out without a commanding officer while they waited | −8 |
+| A medal | +3 to +12: see [Medals](#medals) |
 
 ### Service records
 
@@ -316,6 +317,36 @@ A war that goes on after a broken armistice is the same campaign.
 
 - **The flag** is on the ship's service record, with the government's present emblem. Clicking a streamer tells when each grade was earned and who was in command. Below it is what the ship is working toward.
 - **The fleet memorial**, opened from the end of the Fleet tab once a ship has been lost, lists every lost ship with its dates, its last commanding officer and its streamers. Colony ships that landed aren't in it.
+
+### Medals
+
+*Code: `awards.gd`, `ui/awards_screen.gd`, `ui/medal_bar.gd`*
+
+The staff recommend officers for medals, with a citation. The Admiral approves, gives a greater or lesser one, or declines. A medal takes effect at once and never makes an officer better at the job.
+
+| Medal | Recommended for | Relationship | Reputation |
+| --- | --- | --- | --- |
+| Commendation | Founding an outpost without a mishap; every 10th convoy; a part in winning at a colony or against a force as strong | +3 | 1 |
+| Reconnaissance Medal | Every 10th system surveyed | +6 | 3 |
+| Fleet Combat Medal | Leading a win against a force as strong or stronger; every 3rd win | +6 | 3 |
+| Guardian's Cross | Leading a win at one of our colonies | +8 | 4 |
+| Distinguished Command Medal | Leading 3 or more ships to a win against at least 70% of their strength | +10 | 5 |
+| Medal of Valor | Winning with 30% of their ship's hull left or less, or losing the ship in a win | +12 | 8 |
+
+- **Strength** is the hulls on each side as the battle began.
+- **When:** at the end of each year, the best thing each officer did. The Medal of Valor is recommended at once and pauses the clock. The staff go by what HQ has heard, and wait until the player has seen how a battle ended.
+- **Undecided** recommendations lapse after a year. Officers don't learn of one that was declined.
+- **The dead** can be decorated. It goes on their record.
+- **Inflation:** each medal of the same kind given in the past three years takes 15% off what the next is worth, down to a quarter.
+- **Reputation** is the sum of an officer's medals: Noted, Respected from 5, Decorated from 12 and Celebrated from 25. When a better regarded officer is promoted first, those who have served longer don't mind.
+- **A new Admiral** finds the medals on record. Relationships change as with any new Admiral: back to 50 after a removal, or down 20 after a retirement.
+
+| Trait | How they take it |
+| --- | --- |
+| Ambitious | Half as much again. After a medal (not a commendation) they expect a promotion within two years. If they qualify, a post is free and they don't get it, relationship falls 5. |
+| Glory-seeker | Twice as much. From a reputation of 3 they accept 5 points more losses before breaking off a battle. |
+| Humanitarian | Half as much |
+| By-the-book | Loses 3 whenever another officer gets a greater medal than the staff recommended |
 
 ## 5. Colonies
 

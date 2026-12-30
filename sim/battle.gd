@@ -62,6 +62,9 @@ const GROUP_DRILL := 4
 const PURSUIT := 0.25
 ## Raiders run once they have lost this share of their hulls.
 const RAIDER_NERVE := 0.5
+## A Glory-seeker whose medals have earned them this much reputation risks more of the hulls.
+const PROUD := 3.0
+const PROUD_LIMIT := 0.05
 const RANGE_NAMES: Array[String] = ["Close range", "Medium range", "Long range"]
 const WEAPON_NAMES: Array[String] = ["point defense", "railguns", "torpedoes"]
 const SYSTEM_NAMES: Array[String] = ["drive", "point defense"]
@@ -200,6 +203,14 @@ func is_won() -> bool:
 	return outcome in [Outcome.DESTROYED, Outcome.DROVE_OFF]
 
 
+## The enemy's hulls against ours as the fight began.
+func odds() -> float:
+	var hulls := {true: 0.0, false: 0.0}
+	for unit in units:
+		hulls[unit.ours] += unit.before
+	return hulls[false] / maxf(hulls[true], 0.1)
+
+
 func add_frigate(ship: Ship, captain: Officer, as_known := false, drill := 0) -> void:
 	var unit := Unit.new()
 	unit.name = ship.name
@@ -269,6 +280,8 @@ func fight(rng: SimRng, limit: float, as_known := false) -> void:
 				Officer.Trait.BOLD, Officer.Trait.GLORY_SEEKER:
 					_limit += 0.15
 					wanted = maxi(0, wanted - 1)
+					if commander.traits[i] == Officer.Trait.GLORY_SEEKER and commander.reputation() >= PROUD:
+						_limit += PROUD_LIMIT
 				Officer.Trait.CAUTIOUS:
 					_limit -= 0.15
 					wanted = mini(2, wanted + 1)

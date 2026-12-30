@@ -18,6 +18,8 @@ var _emblem := Emblem.new(72)
 var _ribbons := HFlowContainer.new()
 var _story := BudgetScreen._label("", "Value")
 var _goals := BudgetScreen._label("", "Note")
+var _medals_heading := BudgetScreen._heading("DECORATIONS")
+var _medals := GridContainer.new()
 var _posts_heading := BudgetScreen._heading("")
 var _posts := GridContainer.new()
 var _deeds_heading := BudgetScreen._heading("SERVICE")
@@ -67,6 +69,7 @@ func _init() -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 8)
 	_scroll.add_child(body)
+	_medals.columns = 4
 	_posts.columns = 3
 	_deeds.columns = COLUMNS
 	_memorial.columns = MEMORIAL_COLUMNS.size()
@@ -81,10 +84,10 @@ func _init() -> void:
 	for label: Label in [_story, _goals]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_flag.add_child(label)
-	for grid: GridContainer in [_posts, _deeds, _memorial]:
+	for grid: GridContainer in [_medals, _posts, _deeds, _memorial]:
 		grid.add_theme_constant_override("h_separation", 22)
 		grid.add_theme_constant_override("v_separation", 6)
-	for part: Control in [_flag, _posts_heading, _posts, _deeds_heading, _deeds, _none, _memorial]:
+	for part: Control in [_flag, _medals_heading, _medals, _posts_heading, _posts, _deeds_heading, _deeds, _none, _memorial]:
 		body.add_child(part)
 
 
@@ -114,7 +117,7 @@ func _go_back() -> void:
 
 func _show() -> void:
 	_back.visible = _trail.size() > 1
-	for grid: Container in [_posts, _deeds, _memorial, _ribbons]:
+	for grid: Container in [_medals, _posts, _deeds, _memorial, _ribbons]:
 		for child in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()
@@ -125,6 +128,7 @@ func _show() -> void:
 	var remembering: bool = _trail.back() == _sim
 	_memorial.visible = remembering
 	_deeds_heading.visible = not remembering
+	_medals_heading.visible = false
 	if remembering:
 		_flag.visible = false
 		_posts_heading.visible = false
@@ -236,7 +240,22 @@ func _show_officer(officer: Officer, entries: Array[ServiceRecords.Entry]) -> vo
 		line += " · killed in action"
 	elif officer.status == Officer.Status.GONE:
 		line += " · has left the fleet"
+	if not officer.awards.is_empty():
+		line += " · reputation: " + Awards.reputation_name(officer).to_lower()
 	_summary.text = "%s\n%s" % [line, totals(entries)]
+	_medals_heading.visible = not officer.awards.is_empty()
+	for i in range(officer.awards.size() - 1, -1, -1):
+		var award := officer.awards[i]
+		var bar := MedalBar.new()
+		bar.show_medal(award.medal)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_medals.add_child(bar)
+		_add_text(_medals, Awards.NAMES[award.medal], ConsoleTheme.INK)
+		_add_text(_medals, "Day %d" % roundi(award.day), ConsoleTheme.DIM)
+		var citation := BudgetScreen._label(award.citation, "Note")
+		citation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		citation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_medals.add_child(citation)
 	var postings := officer.postings(_sim.now)
 	_posts_heading.text = "COMMANDS AND COURSES"
 	_posts_heading.visible = not postings.is_empty()

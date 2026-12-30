@@ -22,6 +22,7 @@ const FACE_SELECTED := 76
 var _face := Portrait.new(FACE)
 var _band := Label.new()
 var _strip := SkillStrip.new()
+var _medals := MedalBar.new()
 var _recruit := Button.new()
 var _train := MenuButton.new()
 var _promote := Button.new()
@@ -47,6 +48,8 @@ func _init() -> void:
 	_name.get_parent().add_child(_band)
 	_rows.add_child(_strip)
 	_rows.move_child(_strip, 1)
+	_rows.add_child(_medals)
+	_rows.move_child(_medals, 2)
 	_recruit.text = "Recruit"
 	_recruit.pressed.connect(recruit_pressed.emit)
 	_train.flat = false
@@ -69,6 +72,7 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 	_kind.text = "age %d" % officer.age
 	tooltip_text = _skills_text(officer)
 	_strip.full = false
+	_medals.visible = false
 	_status.visible = false
 	_band.visible = false
 	_note.visible = false
@@ -84,6 +88,8 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	_show_person(officer)
 	_kind.text = Officer.RANK_SHORT[officer.rank]
 	_strip.full = selected
+	_medals.show_awards(officer)
+	_medals.visible = selected and not officer.awards.is_empty()
 	_band.visible = true
 	_band.text = Councillor.BAND_NAMES[officer.band()]
 	_band.add_theme_color_override("font_color", BAND_COLORS[officer.band()])
@@ -95,6 +101,8 @@ func show_officer(sim: Simulation, officer: Officer) -> void:
 	tooltip_text += ", joined on Day %d" % roundi(officer.joined) if officer.joined > 0.0 else ", here since before you took command"
 	if officer.battles:
 		tooltip_text += ", %d battle%s" % [officer.battles, "" if officer.battles == 1 else "s"]
+	if not officer.awards.is_empty():
+		tooltip_text += "\nReputation: %s. %s" % [Awards.reputation_name(officer).to_lower(), Awards.list_text(officer)]
 	if officer.status == Officer.Status.COMMAND and officer.rank < Officer.Rank.COMMODORE:
 		tooltip_text += "\nTheir tour on this ship %s on Day %d" % [
 				"ended" if officer.is_overdue(sim.now) else "ends", ceili(officer.tour_end())]
@@ -186,7 +194,7 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	if _promote.visible:
 		_promote.text = "Promote to " + Officer.RANK_NAMES[officer.rank + 1]
 	_promote.disabled = bar != ""
-	_promote.tooltip_text = bar if bar else "They will think better of you. Others who qualify and have served longer won't."
+	_promote.tooltip_text = bar if bar else "They will think better of you. Others who qualify and have served longer won't, unless this officer is better regarded."
 	var can_relieve := (officer.status == Officer.Status.COMMAND and Roster.is_open(sim, sim.ships[officer.ship]))
 	_remove.visible = selected and (idle or can_relieve)
 	var served := officer.has_served_tour(sim.now)

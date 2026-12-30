@@ -198,25 +198,7 @@ With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a
 
 From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered. Build it in this order.
 
-The first two steps, service records and streamers, are built: see [rules.md](rules.md#service-records).
-
-### 3. Medals
-
-- **About five medals and a commendation.** Candidates: Reconnaissance Medal, Fleet Combat Medal, Medal of Valor, Distinguished Command Medal and Guardian's Cross (for defending a colony).
-- **The staff recommend** an officer with a citation. The Admiral approves, upgrades, downgrades to a commendation or declines.
-- **When:** in a batch at the yearly review, and at once for the rare exceptional case. A recommendation waits until the news has reached HQ and the player has watched the battle.
-- **Effect:** relationship, and a reputation value for the officer. Relationship already counts a little toward fit, so medals need no bonus of their own.
-- **Inflation:** the more often a medal has been given lately, the less it does.
-- **Traits** change how it is taken:
-
-| Trait | Reaction |
-| --- | --- |
-| Ambitious | Gains more, and expects promotion |
-| Glory-seeker | Gains the most, and may take more risks |
-| Humanitarian | Gains little from a medal, more from an award to the ship |
-| By-the-book | Thinks less of an Admiral who gives awards nobody earned |
-
-- **Promotion:** a medal counts in an officer's favor but is never required.
+The first three steps, service records, streamers and medals, are built: see [rules.md](rules.md#service-records). An award takes effect when the Admiral approves it, and a new Admiral keeps the medals on record, but only as much goodwill as with any change of Admiral.
 
 ### 4. Consequences
 
@@ -233,7 +215,7 @@ The first two steps, service records and streamers, are built: see [rules.md](ru
 - Rescue streamers, which need lives saved to be counted.
 - Effects on crew morale and crew experience, which the game doesn't have.
 
-**To decide:** how much each medal moves relationship; whether an award takes effect when approved, when word reaches the officer or when they are next at Sol; whether a new Admiral inherits any of the goodwill.
+**To decide:** whether declining a recommendation, or giving less than was recommended, should be resented by the officer as well as by those passed over.
 
 ## Commanding in person `Proposed`
 

@@ -161,6 +161,8 @@ var starting_regime := Government.Regime.REPUBLIC
 var chronicle: Chronicle
 ## What each ship and officer has done, or null without an economy.
 var records: ServiceRecords
+## Medals for officers.
+var awards: Awards
 ## Deuterium for crossing systems. Null when there is no economy.
 var fuel: Fuel
 var depots: Depots
@@ -238,6 +240,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		watch = FleetWatch.new(stars.size(), era)
 		chronicle = Chronicle.new(self)
 		records = ServiceRecords.new(self)
+		awards = Awards.new(self)
 		fuel = Fuel.new(self)
 		depots = Depots.new(self)
 		term_years = term
@@ -373,7 +376,8 @@ func tick() -> bool:
 	_known_cache.clear()
 	var important := _deliver_reports()
 	if records and now == floorf(now):
-		records.announce(self)
+		important = records.announce(self) or important
+		awards.run_day(self, int(now))
 	return important
 
 

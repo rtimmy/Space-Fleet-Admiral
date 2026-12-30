@@ -83,6 +83,10 @@ var learned := 0.0
 var back_from_course := 0
 ## Commands and courses behind them, oldest first. Games saved before this was kept have none.
 var record: Array[Posting] = []
+## Medals, oldest first.
+var awards: Array[Awards.Award] = []
+## Decorated and ambitious, they expect a promotion by this day. -1 if not.
+var expects_promotion := -1.0
 
 
 ## A finished command or course.
@@ -127,6 +131,11 @@ func _posting(from: float, to: float) -> Posting:
 
 func titled_name() -> String:
 	return "%s %s" % [RANK_NAMES[rank], name]
+
+
+## What their medals add up to in the eyes of others.
+func reputation() -> float:
+	return awards.reduce(func(sum: float, a: Awards.Award) -> float: return sum + a.standing, 0.0)
 
 
 func band() -> int:
