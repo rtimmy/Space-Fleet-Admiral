@@ -4001,6 +4001,24 @@ func _test_tour_warning() -> void:
 	sim.advance(8.0, false)
 	show.call(-5.0)
 	_check(not panel._warning.visible, "away from Sol there is nothing to change")
+	# The quick way home, whichever system is picked.
+	main._selected_ship = ship.id
+	panel._show_order_form(sim, sim.stars[target], ship, null)
+	_check(panel._return.visible and not panel._return.disabled and panel._return.text == "Return to Sol", "a ship away from Sol can be called back")
+	_check(panel._return.get_index() == panel._send.get_index() + 1, "just below the button that sends it")
+	panel._show_order_form(sim, sim.stars[0], ship, null)
+	_check(not panel._return.visible, "with Sol picked, the button above does it")
+	main._selected_star = target
+	panel._return.pressed.emit()
+	_check(ship.ordered_star == 0 and ship.orders.back().dest == 0, "one press orders it to Sol, not to the system picked")
+	_check(panel._return.visible and panel._return.disabled and panel._return.text == "Already returning to Sol", "and once is enough")
+	ship.ordered_star = target
+	ship.request_known = true
+	panel._show_order_form(sim, sim.stars[target], ship, null)
+	_check(not panel._return.visible, "a request to come home for repairs is answered on the card")
+	ship.request_known = false
+	panel._show_order_form(sim, sim.stars[target], _ship_of(sim, "survey"), null)
+	_check(not panel._return.visible, "a ship at Sol has nowhere to return from")
 	# The orders given on the ship's card.
 	var other := Simulation.new(42, "Middle")
 	var card := ShipCard.new()

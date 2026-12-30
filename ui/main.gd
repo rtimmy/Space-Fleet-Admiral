@@ -159,6 +159,7 @@ func _ready() -> void:
 	_system.investigate_requested.connect(send_to_investigate)
 	_system.retake_requested.connect(send_to_retake)
 	_system.press_on_requested.connect(press_on)
+	_system.return_requested.connect(return_to_sol)
 	_system.red_line_toggled.connect(func() -> void:
 		var line := sim.credibility.line_at(_selected_star)
 		if line:
@@ -881,6 +882,11 @@ func send_to_investigate() -> void:
 func press_on() -> void:
 	var ship := sim.ships[_selected_ship]
 	sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null, false, false, true)
+	refresh()
+
+
+func return_to_sol() -> void:
+	sim.order_ship(sim.ships[_selected_ship], 0)
 	refresh()
 
 

@@ -12,6 +12,7 @@ signal patrol_toggled
 signal investigate_requested
 ## Send the ship without letting it stop for fuel.
 signal press_on_requested
+signal return_requested
 signal retake_requested
 ## What to do about people of the Rush who live here.
 signal lost_colony_ordered(order: LostColonies.Order)
@@ -71,6 +72,7 @@ var _red_line := Button.new()
 var _site := Button.new()
 var _investigate := Button.new()
 var _press_on := Button.new()
+var _return := Button.new()
 var _retake := Button.new()
 var _site_body: SystemBody
 var _lost := VBoxContainer.new()
@@ -140,6 +142,9 @@ func _ready() -> void:
 	_retake.name = "RetakeButton"
 	_retake.pressed.connect(retake_requested.emit)
 	_send.add_sibling(_retake)
+	_return.name = "ReturnButton"
+	_return.pressed.connect(return_requested.emit)
+	_send.add_sibling(_return)
 	_warning.name = "Warning"
 	_warning.theme_type_variation = "Value"
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -764,6 +769,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_investigate.visible = false
 	_press_on.visible = false
 	_retake.visible = false
+	_show_return(sim, star, ship)
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
 	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
@@ -1014,6 +1020,41 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 				+ "taken, %s is likely to try once to take it back, with up to %d warships.") % [Landings.ORBIT_DAYS, world.rival.name, Blockades.MOST_SHIPS]
 	if not under_way and _send.theme_type_variation == &"Primary":
 		_send.theme_type_variation = &""
+
+
+# A quick way home from wherever the ship is, whichever system is picked. With Sol picked, the button above does it.
+func _show_return(sim: Simulation, star: StarSystem, ship: Ship) -> void:
+	# A freighter ends its route on its card, and a captain who asks to come home for repairs is answered there.
+	_return.visible = not (star.id == 0 or ship.gone or ship.laid_up or ship.damage_known or ship.request_known
+			or ship.role == "freighter" or Roster.is_at_sol(sim, ship))
+	var plan := sim.estimate(ship, 0) if _return.visible else null
+	_return.visible = plan != null
+	if plan == null:
+		return
+	_return.disabled = true
+	_return.theme_type_variation = &""
+	_return.tooltip_text = ""
+	if ship.ordered_star == 0:
+		_return.text = "Already returning to Sol"
+		return
+	if plan.fuel and plan.fuel.stuck:
+		_return.text = "Too little fuel to return to Sol"
+		return
+	_return.disabled = false
+	_return.text = "Return to Sol"
+	var lines: Array[String] = ["%s would be home about Day %d." % [ship.name, roundi(plan.arrival_day)]]
+	if plan.fuel and plan.fuel.via >= 0:
+		lines.append("It will refuel at %s first." % sim.stars[plan.fuel.via].short_name())
+	if ship.ordered_leader >= 0:
+		lines.append("This takes it out of the squadron led by %s." % sim.ships[ship.ordered_leader].name)
+	var risks := sim.diplomacy.order_warnings(sim, ship, 0) if sim.diplomacy else ([] as Array[String])
+	var left := Convoys.lifts_troops(sim, ship, 0)
+	if left:
+		risks.append("This takes the troops off %s, which won't stay quiet without them." % left.name)
+	if not risks.is_empty():
+		_return.text = "Return to Sol anyway"
+		_return.theme_type_variation = &"Danger"
+	_return.tooltip_text = "\n".join(lines + risks)
 
 
 # A ship that would stop for fuel can be told not to, and one without enough to leave says so.

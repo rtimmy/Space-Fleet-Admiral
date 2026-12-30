@@ -93,6 +93,8 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
 
+**Return to Sol**, below the button that sends a ship out, orders it home whichever system is picked. Freighters have **End route, return to Sol** on their card instead.
+
 ### Fuel
 
 *Code: `fuel.gd`, `depots.gd`, `convoys.gd`*
