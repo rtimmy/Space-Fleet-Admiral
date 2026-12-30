@@ -412,6 +412,8 @@ func _staff(sim: Simulation, style: String) -> void:
 	_rotate(sim)
 	for one in sim.awards.open.duplicate():
 		sim.awards.give(sim, one, one.medal)
+	for one in sim.awards.ships.duplicate():
+		sim.awards.cite(sim, one)
 	for officer in roster.serving():
 		roster.promote(sim, officer)
 	for officer in roster.idle():

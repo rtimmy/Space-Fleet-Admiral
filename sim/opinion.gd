@@ -20,7 +20,7 @@ const NEWS := {
 	"claim": [0.0, 1.0], "harassed": [-1.0, 3.0], "attack": [-3.0, 6.0], "blockade": [-2.0, 5.0], "ultimatum": [0.0, 5.0],
 	"stranger": [-1.0, 1.0], "strangers": [-1.0, 2.0], "warships_home": [-2.0, 4.0], "scout_home": [0.0, 0.5],
 	"retaken": [5.0, -1.0], "armistice": [2.0, -3.0], "peace": [4.0, -5.0], "treaty": [2.0, -4.0], "violation": [0.0, 3.0],
-	"open_war": [-1.0, -1.0], "war_won": [7.0, -3.0], "war_lost": [-8.0, -4.0],
+	"decorated": [1.0, 0.0], "open_war": [-1.0, -1.0], "war_won": [7.0, -3.0], "war_lost": [-8.0, -4.0],
 }
 ## The same kind of news again within this many days counts for this much.
 const REPEAT_DAYS := 60.0

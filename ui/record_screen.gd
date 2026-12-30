@@ -161,8 +161,12 @@ func _show_ship(ship: Ship, entries: Array[ServiceRecords.Entry]) -> void:
 	var line := "In service since Day %d" % roundi(ship.ready_day) if ship.ordered_day >= 0.0 else "In service since before Day 1"
 	if ship.gone:
 		line += ", until Day %d" % roundi(entries.back().day if not entries.is_empty() else ship.gone_day)
+	line += " · reputation: " + Awards.SHIP_REPUTATIONS[Awards.ship_reputation(_sim, ship)].to_lower()
 	_summary.text = "%s\n%s" % [line, totals(entries)]
 	_show_flag(ship)
+	_medals_heading.visible = not ship.citations.is_empty()
+	for i in range(ship.citations.size() - 1, -1, -1):
+		_add_medal(MedalBar.UNIT, Awards.CITATION, ship.citations[i].day, ship.citations[i].text)
 	var commands := ServiceRecords.commands_of(_sim, ship)
 	_posts_heading.text = "COMMANDING OFFICERS"
 	_posts_heading.visible = not commands.is_empty()
@@ -230,7 +234,7 @@ func _show_memorial() -> void:
 		_add_text(_memorial, "%s, %s" % [end.detail, _sim.stars[end.star].short_name()] if end else "not on record", ConsoleTheme.STALE)
 		_add_name(_memorial, _sim.roster.officers[end.officer] if end and end.officer >= 0 else null)
 		var flown := Streamers.of_ship(_sim, ship).size()
-		_add_text(_memorial, str(flown) if flown else "–", ConsoleTheme.INK)
+		_add_text(_memorial, (str(flown) if flown else "–") + (", cited" if not ship.citations.is_empty() else ""), ConsoleTheme.INK)
 
 
 func _show_officer(officer: Officer, entries: Array[ServiceRecords.Entry]) -> void:
@@ -246,16 +250,7 @@ func _show_officer(officer: Officer, entries: Array[ServiceRecords.Entry]) -> vo
 	_medals_heading.visible = not officer.awards.is_empty()
 	for i in range(officer.awards.size() - 1, -1, -1):
 		var award := officer.awards[i]
-		var bar := MedalBar.new()
-		bar.show_medal(award.medal)
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_medals.add_child(bar)
-		_add_text(_medals, Awards.NAMES[award.medal], ConsoleTheme.INK)
-		_add_text(_medals, "Day %d" % roundi(award.day), ConsoleTheme.DIM)
-		var citation := BudgetScreen._label(award.citation, "Note")
-		citation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		citation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_medals.add_child(citation)
+		_add_medal(award.medal, Awards.NAMES[award.medal], award.day, award.citation)
 	var postings := officer.postings(_sim.now)
 	_posts_heading.text = "COMMANDS AND COURSES"
 	_posts_heading.visible = not postings.is_empty()
@@ -266,6 +261,19 @@ func _show_officer(officer: Officer, entries: Array[ServiceRecords.Entry]) -> vo
 		else:
 			_add_text(_posts, "Course in " + Officer.SKILL_NAMES[posting.studied].to_lower(), ConsoleTheme.INK)
 		_add_posting(officer, posting)
+
+
+func _add_medal(ribbon: int, its_name: String, day: float, text: String) -> void:
+	var bar := MedalBar.new()
+	bar.show_medal(ribbon)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_medals.add_child(bar)
+	_add_text(_medals, its_name, ConsoleTheme.INK)
+	_add_text(_medals, "Day %d" % roundi(day), ConsoleTheme.DIM)
+	var citation := BudgetScreen._label(text, "Note")
+	citation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	citation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_medals.add_child(citation)
 
 
 func _add_posting(officer: Officer, posting: Officer.Posting) -> void:

@@ -819,6 +819,8 @@ func _relieve(sim: Simulation) -> String:
 		member.relationship = Councillor.NEUTRAL
 	_start_afresh()
 	sim.roster.change_admiral(true)
+	if sim.awards:
+		sim.awards.start_afresh()
 	for mandate in mandates:
 		mandate.deadline_year += 1
 	return text + " Admiral %s takes over, and you carry on with Confidence at %d." % [
@@ -863,6 +865,8 @@ func retire(sim: Simulation, successor: Officer) -> void:
 	_grace = true
 	_start_afresh()
 	sim.roster.change_admiral(false)
+	if sim.awards:
+		sim.awards.start_afresh()
 	for mandate in mandates:
 		mandate.deadline_year += 1
 

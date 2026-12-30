@@ -194,17 +194,11 @@ With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a
 - **Officers with Diplomacy serving as envoys** `Deferred`
 - **Captains who travel out to a forward shipyard** `Proposed` — they take command at once today.
 
-## Decorations and streamers `Proposed`
+## Decorations and streamers
 
-From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered. Build it in this order.
+From `reference/awards.txt`. Medals belong to officers and go with them. Streamers belong to ships and stay when the officer leaves. Neither makes anyone fight better: they change how officers feel, how they are regarded and what is remembered.
 
-The first three steps, service records, streamers and medals, are built: see [rules.md](rules.md#service-records). An award takes effect when the Admiral approves it, and a new Admiral keeps the medals on record, but only as much goodwill as with any change of Admiral.
-
-### 4. Consequences
-
-- **Passed over:** an officer who did as well and got nothing resents it, most of all an Ambitious one or a Glory-seeker.
-- **Unit citations:** rare awards to a ship, recommended by the staff and approved by the Admiral. A ship has a reputation of its own, which outlasts its crew and makes officers readier to serve aboard.
-- **Politics, lightly:** decorating an officer who fired first counts as standing by them. A major award can make a headline.
+All four steps are built: service records, streamers, medals and their consequences. See [rules.md](rules.md#service-records). An award takes effect when the Admiral approves it, and a new Admiral keeps the medals on record, but only as much goodwill as with any change of Admiral.
 
 ### Put off `Deferred`
 
@@ -214,8 +208,6 @@ The first three steps, service records, streamers and medals, are built: see [ru
 - Medals and streamers the player designs.
 - Rescue streamers, which need lives saved to be counted.
 - Effects on crew morale and crew experience, which the game doesn't have.
-
-**To decide:** whether declining a recommendation, or giving less than was recommended, should be resented by the officer as well as by those passed over.
 
 ## Commanding in person `Proposed`
 

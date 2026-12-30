@@ -281,6 +281,7 @@ func assign(sim: Simulation, officer: Officer, ship: Ship) -> void:
 		if (other != officer and other != before and sim.now - other.idle_since > waited + 90.0
 				and other.fit(ship.role, true) >= Officer.Fit.FAIR):
 			other.feel(-5.0)
+	officer.feel(Awards.pride_in(sim, officer, ship))
 	_take_command(officer, ship, sim.now)
 	sim.add_log(sim.now, "%s takes command of %s." % [officer.titled_name(), ship.name], "cmd")
 

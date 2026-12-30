@@ -262,6 +262,11 @@ const HEADLINES := {
 		["{admiral} stands by the fleet's conduct."],
 		["{admiral} defends the fleet. Families ask who will answer for it."],
 	],
+	"decorated": [
+		["{officer}, hero of {place}, is awarded the {medal}. Schools will learn the name."],
+		["{officer} is awarded the {medal}."],
+		["{officer} is awarded the {medal}. The crews who were at {place} ask to be remembered too."],
+	],
 	"removed": [
 		["The council appoints a new head of the fleet."],
 		["{admiral} is removed from command."],

@@ -83,6 +83,9 @@ func _initialize() -> void:
 	_test_medals_given()
 	_test_medals_and_promotion()
 	await _test_awards_screen()
+	_test_passed_over()
+	_test_unit_citations()
+	_test_medals_and_politics()
 	_test_fuel_mandates()
 	_test_hawks_want_depots_and_belts()
 	_test_treaty_shares_fuel()
@@ -2222,6 +2225,20 @@ func _test_awards_screen() -> void:
 	_check(captain.awards.size() == 1 and screen._rows.get_child_count() == 1, "or none")
 	screen._all.pressed.emit()
 	_check(captain.awards.size() == 2 and not screen.visible, "with the last decided it closes")
+	var cited := Awards.ShipRecommendation.new()
+	cited.ship = captain.ship
+	cited.officer = captain.id
+	cited.star = 0
+	cited.text = "For the test."
+	sim.awards.ships.append(cited)
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "awards"), "a ship waits for a decision too")
+	main.go_to("awards")
+	_check(screen._rows.get_child_count() == 1, "and has a row")
+	(screen._rows.get_child(0).find_child("Give", true, false) as Button).pressed.emit()
+	_check(sim.ships[captain.ship].citations.size() == 1 and not screen.visible, "it can be cited")
+	main.open_record(sim.ships[captain.ship])
+	_check(main._record._medals_heading.visible and main._record._medals.get_child_count() == 4, "its record shows the citation")
+	main._record.close()
 	main.open_record(captain)
 	_check(main._record._medals.get_child_count() == 8 and main._record._summary.text.contains("reputation"), "the record lists both")
 	main._record.close()
@@ -2229,6 +2246,183 @@ func _test_awards_screen() -> void:
 	main.refresh()
 	_check(main._officers.card_of(captain)._medals.visible, "and the card shows their ribbons")
 	main.free()
+
+
+func _test_passed_over() -> void:
+	var sim := _medal_sim()
+	var awards := sim.awards
+	var one := sim.roster.officers[0]
+	var other := sim.roster.officers[1]
+	var combat := Awards.Medal.COMBAT
+	var refuse := func(officer: Officer, medal: Awards.Medal) -> void: awards.decline(sim, _recommend_for(sim, officer, medal))
+	var grant := func(officer: Officer, medal: Awards.Medal) -> void: awards.give(sim, _recommend_for(sim, officer, medal), medal)
+	refuse.call(one, combat)
+	refuse.call(other, combat)
+	_check(one.relationship == 50.0 and other.relationship == 50.0, "turning everyone down offends nobody")
+	awards.start_afresh()
+	refuse.call(one, combat)
+	grant.call(other, Awards.Medal.VALOR)
+	_check(one.relationship == 50.0, "nor does decorating someone who did more")
+	awards.start_afresh()
+	refuse.call(one, combat)
+	var waiting := _recommend_for(sim, other, combat)
+	_check(awards.would_resent(sim, waiting) == ([one] as Array[Officer]) and awards._outcomes.size() == 1, "the staff warn of it")
+	awards.give(sim, waiting, combat)
+	_check_near(one.relationship, 47.0, "but one who did as well feels passed over")
+	grant.call(other, combat)
+	_check_near(one.relationship, 47.0, "once")
+	# The other way round, and harder on some.
+	awards.start_afresh()
+	one.traits.assign([Officer.Trait.GLORY_SEEKER])
+	one.relationship = 50.0
+	grant.call(other, combat)
+	waiting = _recommend_for(sim, one, combat)
+	_check(awards.favored_over(sim, waiting) == other, "the staff warn of that too")
+	awards.decline(sim, waiting)
+	_check_near(one.relationship, 44.0, "a Glory-seeker minds twice as much")
+	# Not one who got something, nor after a year.
+	awards.start_afresh()
+	one.relationship = 50.0
+	grant.call(one, Awards.Medal.COMMENDATION)
+	var before := one.relationship
+	grant.call(other, combat)
+	refuse.call(one, combat)
+	_check(one.relationship == before, "nobody minds who got something that year")
+	awards.start_afresh()
+	refuse.call(one, combat)
+	sim.now += 400.0
+	waiting = _recommend_for(sim, other, combat)
+	waiting.day = sim.now
+	awards.give(sim, waiting, combat)
+	_check(one.relationship == before, "nor a year later")
+	# Leaving it undecided is turning it down.
+	awards.start_afresh()
+	waiting = _recommend_for(sim, one, combat)
+	waiting.day = sim.now
+	var also := _recommend_for(sim, other, combat)
+	also.day = sim.now
+	awards.give(sim, also, combat)
+	awards._put_forward(sim, roundi(sim.now) + 365)
+	_check(one.relationship < before, "letting it lapse is no better")
+	_check(_check_saved(sim, "passed over", 10) != null, "it is saved")
+	_clear_saves()
+
+
+func _test_unit_citations() -> void:
+	var sim := _medal_sim()
+	var awards := sim.awards
+	var frigate := _ship_of(sim, "frigate")
+	var survey := _ship_of(sim, "survey")
+	var captain := sim.roster.captain_of(frigate)
+	var year := func(ship: Ship, wins: int, odds: float, surveys: int) -> Awards.ShipRecommendation:
+		var entries := []
+		for i in wins:
+			entries.append(_note_win(sim, ship, odds))
+		for i in surveys:
+			entries.append(sim.records.note(ServiceRecords.Kind.SURVEY, ship, 1, 0.0, 0.0))
+		return Awards._judge_ship(sim, entries)
+	_check(year.call(frigate, 2, 1.0, 0) == null and year.call(survey, 0, 0.0, 6) == null, "a good year isn't enough")
+	_check(year.call(frigate, 3, 0.5, 0) != null, "three wins are")
+	_check(year.call(frigate, 1, 1.25, 0) != null, "or one against a much stronger force")
+	_check(year.call(survey, 0, 0.0, 7) != null, "or seven surveys")
+	# Through the year's end.
+	sim.records.entries.clear()
+	sim.records._unheard.clear()
+	for i in 3:
+		_note_win(sim, frigate, 0.5)
+	while sim.now < 366.0:
+		sim.advance(1.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+	_check(awards.ships.size() == 1 and awards.ships[0].ship == frigate.id and awards.ships[0].officer == captain.id,
+			"the staff recommend it at the year's end")
+	_check(awards._this_year.is_empty(), "and start afresh")
+	_check(_check_saved(sim, "citations", 10) != null, "it is saved")
+	# Given.
+	var level := Awards.ship_reputation(sim, frigate)
+	captain.traits.assign([Officer.Trait.HUMANITARIAN])
+	captain.relationship = 50.0
+	awards.cite(sim, awards.ships[0])
+	_check(frigate.citations.size() == 1 and awards.ships.is_empty(), "it goes on the ship's record")
+	_check_near(captain.relationship, 56.0, "a Humanitarian is glad for the crew")
+	_check(Awards.citation_feeling(captain, 0) == 3.0, "the player isn't told of a trait not yet seen")
+	captain.traits.assign([Officer.Trait.AMBITIOUS])
+	_check(Awards.citation_feeling(captain, 1) == 0.0, "an Ambitious officer gets nothing out of it")
+	_check(Awards.ship_reputation(sim, frigate) > level, "the ship is better known")
+	_check_near(awards.citation_worth(sim.now), 0.85, "the next is worth less")
+	# Officers are proud to be given such a ship, once.
+	for i in 5:
+		var more := Awards.Citation.new()
+		more.standing = 3.0
+		frigate.citations.append(more)
+	_check(Awards.ship_reputation(sim, frigate) == 4, "it can become a legend")
+	_check(Awards.pride_in(sim, captain, frigate) == 0.0, "its captain has had that already")
+	var next := sim.roster._new_officer(Officer.Skill.TACTICS)
+	sim.roster._enlist(next, sim.now)
+	next.idle_since = sim.now
+	next.relationship = 50.0
+	sim.roster._put_ashore(captain, frigate, sim.now)
+	if Roster.is_open(sim, frigate):
+		sim.roster.assign(sim, next, frigate)
+		_check_near(next.relationship, 56.0, "a new one is proud to serve")
+		_check(Awards.pride_in(sim, next, frigate) == 0.0, "the first time")
+	else:
+		_check(false, "the frigate is at Sol")
+	_clear_saves()
+
+
+func _test_medals_and_politics() -> void:
+	var sim := _medal_sim()
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	var rivals := sim.rivals
+	var rival := rivals.list[0]
+	var combat := Awards.Medal.COMBAT
+	var fired := func(choice: Rivals.Choice) -> Rivals.Incident:
+		var battle := Battle.new()
+		battle.star = sim.stars[1]
+		battle.add_frigate(frigate, captain)
+		battle.rival = rival
+		var incident := Rivals.Incident.new()
+		incident.rival = rival
+		incident.ship = frigate
+		incident.captain = captain
+		incident.battle = battle
+		incident.heard = sim.now
+		incident.deadline = sim.now + 30.0
+		incident.choice = choice
+		rivals.incidents.append(incident)
+		return incident
+	var decorate := func() -> int:
+		var before := sim.government.conduct.acts.size()
+		sim.awards.give(sim, _recommend_for(sim, captain, combat), combat)
+		return sim.government.conduct.acts.size() - before
+	_check(decorate.call() == 0, "a medal is no business of the council's")
+	var open: Rivals.Incident = fired.call(Rivals.Choice.NONE)
+	_check(decorate.call() == 1 and open.choice == Rivals.Choice.STAND_BY, "for one who fired first, it stands by them")
+	_check(decorate.call() == 0, "once")
+	fired.call(Rivals.Choice.STAND_BY)
+	_check(decorate.call() == 0, "it adds nothing if the Admiral did so already")
+	var hidden: Rivals.Incident = fired.call(Rivals.Choice.COVER_UP)
+	_check(decorate.call() == 0, "nor if the council doesn't know")
+	hidden.exposed = true
+	_check(decorate.call() == 1, "but it does once that is out")
+	var old: Rivals.Incident = fired.call(Rivals.Choice.REPRIMAND)
+	old.heard = sim.now - 400.0
+	_check(decorate.call() == 0, "a year later it is forgotten")
+	old.heard = sim.now
+	_check(decorate.call() == 1 and old.decorated and old.choice == Rivals.Choice.REPRIMAND, "it undoes a reprimand")
+	# Headlines for the greatest.
+	var waiting := sim.news._waiting.size()
+	sim.awards.give(sim, _recommend_for(sim, captain, combat), combat)
+	_check(sim.news._waiting.size() == waiting, "most medals make no news")
+	var support := sim.opinion.support
+	sim.awards.give(sim, _recommend_for(sim, captain, Awards.Medal.VALOR), Awards.Medal.VALOR)
+	_check(sim.news._waiting.size() == waiting + 1 and sim.news._waiting.back().kind == "decorated" and sim.opinion.support > support,
+			"valor does, and the public likes it")
+	for lines: Array in News.HEADLINES["decorated"]:
+		for line: String in lines:
+			_check(not line.format(sim.news._waiting.back().words).contains("{"), "the headline is complete")
 
 
 func _test_fuel_mandates() -> void:
@@ -8712,7 +8906,8 @@ func _test_council_voice() -> void:
 
 # Headlines come from real events, after word of them, in a voice that suits the state.
 func _test_news() -> void:
-	var words := {"ship": "Wren", "place": "Bastion", "rival": "the X", "Rival": "The X", "admiral": "Varga", "home": "strained"}
+	var words := {"ship": "Wren", "place": "Bastion", "rival": "the X", "Rival": "The X", "admiral": "Varga", "home": "strained",
+			"officer": "Captain Ito", "medal": "Medal of Valor"}
 	for kind: String in News.HEADLINES:
 		for voice: News.Voice in News.Voice.values():
 			for line: String in News.lines_for(kind, voice):

@@ -181,6 +181,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	if _record.visible:
 		var flown := Streamers.of_ship(sim, ship).size()
 		_record.text = "Service record" + (" · %d streamer%s" % [flown, "" if flown == 1 else "s"] if flown else "")
+		var known := Awards.ship_reputation(sim, ship)
+		_record.tooltip_text = "Reputation: %s%s" % [Awards.SHIP_REPUTATIONS[known].to_lower(),
+				". Officers are proud to be given this ship." if known else ""]
 	_show_service(sim, ship)
 	_show_escort(sim, ship)
 	_show_captain(sim, ship)

@@ -335,7 +335,8 @@ The staff recommend officers for medals, with a citation. The Admiral approves, 
 
 - **Strength** is the hulls on each side as the battle began.
 - **When:** at the end of each year, the best thing each officer did. The Medal of Valor is recommended at once and pauses the clock. The staff go by what HQ has heard, and wait until the player has seen how a battle ended.
-- **Undecided** recommendations lapse after a year. Officers don't learn of one that was declined.
+- **Undecided** recommendations lapse after a year, which counts as turning them down.
+- **Passed over:** an officer who was turned down resents it if, within a year, someone else is decorated for something the staff rated no higher. It costs half of what the medal would have been worth to them, traits included. Turning everyone down offends nobody, nor does giving a lesser medal. The screen warns of it either way. A new Admiral starts with a clean slate.
 - **The dead** can be decorated. It goes on their record.
 - **Inflation:** each medal of the same kind given in the past three years takes 15% off what the next is worth, down to a quarter.
 - **Reputation** is the sum of an officer's medals: Noted, Respected from 5, Decorated from 12 and Celebrated from 25. When a better regarded officer is promoted first, those who have served longer don't mind.
@@ -347,6 +348,21 @@ The staff recommend officers for medals, with a citation. The Admiral approves, 
 | Glory-seeker | Twice as much. From a reputation of 3 they accept 5 points more losses before breaking off a battle. |
 | Humanitarian | Half as much |
 | By-the-book | Loses 3 whenever another officer gets a greater medal than the staff recommended |
+
+**The council and the public**
+
+- **An officer who fired first** on a rival: a medal within a year of the incident, for anything, counts as standing by them. It decides an incident still open, and undoes a reprimand or relief in the council's eyes: Hawks +3, Doves −5, and the act counts at the review. Nothing more comes of it if the Admiral stood by them already, or if a cover-up still holds.
+- **Headlines:** a Distinguished Command Medal or Medal of Valor makes the news and adds 1 to public support.
+
+### Unit citations
+
+*Code: `awards.gd`*
+
+A rare award to a ship, which keeps it whoever commands. At the end of a year the staff recommend a ship that in that year won 3 battles, beat a force at least a quarter stronger, or surveyed 7 systems. The Admiral approves or declines, and declining offends nobody. A lost ship can be cited.
+
+- **The officer in command** at the time gains 3. A Humanitarian gains 6, for the crew's sake. An Ambitious officer or a Glory-seeker gains nothing.
+- **A ship's reputation** adds 3 for each citation, 1 for each campaign streamer, and 1, 2 or 3 for each bronze, silver or gold one: Known from 1, Respected from 4, Renowned from 8 and Legendary from 14. Each citation given in the past three years takes 15% off what the next adds, down to a quarter.
+- **Proud to serve:** an officer given such a ship for the first time gains 1, 2, 4 or 6. It never makes the ship fight better.
 
 ## 5. Colonies
 

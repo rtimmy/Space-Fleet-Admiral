@@ -588,3 +588,17 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **How often:** from one every two or three years in the Early era to almost two a year in the Late. Valor came up 0, 0.8 and 1.6 times a game.
 - **Reconnaissance Medals** are common in the Late era (11 a game), where a few survey ships do dozens of systems each. Inflation makes them worth less there.
 - **Not tested:** no Ambitious officer was let down, because the bots promote everyone who qualifies.
+
+## 2026-12-30: resentment and unit citations
+
+24 games of 20 years, seeds 431 and 432, 8 an era, played twice: once approving every recommendation, and once turning down half of the medals. Averages a game:
+
+| | Unit citations | Passed over, approving all → half | Officers' average relationship, all → half | Headlines, all → half |
+| --- | --- | --- | --- | --- |
+| Early | 0.4 | 0 → 0.3 | 49.1 → 49.1 | 0 → 0 |
+| Middle | 0.8 | 0 → 0.3 | 50.2 → 49.7 | 0.3 → 0 |
+| Late | 1.6 | 0 → 2.8 | 51.6 → 49.1 | 1.3 → 1.0 |
+
+- **The rule for citations** was set from what ships did in these games: 3 wins in a year came up 0.3 to 0.4 times a game, and beating a force a quarter stronger 0 to 0.5. Half of the Late era's citations are for surveys, which no Early or Middle ship did enough of.
+- **Ships' reputations:** none became Legendary. In the Late era 3 a game were Respected and 0.4 Renowned.
+- **Not tested:** no officer who fired first was decorated, as incidents are rare (one in the 24 games before).

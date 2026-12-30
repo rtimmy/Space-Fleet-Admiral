@@ -24,6 +24,9 @@ var arrival_star := -1
 var arrival_time := 0.0
 var arrival_pending := false
 
+## Unit citations, oldest first. They stay with the ship.
+var citations: Array[Awards.Citation] = []
+
 ## Laid up at Sol: costs nothing and takes no orders.
 var laid_up := false
 ## What a colony ship has been told to settle.

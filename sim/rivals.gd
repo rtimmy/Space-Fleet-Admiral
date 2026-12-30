@@ -264,6 +264,8 @@ class Incident:
 	var relieve_pending := false
 	## The council had asked for talks with the rival.
 	var defied := false
+	## The officer was given a medal within a year of it, and the council drew its conclusions.
+	var decorated := false
 
 	func is_open() -> bool:
 		return choice == Choice.NONE
@@ -1777,10 +1779,7 @@ func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
 	var gov := sim.government
 	match choice:
 		Choice.STAND_BY:
-			gov.factions_feel({Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0})
-			gov.conduct.add(RegimeDrift.FIRST_STRIKE, sim.now, "stood by an officer who fired first on %s" % rival.name,
-					incident.defied, not incident.battle.ours(true).is_empty())
-			rival.stirred += 0.5 * FIRED_ON * rival.trait_of("grudge")
+			_stood_by(sim, incident, "stood by an officer who fired first on %s" % rival.name)
 			if captain:
 				captain.feel(5.0)
 		Choice.REPRIMAND, Choice.RELIEVE:
@@ -1803,6 +1802,36 @@ func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
 				incident.exposed_day = sim.now + lerpf(EXPOSE_DAYS[0], EXPOSE_DAYS[1], _rng.next())
 	sim.add_log(sim.now, "Incident at %s: %s." % [incident.battle.star.full_name(),
 			CHOICE_NAMES[choice].to_lower()], "cmd")
+
+
+func _stood_by(sim: Simulation, incident: Incident, what: String) -> void:
+	sim.government.factions_feel({Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0})
+	sim.government.conduct.add(RegimeDrift.FIRST_STRIKE, sim.now, what, incident.defied, not incident.battle.ours(true).is_empty())
+	incident.rival.stirred += 0.5 * FIRED_ON * incident.rival.trait_of("grudge")
+
+
+## An incident of the past year for which giving this officer a medal would count as standing by them,
+## or null. Not if the Admiral has stood by them already, or the council doesn't know who fired first.
+func incident_to_answer(officer: Officer, now: float) -> Incident:
+	for incident in incidents:
+		if (incident.captain == officer and not incident.decorated and now - incident.heard < Economy.YEAR
+				and incident.choice != Choice.STAND_BY and (incident.choice != Choice.COVER_UP or incident.exposed)):
+			return incident
+	return null
+
+
+## An officer was given a medal.
+func decorated(sim: Simulation, officer: Officer) -> void:
+	var incident := incident_to_answer(officer, sim.now)
+	if incident == null:
+		return
+	incident.decorated = true
+	if incident.is_open():
+		decide(sim, incident, Choice.STAND_BY)
+		return
+	_stood_by(sim, incident, "decorated an officer who fired first on %s" % incident.rival.name)
+	sim.add_log(sim.now, "The council takes the medal for %s, who fired first on %s, as standing by them." % [
+			officer.titled_name(), incident.rival.name], "hos")
 
 
 func _expose(sim: Simulation, incident: Incident, day: int) -> void:

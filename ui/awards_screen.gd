@@ -1,10 +1,10 @@
 class_name AwardsScreen
 extends ColorRect
 ## The staff's recommendations for medals. For each the Admiral gives the medal recommended, a
-## greater or a lesser one, or none.
+## greater or a lesser one, or none. Ships recommended for a citation come after the officers.
 
 signal changed
-signal record_requested(officer: Officer)
+signal record_requested(whose: Object)
 
 const FACE := 76
 const WIDTH := 820.0
@@ -38,6 +38,8 @@ func _init() -> void:
 	_all.pressed.connect(func() -> void:
 		for one in _sim.awards.open.duplicate():
 			_sim.awards.give(_sim, one, one.medal)
+		for one in _sim.awards.ships.duplicate():
+			_sim.awards.cite(_sim, one)
 		_decided())
 	top.add_child(_all)
 	_close.name = "Close"
@@ -45,7 +47,7 @@ func _init() -> void:
 	_close.pressed.connect(close)
 	top.add_child(_close)
 	var about := BudgetScreen._label("A medal goes on the officer's record and changes how they feel about you and how others regard "
-			+ "them. It means less the more often it is given. Anything left undecided lapses after a year.", "Note")
+			+ "them. It means less the more often it is given. Officers don't mind being turned down, unless someone who did no more is decorated. Anything left undecided lapses after a year.", "Note")
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(about)
 	var scroll := ScrollContainer.new()
@@ -74,8 +76,12 @@ func close() -> void:
 func _decided() -> void:
 	_show()
 	changed.emit()
-	if _sim.awards.open.is_empty():
+	if _waiting() == 0:
 		close()
+
+
+func _waiting() -> int:
+	return _sim.awards.open.size() + _sim.awards.ships.size()
 
 
 func _show() -> void:
@@ -84,30 +90,18 @@ func _show() -> void:
 		child.queue_free()
 	for one in _sim.awards.open:
 		_rows.add_child(_row(one))
-	_none.visible = _sim.awards.open.is_empty()
-	_all.visible = _sim.awards.open.size() > 1
+	for one in _sim.awards.ships:
+		_rows.add_child(_ship_row(one))
+	_none.visible = _waiting() == 0
+	_all.visible = _waiting() > 1
 
 
 func _row(one: Awards.Recommendation) -> Control:
 	var officer := _sim.roster.officers[one.officer]
 	var card := PanelContainer.new()
-	var sides := HBoxContainer.new()
-	sides.add_theme_constant_override("separation", 14)
-	card.add_child(sides)
 	var face := Portrait.new(FACE)
 	face.show_person(_sim, officer)
-	sides.add_child(face)
-	var lines := VBoxContainer.new()
-	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sides.add_child(lines)
-	var its_name := LinkButton.new()
-	its_name.underline = LinkButton.UNDERLINE_MODE_ON_HOVER
-	its_name.theme_type_variation = "NameEntry"
-	its_name.text = officer.titled_name()
-	its_name.tooltip_text = "Opens the service record"
-	its_name.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	its_name.pressed.connect(record_requested.emit.bind(officer))
-	lines.add_child(its_name)
+	var lines := _fill(card, face, officer.titled_name(), officer)
 	_add(lines, about(officer), "Note")
 	_add(lines, one.citation, "Value")
 	var row := HBoxContainer.new()
@@ -143,7 +137,83 @@ func _row(one: Awards.Recommendation) -> Control:
 	decline.pressed.connect(func() -> void:
 		_sim.awards.decline(_sim, one)
 		_decided())
+	var favored := _sim.awards.favored_over(_sim, one)
+	if favored:
+		_add(lines, "If you decline, they will feel passed over: %s did no more, and was decorated." % favored.titled_name(), "Note")
 	return card
+
+
+func _ship_row(one: Awards.ShipRecommendation) -> Control:
+	var ship := _sim.ships[one.ship]
+	var card := PanelContainer.new()
+	var emblem := Emblem.new(FACE)
+	emblem.show_government(_sim.government.regime())
+	var lines := _fill(card, emblem, ship.name, ship)
+	_add(lines, "%s · reputation: %s" % ["Lost in service" if ship.gone else ship.role.capitalize(),
+			Awards.SHIP_REPUTATIONS[Awards.ship_reputation(_sim, ship)].to_lower()], "Note")
+	_add(lines, one.text, "Value")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	lines.add_child(row)
+	var bar := MedalBar.new()
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.show_medal(MedalBar.UNIT)
+	row.add_child(bar)
+	var what := BudgetScreen._label(Awards.CITATION, "Value")
+	what.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(what)
+	var give := Button.new()
+	give.name = "Give"
+	give.text = "Approve"
+	give.theme_type_variation = "Primary"
+	give.pressed.connect(func() -> void:
+		_sim.awards.cite(_sim, one)
+		_decided())
+	row.add_child(give)
+	var decline := Button.new()
+	decline.name = "Decline"
+	decline.text = "Decline"
+	decline.pressed.connect(func() -> void:
+		_sim.awards.decline_ship(_sim, one)
+		_decided())
+	row.add_child(decline)
+	_add(lines, ship_meaning(_sim, one), "Note")
+	return card
+
+
+# The picture and the name, which opens the service record. Returns where the rest goes.
+func _fill(card: PanelContainer, picture: Control, text: String, whose: Object) -> VBoxContainer:
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 14)
+	card.add_child(sides)
+	sides.add_child(picture)
+	var lines := VBoxContainer.new()
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sides.add_child(lines)
+	var its_name := LinkButton.new()
+	its_name.underline = LinkButton.UNDERLINE_MODE_ON_HOVER
+	its_name.theme_type_variation = "NameEntry"
+	its_name.text = text
+	its_name.tooltip_text = "Opens the service record"
+	its_name.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	its_name.pressed.connect(record_requested.emit.bind(whose))
+	lines.add_child(its_name)
+	return lines
+
+
+## What a citation would mean, as far as the player knows the officer who was in command.
+static func ship_meaning(sim: Simulation, one: Awards.ShipRecommendation) -> String:
+	var parts: Array[String] = ["It would go on the ship's record." if sim.ships[one.ship].gone
+			else "Adds to the ship's reputation, which makes officers glad to be given command of it."]
+	var worth := sim.awards.citation_worth(sim.now)
+	if worth < 1.0:
+		parts.append("Others were cited in the past %d years: worth %d%% of what it could be." % [Awards.RECENT_YEARS, roundi(worth * 100.0)])
+	var officer: Officer = sim.roster.officers[one.officer] if one.officer >= 0 else null
+	if officer and officer.status != Officer.Status.GONE:
+		var feeling := Awards.citation_feeling(officer, officer.traits_known)
+		parts.append("%s was in command %s" % [officer.titled_name(), "and would rather have the credit alone." if feeling == 0.0
+				else "and will be very pleased for the crew." if feeling > Awards.CITATION_FEELING else "and will be pleased."])
+	return " ".join(parts)
 
 
 ## Who the officer is, as far as the player knows.
@@ -177,6 +247,16 @@ static func meaning(sim: Simulation, one: Awards.Recommendation, medal: Awards.M
 					parts.append("Humanitarian: medals mean little to them.")
 	if medal > one.medal:
 		parts.append("More than the staff think was earned: By-the-book officers will think less of you.")
+	if medal >= Awards.HEADLINE:
+		parts.append("The capital will hear of it.")
+	var resentful := sim.awards.would_resent(sim, one)
+	if not resentful.is_empty():
+		parts.append("%s, turned down for as much, will feel passed over." % " and ".join(
+				resentful.map(func(o: Officer) -> String: return o.titled_name())))
+	var incident := sim.rivals.incident_to_answer(officer, sim.now) if sim.rivals else null
+	if incident:
+		parts.append("They fired first on %s at %s: the council would take it as standing by them, which Hawks like and Doves don't." % [
+				incident.rival.name, incident.battle.star.short_name()])
 	return " ".join(parts)
 
 
