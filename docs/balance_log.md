@@ -602,3 +602,26 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **The rule for citations** was set from what ships did in these games: 3 wins in a year came up 0.3 to 0.4 times a game, and beating a force a quarter stronger 0 to 0.5. Half of the Late era's citations are for surveys, which no Early or Middle ship did enough of.
 - **Ships' reputations:** none became Legendary. In the Late era 3 a game were Respected and 0.4 Renowned.
 - **Not tested:** no officer who fired first was decorated, as incidents are rare (one in the 24 games before).
+
+## 2026-12-30: too few frigates
+
+Why the player runs short of frigates, measured before changing anything.
+
+**Battles:** 300 for each pairing, with officers of skill 3 and raiders of skill 2 and full hulls. Share won by the frigates:
+
+| | 1 raider | 2 raiders | 3 raiders |
+| --- | --- | --- | --- |
+| 1 frigate | 94% | 34% | 0% |
+| 2 frigates | 100% | 99% | 65% |
+| 3 frigates | 100% | 100% | 99% |
+
+**Raiders at colonies:** 12 games of 5 years with the bot that follows mandates, 4 an era. No bot had more than two frigates before year 4.
+
+| | Days raiders spent at colonies, a game | Longest stay |
+| --- | --- | --- |
+| Early | 21 | 49 days |
+| Middle | 135 | 59 days |
+| Late | 320 | 60 days |
+
+- Raiders had more ships than the guard on all but 2 of those 1,903 days. That is partly by design, as they leave where they are matched.
+- **In play:** a Middle-era game on Day 787 had two outposts, one frigate left of two, and three raiders at one of the outposts, where both frigates had been beaten one after the other.

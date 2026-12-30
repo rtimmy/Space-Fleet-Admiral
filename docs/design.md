@@ -84,6 +84,10 @@ The home world needs more every year than its own system can supply, and the col
 
 Ships burn deuterium to cross a system and iridium to jump between them. Stops cost the one and distance the other. Both come from worlds that somebody has to hold, so the fleet can only go as far as the program has built, and a rival can be worth fighting, or befriending, for what lies in its belts. Captains look after their own tanks. The player decides where the fuel is, and who goes without when there isn't enough.
 
+### A threat needs an answer
+
+The fleet is always too small for everything asked of it, and choosing what to leave uncovered is part of the job. But when trouble comes there must be something to do about it, even for a poor fleet: fight, pay, bluff, call for help or accept the loss. Each has a price, and none is always right. A crisis that the player can only watch isn't hard, just frustrating. Missing a mandate because of a hard choice is fine. Losing a colony's supplies with no choice at all is not.
+
 ### The fleet remembers
 
 Medals belong to officers and go where they go. Streamers belong to ships and stay as officers come and go. Two frigates with the same guns should feel different because one has 15 years of history on its flag.
