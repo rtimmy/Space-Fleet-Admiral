@@ -36,6 +36,12 @@ const NEAR := 2
 const REACH := 3
 ## A forward shipyard is worth a longer trip than a colony.
 const SHIPYARD_REACH := 4
+## How far from its own worlds its warships operate, and a hostile rival's at war. They need fuel as
+## ours do, but nobody counts it: losing a world is what shortens their reach.
+const RANGE := 4
+const WAR_RANGE := 6
+## Of the places it could strike, those that supply the fleet with fuel count as this many jumps nearer.
+const FUEL_DRAW := 1
 ## How far its scouts go, and how long they look around.
 const PROBE_JUMPS := 5
 const PROBE_STAY: Array[float] = [15.0, 30.0]
@@ -170,6 +176,10 @@ const SHIPYARD_RAID_CHANCE := 0.5
 ## A rival that could demand either a colony or that a shipyard be dismantled picks the
 ## shipyard this often. One this near its space provokes it, whoever it is.
 const DISMANTLE_CHANCE := 0.5
+## Sending warships to fight, it goes for a fuel depot this often if there is one to raid.
+const DEPOT_RAID_CHANCE := 0.5
+## Belts rich in iridium within this many jumps of Sol are no more tempting to claim than other systems.
+const SOL_BELTS := 3
 
 ## Handing a colony over costs this much Confidence and this many points at the review, and
 ## neither when the staff say the fleet cannot win.
@@ -221,8 +231,9 @@ class Ultimatum:
 	func text(sim: Simulation) -> String:
 		if demand == Demand.HAND_OVER:
 			var colony := sim.economy.colony_at(star)
-			return "%s demands that you hand over %s, or it will take it." % [
-					Rivals._capitalized(rival.name), colony.name if colony else sim.stars[star].full_name()]
+			return "%s demands that you hand over %s%s, or it will take it." % [
+					Rivals._capitalized(rival.name), colony.name if colony else sim.stars[star].full_name(),
+					" and its iridium" if colony and Fuel.mines(colony) else ""]
 		if demand == Demand.DISMANTLE:
 			var host := sim.economy.colony_at(star)
 			return "%s demands that you dismantle the forward shipyard at %s and build no other there for four years." % [
@@ -270,6 +281,7 @@ var ultimatums: Array[Ultimatum] = []
 var _rng: SimRng
 var _flag_rng: SimRng
 var _yard_rng: SimRng
+var _depot_rng: SimRng
 var blockades: Blockades
 # The last day the council was alarmed about ships at Sol: a rival's warships by its id, and any
 # others by -1.
@@ -294,6 +306,7 @@ func _init(sim: Simulation = null) -> void:
 	_rng = SimRng.new(sim.seed_value * 13 + 5)
 	_flag_rng = SimRng.new(sim.seed_value * 53 + 31)
 	_yard_rng = SimRng.new(sim.seed_value * 59 + 37)
+	_depot_rng = SimRng.new(sim.seed_value * 71 + 43)
 	blockades = Blockades.new(sim)
 	_place(sim)
 
@@ -515,7 +528,7 @@ func available_top(sim: Simulation, rival: Rival, day: int) -> int:
 		top = mini(top, Rival.Step.SHADOWING)
 	if top >= Rival.Step.ULTIMATUM and clash_target(sim, rival, day) < 0:
 		top = Rival.Step.CLASHES
-	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0 and shipyard_target(sim, rival, day) < 0:
+	if top >= Rival.Step.CLASHES and clash_target(sim, rival, day) < 0 and shipyard_target(sim, rival, day) < 0 and depot_target(sim, rival, day) < 0:
 		top = Rival.Step.HARASSMENT
 	if top >= Rival.Step.HARASSMENT and harass_target(sim, rival) < 0:
 		top = Rival.Step.SHADOWING
@@ -585,6 +598,9 @@ func _send_warships(sim: Simulation, rival: Rival, day: int, answer := false) ->
 		var yard := shipyard_target(sim, rival, day)
 		if yard >= 0 and (target < 0 or _yard_rng.next() < SHIPYARD_RAID_CHANCE):
 			target = yard
+		var depot := depot_target(sim, rival, day)
+		if depot >= 0 and (target < 0 or _depot_rng.next() < DEPOT_RAID_CHANCE):
+			target = depot
 		if target >= 0:
 			mission = Rival.Mission.CLASH
 			most = CLASH_SHIPS + int(angry)
@@ -735,7 +751,7 @@ func claim_targets(sim: Simulation, rival: Rival) -> Array[int]:
 ## The Admiral's system its warships would shadow: the colony it wants if it is hostile; any
 ## colony within reach for an expansionist, which patrols its whole frontier; otherwise the
 ## nearest colony within reach; failing those, a system near its border where the Admiral's
-## frigates are. -1 if there is none.
+## frigates are, or a fuel depot. -1 if there is none.
 func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 	# Frigates showing the flag in its claim draw all but an opportunist there.
 	var flagged := _flagged(sim, rival, day)
@@ -743,7 +759,7 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 		return flagged
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
-		if rival.target_star >= 0 and _route_ok(sim, rival, rival.target_star):
+		if rival.target_star >= 0 and _can_sail(sim, rival, rival.target_star):
 			return rival.target_star
 	var best := -1
 	var frontier: Array[int] = []
@@ -766,25 +782,25 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 			var star := sim.economy.system_of(ship, day)
 			if star > 0 and rival.reach[star] <= NEAR and sim.stars[star].rival < 0 and _route_ok(sim, rival, star):
 				return star
-	return -1
+	return depot_target(sim, rival, day)
 
 
 ## A system on the Admiral's shipping lanes within some jumps of its space, nearest it, where its
 ## warships can stop freighters: for a hostile state, on a lane serving the colony it wants,
 ## nearest that colony; for an expansionist, next to its claims if it can. -1 if there is none.
 func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
+	var lanes := _lanes(sim)
 	if rival.intention == Rival.Intention.HOSTILE:
 		_choose_target(sim, rival)
 		var wanted := rival.target_star
 		var closest := -1
 		var gap := sim.count_hops([wanted]) if wanted >= 0 else PackedInt64Array()
-		for ship in sim.ships:
-			if (wanted < 0 or ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up
-					or wanted not in [ship.duty.from, ship.duty.to]):
+		for lane in lanes:
+			if wanted < 0 or wanted not in [lane.x, lane.y]:
 				continue
-			for star in sim.find_route(ship.duty.from, ship.duty.to):
+			for star in sim.find_route(lane.x, lane.y):
 				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
-						and (closest < 0 or gap[star] < gap[closest]) and _route_ok(sim, rival, star)
+						and (closest < 0 or gap[star] < gap[closest]) and _can_sail(sim, rival, star)
 						and not _deterred(sim, rival, star)):
 					closest = star
 		if closest >= 0:
@@ -792,26 +808,39 @@ func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 	if rival.intention == Rival.Intention.EXPANSIONIST and not rival.claims.is_empty():
 		var near_claims := sim.count_hops(Array(rival.claims, TYPE_INT, "", null))
 		var nearest := -1
-		for ship in sim.ships:
-			if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
-				continue
-			for star in sim.find_route(ship.duty.from, ship.duty.to):
+		for lane in lanes:
+			for star in sim.find_route(lane.x, lane.y):
 				if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach and near_claims[star] <= 1
-						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _route_ok(sim, rival, star)
+						and (nearest < 0 or near_claims[star] < near_claims[nearest]) and _can_sail(sim, rival, star)
 						and not _deterred(sim, rival, star)):
 					nearest = star
 		if nearest >= 0:
 			return nearest
 	var best := -1
-	for ship in sim.ships:
-		if ship.role != "freighter" or ship.duty == null or not ship.alive or ship.laid_up:
-			continue
-		for star in sim.find_route(ship.duty.from, ship.duty.to):
+	for lane in lanes:
+		for star in sim.find_route(lane.x, lane.y):
 			if (star != 0 and sim.stars[star].rival < 0 and rival.reach[star] <= reach
-					and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+					and (best < 0 or _distance(sim, rival, star) < _distance(sim, rival, best)) and _can_sail(sim, rival, star)
 						and not _deterred(sim, rival, star)):
 				best = star
 	return best
+
+
+# The two ends of each lane that freighters run: supply routes, and the way to the fuel depots.
+func _lanes(sim: Simulation) -> Array[Vector2i]:
+	var lanes: Array[Vector2i] = []
+	for ship in sim.ships:
+		if ship.role != "freighter" or not ship.alive or ship.laid_up:
+			continue
+		if ship.duty:
+			lanes.append(Vector2i(ship.duty.from, ship.duty.to))
+		elif ship.fuel_run > 0:
+			lanes.append(Vector2i(0, ship.fuel_run))
+		elif ship.hauls:
+			for depot in sim.depots.list:
+				if depot.is_open(sim.now):
+					lanes.append(Vector2i(0, depot.star))
+	return lanes
 
 
 ## Where its warships would go looking for a fight: a system near its border where the
@@ -825,13 +854,13 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 			return flagged
 		_choose_target(sim, rival)
 		var wanted := rival.target_star
-		if wanted >= 0 and rival.reach[wanted] <= REACH and _route_ok(sim, rival, wanted) and not _deterred(sim, rival, wanted):
+		if wanted >= 0 and rival.reach[wanted] <= REACH and _can_sail(sim, rival, wanted) and not _deterred(sim, rival, wanted):
 			return wanted
 	# An opportunist goes for a colony with no frigate on guard, nearest first.
 	if rival.intention == Rival.Intention.OPPORTUNIST:
 		var open := unguarded(sim, rival, day, REACH).filter(func(s: int) -> bool: return not _deterred(sim, rival, s))
 		if not open.is_empty():
-			open.sort_custom(func(a: int, b: int) -> bool: return rival.reach[a] < rival.reach[b])
+			open.sort_custom(func(a: int, b: int) -> bool: return _distance(sim, rival, a) < _distance(sim, rival, b))
 			return open[0]
 	var best := -1
 	for ship in sim.ships:
@@ -845,7 +874,7 @@ func clash_target(sim: Simulation, rival: Rival, day: int) -> int:
 		return best
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if (rival.reach[star] <= NEAR and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+		if (rival.reach[star] <= NEAR and (best < 0 or _distance(sim, rival, star) < _distance(sim, rival, best)) and _can_sail(sim, rival, star)
 				and not _deterred(sim, rival, star)):
 			best = star
 	return best
@@ -862,6 +891,19 @@ func shipyard_target(sim: Simulation, rival: Rival, day: int) -> int:
 			continue
 		if (sim.economy.shipyards[star].is_working(day) and rival.reach[star] <= SHIPYARD_REACH
 				and (best < 0 or rival.reach[star] < rival.reach[best]) and _route_ok(sim, rival, star)
+				and not _deterred(sim, rival, star)):
+			best = star
+	return best
+
+
+## The fuel depot nearest its space, open and not empty, that its warships would wreck, or -1. An opportunist only goes for
+## one it counts as unguarded.
+func depot_target(sim: Simulation, rival: Rival, day: int) -> int:
+	var best := -1
+	for depot in sim.depots.list if sim.depots else []:
+		var star: int = depot.star
+		if (depot.is_open(day) and depot.fuel() >= 1.0 and (best < 0 or rival.reach[star] < rival.reach[best]) and _can_sail(sim, rival, star)
+				and not (rival.intention == Rival.Intention.OPPORTUNIST and not is_unguarded(sim, star))
 				and not _deterred(sim, rival, star)):
 			best = star
 	return best
@@ -886,20 +928,39 @@ func unguarded(sim: Simulation, rival: Rival, day: int, jumps: int) -> Array[int
 	var result: Array[int] = []
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if rival.reach[star] <= jumps and is_unguarded(sim, star) and _route_ok(sim, rival, star):
+		if rival.reach[star] <= jumps and is_unguarded(sim, star) and _can_sail(sim, rival, star):
 			result.append(star)
 	return result
 
 
-# A hostile rival wants the Admiral's colony nearest its space.
+# A hostile rival wants the Admiral's colony nearest its space, of those its warships can reach.
 func _choose_target(sim: Simulation, rival: Rival) -> void:
-	if rival.target_star >= 0 and sim.stars[rival.target_star].outpost:
+	if rival.target_star >= 0 and sim.stars[rival.target_star].outpost and in_range(rival, rival.target_star):
 		return
 	rival.target_star = -1
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if rival.target_star < 0 or rival.reach[star] < rival.reach[rival.target_star]:
+		if in_range(rival, star) and (rival.target_star < 0 or _distance(sim, rival, star) < _distance(sim, rival, rival.target_star)):
 			rival.target_star = star
+
+
+## How many jumps from its own worlds its warships operate.
+static func range_of(rival: Rival) -> int:
+	return WAR_RANGE if rival.at_war and rival.intention == Rival.Intention.HOSTILE else RANGE
+
+
+static func in_range(rival: Rival, star: int) -> bool:
+	return rival.reach[star] <= range_of(rival)
+
+
+# Whether its warships can be sent to a system.
+func _can_sail(sim: Simulation, rival: Rival, dest: int) -> bool:
+	return in_range(rival, dest) and _route_ok(sim, rival, dest)
+
+
+# How far a system is from its space, for picking where to strike.
+static func _distance(sim: Simulation, rival: Rival, star: int) -> int:
+	return rival.reach[star] - (FUEL_DRAW if Fuel.is_worth_raiding(sim, star, sim.now) else 0)
 
 
 # Its ships never pass through Sol on the way somewhere else.
@@ -915,9 +976,34 @@ func _route_ok(sim: Simulation, rival: Rival, dest: int) -> bool:
 
 func _claim(sim: Simulation, rival: Rival, day: int) -> void:
 	var targets := claim_targets(sim, rival)
+	# Belts rich in iridium go first, but it doesn't race the Admiral for those near Sol.
+	var rich := targets.filter(func(id: int) -> bool: return sim.stars[id].rich_belt() != null and sim.hops[id] > SOL_BELTS)
+	if not rich.is_empty():
+		targets.assign(rich)
 	if targets.is_empty():
 		return
 	claim_star(sim, rival, sim.stars[targets[_rng.index(targets.size())]], day)
+
+
+## Whether a rival's claim keeps settlers and fuel depots out of a system, or would as far as headquarters
+## knows. In a war with it, its claims count for nothing.
+func bars_claim(sim: Simulation, star: int, as_known := false) -> bool:
+	var claim := sim.stars[star].rival_claim_known if as_known else sim.stars[star].rival_claim
+	var claimant := by_id(claim)
+	return claim >= 0 and not (claimant and claimant.at_war and not (sim.war and sim.war.armistice_with(claimant)))
+
+
+## A claim is over: someone else holds the system.
+func drop_claim(star: StarSystem) -> void:
+	if by_id(star.rival_claim):
+		by_id(star.rival_claim).claims.erase(star.id)
+	star.rival_claim = -1
+
+
+## Headquarters hears that nobody claims it any more.
+func heard_claim_dropped(star: StarSystem) -> void:
+	if star.rival_claim < 0:
+		star.rival_claim_known = -1
 
 
 ## It claims a system and broadcasts the claim.
@@ -1172,7 +1258,7 @@ func _frigates_in(sim: Simulation, star: int, day: int) -> Array[Ship]:
 func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
 	var rival := detachment.rival
 	for ship in sim.ships:
-		if ship.role != "freighter" or (ship.cargo <= 0.0 and not ship.has_supplies):
+		if ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day):
 			continue
 		if sim.economy.system_of(ship, day) != star or day - detachment.stopped.get(ship.id, -1000) < RESTOP_DAYS:
 			continue
@@ -1205,9 +1291,8 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 		stops += 1
 		if detachment.answering >= 0:
 			answer_stops += 1
-		var what := "the supplies" if ship.has_supplies else "%.1f materials" % ship.cargo
-		ship.cargo = 0.0
-		ship.has_supplies = false
+		var what := Fuel.loot_text(ship, day)
+		Fuel.strip(ship, day)
 		var why := ""
 		if not frigates.is_empty() and rival.rules == Rival.Rules.HOLD_FIRE:
 			why = " %s could not fire: the council's rules toward %s are to hold fire." % [
@@ -1246,10 +1331,20 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 			_recall(sim, detachment, day)
 		return
 	var colony := sim.economy.colony_at(star)
-	if colony == null:
+	var depot := sim.depots.at(star) if sim.depots else null
+	if depot and not depot.is_open(day):
+		depot = null
+	if colony == null and depot == null:
 		return
 	detachment.raided = true
 	detachment.identified = true
+	var wrecked := sim.depots.wreck(depot, day) if depot else ""
+	if colony == null:
+		var news := sim.send_report(day + sim.courier_delay(star, 0.0), "ATTACK: %s at %s %s. (Day %d.)" % [
+				detachment.what(), sim.stars[star].full_name(), wrecked, day], "hos", true)
+		_mark_sighting(news, detachment, star, day)
+		news.effect = Simulation.Effect.RIVAL_ATTACK
+		return
 	var taken := minf(colony.stock, OUTPOST_TAKE)
 	colony.stock -= taken
 	colony.unrest = minf(100.0, colony.unrest + OUTPOST_UNREST)
@@ -1261,7 +1356,7 @@ func _clash(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) 
 	var report := sim.send_report(day + sim.courier_delay(star, 0.0),
 			"ATTACK: %s fired on %s on Day %d%s. The settlers are frightened.%s" % [
 			detachment.what(), colony.name, day, ", and took %.1f materials" % taken if taken > 0.05 else "",
-			raid[0] if raid else ""], "hos", true)
+			(raid[0] if raid else "") + (" They %s." % wrecked if depot else "")], "hos", true)
 	if raid:
 		report.then(raid[1])
 	_mark_sighting(report, detachment, star, day)
@@ -1440,7 +1535,7 @@ func open_ultimatums() -> Array[Ultimatum]:
 
 # It demands a small colony near its border if there is one, otherwise that the fleet keep away.
 ## The colony a rival would demand, or -1. A hostile state wants its target, however big; the
-## others, a small colony near their border.
+## others, a small colony near their border, or a jump farther off if it mines iridium.
 func wanted_colony(sim: Simulation, rival: Rival) -> int:
 	var wanted := -1
 	if rival.intention == Rival.Intention.HOSTILE:
@@ -1450,15 +1545,15 @@ func wanted_colony(sim: Simulation, rival: Rival) -> int:
 			return rival.target_star
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if (rival.reach[star] <= NEAR and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
-				and (wanted < 0 or rival.reach[star] < rival.reach[wanted]) and not _deterred(sim, rival, star)
+		if (rival.reach[star] <= NEAR + int(Fuel.mines(colony)) and colony.stage <= Colony.Stage.SETTLEMENT and not colony.is_hub()
+				and (wanted < 0 or _distance(sim, rival, star) < _distance(sim, rival, wanted)) and not _deterred(sim, rival, star)
 				and not _spared(sim, star)):
 			wanted = star
 	# Doubting the Admiral will answer, it asks for a bigger colony, or one farther off.
 	if wanted < 0 and rival.credibility < Credibility.BOLD_DEMANDS:
 		for colony in sim.economy.colonies:
 			var star := colony.star.id
-			if (rival.reach[star] <= REACH and not colony.is_hub() and (wanted < 0 or rival.reach[star] < rival.reach[wanted])
+			if (rival.reach[star] <= REACH and not colony.is_hub() and (wanted < 0 or _distance(sim, rival, star) < _distance(sim, rival, wanted))
 					and not _deterred(sim, rival, star) and not _spared(sim, star)):
 				wanted = star
 	return wanted
@@ -1794,7 +1889,7 @@ func heard_of_attack(sim: Simulation, rival: Rival, star: int, day: float) -> vo
 	rival.raided_heard = day
 	motion(sim, rival, Rival.Rules.ENGAGE, Councillor.Faction.HAWKS,
 			"after its warships attacked the %s at %s" % ["shipyard" if rival.intention == Rival.Intention.HOSTILE
-			and sim.economy.shipyards.has(star) else "outpost", sim.stars[star].short_name()], roundi(day))
+			and sim.economy.shipyards.has(star) else "outpost" if sim.economy.colony_at(star) else "fuel depot", sim.stars[star].short_name()], roundi(day))
 
 
 ## A faction moves to change the rules of engagement toward a rival, and the council votes.

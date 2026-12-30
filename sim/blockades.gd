@@ -130,7 +130,7 @@ func sail(sim: Simulation, rival: Rival, day: int) -> bool:
 		return false
 	if not _free_to_act(sim, rival, day) or colony.stage >= Colony.Stage.CORE_WORLD:
 		return false
-	if at(star) or not sim.rivals._route_ok(sim, rival, star) or sim.rivals._deterred(sim, rival, star):
+	if at(star) or not sim.rivals._can_sail(sim, rival, star) or sim.rivals._deterred(sim, rival, star):
 		return false
 	var spare := rival.free_warships() - ceili(rival.warships * HOME_SHARE * rival.trait_of("home_guard"))
 	var going := mini(MOST_SHIPS, spare)

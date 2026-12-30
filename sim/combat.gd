@@ -988,10 +988,11 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 
 # ---------- Clans grow and join ----------
 
-## A clan robbed someone: every few robberies buy it another ship.
-func plundered(raider: Raider) -> void:
+## A clan robbed someone: every few robberies buy it another ship. Fuel keeps its ships running, so for
+## holding a big clan together it counts twice.
+func plundered(raider: Raider, took_fuel := false) -> void:
 	raider.plunder += 1
-	raider.year_plunder += 1
+	raider.year_plunder += 2 if took_fuel else 1
 	if raider.plunder >= Raider.GROW_PLUNDER and raider.hulls.size() < Raider.MAX_GROWN:
 		raider.plunder = 0
 		raider.hulls.append(Battle.RAIDER_HULL)

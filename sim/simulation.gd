@@ -1392,7 +1392,7 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 	elif star.outpost:
 		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
 				% [ship.name, star.full_name(), day], "rep", true)
-	elif star.rival >= 0 or star.rival_claim >= 0:
+	elif star.rival >= 0 or rivals.bars_claim(self, star.id):
 		var rival := rivals.by_id(star.rival if star.rival >= 0 else star.rival_claim)
 		send_report(heard, "%s finds %s %s by %s, and the settlers won't land (dated Day %d). Awaiting orders."
 				% [ship.name, star.full_name(), "held" if star.rival >= 0 else "claimed", rival.name, day], "hos", true)
@@ -1407,6 +1407,7 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 			lose_ship(ship, star, ship.arrival_time)
 			return
 		star.outpost = true
+		rivals.drop_claim(star)
 		ship.alive = false
 		var colony := economy.found_colony(self, star, body, ship.arrival_time, 0.5 if hard_landing else 1.0)
 		var report := send_report(heard, "%s founded an outpost at %s on Day %d. It has supplies until about Day %d."
@@ -1421,6 +1422,7 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 		report.effect = Effect.OUTPOST_KNOWN
 		report.star = star.id
 		report.ship = ship
+		report.then(rivals.heard_claim_dropped.bind(star))
 
 
 ## Who could see what happens in a system on a day, and how soon headquarters would know:

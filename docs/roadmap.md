@@ -145,16 +145,9 @@ From `reference/fuel.txt`. Ships burn two fuels, and each asks something differe
 
 The numbers are first guesses, set against 24 balance games: see the balance log, 2026-12-28.
 
-The tank, the stocks of both fuels, rich belts, mines, the order of priority, depots and tankers are built: see [rules.md](rules.md#fuel).
+The tank, the stocks of both fuels, rich belts, mines, the order of priority, depots and tankers, and raiders and rivals going after fuel, are built: see [rules.md](rules.md#fuel).
 
 With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
-
-### Raiders and rivals
-
-- **Raiders** rob freighters carrying fuel first, and raid depots with no guard. What they take keeps them at large longer.
-- **Rivals** don't track fuel. Their warships operate within 4 jumps of their own worlds and depots, 6 for a hostile rival at war. Taking a base or a depot shortens that reach.
-- **Rivals go for fuel:** harassment, border clashes, blockades and wartime raids favor depots, colonies at giants and rich belts. A blockaded colony refuels nobody.
-- **Rich belts are worth contesting.** Rivals claim systems with one first, an ultimatum may demand one, and either side can seize one in war.
 
 ### The council and diplomacy
 
@@ -171,9 +164,8 @@ With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a
 
 ### Build order
 
-The first three steps are done: the tank, the stocks, and depots and tankers.
+The first four steps are done: the tank, the stocks, depots and tankers, and raiders and rivals.
 
-4. **Raiders and rivals.**
 5. **Mandates, treaties and readiness.**
 
 ### Put off `Deferred`

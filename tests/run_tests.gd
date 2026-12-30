@@ -74,6 +74,12 @@ func _initialize() -> void:
 	_test_depot_fuel_building()
 	_test_depot_fuel_hauled()
 	_test_depot_fuel_lost()
+	_test_raiders_rob_fuel()
+	_test_raiders_raid_depots()
+	_test_rival_range()
+	_test_rivals_raid_depots()
+	_test_rivals_want_fuel()
+	_test_claims_in_war()
 	_test_tanker_fuel()
 	_test_tanker_fuel_alone()
 	await _test_depot_fuel_on_screen()
@@ -1776,6 +1782,203 @@ func _test_depot_fuel_lost() -> void:
 	other.stars[star].rival = other.rivals.list[0].id
 	other.advance(1.0, false)
 	_check(other.depots.list.is_empty() and not Fuel.is_source(other, star), "one is lost when a rival takes the system")
+
+
+# A clan alone in the sector, resting at a system, in a game with fuel depots.
+func _clan_at(sim: Simulation, star: int) -> Raider:
+	var clan := Raider.new()
+	clan.name = "Test clan"
+	clan.hulls.assign([Battle.RAIDER_HULL])
+	clan.track.legs.assign([Leg.stay(star, 1.0, 0.0, Leg.FOREVER)])
+	sim.raiders.assign([clan])
+	return clan
+
+
+func _heard(sim: Simulation, begins: String) -> Array:
+	return sim.log_entries.filter(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with(begins))
+
+
+func _test_raiders_rob_fuel() -> void:
+	var sim := _fuel_sim()
+	var star := _far(sim, 2)
+	var depot := _add_depot(sim, star, 0.0)
+	var clan := _clan_at(sim, star)
+	var hauler := _ship_of(sim, "freighter")
+	hauler.cargo = 0.0
+	hauler.has_supplies = false
+	Fuel._set_carried(hauler, 0.0, 36.0)
+	hauler.fuel_run = star
+	hauler.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
+	sim.economy._rob_freighters(sim, 1)
+	_check(Fuel.carried(hauler, 1.0) == 0.0, "raiders take the fuel a freighter carries")
+	_check(clan.plunder == 1 and clan.year_plunder == 2, "and it counts twice toward staying big")
+	_check(sim.economy._last_raid_news == INF, "no materials were lost")
+	sim.fuel._deliver(sim, hauler, star, 2.0)
+	_check(depot.fuel() == 0.0, "nothing is left to deliver")
+	sim.advance(120.0, false)
+	_check(_heard(sim, "RAID: raiders took fuel for 36 crossings from").size() == 1, "headquarters hears what was taken")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("with no fuel left to give")), "and that it arrived empty")
+	hauler.cargo = 2.0
+	hauler.iridium_cargo = 1.5
+	hauler.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
+	clan.track.legs.assign([Leg.stay(star, 1.0, 0.0, Leg.FOREVER)])
+	sim.economy._rob_freighters(sim, 200)
+	_check(hauler.cargo == 0.0 and hauler.iridium_cargo == 0.0 and clan.year_plunder == 3, "ordinary cargo counts once")
+
+
+func _test_raiders_raid_depots() -> void:
+	var sim := _fuel_sim()
+	var star := _far(sim, 2)
+	var depot := _add_depot(sim, star, 40.0)
+	var clan := _clan_at(sim, star)
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, star)
+	sim.economy._rob_depots(sim, 1)
+	_check(depot.fuel() == 40.0, "a frigate on guard keeps a depot safe")
+	_place(frigate, 0)
+	sim.economy._rob_depots(sim, 1)
+	_check(depot.fuel() == 16.0 and clan.year_plunder == 2, "without one, raiders help themselves")
+	_check(sim.depots.at(star).known_fuel(sim) == 40.0, "headquarters doesn't know yet")
+	sim.economy._rob_depots(sim, 2)
+	_check(depot.fuel() == 16.0, "a clan doesn't come back at once")
+	sim.economy._rob_depots(sim, 1 + Depots.RAID_GAP)
+	_check(depot.fuel() == 0.0, "but it does later")
+	sim.economy._rob_depots(sim, 1 + 2 * Depots.RAID_GAP)
+	_check(clan.year_plunder == 4, "an empty depot is not worth a raid")
+	sim.raiders.clear()
+	sim.advance(200.0, false)
+	_check(_heard(sim, "RAID: raiders took fuel for 24 crossings from the depot").size() == 1, "headquarters hears of the raid")
+	_check(clan.known_star == star, "and where the clan was")
+	# Depots with fuel in them draw raiders; an empty one doesn't.
+	_check(not sim.economy._raid_targets(sim).has(star), "nobody goes for an empty depot")
+	depot.set_fuel(sim.now, 30.0)
+	_check(sim.economy._raid_targets(sim).has(star) and sim.economy._fuel_places(sim).has(star), "a full one draws them")
+	var other := _far(sim, 2, [star] as Array[int])
+	var picks := {star: 0, other: 0}
+	for i in 600:
+		picks[sim.economy._least_watched(sim, [star, other] as Array[int], 1, {star: true})] += 1
+	_check(picks[star] > 350 and picks[star] < 450, "twice as much as other places: %d of 600" % picks[star])
+
+
+func _test_rival_range() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 3)
+	sim.stars[star].outpost = true
+	sim.stars[star].outpost_known = true
+	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
+	sim.rivals._choose_target(sim, rival)
+	_check(rival.target_star == star, "a hostile rival wants a colony in reach")
+	rival.reach[star] = 5
+	sim.rivals._choose_target(sim, rival)
+	_check(rival.target_star < 0 and not sim.rivals._can_sail(sim, rival, star), "but none past four jumps")
+	rival.at_war = true
+	sim.rivals._choose_target(sim, rival)
+	_check(rival.target_star == star and Rivals.range_of(rival) == 6, "at war it goes farther")
+	rival.reach[star] = 7
+	_check(not Rivals.in_range(rival, star), "though not past six")
+	rival.intention = Rival.Intention.EXPANSIONIST
+	_check(Rivals.range_of(rival) == 4, "and only a hostile one")
+	rival.reach[star] = 3
+	_check(sim.open_war.next_target(sim, rival, 3) == star, "a war campaign keeps to the same range")
+	rival.reach[star] = 5
+	_check(sim.open_war.next_target(sim, rival, 3) < 0, "and goes no farther")
+	_check(Retaking.strike_back(sim, rival, star, 30.0, 10) == Retaking.Counter.DONE, "nor does a counterattack")
+
+
+func _test_rivals_raid_depots() -> void:
+	var pair := _lone_rival(Rival.Intention.OPPORTUNIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 3)
+	_check(sim.rivals.depot_target(sim, rival, 5) < 0, "no depot, nothing to raid")
+	var depot := _add_depot(sim, star, 30.0)
+	depot.set_fuel(-500.0, 0.0)
+	_check(sim.rivals.depot_target(sim, rival, 5) < 0, "an empty one is not worth a trip")
+	depot.set_fuel(-400.0, 30.0)
+	_check(sim.rivals.depot_target(sim, rival, 5) == star, "an opportunist sees a depot nobody guards")
+	_ship_of(sim, "freighter").hauls = true
+	_check(sim.rivals.available_top(sim, rival, 5) == Rival.Step.CLASHES, "and it is reason enough for a border clash")
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, star)
+	_seen(sim)
+	_check(sim.rivals.depot_target(sim, rival, 5) < 0, "a guarded one it leaves alone")
+	_place(frigate, 0)
+	_seen(sim)
+	var detachment := _station(rival, star, Rival.Mission.CLASH)
+	sim.rivals._clash(sim, detachment, star, 5)
+	_check(depot.fuel() == 0.0 and sim.depots.open_at(sim, star, 6) == null and not Fuel.is_source(sim, star), "its warships burn the fuel and wreck the depot")
+	_check(depot.is_known(sim) and depot.known_fuel(sim) == 30.0, "headquarters doesn't know yet")
+	_check(sim.rivals.depot_target(sim, rival, 6) < 0, "there is nothing left to raid")
+	detachment.track.legs.assign([Leg.stay(rival.home, 1.0, 0.0, Leg.FOREVER)])
+	detachment.home_by = 0.0
+	rival.step = Rival.Step.QUIET
+	sim.advance(ceilf(5.0 + sim.courier_delay(star, 0.0)), false)
+	_check(depot.is_known_wrecked(sim) and SystemPanel.fuel_text(sim, sim.stars[star]).begins_with("Depot wrecked"), "then the news comes")
+	_check(_heard(sim, "ATTACK: ").size() == 1 and _heard(sim, "ATTACK: ")[0].text.contains("burned fuel for 30 crossings"), "with what was lost")
+	_check(rival.raided_heard > 0.0, "and the council counts it as a raid")
+	sim.advance(300.0, false)
+	_check(depot.is_known(sim) and not depot.is_known_wrecked(sim), "it is mended in time")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("is mended and open again")), "and reports so")
+
+
+func _test_rivals_want_fuel() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	var star := _near_rival(sim, rival, 3)
+	var system := sim.stars[star]
+	for body in system.bodies:
+		body.iridium = false
+	system.bodies.assign(system.bodies.filter(func(b: SystemBody) -> bool: return b.kind not in [SystemBody.Kind.GAS_GIANT, SystemBody.Kind.ICE_GIANT]))
+	system.outpost = true
+	system.outpost_known = true
+	var colony := sim.economy.found_colony(sim, system, system.main_body, 0.0)
+	rival.credibility = 60.0
+	_check(sim.rivals.wanted_colony(sim, rival) < 0, "a colony three jumps off is too far to demand")
+	colony.body.iridium = true
+	_check(Rivals._distance(sim, rival, star) == 2 and sim.rivals.wanted_colony(sim, rival) == star, "unless it mines iridium")
+	sim.rivals._issue_ultimatum(sim, rival, 10)
+	_check(sim.rivals.ultimatums.back().text(sim).contains("and its iridium"), "and the ultimatum says so")
+	colony.body.iridium = false
+	# Belts rich in iridium are claimed first.
+	for body: SystemBody in sim.stars.map(func(s: StarSystem) -> SystemBody: return s.rich_belt()).filter(func(b: SystemBody) -> bool: return b != null):
+		body.iridium = false
+	var targets := sim.rivals.claim_targets(sim, rival)
+	var wanted := targets.filter(func(id: int) -> bool: return sim.hops[id] > Rivals.SOL_BELTS and not sim.stars[id].bodies.is_empty()).back() as int
+	sim.stars[wanted].bodies[0].iridium = true
+	_check(targets.size() > 1, "it has a choice of systems to claim")
+	sim.rivals._claim(sim, rival, 10)
+	_check(rival.claims.has(wanted), "it claims the one with a rich belt")
+
+
+func _test_claims_in_war() -> void:
+	var pair := _lone_rival(Rival.Intention.EXPANSIONIST)
+	var sim: Simulation = pair[0]
+	var rival: Rival = pair[1]
+	sim.roster.danger = 0.0
+	var site := _first_site(sim)
+	site.rival_claim = rival.id
+	site.rival_claim_known = rival.id
+	rival.claims.assign([site.id])
+	_check(sim.rivals.bars_claim(sim, site.id) and not sim.depots.fits(sim, site), "a claim keeps the fleet out")
+	rival.at_war = true
+	site.survey_known = true
+	_check(not sim.rivals.bars_claim(sim, site.id) and sim.depots.fits(sim, site), "in a war it doesn't")
+	var ship := _ship_of(sim, "colony")
+	ship.arrival_time = 5.0
+	sim._settle(ship, site, 8.0)
+	_check(site.outpost and site.rival_claim < 0 and rival.claims.is_empty(), "settlers take the system")
+	_check(site.rival_claim_known == rival.id, "headquarters hears later")
+	sim.advance(20.0, false)
+	_check(site.rival_claim_known < 0, "and then the claim is off the map")
+	# A world taken from a rival mines the rich belt in its system.
+	var colony := sim.economy.colony_at(site.id)
+	colony.body.iridium = false
+	_check(not Fuel.mines(colony) and Fuel.mined(sim, colony) == 0.0, "a colony on a planet mines no belt")
+	colony.digs_belt = true
+	_check(Fuel.mines(colony) and Fuel.mined(sim, colony) > 0.0, "one that was a rival's does")
 
 
 func _test_tanker_fuel() -> void:

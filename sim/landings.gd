@@ -338,6 +338,7 @@ func join(sim: Simulation, world: World, share: float) -> Colony:
 	var colony := sim.economy.found_colony(sim, star, star.main_body, sim.now)
 	colony.population = world.people
 	colony.stage = world.stage()
+	colony.digs_belt = star.rich_belt() != null
 	colony.loyalty = LOYALTY
 	colony.unrest = UNREST
 	colony.occupied = roundi(sim.now)

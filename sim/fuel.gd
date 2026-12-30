@@ -155,7 +155,12 @@ static func _share(colony: Colony, stage: Colony.Stage, supplies: float, unrest:
 ## Iridium mined in a year by a colony on a rich belt.
 static func mined(sim: Simulation, colony: Colony) -> float:
 	return (SOL_IRIDIUM[sim.era.name] * STAGE_IRIDIUM[colony.stage] * _at_work(colony.stage, colony.supplies, colony.unrest)
-			if colony.body.iridium else 0.0)
+			if mines(colony) else 0.0)
+
+
+## Whether a colony mines iridium.
+static func mines(colony: Colony) -> bool:
+	return colony.body.iridium or colony.digs_belt
 
 
 # How much of its work a colony gets done.
@@ -267,6 +272,27 @@ static func cargo_text(ship: Ship) -> String:
 	return " and ".join(parts)
 
 
+## Whether a freighter or tanker has anything aboard worth taking.
+static func has_loot(ship: Ship, t: float) -> bool:
+	return ship.cargo > 0.0 or ship.iridium_cargo > 0.0 or ship.has_supplies or carried(ship, t) > EPS
+
+
+## What robbers find aboard, for example "the supplies" or "fuel for 36 crossings".
+static func loot_text(ship: Ship, t: float) -> String:
+	if ship.has_supplies:
+		return "the supplies"
+	return "fuel for %d crossings" % roundi(carried(ship, t)) if carried(ship, t) > EPS else cargo_text(ship)
+
+
+## Robbers take all of it.
+static func strip(ship: Ship, t: float) -> void:
+	ship.cargo = 0.0
+	ship.iridium_cargo = 0.0
+	ship.has_supplies = false
+	if carried(ship, t) > EPS:
+		_set_carried(ship, t, 0.0)
+
+
 # ---------- Drawing iridium ----------
 
 static func _iridium_for(sim: Simulation, ship: Ship, dest: int) -> float:
@@ -359,7 +385,7 @@ static func remedy(sim: Simulation, of_iridium: bool) -> String:
 	if not of_iridium:
 		return "settle systems with a giant, or send fewer ships out"
 	var free := sim.stars.any(func(s: StarSystem) -> bool:
-		return s.survey_known and s.rich_belt() != null and not s.outpost_known and s.rival < 0 and s.rival_claim_known < 0)
+		return s.survey_known and s.rich_belt() != null and not s.outpost_known and s.rival < 0 and not sim.rivals.bars_claim(sim, s.id, true))
 	return "settle a belt rich in it, or send fewer ships out" if free else "survey for a belt rich in it, or send fewer ships out"
 
 
@@ -482,6 +508,14 @@ static func _is_refinery(sim: Simulation, star: int) -> bool:
 ## The same as far as headquarters has heard. Commanding officers go by this too.
 static func is_known_source(sim: Simulation, star: int) -> bool:
 	return star == 0 or refines(sim, star) or sim.depots != null and sim.depots.known_open(sim, star) != null
+
+
+## Places others would strike to hurt the fleet: open depots, and colonies that refine deuterium or mine iridium.
+static func is_worth_raiding(sim: Simulation, star: int, day: float) -> bool:
+	var colony := sim.economy.colony_at(star)
+	if colony and (has_giant(colony.star) or mines(colony)):
+		return true
+	return sim.depots != null and sim.depots.at(star) != null and sim.depots.at(star).is_open(day)
 
 
 ## A colony that refines fuel for ships, as far as headquarters has heard.
@@ -901,6 +935,7 @@ func send_fuel(sim: Simulation, ship: Ship) -> void:
 func _deliver(sim: Simulation, freighter: Ship, star: int, t: float) -> void:
 	# In a game saved before loads were counted, it carries a full one.
 	var load_left := carried(freighter, t) if not freighter.load_days.is_empty() else FREIGHTER_LOAD
+	var robbed := load_left <= EPS
 	var place := sim.stars[star].full_name()
 	var depot := sim.depots.open_at(sim, star, t)
 	var stored := 0.0
@@ -923,6 +958,8 @@ func _deliver(sim: Simulation, freighter: Ship, star: int, t: float) -> void:
 	var text := "" if helped.is_empty() else "%s refueled %s at %s on Day %d and is on its way home." % [freighter.name, Combat.names(helped), place, roundi(t)]
 	if stored > EPS:
 		text = "%s brought fuel for %d crossings to the depot at %s on Day %d and is on its way home." % [freighter.name, roundi(stored), place, roundi(t)]
+	elif robbed:
+		text = "%s reached %s on Day %d with no fuel left to give, and is on its way home." % [freighter.name, place, roundi(t)]
 	elif helped.is_empty():
 		text = "%s found nobody in need of fuel at %s on Day %d and is on its way home." % [freighter.name, place, roundi(t)]
 	sim.send_report(t + sim.courier_delay(star, 0.0), text, "rep", stored <= EPS).then(_heard_delivered.bind(freighter, star))

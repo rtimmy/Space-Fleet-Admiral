@@ -118,6 +118,8 @@ const GROWTH_PER_YEAR := 0.75
 ## Jumps from a hub (home or a Colony-stage world) before a holding is overstretched.
 const REACH := 3
 const RAID_CHANCE := 0.12
+## How much likelier raiders are to go where there is fuel or iridium to take.
+const FUEL_DRAW := 2.0
 ## Another raider clan turns up for every so many materials the colonies produce a year.
 const OUTPUT_PER_RAIDER := 12.0
 const MAX_RAIDERS := 6
@@ -788,6 +790,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	_repair_ships(sim, day)
 	sim.freight.run_convoys(sim, day)
 	_rob_freighters(sim, day)
+	_rob_depots(sim, day)
 	if day % 30 == 0:
 		_direct_raiders(sim, day)
 		sim.combat.gather_clans(sim, day)
@@ -1340,14 +1343,15 @@ func system_of(ship: Ship, day: float) -> int:
 
 
 # Raiders take the load of any freighter they catch away from orbit, whether it is
-# crossing a system or passing through between jumps, unless a frigate is there too.
+# crossing a system or passing through between jumps, unless a frigate is there too. A tanker's
+# load of fuel is as good to them as a freighter's.
 func _rob_freighters(sim: Simulation, day: int) -> void:
 	for raider in sim.raiders:
 		var place := raider.track.state_at(day)
 		if place.is_jumping() or place.star == 0 or raider.destroyed:
 			continue
 		for ship in sim.ships:
-			if ship.role != "freighter" or (ship.cargo <= 0.0 and ship.iridium_cargo <= 0.0 and not ship.has_supplies):
+			if ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day):
 				continue
 			if system_of(ship, day) != place.star:
 				continue
@@ -1358,44 +1362,68 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			if sim.combat.protects(sim, raider, place.star, day):
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
-			sim.combat.plundered(raider)
+			var fuel := Fuel.carried(ship, day)
+			sim.combat.plundered(raider, fuel > 0.0)
 			var heard := day + sim.report_delay(state)
-			_last_raid_news = heard
 			_raid_news.append(heard)
-			_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
+			if fuel <= 0.0:
+				_last_raid_news = heard
+				_last_raid_colony = colony.name if colony else sim.stars[place.star].short_name()
 			var report := sim.send_report(heard,
 					"RAID: raiders took %s from %s at %s on Day %d. %s"
-					% ["the supplies" if ship.has_supplies else Fuel.cargo_text(ship), ship.name,
+					% [Fuel.loot_text(ship, day), ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
 					else "It had no frigate to protect it."], "hos", true)
-			report.then(sim.news.heard_headline.bind(sim, "raid", place.star))
-			report.effect = Simulation.Effect.RAIDER_SIGHTED
-			report.raider = raider
-			report.star = place.star
-			report.day = day
-			report.count = sim.combat.count_raiders(raider)
-			report.raider_damaged = raider.is_damaged()
-			ship.cargo = 0.0
-			ship.iridium_cargo = 0.0
-			ship.has_supplies = false
+			_name_raiders(sim, report, raider, place.star, day)
+			Fuel.strip(ship, day)
+
+
+# A clan helps itself at a fuel depot that no frigate guards.
+func _rob_depots(sim: Simulation, day: int) -> void:
+	for raider in sim.raiders:
+		var place := raider.track.state_at(day)
+		if place.is_jumping() or place.star == 0 or raider.destroyed or day - raider.raided_depot < Depots.RAID_GAP:
+			continue
+		var depot := sim.depots.at(place.star)
+		if (depot == null or not depot.is_open(day) or depot.fuel() < 1.0
+				or not Combat.defenders(sim, place.star, day).is_empty()):
+			continue
+		raider.raided_depot = day
+		sim.combat.plundered(raider, true)
+		var taken := sim.depots.raid(depot, day)
+		var heard := day + sim.courier_delay(place.star, 0.0)
+		_raid_news.append(heard)
+		_name_raiders(sim, sim.send_report(heard, "RAID: raiders took fuel for %d crossings from the depot at %s on Day %d. It had no frigate to guard it."
+				% [roundi(taken), sim.stars[place.star].full_name(), day], "hos", true), raider, place.star, day)
+
+
+# News of a raid tells headquarters where the clan was and how many ships it has.
+static func _name_raiders(sim: Simulation, report: Simulation.Report, raider: Raider, star: int, day: int) -> void:
+	report.then(sim.news.heard_headline.bind(sim, "raid", star))
+	report.effect = Simulation.Effect.RAIDER_SIGHTED
+	report.raider = raider
+	report.star = star
+	report.day = day
+	report.count = sim.combat.count_raiders(raider)
+	report.raider_damaged = raider.is_damaged()
 
 
 # A target picked at random, each as likely as it is unwatched: one with watch 0.5 half as
-# likely as one nobody guards.
-func _least_watched(sim: Simulation, targets: Array[int], band: int) -> int:
+# likely as one nobody guards. Places in rich, where there is fuel or iridium, are likelier still.
+func _least_watched(sim: Simulation, targets: Array[int], band: int, rich := {}) -> int:
 	var total := 0.0
 	for id in targets:
-		total += 1.0 - sim.watch.deters(id, band)
+		total += (1.0 - sim.watch.deters(id, band)) * (FUEL_DRAW if rich.has(id) else 1.0)
 	var pick := _rng.next() * total
 	for id in targets:
-		pick -= 1.0 - sim.watch.deters(id, band)
+		pick -= (1.0 - sim.watch.deters(id, band)) * (FUEL_DRAW if rich.has(id) else 1.0)
 		if pick < 0.0:
 			return id
 	return targets.back()
 
 
 # Where raiders could rob someone: colonies, and the systems that freighters without an
-# escort pass through.
+# escort pass through; and fuel depots.
 func _raid_targets(sim: Simulation) -> Array[int]:
 	var places := PackedInt32Array()
 	for colony in colonies:
@@ -1403,6 +1431,7 @@ func _raid_targets(sim: Simulation) -> Array[int]:
 	for ship in sim.ships:
 		if ship.role == "freighter" and ship.duty and ship.duty.escort < 0:
 			places.append_array(sim.find_route(ship.duty.from, ship.duty.to))
+	places.append_array(PackedInt32Array(_fuel_places(sim).keys()))
 	var targets: Array[int] = []
 	for star_id in places:
 		if star_id != 0 and not targets.has(star_id):
@@ -1410,11 +1439,30 @@ func _raid_targets(sim: Simulation) -> Array[int]:
 	return targets
 
 
+# Where there is fuel or iridium to take: depots with some in store, the way there of freighters that
+# carry it, and mines.
+func _fuel_places(sim: Simulation) -> Dictionary:
+	var places := {}
+	for depot in sim.depots.list:
+		if depot.is_open(sim.now) and depot.fuel() >= 1.0:
+			places[depot.star] = true
+	for ship in sim.ships:
+		if ship.role == "freighter" and ship.alive and ship.fuel_run > 0 and Fuel.carried(ship, sim.now) > 0.0:
+			for star in sim.find_route(0, ship.fuel_run):
+				places[star] = true
+	for colony in colonies:
+		if Fuel.mines(colony):
+			places[colony.star.id] = true
+	places.erase(0)
+	return places
+
+
 # Raiders are drawn to easy targets, and leave where there are enough frigates to stop them.
 # They choose where to go by how often they have heard of frigates there lately, not by
 # where the frigates are now, so a patrol may surprise them and a gap may tempt them.
 func _direct_raiders(sim: Simulation, day: int) -> void:
 	var all_targets := _raid_targets(sim)
+	var rich := _fuel_places(sim)
 	for raider in sim.raiders:
 		if raider.destroyed:
 			continue
@@ -1432,4 +1480,4 @@ func _direct_raiders(sim: Simulation, day: int) -> void:
 			if roll < SLIP_AWAY_CHANCE:
 				sim.send_raider(raider, day, -1, _rng)
 		elif not targets.is_empty() and colony_at(place.star) == null and roll < RAID_CHANCE:
-			sim.send_raider(raider, day, _least_watched(sim, targets, band), _rng)
+			sim.send_raider(raider, day, _least_watched(sim, targets, band, rich), _rng)

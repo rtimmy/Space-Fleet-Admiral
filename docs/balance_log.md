@@ -544,3 +544,17 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **A tanker** is worth 7% in the Middle and Late eras and nothing in the Early era, where Sol can spare only a third of a load. Its use is where no depot can stand.
 
 **Whole games.** 24 games of 20 years, seeds 431 and 432. The bots use neither, and in the Middle and Late eras every average is the same as before. With a depot ordered as soon as money and a freighter allowed, home's condition didn't move in any era. But bots rarely have a freighter without a route, so only about 4 games in 10 had one and few loads were hauled. What several depots cost home is not measured.
+
+## 2026-12-29: raiders and rivals go after fuel
+
+48 games of 20 years, seeds 431 to 434, 16 an era, on the same seeds before and after. The bots order one depot after day 1,000 and rarely manage to fill it. Averages a game, before → after:
+
+| | Home's condition (0 to 4) | Materials delivered of those needed | Iridium mines | Ultimatums | Colonies lost to blockades |
+| --- | --- | --- | --- | --- | --- |
+| Early | 1.8 → 1.8 | 0.90 → 0.89 | 0.6 → 0.5 | 1.3 → 1.0 | 0.06 → 0.00 |
+| Middle | 2.4 → 2.6 | 0.96 → 0.94 | 0.5 → 0.7 | 2.4 → 2.3 | 0.56 → 0.88 |
+| Late | 3.1 → 2.9 | 1.14 → 1.07 | 3.1 → 3.3 | 1.2 → 1.8 | 0.38 → 0.38 |
+
+- **Rich belts:** rivals claimed 2.2 of them a game by year 20, up from 1.0.
+- **A first version was too harsh** (24 games, seeds 431 and 432): home's condition fell from 2.5 to 1.9. It let rivals reach a jump farther for anything to do with fuel, claim any rich belt first, and wreck empty depots. Now fuel only changes which target in reach they prefer, belts within 3 jumps of Sol don't draw claims, and empty depots are left alone.
+- **Not measured:** how often filled depots are raided. The bots had few: raiders robbed 8 in the 48 games, and warships wrecked 4.

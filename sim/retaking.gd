@@ -494,7 +494,7 @@ static func strike_back(sim: Simulation, rival: Rival, star: int, stay: float, d
 		return Counter.COMING
 	var going := mini(Blockades.MOST_SHIPS, rival.free_warships()
 			- ceili(rival.warships * Blockades.HOME_SHARE * rival.trait_of("home_guard")))
-	if going < 1 or sim.find_route(rival.home, star).size() < 2:
+	if going < 1 or not Rivals.in_range(rival, star) or sim.find_route(rival.home, star).size() < 2:
 		return Counter.DONE
 	shadow.mission = Rival.Mission.COUNTERATTACK
 	shadow.count = going

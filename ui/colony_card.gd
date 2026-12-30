@@ -22,7 +22,7 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	_status.text = line
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
-	if colony.body.iridium:
+	if Fuel.mines(colony):
 		_status.text += "\nMines iridium: %.1f waiting for a freighter" % known.iridium
 	_note.text = supply(sim, colony) + "\n" + guard(sim, colony.star.id) + ("\n" + problem if problem else "")
 

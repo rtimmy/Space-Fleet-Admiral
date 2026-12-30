@@ -280,16 +280,16 @@ func _close(rival: Rival, day: float) -> void:
 # ---------- The rival's campaign ----------
 
 ## The colony a rival goes for next, or -1: the easiest to reach and least guarded, and a big one
-## only when there is nothing smaller. Never Sol.
+## only when there is nothing smaller. Ones that supply the fleet with fuel count as nearer. Never Sol.
 func next_target(sim: Simulation, rival: Rival, ships: int) -> int:
 	var best := -1
 	var least := INF
 	for colony in sim.economy.colonies:
 		var star := colony.star.id
-		if (star == 0 or colony.stage >= Colony.Stage.CORE_WORLD or rival.reach[star] > Rivals.REACH or _is_target(sim, star)
-				or sim.watch.frigates(star) >= ships or not sim.rivals._route_ok(sim, rival, star)):
+		if (star == 0 or colony.stage >= Colony.Stage.CORE_WORLD or _is_target(sim, star)
+				or sim.watch.frigates(star) >= ships or not sim.rivals._can_sail(sim, rival, star)):
 			continue
-		var effort := rival.reach[star] + GUARD_JUMPS * sim.watch.frigates(star) + (100.0 if colony.stage >= Colony.Stage.COLONY else 0.0)
+		var effort := Rivals._distance(sim, rival, star) + GUARD_JUMPS * sim.watch.frigates(star) + (100.0 if colony.stage >= Colony.Stage.COLONY else 0.0)
 		if effort < least:
 			least = effort
 			best = star

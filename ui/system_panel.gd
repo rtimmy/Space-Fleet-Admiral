@@ -211,7 +211,13 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 			if world and not occupation:
 				facts.append_array(_target(sim, world))
 		elif claimant:
-			facts.append(["Claimed by", "%s · settlers won't land" % claimant.name])
+			facts.append(["Claimed by", "%s · %s" % [claimant.name, "settlers won't land" if sim.rivals.bars_claim(sim, star.id, true)
+					else "at war, so settlers may land"]])
+		if colony or sim.depots and sim.depots.at(star.id):
+			var near := sim.rivals.list.filter(func(r: Rival) -> bool: return Rivals.in_range(r, star.id)).map(func(r: Rival) -> String:
+				return "%s (%s)" % [r.name, _jumps(r.reach[star.id])])
+			if not near.is_empty():
+				facts.append(["Warships in reach", ", ".join(near)])
 		for rival in sim.rivals.list:
 			if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0 and not holder:
 				facts.append(["Promised", "No frigates here from Day %d to Day %d (agreed with %s)" % [
@@ -253,6 +259,8 @@ static func fuel_text(sim: Simulation, star: StarSystem) -> String:
 	if Fuel.refines(sim, star.id):
 		var known := sim.economy.colony_at(star.id).last_known(sim.now)
 		return "Ships refuel here: %d in store, in a frigate's crossings" % floori(known.fuel + (depot.known_fuel(sim) if depot and depot.is_known(sim) else 0.0))
+	if depot and depot.is_known_wrecked(sim):
+		return "Depot wrecked by warships, mended about Day %d" % roundi(depot.closed_until)
 	if depot and not depot.is_known(sim):
 		return "Depot being built, ready about Day %d" % depot.ready_day
 	if depot:
@@ -563,7 +571,7 @@ static func _best_site(star: StarSystem) -> SystemBody:
 
 
 # What a colony ship will do at a star when no world has been chosen for it.
-func _show_landing(star: StarSystem, ship: Ship) -> void:
+func _show_landing(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	_order_note.text = "%s will settle the most livable world. To choose one, pick it in the system view." % ship.name
 	if not star.survey_known:
 		_order_note.text = ("%s will settle the most livable world. This system hasn't been surveyed: if nothing is "
@@ -578,7 +586,7 @@ func _show_landing(star: StarSystem, ship: Ship) -> void:
 				+ "habitats, but will always need supplies. The %s is %s: %s resources, output %d of 10.") % [
 				ship.name, "belt rich in iridium" if _site_body.iridium else "site that yields most", _site_body.name, _site_body.resources, _site_body.output]
 		_site.text = "Choose %s" % _site_body.name
-		_site.visible = not star.outpost_known and star.rival < 0 and star.rival_claim_known < 0
+		_site.visible = not star.outpost_known and star.rival < 0 and not sim.rivals.bars_claim(sim, star.id, true)
 	elif star.rich_belt() and not star.outpost_known:
 		_order_note.text += " It could mine iridium on the belt instead."
 
@@ -793,7 +801,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if settlers_home:
 		_order_note.text = "%s %s would come home with its settlers still aboard." % [_why_not_sol(star, body), ship.name]
 	if ship.role == "colony" and body == null and star.id != 0:
-		_show_landing(star, ship)
+		_show_landing(sim, star, ship)
 	if ship.ordered_exploring:
 		_order_note.text = "%s is exploring on its own. Sending it here ends that." % ship.name
 	if ship.ordered_duty and ship.role == "freighter":

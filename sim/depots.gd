@@ -14,6 +14,11 @@ const CAPACITY := 48.0
 const LEAST_LOAD := 12.0
 ## The staff warn when a depot holds less than this.
 const LOW := 12.0
+## What a raider clan takes at a time, and the days before the same clan comes back for more.
+const RAID_TAKE := 24.0
+const RAID_GAP := 60
+## How long a depot is out of use once a rival's warships have wrecked it.
+const WRECKED_DAYS := 90
 ## Changes in store remembered, so that late news shows what it held then.
 const REMEMBERED := 60
 
@@ -21,11 +26,14 @@ const REMEMBERED := 60
 class Depot:
 	var star := 0
 	var ready_day := 0
+	## Wrecked by warships: out of use from the first day until the second.
+	var closed_from := -1.0
+	var closed_until := -1.0
 	## In store after each change, as (day, amount).
 	var levels: Array[Vector2] = []
 
 	func is_open(day: float) -> bool:
-		return day >= ready_day
+		return day >= ready_day and not (day >= closed_from and day < closed_until)
 
 	func fuel() -> float:
 		return levels.back().y if not levels.is_empty() else 0.0
@@ -38,6 +46,11 @@ class Depot:
 	## Headquarters has heard that it is open.
 	func is_known(sim: Simulation) -> bool:
 		return is_open(sim.now - sim.courier_delay(star, 0.0))
+
+	## Headquarters has heard that it was wrecked, and not that it is mended.
+	func is_known_wrecked(sim: Simulation) -> bool:
+		var day := sim.now - sim.courier_delay(star, 0.0)
+		return day >= closed_from and day < closed_until
 
 	## In store as headquarters last heard.
 	func known_fuel(sim: Simulation) -> float:
@@ -91,9 +104,26 @@ func builder(sim: Simulation, star: int) -> Ship:
 	return null
 
 
+## Raiders help themselves. Returns what they took, in a frigate's crossings.
+func raid(depot: Depot, day: int) -> float:
+	var taken := minf(depot.fuel(), RAID_TAKE)
+	depot.set_fuel(day, depot.fuel() - taken)
+	return taken
+
+
+## Warships burn what is in store and wreck the place. Returns what headquarters will hear of it.
+func wreck(depot: Depot, day: int) -> String:
+	var lost := depot.fuel()
+	depot.set_fuel(day, 0.0)
+	depot.closed_from = day
+	depot.closed_until = day + WRECKED_DAYS
+	return "wrecked the fuel depot%s. No ship can refuel there until Day %d" % [
+			" and burned fuel for %d crossings" % roundi(lost) if lost >= 0.5 else "", day + WRECKED_DAYS]
+
+
 ## Whether a system is a place for a depot at all.
 func fits(sim: Simulation, star: StarSystem) -> bool:
-	return (star.id != 0 and star.survey_known and star.rival < 0 and star.rival_claim_known < 0 and at(star.id) == null
+	return (star.id != 0 and star.survey_known and star.rival < 0 and not sim.rivals.bars_claim(sim, star.id, true) and at(star.id) == null
 			and not Fuel.refines(sim, star.id) and sim.hops[star.id] < Simulation.UNREACHABLE)
 
 
@@ -124,18 +154,21 @@ func arrived(sim: Simulation, ship: Ship, star_id: int, t: float) -> bool:
 		return false
 	var star := sim.stars[star_id]
 	var delay := sim.courier_delay(star_id, 0.0)
-	if star.rival >= 0 or star.rival_claim >= 0 or sim.rivals.blockades.at(star_id):
+	if star.rival >= 0 or sim.rivals.bars_claim(sim, star_id) or sim.rivals.blockades.at(star_id):
 		# It brings the parts home, where they are worth what they cost.
 		sim.send_report(t + delay, "%s can't build a depot at %s: a rival has got there first. It brings the parts home (dated Day %d)." % [
 				ship.name, star.full_name(), roundi(t)], "hos", true).then(sim.fuel._heard_delivered.bind(ship, star_id))
 	else:
+		sim.rivals.drop_claim(star)
 		ship.depot_run = -1
 		var depot := Depot.new()
 		depot.star = star_id
 		depot.ready_day = ceili(t) + BUILD_DAYS
 		list.append(depot)
-		sim.send_report(t + delay, "%s has unloaded the parts for a fuel depot at %s. It opens about Day %d." % [
-				ship.name, star.full_name(), depot.ready_day], "rep", true).then(sim.fuel._heard_delivered.bind(ship, star_id))
+		var report := sim.send_report(t + delay, "%s has unloaded the parts for a fuel depot at %s. It opens about Day %d." % [
+				ship.name, star.full_name(), depot.ready_day], "rep", true)
+		report.then(sim.fuel._heard_delivered.bind(ship, star_id))
+		report.then(sim.rivals.heard_claim_dropped.bind(star))
 	sim.replan(ship, t, 0)
 	return true
 
@@ -231,6 +264,9 @@ func run_day(sim: Simulation, day: int) -> void:
 		elif depot.ready_day == day:
 			sim.send_report(day + delay, "The fuel depot at %s is open, and empty until freighters fill it. (Dated Day %d.)" % [
 					star.full_name(), day], "rep", true)
+		elif depot.closed_until == day:
+			sim.send_report(day + delay, "The fuel depot at %s is mended and open again, and empty until freighters fill it. (Dated Day %d.)" % [
+					star.full_name(), day], "rep", false)
 	for ship in sim.ships:
 		if (ship.hauls and ship.alive and not ship.laid_up and ship.fuel_run < 0 and ship.depot_run < 0 and ship.aid_star < 0
 				and ship.ordered_duty == null and sim.economy.can_lay_up(sim, ship) and sim.diplomacy.carrier(sim) != ship):

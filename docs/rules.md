@@ -121,12 +121,13 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 
 **Depots.** A depot is a store of deuterium in a system where nobody refines any.
 
-- **Building one:** it costs 6 from the building funds and 0.5 a year once open. It can stand in any surveyed system that no rival holds or claims, unless a colony there already refuels ships. A freighter at Sol without a route takes the parts, and the depot opens 180 days after they arrive. If a rival has got there first, the parts come home and the money is paid back.
+- **Building one:** it costs 6 from the building funds and 0.5 a year once open. It can stand in any surveyed system that no rival holds, or claims unless we are at war with it, unless a colony there already refuels ships. A freighter at Sol without a route takes the parts, and the depot opens 180 days after they arrive. If a rival has got there first, the parts come home and the money is paid back.
 - **What it holds:** 48 frigate crossings, four full tanks. It opens empty.
 - **Filling it:** a freighter at Sol can be told to keep the depots filled. It takes 12 to 36 crossings at a time to the depot that has least, whenever one has room, and waits at Sol in between. It needs no orders for each trip.
 - **What Sol can spare:** loads for depots and tankers come only from what is above half a full store, so ships at Sol don't go short.
 - **News** of what a depot holds comes by courier. The attention panel says when one is nearly empty and no freighter fills it.
-- **Rivals** don't claim a system with a depot. If one takes the system some other way, the depot is lost.
+- **Raiders** help themselves at a depot with fuel in it and no frigate on guard: up to 24 crossings at a time, and the same clan not again for 60 days.
+- **Rivals** don't claim a system with a depot, but may raid one (section 13). If one takes the system some other way, the depot is lost.
 
 **Tankers.** A tanker sails with frigates as a troop transport does (section 23): it joins a formation from its card, each frigate covers two transports or tankers, and orders go to the lead ship.
 
@@ -318,7 +319,7 @@ A war that goes on after a broken armistice is the same campaign.
 
 *Code: `colony.gd`, `economy.gd`*
 
-A colony ship lands by itself only on a livable world. The player can pick any other planet or belt in a surveyed system. Settlers won't land in a system a rival holds or claims.
+A colony ship lands by itself only on a livable world. The player can pick any other planet or belt in a surveyed system. Settlers won't land in a system a rival holds, or claims unless we are at war with it.
 
 | Stage | People | Output | Feeds itself | Revenue | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -739,6 +740,7 @@ A colony rises after a slowdown of 180 days and a petition turned down, below 30
 - A clan has one to three ships at first. Every fourth robbery buys it another, up to four. Clans can join into a band of up to five. A big clan that robs too little loses its worst ship at the new year.
 - **Danger follows wealth:** colonies draw one more clan for every 12 materials they make, up to six clans, at most one a year, and none for a year after a clan is destroyed.
 - **Where they go:** a clan is put off by a system's watch divided by its own ships, at most 1. It picks among the rest, favoring the least watched, and sees what is really there when it arrives.
+- **Fuel draws them:** depots with fuel in them, the way there of freighters carrying it, and iridium mines are twice as likely to be picked. Raiders take fuel and iridium like any cargo, and rob tankers too. Robbing fuel counts double toward the three robberies a year that hold a big clan together.
 - **Facing frigates:** raiders leave where there are as many frigates as they have ships, and may attack a weaker guard. Frigates stand aside when there are more than three raider ships for each of them.
 - Reports count the ships seen, and one count in four is off by one.
 - Destroying a clan gives +4 Confidence and +5 with the Hawks.
@@ -825,6 +827,16 @@ Losing two warships in a year, more or less by its values, makes it step back.
 ### Raids on shipyards
 
 A hostile or opportunist rival at border clashes goes for a forward shipyard within 4 jumps half the time; an opportunist only for an unguarded one. A frigate on guard is fought instead. Otherwise work stops for 90 days and ships docked there lose 30% of their hull.
+
+### Range and fuel
+
+- **Range:** a rival's warships operate within 4 jumps of its own worlds, or 6 for a hostile rival at war. Nobody counts their fuel. Taking one of its worlds shortens its reach. The system panel says whose warships can reach a colony or depot.
+- **What they go for:** among the places they could strike, a colony that refines deuterium or mines iridium counts as one jump nearer. That goes for clashes, blockades, war campaigns, and the colony a hostile rival wants.
+- **Freighters filling depots** are stopped like any others, and tankers too.
+- **Raids on depots:** a rival at border clashes goes for a depot with fuel in it half the time; an opportunist only for an unguarded one. A frigate on guard is fought instead. Otherwise the fuel burns, and nobody can refuel there for 90 days.
+- **Rich belts:** of the systems it could claim, a rival takes those with a belt rich in iridium first. It doesn't favor those within 3 jumps of Sol.
+- **In a war** the enemy's claims keep nobody out: settlers may land and depots may be built there, and the claim is gone. Under an armistice it holds again.
+- **A world taken from a rival** also mines the rich belt in its system, if there is one.
 
 ### Credibility
 
@@ -927,7 +939,7 @@ A Bold officer or a Glory-seeker who is punished resigns 30% of the time.
 
 ### Ultimatums
 
-A rival at the top of its ladder issues one at most every two years. A hostile one demands the colony it wants. An expansionist demands a small colony within 2 jumps, that a forward shipyard within 3 jumps be dismantled, or that frigates keep out of systems within 2 jumps for a year. The Admiral has 90 days, and silence is a refusal.
+A rival at the top of its ladder issues one at most every two years. A hostile one demands the colony it wants. An expansionist demands a small colony within 2 jumps, or 3 if it mines iridium, that a forward shipyard within 3 jumps be dismantled, or that frigates keep out of systems within 2 jumps for a year. The Admiral has 90 days, and silence is a refusal.
 
 | Answer | Confidence | Review | Hawks | Doves | Industrialists |
 | --- | --- | --- | --- | --- | --- |
@@ -1389,7 +1401,7 @@ Asking for open war and attacking a home count in Conduct.
 
 ### The rival's campaign
 
-- **It blockades our colonies** with two or three warships and no ultimatum first. Each quarter it looks for the colony within 3 jumps that is easiest to reach and least guarded. One at a time, with half a year between them.
+- **It blockades our colonies** with two or three warships and no ultimatum first. Each quarter it looks for the colony within its range (section 13) that is easiest to reach and least guarded. One at a time, with half a year between them.
 - **Bigger worlds** (the Colony stage) are picked only when nothing smaller is in reach, and core worlds never. As many frigates on guard as it can send keep a colony safe. Red lines hold nobody back.
 - **At home** it keeps 30% of its warships, or 50% for a year after its home was attacked.
 - **It builds** half as many warships again each year.

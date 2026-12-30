@@ -50,6 +50,8 @@ var stock := 0.0
 var output := 0.0
 var fuel := 0.0
 var iridium := 0.0
+## Taken from a rival that had settled a planet here: its people mine the rich belt as well.
+var digs_belt := false
 var unrest := 0.0
 var loyalty := Separatism.SETTLES
 var complaints: Array[String] = []
