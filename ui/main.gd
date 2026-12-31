@@ -5,9 +5,6 @@ enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 
 ## Game days per real second.
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
-## The terms a game can have, in years. 0 is no end.
-const TERMS: Array[int] = [10, 20, 0]
-const DEFAULT_TERM := 20
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
 const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
@@ -53,18 +50,16 @@ var _autosaved_year := 0
 ## Which news stops the clock.
 var alerts := AlertLevels.new()
 var _feed := NewsFeed.new()
-@onready var _era: OptionButton = %Era
-var _regime := OptionButton.new()
-var _term := OptionButton.new()
+var _title: TitleScreen
 var _attention := AttentionPanel.new()
 # The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
 var _search := SearchBox.new()
-## For tests and scripted sessions: start with the seed in the scene, and let it decide the luck too.
+## For tests and scripted sessions: go straight to a game, always with the same seed, and let it decide
+## the luck too.
 var repeatable := false
-# The player has entered a seed since the last sector was made.
-var _seed_entered := false
-@onready var _seed: SpinBox = %Seed
+# The player has begun or loaded a game. Before that, one waits unseen behind the title screen.
+var _playing := false
 @onready var _maps: MapArea = %MapArea
 @onready var _system: SystemPanel = %SystemPanel
 @onready var _home: HomePanel = %HomePanel
@@ -86,8 +81,8 @@ var _fuel := FuelCard.new()
 ## How long the yearly save may hold up each frame, in seconds.
 const AUTOSAVE_STEP := 0.006
 
-## Seeds picked at random stay short enough to note down.
-const MOST_SEED := 99999
+## Given after "--" on the command line, this adds a box that shows where everything really is.
+const TRUTH_FLAG := "--show-truth"
 
 
 func _enter_tree() -> void:
@@ -108,14 +103,6 @@ func _ready() -> void:
 		button.pressed.connect(set_speed.bind(SPEEDS[i]))
 		%Speeds.add_child(button)
 		_speed_buttons.append(button)
-	for era_name in Era.NAMES:
-		_era.add_item(era_name)
-	_era.select(Era.NAMES.find("Middle"))
-	_era.item_selected.connect(func(_index: int) -> void: _start_over())
-	var regime_label := Label.new()
-	regime_label.theme_type_variation = "Dim"
-	regime_label.text = "Government"
-	regime_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_freight.add_sibling(_fuel)
 	_fuel.moved_up.connect(func(traffic: Fuel.Traffic) -> void:
 		sim.fuel.move_up(traffic)
@@ -123,31 +110,7 @@ func _ready() -> void:
 	alerts.load_choices()
 	alerts.changed.connect(_tell_staff)
 	%Speeds.add_sibling(AlertMenu.new(alerts))
-	_era.add_sibling(regime_label)
-	regime_label.add_sibling(_regime)
-	for name in Government.REGIME_NAMES:
-		_regime.add_item(name)
-	_regime.select(Government.Regime.REPUBLIC)
-	_regime.tooltip_text = ("Where the state starts, from Force to Diplomacy. Rivals take a warlike state's threats "
-			+ "more seriously and a peaceable one's less: their read of your resolve starts higher or lower.")
-	_regime.item_selected.connect(func(_index: int) -> void: _start_over())
-	var term_label := Label.new()
-	term_label.theme_type_variation = "Dim"
-	term_label.text = "Term"
-	term_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var term_group := HBoxContainer.new()
-	term_group.add_theme_constant_override("separation", 12)
-	term_group.add_child(term_label)
-	term_group.add_child(_term)
-	_regime.add_sibling(term_group)
-	for years in TERMS:
-		_term.add_item("%d years" % years if years else "No end", years)
-	_term.select(_term.get_item_index(DEFAULT_TERM))
-	_term.tooltip_text = ("The game ends with the review of this year, and an epilogue tells what you leave behind. "
-			+ "You can still play on.")
-	_term.item_selected.connect(func(_index: int) -> void: _start_over())
-	%NewSector.pressed.connect(func() -> void: _unless_dropped(_new_map))
-	%NewSector.tooltip_text = "A random sector, or the one for a seed you have typed"
+	%ShowTruth.visible = TRUTH_FLAG in OS.get_cmdline_user_args()
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
 	var coverage := CheckBox.new()
 	coverage.text = "Show coverage"
@@ -358,44 +321,54 @@ func _ready() -> void:
 	find.text = "Find…"
 	find.tooltip_text = "Find a ship, officer, colony or star by name (F)"
 	find.pressed.connect(func() -> void: _search.open(sim))
-	%NewSector.add_sibling(find)
-	var faces := OptionButton.new()
-	faces.name = "Faces"
-	for face_name in ConsoleTheme.FACE_NAMES:
-		faces.add_item(face_name)
-	faces.select(_saved_face())
-	faces.tooltip_text = "The typeface used everywhere. Kept between sessions."
-	faces.item_selected.connect(func(index: int) -> void:
+	%Speeds.get_parent().add_child(find)
+	%Speeds.get_parent().move_child(find, %ShowTruth.get_index())
+	var menu := Button.new()
+	menu.name = "Menu"
+	menu.text = "Menu"
+	menu.tooltip_text = "New game, save, load, settings and quit (Esc)"
+	menu.pressed.connect(open_title)
+	%Speeds.get_parent().add_child(menu)
+	_title = TitleScreen.new(_sounds, _saved_face())
+	_title.resumed.connect(refresh)
+	_title.continue_requested.connect(func(info: SaveGame.Info) -> void: open_save(info.path))
+	_title.begin_requested.connect(func() -> void: _unless_dropped(begin))
+	_title.save_requested.connect(open_saves.bind(true))
+	_title.load_requested.connect(open_saves.bind(false))
+	_title.quit_requested.connect(func() -> void: _unless_unsaved("Quit", _quit, "Quit"))
+	_title.alignment_shown.connect(_use_alignment)
+	_title.face_picked.connect(func(face: ConsoleTheme.Face) -> void:
 		var file := ConfigFile.new()
 		file.load(GroupedList.settings_path())
-		file.set_value("display", "face", index)
+		file.set_value("display", "face", face)
 		file.save(GroupedList.settings_path())
-		_choose_face(index as ConsoleTheme.Face))
-	find.get_parent().add_child(faces)
-	faces.add_sibling(SoundMenu.new(_sounds))
-	var save := Button.new()
-	save.name = "Save"
-	save.text = "Save"
-	save.tooltip_text = "Save this game under a name (F5 makes a quick save)"
-	save.pressed.connect(open_saves.bind(true))
-	find.add_sibling(save)
-	var load_button := Button.new()
-	load_button.name = "Load"
-	load_button.text = "Load"
-	load_button.tooltip_text = "Open a saved game (F9 goes back to the quick save)"
-	load_button.pressed.connect(open_saves.bind(false))
-	save.add_sibling(load_button)
+		_choose_face(face))
+	add_child(_title)
 	_saves.save_requested.connect(save_as)
 	_saves.load_requested.connect(func(info: SaveGame.Info) -> void:
 		_unless_unsaved("Load “%s”" % info.name, open_save.bind(info.path)))
 	for panel: Control in [_saves, _confirm, _notice]:
 		add_child(panel)
-	_seed.tooltip_text = ("Decides the stars, rivals, officers and council. To play a sector again, type its seed "
-			+ "and press New sector: accidents and battles will turn out differently.")
-	_seed.get_line_edit().tooltip_text = _seed.tooltip_text
-	_seed.get_line_edit().text_changed.connect(func(_text: String) -> void: _seed_entered = true)
-	_seed.value_changed.connect(func(_value: float) -> void: _seed_entered = true)
-	_new_map()
+	if repeatable:
+		begin()
+	else:
+		_title.roll_seed()
+		new_sector()
+		_title.open(false)
+
+
+## Shows the menu, with the clock stopped.
+func open_title() -> void:
+	set_speed(0.0)
+	_search.close()
+	_notice.hide()
+	_title.open(_playing, sim.government.alignment, sim.seed_value, sim.era.name)
+
+
+func _quit() -> void:
+	if _autosave:
+		_go_on_autosaving(INF)
+	get_tree().quit()
 
 
 func _choose_face(face: ConsoleTheme.Face) -> void:
@@ -447,7 +420,7 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
-	if key.keycode in [KEY_F5, KEY_F9] and not _saves.visible and not _confirm.visible:
+	if key.keycode in [KEY_F5, KEY_F9] and _playing and not _saves.visible and not _confirm.visible:
 		get_viewport().set_input_as_handled()
 		if key.keycode == KEY_F5:
 			quick_save()
@@ -456,7 +429,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if typing:
 		return
-	for screen: Control in [_saves, _confirm, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record, _awards]:
+	for screen: Control in [_saves, _confirm, _title, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record, _awards]:
 		if screen.visible:
 			return
 	if key.keycode == KEY_SPACE:
@@ -490,6 +463,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_confirm.close()
 	elif event.is_action_pressed("ui_cancel") and _saves.visible:
 		_saves.close()
+	elif event.is_action_pressed("ui_cancel") and _title.visible:
+		_title.back()
 	elif event.is_action_pressed("ui_cancel") and _battle.visible:
 		_battle.close()
 	elif event.is_action_pressed("ui_cancel") and _council.visible:
@@ -508,29 +483,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_record.close()
 	elif event.is_action_pressed("ui_cancel") and _awards.visible:
 		_awards.close()
-	elif event.is_action_pressed("ui_cancel"):
+	elif event.is_action_pressed("ui_cancel") and _maps.in_system:
 		_maps.leave_system()
-
-
-# Another era or government was chosen, which takes a new game. Until the player agrees to lose
-# this one the menus go on showing what it is.
-func _start_over() -> void:
-	var era := _era.selected
-	var regime := _regime.selected
-	var term := _term.selected
-	_era.select(Era.NAMES.find(sim.era.name))
-	_regime.select(sim.starting_regime)
-	_show_term()
-	_unless_dropped(func() -> void:
-		_era.select(era)
-		_regime.select(regime)
-		_term.select(term)
-		new_sector())
-
-
-# The choice of term as it is in this game.
-func _show_term() -> void:
-	_term.select(maxi(0, _term.get_item_index(sim.term_years)))
+	elif event.is_action_pressed("ui_cancel"):
+		open_title()
 
 
 # Starts a new game, asking first if this one isn't saved. After the office is abolished there is
@@ -542,21 +498,15 @@ func _unless_dropped(then: Callable) -> void:
 		_unless_unsaved("Start a new game", then, "Start a new game")
 
 
-# Starts a random sector, unless the player has entered a seed.
-func _new_map() -> void:
-	if not repeatable and not _seed_entered:
-		# The text, because new_sector() reads what the box shows, which lags behind its value.
-		_seed.get_line_edit().text = str(randi_range(1, MOST_SEED))
+## Starts the game that the title screen has set up, for the player to play.
+func begin() -> void:
+	_playing = true
 	new_sector()
 
 
-## Starts the sector whose seed is in the box.
+## Makes the game that the title screen has set up.
 func new_sector() -> void:
-	# Include a seed that has been typed but not confirmed with Enter.
-	_seed.apply()
-	_seed_entered = false
-	var new_sim := Simulation.new(int(_seed.value), _era.get_item_text(_era.selected), true, false,
-			_regime.selected as Government.Regime, _term.get_selected_id())
+	var new_sim := Simulation.new(_title.seed_value, _title.era_name, true, false, _title.regime, _title.term)
 	if not repeatable:
 		new_sim.vary_luck(randi())
 	_show_sim(new_sim)
@@ -591,7 +541,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_battle.stop()
-	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _awards, _threats, _saves, _confirm]:
+	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _awards, _threats, _saves, _confirm, _title]:
 		screen.visible = false
 
 
@@ -669,12 +619,7 @@ func open_save(path: String) -> void:
 			_notice.tell(loaded.error, true)
 		return
 	_show_sim(loaded.sim)
-	_seed.set_value_no_signal(sim.seed_value)
-	_seed.get_line_edit().text = str(sim.seed_value)
-	_seed_entered = false
-	_era.select(Era.NAMES.find(sim.era.name))
-	_regime.select(sim.starting_regime)
-	_show_term()
+	_playing = true
 	_shown_reviews = sim.government.reviews.size()
 	_told_the_end = sim.is_over()
 	_save_name = loaded.info.name if loaded.info.kind == SaveGame.Kind.NAMED else ""
@@ -730,7 +675,6 @@ func open_epilogue() -> void:
 ## Goes on with the game after the end of the term.
 func play_on() -> void:
 	sim.play_on()
-	_show_term()
 	_epilogue.visible = false
 	_told_the_end = false
 	open_council()
@@ -1181,8 +1125,12 @@ func go_to(target: Variant) -> void:
 func _shift_chrome() -> void:
 	if _shown_alignment == sim.government.alignment:
 		return
-	_shown_alignment = sim.government.alignment
-	ConsoleTheme.use_alignment(_shown_alignment)
+	_use_alignment(sim.government.alignment)
+
+
+func _use_alignment(alignment: float) -> void:
+	_shown_alignment = alignment
+	ConsoleTheme.use_alignment(alignment)
 	theme = ConsoleTheme.build()
 
 

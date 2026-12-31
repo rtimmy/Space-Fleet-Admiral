@@ -65,9 +65,11 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 **The player chooses** an era, a government (one of the five regimes), a term (20 years unless they pick 10 or no end) and, if they like, a seed.
 
+They choose on the title screen, in the council chamber of the state they pick. The console takes that state's colors, its perks and constraints are spelled out, and the sector the seed gives turns beside them. It shows only where the stars are.
+
 **Every era starts the same:** survey ships Kestrel and Wren, frigate Resolute, colony ship Providence, cargo transport Juno, no colonies, two raider clans and one to three rival states.
 
-**Seed and luck.** The seed sets the stars and worlds, the rivals and their intentions, the starting officers and the council. Accidents, battles, raiders' routes and what rivals do are different in every game. The game opens on a random seed from 1 to 99,999. A seed the player types is used once, for the next new sector.
+**Seed and luck.** The seed sets the stars and worlds, the rivals and their intentions, the starting officers and the council. Accidents, battles, raiders' routes and what rivals do are different in every game. A new game suggests a random seed from 1 to 99,999, and the player can type one or ask for another.
 
 **Stars.** Every star can be reached with the shortest jump range.
 
@@ -1312,6 +1314,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 
 *Code: `ui/`*
 
+- **The title screen** opens the game: Continue (the newest save), New game, Load, Settings and Quit. During a game, Menu or Esc on the sector map opens it again with the clock stopped, and it can also save or go back to the game. Starting another game, loading and quitting ask first if this one isn't saved. Behind it the sector turns, with couriers leaving Sol for the stars.
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
 - **News over the map:** up to four lines at the top left, each for 7 seconds. What stopped the clock is outlined and stays until it runs again, unless it opened a screen of its own. Clicking a line goes to what it is about.
@@ -1321,8 +1324,8 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 - **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
 - **Log:** filters for battles, rivals, council, colonies, fleet and news. It keeps 1,000 entries and shows the newest 300 that match. A battle's result stays hidden until the player has seen it.
 - **The console** takes its color from the state's exact alignment, as do portraits and council rooms. Maps, contacts and warnings keep theirs. The room and the government's emblem change with the regime.
-- **Typefaces:** seven choices in the header. Workbench titles is the default.
-- **Sound:** a pad, a click, a chime for reports, an alert for new decisions and a grave tone for battles and ultimatums. The pad and the rest have separate volumes, and everything can be muted.
+- **Typefaces:** seven choices in the settings. Workbench titles is the default.
+- **Sound:** a pad, a click, a chime for reports, an alert for new decisions and a grave tone for battles and ultimatums. The pad and the rest have separate volumes in the settings, and everything can be muted.
 
 | Key | What it does |
 | --- | --- |
@@ -1332,7 +1335,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 | F | Search by name |
 | M | Folds or opens the mandates panel |
 | F5 / F9 | Quick save / back to the quick save |
-| Esc | Closes a screen or leaves the system view |
+| Esc | Closes a screen, leaves the system view, or opens the menu |
 
 | Mouse, on the maps | What it does |
 | --- | --- |

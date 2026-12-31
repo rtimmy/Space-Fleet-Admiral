@@ -59,9 +59,12 @@ func _run() -> void:
 
 	# A new sector in another era: found an outpost, then run until a raider is seen.
 	main.get_node("%ShowTruth").button_pressed = false
-	main.get_node("%Seed").get_line_edit().text = "42"
-	main.get_node("%Era").select(2)
-	await _click(main.get_node("%NewSector"))
+	main.open_title()
+	main._title.show_page(TitleScreen.Page.NEW_GAME)
+	main._title.set_seed(42)
+	main._title.era_name = "Late"
+	await _save("4b_new_game")
+	await _click(main._title.find_child("Begin", true, false))
 	# The first game has moved on, so it asks.
 	await _click(main._confirm._yes)
 	main.get_node("%CouncilScreen").close()

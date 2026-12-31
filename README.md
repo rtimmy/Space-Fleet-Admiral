@@ -21,6 +21,7 @@ Run these from this folder, where `godot` is Godot's `_console.exe`:
 ```
 godot --headless --path . --import                  # once after cloning or adding a class
 godot --headless --path . -s tests/run_tests.gd     # run the tests
+godot --path . -- --show-truth                      # play with a box that shows true positions
 godot --path . -s tools/capture.gd -- <folder>      # save screenshots
 godot --headless --path . -s tools/balance.gd       # check the economy's balance
 ```

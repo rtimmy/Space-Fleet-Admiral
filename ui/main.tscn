@@ -48,7 +48,7 @@ layout_mode = 2
 
 [node name="Title" type="Label" parent="Layout/Header/Row"]
 theme_type_variation = &"Title"
-text = "SPACE FLEET ADMIRAL · prototype"
+text = "SPACE FLEET ADMIRAL"
 size_flags_vertical = 4
 layout_mode = 2
 
@@ -62,39 +62,6 @@ layout_mode = 2
 
 [node name="Speeds" type="HBoxContainer" parent="Layout/Header/Row"]
 unique_name_in_owner = true
-layout_mode = 2
-
-[node name="EraLabel" type="Label" parent="Layout/Header/Row"]
-theme_type_variation = &"Dim"
-text = "Era"
-size_flags_vertical = 4
-layout_mode = 2
-
-[node name="Era" type="OptionButton" parent="Layout/Header/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-
-[node name="SeedGroup" type="HBoxContainer" parent="Layout/Header/Row"]
-theme_override_constants/separation = 12
-layout_mode = 2
-
-[node name="SeedLabel" type="Label" parent="Layout/Header/Row/SeedGroup"]
-theme_type_variation = &"Dim"
-text = "Seed"
-size_flags_vertical = 4
-layout_mode = 2
-
-[node name="Seed" type="SpinBox" parent="Layout/Header/Row/SeedGroup"]
-unique_name_in_owner = true
-min_value = 1.0
-max_value = 4294967295.0
-value = 1977.0
-rounded = true
-layout_mode = 2
-
-[node name="NewSector" type="Button" parent="Layout/Header/Row"]
-unique_name_in_owner = true
-text = "New sector"
 layout_mode = 2
 
 [node name="ShowTruth" type="CheckBox" parent="Layout/Header/Row"]

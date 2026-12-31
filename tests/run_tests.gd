@@ -964,27 +964,27 @@ func _test_random_start() -> void:
 		await process_frame
 		seeds[main.sim.seed_value] = true
 		if i == 2:
-			var button: Button = main.get_node("%NewSector")
-			var box: LineEdit = main.get_node("%Seed").get_line_edit()
-			var before: int = main.sim.seed_value
-			button.pressed.emit()
-			_check(main.sim.seed_value != before and box.text == str(main.sim.seed_value), "New sector picks another map and shows its seed")
-			before = main.sim.seed_value
-			main.new_sector()
-			_check(main.sim.seed_value == before, "changing the era or government keeps the seed")
-			await process_frame
-			button.pressed.emit()
-			_check(main.sim.seed_value != before, "and New sector then picks another again")
-			main.get_node("%Seed").value = 77
-			await process_frame
-			button.pressed.emit()
-			_check(main.sim.seed_value == 77, "a seed set with the arrows is used")
-			for attempt in 2:
-				# The second time, it is the seed already in play.
-				box.text = "42"
-				box.text_changed.emit("42")
-				button.pressed.emit()
-				_check(main.sim.seed_value == 42, "a typed seed is used, even to play the same map again")
+			var title: TitleScreen = main._title
+			_check(title.visible and not main._playing and not title._buttons.resume.visible, "the game opens on the title screen")
+			title._buttons.new.pressed.emit()
+			var before := title.seed_value
+			(title.find_child("Another", true, false) as Button).pressed.emit()
+			_check(title.seed_value != before and title._seed.text == str(title.seed_value), "another sector is a click away")
+			title._seed.text = "42"
+			title._seed.text_changed.emit("42")
+			for text: String in ["", "-3", "x9", "0"]:
+				title._seed.text = text
+				title._seed.text_changed.emit(text)
+			_check(title.seed_value == 42, "a typed seed is used, and what isn't a seed is passed over")
+			var waited := 0
+			while title._sector.is_busy() and waited < 2000:
+				waited += 1
+				await create_timer(0.005).timeout
+			var there := Simulation.new(42, "Middle")
+			_check(title._sector.stars.map(func(s: StarSystem) -> String: return s.name) == there.stars.map(func(s: StarSystem) -> String: return s.name)
+					and title._sector._jumps == Array(there.hops), "the sector it gives turns behind the choices")
+			title._buttons.begin.pressed.emit()
+			_check(main.sim.seed_value == 42 and main._playing and not title.visible and main._council.visible, "and the council receives its new Admiral")
 			_check(main.sim.stars[1].name == Simulation.new(42, "Middle").stars[1].name, "and gives its sector")
 		main.queue_free()
 		await process_frame
@@ -9209,11 +9209,11 @@ func _test_sounds() -> void:
 
 	# The player's levels are kept, and a damaged file does no harm.
 	DirAccess.make_dir_recursive_absolute(GroupedList.settings_path().get_base_dir())
-	var menu := SoundMenu.new(sounds)
+	var menu := SoundControls.new(sounds)
 	root.add_child(menu)
 	menu._effects.value = 0.25
 	menu._mute.button_pressed = true
-	_check(sounds.effects == 0.25 and sounds.muted and menu.text == "Sound off", "the controls set the levels")
+	_check(sounds.effects == 0.25 and sounds.muted, "the controls set the levels")
 	sounds.save()
 	var again := Sounds.new()
 	root.add_child(again)
@@ -9601,8 +9601,9 @@ func _test_shortcuts() -> void:
 	for i in 6:
 		await process_frame
 	_check(not bar.visible, "it shrinks back when the decisions are made")
-	var seed_edit: LineEdit = main.get_node("%Seed").get_line_edit()
-	seed_edit.grab_focus()
+	main.open_title()
+	main._title.show_page(TitleScreen.Page.NEW_GAME)
+	main._title._seed.grab_focus()
 	press.call(KEY_2)
 	_check(main.speed == 0.0, "typing a seed doesn't start the clock")
 	main.queue_free()
@@ -9815,7 +9816,7 @@ func _test_chrome_shift() -> void:
 	main.repeatable = true
 	root.add_child(main)
 	await process_frame
-	main._regime.select(Government.Regime.REPUBLIC)
+	main._title.regime = Government.Regime.REPUBLIC
 	main.new_sector()
 	_check(main.theme.get_color("font_color", "Title") == ConsoleTheme.CHROME, "a Republic starts with the plain console")
 	main.sim.government.alignment = -30.0
@@ -10493,7 +10494,7 @@ func _test_epilogue_screen() -> void:
 	root.add_child(main)
 	await process_frame
 	_check(main.sim.term_years == 20, "a new game lasts twenty years unless told otherwise")
-	main._term.select(2)
+	main._title.term = 0
 	main.new_sector()
 	_check(main.sim.term_years == 0, "or has no end")
 	main._show_sim(_ended_term())
@@ -14410,33 +14411,56 @@ func _test_save_screen() -> void:
 		_check(is_finite(main._maps._sector._zoom) and is_finite(main._maps._system._pitch) and main._selected_ship == 0, "a strange view does no harm")
 	_check(main._maps.in_system and main._selected_star == 2, "and a system comes back open")
 
-	# Another government and era come back into their menus, and a new sector starts afresh.
-	main._era.select(2)
-	main._regime.select(0)
-	main.new_sector()
-	_check(not main._confirm.visible and main._kept == SaveGame.fingerprint(main.sim), "a new sector has nothing to lose yet")
+	# The menu over a game under way.
+	var title: TitleScreen = main._title
+	main._maps.leave_system()
+	press.call(KEY_ESCAPE)
+	_check(title.visible and title._buttons.resume.visible and title._buttons.save.visible and not title._buttons["continue"].visible, "Esc on the map opens the menu")
+	press.call(KEY_SPACE)
+	_check(main.speed == 0.0, "the clock doesn't run behind it")
+	title._buttons.load.pressed.emit()
+	_check(saves.visible and saves.get_index() > title.get_index(), "saves open over it")
+	press.call(KEY_ESCAPE)
+	_check(not saves.visible and title.visible, "and close first")
+	press.call(KEY_ESCAPE)
+	_check(not title.visible, "then the menu does")
+	main._kept = SaveGame.fingerprint(main.sim)
 	var fresh: Simulation = main.sim
-	main.get_node("%NewSector").pressed.emit()
-	_check(main.sim != fresh and not main._confirm.visible, "so New sector starts another at once")
+	main.open_title()
+	title.show_page(TitleScreen.Page.NEW_GAME)
+	title._regimes[0].pressed.emit()
+	title._eras[2].pressed.emit()
+	title._terms[2].pressed.emit()
+	_check(ConsoleTheme.shown_alignment == Government.REGIME_ALIGNMENTS[0] and title._buttons.begin.text.contains("Lord Admiral"),
+			"the console takes the colors of the state being looked at")
+	press.call(KEY_ESCAPE)
+	_check(title.page == TitleScreen.Page.FRONT and ConsoleTheme.shown_alignment == main.sim.government.alignment, "and goes back with it")
+	title.show_page(TitleScreen.Page.NEW_GAME)
 	main.sim.advance(5.0, false)
-	fresh = main.sim
-	main.get_node("%NewSector").pressed.emit()
-	_check(main.sim == fresh and main._confirm.visible and main._confirm._yes.text == "Start a new game", "but it asks once the game has moved on")
+	title._buttons.begin.pressed.emit()
+	_check(main.sim == fresh and main._confirm.visible and main._confirm._yes.text == "Start a new game", "a new game asks once this one has moved on")
 	main._confirm._no.pressed.emit()
-	_check(main.sim == fresh and not main._confirm.visible, "and Cancel keeps it")
-	for menu: OptionButton in [main._era, main._regime]:
-		var was := menu.selected
-		menu.select(1)
-		menu.item_selected.emit(1)
-		_check(main.sim == fresh and main._confirm.visible and menu.selected == was, "so does another era or government, and the menu waits")
-		main._confirm._no.pressed.emit()
-	main._era.select(1)
-	main._era.item_selected.emit(1)
+	_check(main.sim == fresh and title.visible and not main._confirm.visible, "and Cancel keeps it")
+	title._buttons.begin.pressed.emit()
 	main._confirm._yes.pressed.emit()
-	_check(main.sim != fresh and main.sim.era.name == Era.NAMES[1] and main._era.selected == 1, "which it then starts")
-	main.open_save(SaveGame.quick_save().path)
-	_check(main._era.selected == 1 and main._regime.selected == Government.Regime.REPUBLIC and int(main._seed.value) == main.sim.seed_value,
-			"the header shows the loaded game")
+	_check(main.sim != fresh and main.sim.era.name == "Late" and main.sim.starting_regime == 0 and main.sim.term_years == 0
+			and main.sim.seed_value == title.seed_value and not title.visible, "which it then starts, as it was set up")
+	_check(main._kept == SaveGame.fingerprint(main.sim), "a new game has nothing to lose yet")
+	main.sim.advance(5.0, false)
+	main.open_title()
+	title._buttons.quit.pressed.emit()
+	_check(main._confirm.visible and main._confirm._yes.text == "Quit", "quitting asks too")
+	main._confirm._no.pressed.emit()
+	# From a fresh start the newest save is one click away.
+	var again: Control = load("res://ui/main.tscn").instantiate()
+	root.add_child(again)
+	await process_frame
+	_check(again._title._buttons["continue"].visible, "Continue is offered when there is a save")
+	press.call(KEY_ESCAPE)
+	_check(again._title.visible, "and Esc has no game to go back to")
+	again._title._buttons["continue"].pressed.emit()
+	_check(again._playing and not again._title.visible and again.sim.now > 0.0, "it opens that save")
+	again.queue_free()
 	main.queue_free()
 	await process_frame
 	_clear_saves()

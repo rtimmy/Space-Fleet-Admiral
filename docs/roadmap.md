@@ -315,9 +315,8 @@ Move each item's rules to [rules.md](rules.md) as it is finished. Sections 1, 3,
 
 ### Step 1: clear the desk
 
-What stops the clock, readiness by exception and right-click orders are built: see [rules.md](rules.md#1-time-news-and-travel), sections 1, 3 and 8. In bot games they brought a year without war to 4.5 stops: see the balance log, 2026-12-31. The rest is below.
+What stops the clock, readiness by exception, right-click orders and the title screen are built: see [rules.md](rules.md#1-time-news-and-travel), sections 1, 2, 3, 8 and 19. In bot games they brought a year without war to 4.5 stops: see the balance log, 2026-12-31. The rest is below.
 
-- **A title screen** `Ready` — new game (era, government, term, seed), load, settings and quit. These leave the header, with the typeface and sound. "Show true positions" moves behind a debug flag.
 - **Text size and key remapping** `Ready` — text at 100%, 125% and 150%, and every key in the table can be changed.
 
 **Done when** the same bot games average 12 stops a year or fewer outside of war, and one person has played a year without missing something that mattered.
