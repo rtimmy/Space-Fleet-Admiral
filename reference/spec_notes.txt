@@ -1,0 +1,33 @@
+change from ship types (survey/frigate/freighter) to ship classes (corvette/frigate/destroyer/cruiser/transport)
+
+each class has a one or more of the following type of ship capability modules: energy production (EP), sublight engine (SE), FTL propulsion (FTL), cargo (C), offensive weapons (OW), defensive weapons (DW), sensors / counter-measures (S/CM), armor (AR).
+
+Example: 
+		# of modules
+Class		# EP	#SE	#FTL	#C	#OW	#DW	#S/CM	AR
+Corvette	1	1	0	0	1	1	1	1
+Frigate		1	1	1	1	2	1	1	3
+Destroyer	2	1	1	2	2	2	2	5
+Cruiser		3	2	1	3	3	2	2	8
+
+so a "survey ship" would be a frigate with strong sublight engines and long-range sensors
+an "intelligence ship" would be a destroyer with advanced sensors and countermeasures
+
+_____________________
+
+Add research resources to fuel R&D 
+- exploration will sometimes reveals scientific anomalies in some systems
+- the council will order a research station be established
+- player will have to dispatch a science vessel and three freighters of research station supplies
+- it will provide research points 
+- can be captured or destroyed by rivals
+- not of interest to raiders (no economic value to them)
+
+______________________
+
+Colonization
+- Consider replacing the "colony ship" with several ships
+- Could be several personnel transports and several freighters
+- Player would likely need to create a convoy and dispatch it to the target system
+- Once the convoy arrives, all ships could be reused
+
