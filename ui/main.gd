@@ -209,6 +209,9 @@ func _ready() -> void:
 	_mandates.declaration_answered.connect(func(declaration: Independence.Declaration, recognize: bool) -> void:
 		sim.independence.answer(sim, declaration, recognize, sim.now)
 		refresh())
+	_mandates.reserve_called.connect(func(price: Reserve.Price) -> void:
+		sim.reserve.call_up(sim, price)
+		refresh())
 	_mandates.demand_answered.connect(func(demand: Demands.Demand, answer: Demands.Answer) -> void:
 		sim.demands.reply(sim, demand, answer)
 		refresh())

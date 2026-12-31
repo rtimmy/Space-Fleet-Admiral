@@ -1261,7 +1261,7 @@ func _apply_damage(sim: Simulation, battle: Battle, day: int) -> void:
 			ship.alive = false
 			ship.arrival_pending = false
 		else:
-			var share := ship.hull / Ship.FULL_HULL
+			var share := ship.hull / ship.full_hull()
 			if share < MUST_REPAIR or called_off and share < 1.0:
 				ship.damaged = true
 				ship.asked = false

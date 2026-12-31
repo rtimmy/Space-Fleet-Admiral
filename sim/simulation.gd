@@ -161,6 +161,8 @@ var starting_regime := Government.Regime.REPUBLIC
 var chronicle: Chronicle
 ## What raiders want from the colonies.
 var demands: Demands
+## The council's old frigates.
+var reserve: Reserve
 ## What each ship and officer has done, or null without an economy.
 var records: ServiceRecords
 ## Medals for officers.
@@ -242,6 +244,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		watch = FleetWatch.new(stars.size(), era)
 		chronicle = Chronicle.new(self)
 		demands = Demands.new(self)
+		reserve = Reserve.new(self)
 		records = ServiceRecords.new(self)
 		awards = Awards.new(self)
 		fuel = Fuel.new(self)
@@ -355,6 +358,7 @@ func tick() -> bool:
 			fuel.run_day(self, day)
 			combat.run_day(self, day)
 			demands.run_day(self, day)
+			reserve.run_day(self, day)
 			roster.run_day(self, day)
 			_investigate(day)
 			# Before the review, so that what was found out counts.
@@ -1004,7 +1008,7 @@ func _receive_order(ship: Ship, order: CourierOrder) -> void:
 	order.applied = true
 	if order.refuses and ship.asked:
 		ship.asked = false
-		ship.ask_again_below = ship.hull / Ship.FULL_HULL - 0.1
+		ship.ask_again_below = ship.hull / ship.full_hull() - 0.1
 	if order.to_squadron and ship.leader >= 0:
 		# Someone else leads the squadron now.
 		ship = ships[ship.leader]
@@ -1166,7 +1170,7 @@ func lose_ship(ship: Ship, star: StarSystem, t: float) -> void:
 func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	var day := roundi(ship.arrival_time)
 	ship.damaged = true
-	ship.hull = Ship.FULL_HULL * (1.0 - MISHAP_DAMAGE)
+	ship.hull = ship.full_hull() * (1.0 - MISHAP_DAMAGE)
 	# With a captain aboard it carries on exploring after repairs. Otherwise it waits at Sol.
 	ship.exploring = ship.exploring and ship.captain >= 0
 	send_to_yard(ship, ship.arrival_time)
@@ -1596,7 +1600,7 @@ func _deliver_reports() -> bool:
 			report.ship.damage_known = false
 			report.ship.request_known = false
 			report.ship.refused = false
-			report.ship.known_hull = Ship.FULL_HULL
+			report.ship.known_hull = report.ship.full_hull()
 			report.ship.known_drive_hit = false
 			report.ship.known_pdc_hit = false
 		if report.salvos >= 0:

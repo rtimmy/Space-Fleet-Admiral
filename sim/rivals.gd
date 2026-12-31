@@ -436,7 +436,7 @@ func pressure(sim: Simulation, rival: Rival, day: int) -> Vector2:
 			reach_frigates += sim.watch.frigates(star)
 	var laid_up := 0
 	for ship in sim.ships:
-		if ship.role == "frigate" and ship.alive and ship.laid_up:
+		if ship.role == "frigate" and ship.alive and ship.laid_up and not ship.reserve:
 			laid_up += 1
 	var strength := float(maxi(1, rival.warships))
 	var push: Vector2

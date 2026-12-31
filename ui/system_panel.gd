@@ -784,7 +784,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if ship.role == "colony" and body != null and star.id != 0:
 		_send.text = "Settle %s" % body.name
 	if ship.laid_up:
-		_order_note.text = "%s is laid up. Return it to service to give orders." % ship.name
+		_order_note.text = ("%s is in storage, in the council's reserve." if ship.reserve
+				else "%s is laid up. Return it to service to give orders.") % ship.name
 		return
 	if ship.damage_known:
 		_order_note.text = "%s %s and takes no orders until it has been repaired." % [ship.name,

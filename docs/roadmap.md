@@ -175,18 +175,7 @@ From play on 2026-12-30: there are never enough frigates to cover the colonies a
 - A new frigate takes 120 days to build, and in the Middle era 90 more to cross a system.
 - A colony can't defend itself.
 
-**Step 1 is built:** raiders [make demands](rules.md#demands) instead of just sitting at a colony, and clans start small. Build the rest in this order. Each step helps on its own. All numbers are first guesses, to be set by balance games.
-
-### 2. The reserve
-
-Two old frigates lie in storage at Sol. In a crisis the Admiral can ask the council for them.
-
-- **When:** raiders that outnumber the guard are at one of our colonies or have made a demand there, or a rival blockades one.
-- **What comes:** both frigates, ready at Sol in 30 days, with 80% of a new one's hull. The council pays their upkeep. They need commanding officers like any other, or sail under a first officer.
-- **The price,** which the player picks: 5 Confidence now, or 4 out of next year's budget. Hawks like being asked. Doves don't, unless a colony is already being robbed.
-- **For how long:** a year, and then they go back into storage. They can be called once in three years, and one that is lost isn't replaced.
-- **Room to breathe:** open mandates that have nothing to do with the crisis get one more year, once for each call.
-- They don't count toward a mandate for more frigates.
+**Steps 1 and 2 are built:** raiders [make demands](rules.md#demands) instead of just sitting at a colony, clans start small, and the council lends the Admiral [two old frigates](rules.md#the-reserve) in a crisis. Corvettes are left. Their numbers are first guesses, to be set by balance games.
 
 ### 3. Corvettes
 

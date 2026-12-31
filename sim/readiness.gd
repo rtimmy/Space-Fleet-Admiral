@@ -374,7 +374,7 @@ static func rate(sim: Simulation, ship: Ship, as_known: bool) -> Rating:
 	if sim.fuel:
 		rating.areas[Area.SUPPLY] = maxi(rating.areas[Area.SUPPLY],
 				fuel_rating(ship, Fuel.known_left(sim, ship) if as_known else Fuel.left(ship, sim.now)))
-	var hull := (ship.known_hull if as_known else ship.hull) / Ship.FULL_HULL
+	var hull := (ship.known_hull if as_known else ship.hull) / ship.full_hull()
 	var system_out := (ship.known_drive_hit or ship.known_pdc_hit) if as_known else (ship.drive_hit or ship.pdc_hit)
 	rating.areas[Area.EQUIPMENT] = (4 if hull < 0.5 else 3 if hull < 0.7 or system_out
 			else 2 if hull < 0.9 else 1)
@@ -690,7 +690,7 @@ func _find_problems(sim: Simulation, report: Report) -> void:
 		_find_fuel_problems(sim, report)
 	for mandate in sim.government.mandates:
 		if mandate.kind == Mandate.Kind.FRIGATES and mandate.state == Mandate.State.OPEN:
-			var have := Mandate.frigates(sim)
+			var have := Mandate.own_frigates(sim)
 			if have < mandate.goal:
 				var building := sim.economy.construction.filter(
 						func(c: Economy.Construction) -> bool: return c.role == "frigate").size()
@@ -1027,7 +1027,7 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 	match issue.kind:
 		Problem.REPAIRS, Problem.STALLED:
 			var yard := sim.nearest_yard(sim.last_known(ship).state.next_star(), true)
-			var damage := maxf(0.0, Ship.FULL_HULL - ship.known_hull) + (Ship.FULL_HULL * 0.25
+			var damage := maxf(0.0, ship.full_hull() - ship.known_hull) + (Ship.FULL_HULL * 0.25
 					if ship.known_drive_hit or ship.known_pdc_hit else 0.0)
 			var rate := sim.economy.repair_rate(ship, yard)
 			issue.cost = (damage / Ship.FULL_HULL * Economy.SHIP_TYPES[ship.role].cost * Economy.REPAIR_COST_SHARE
@@ -1062,7 +1062,7 @@ func _plan_fix(sim: Simulation, issue: Issue, day: int) -> void:
 		Problem.FRIGATES:
 			issue.fix = "Bring the fleet up to %d frigates." % issue.goal
 			var frigate: Dictionary = Economy.SHIP_TYPES["frigate"]
-			var short := issue.goal - Mandate.frigates(sim)
+			var short := issue.goal - Mandate.own_frigates(sim)
 			var building := sim.economy.construction.filter(
 					func(c: Economy.Construction) -> bool: return c.role == "frigate")
 			issue.cost = maxi(0, short - building.size()) * frigate.cost
@@ -1164,7 +1164,7 @@ func _delivered(sim: Simulation, commitment: Commitment) -> bool:
 		Problem.UNGUARDED:
 			return Mandate.is_guarded(sim, commitment.star)
 		Problem.FRIGATES:
-			return Mandate.frigates(sim) >= commitment.goal
+			return Mandate.own_frigates(sim) >= commitment.goal
 		Problem.DRY:
 			return not Fuel.known_dry(sim, ship)
 		Problem.NO_DEPOT:

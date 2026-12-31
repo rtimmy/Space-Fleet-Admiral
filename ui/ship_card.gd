@@ -211,12 +211,15 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	_age.visible = not ship.laid_up
 	_note.visible = false
 	if ship.laid_up:
-		_status.text = "Laid up at Sol"
+		_status.text = "Back in storage at Sol, in the council's reserve" if ship.reserve else "Laid up at Sol"
 		return
 	var known := sim.last_known(ship)
 	_status.text = _describe(sim, known.state)
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.time)
 	var notes: Array[String] = []
+	if ship.reserve:
+		notes.append(("Wanted back in storage since Day %d" if sim.now >= sim.reserve.until else "On loan from the reserve until Day %d")
+				% roundi(sim.reserve.until))
 	var carried := sim.diplomacy.carrier(sim) if sim.diplomacy else null
 	if carried == ship:
 		notes.append("Carrying the envoy %s" % sim.diplomacy.active_envoy().name)
@@ -271,7 +274,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		var convoy := Convoys.known(sim, ship)
 		if not convoy.is_empty():
 			notes.append("Covers %s, and can cover %d more" % [Combat.names(convoy), maxi(0, Convoys.room(sim, ship))])
-	if ship.known_hull < Ship.FULL_HULL and not Roster.is_at_sol(sim, ship):
+	if ship.known_hull < ship.full_hull() and not Roster.is_at_sol(sim, ship):
 		notes.append("Hull at %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
 	if ship.role == "frigate":
 		var harm: Array[String] = []
@@ -313,7 +316,7 @@ static func joining(sim: Simulation, ship: Ship) -> String:
 static func brief(sim: Simulation, ship: Ship) -> String:
 	var doing := ShipList.status(sim, ship)
 	if doing == ShipList.Status.LAID_UP:
-		return "Laid up at Sol"
+		return "In reserve at Sol" if ship.reserve else "Laid up at Sol"
 	var state := sim.last_known(ship).state
 	var place := sim.stars[state.next_star()].short_name()
 	if state.is_jumping():
@@ -341,7 +344,7 @@ static func alerts(ship: Ship, sim: Simulation = null) -> Array[String]:
 		return wrong
 	if Roster.needs_captain(ship) and ship.captain < 0:
 		wrong.append("No commanding officer")
-	if ship.known_hull < Ship.FULL_HULL:
+	if ship.known_hull < ship.full_hull():
 		wrong.append("Hull %d%%" % roundi(ship.known_hull / Ship.FULL_HULL * 100.0))
 	if ship.known_drive_hit:
 		wrong.append("Drive damaged")
@@ -615,7 +618,7 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 
 func _show_service(sim: Simulation, ship: Ship) -> void:
 	var on_route := ship.role == "freighter" and ship.ordered_duty != null
-	_service.visible = selected and (ship.laid_up or on_route or sim.economy.can_lay_up(sim, ship))
+	_service.visible = selected and not ship.reserve and (ship.laid_up or on_route or sim.economy.can_lay_up(sim, ship))
 	_service.disabled = false
 	_service.tooltip_text = ""
 	if on_route:

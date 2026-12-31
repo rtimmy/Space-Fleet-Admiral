@@ -25,6 +25,7 @@ signal statement_made(statement: Opinion.Statement, answer: Opinion.Answer)
 ## The Admiral recognizes a colony that broke away, or refuses to.
 signal declaration_answered(declaration: Independence.Declaration, recognize: bool)
 ## The Admiral agrees to or refuses what a colony asks for.
+signal reserve_called(price: Reserve.Price)
 signal demand_answered(demand: Demands.Demand, answer: Demands.Answer)
 signal petition_answered(petition: Separatism.Petition, agree: bool)
 signal ultimatum_answered(ultimatum: Rivals.Ultimatum, given: Rivals.Answer)
@@ -256,12 +257,14 @@ func _show_incidents(sim: Simulation) -> void:
 	var truces: Array = sim.war.armistices.filter(func(a: War.Armistice) -> bool: return a.is_pending()) if sim.war else []
 	var crossed: Array = sim.credibility.open_crossings() if sim.credibility else []
 	var demands: Array = sim.demands.waiting(sim) if sim.demands else []
+	var crisis: Array = [sim.reserve.offer(sim)] if sim.reserve else []
+	crisis = crisis.filter(func(c: Reserve.Crisis) -> bool: return c != null)
 	var petitions: Array = sim.separatism.waiting(sim) if sim.separatism else []
 	var uprisings: Array = sim.uprisings.known(sim) if sim.uprisings else []
 	var declared: Array = sim.independence.open() if sim.independence else []
 	var statements: Array = sim.opinion.open_statements() if sim.opinion else []
 	var campaigns: Array = [sim.opinion.campaign] if sim.opinion and sim.opinion.campaign else []
-	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + demands + petitions + ultimatums + open + statements + campaigns
+	var waiting: Array = watched + envoys + truces + motions + crossed + declared + uprisings + demands + crisis + petitions + ultimatums + open + statements + campaigns
 	var key := ",".join(waiting.map(func(it: Object) -> String:
 		if it is Diplomacy.Envoy:
 			return "%d-%s-%d" % [it.get_instance_id(), it.news, int(it.dissent)]
@@ -274,6 +277,10 @@ func _show_incidents(sim: Simulation) -> void:
 		if it is Demands.Demand:
 			return "%d-%d-%d-%s" % [it.get_instance_id(), int(Demands.known_camp(sim, it)), _percent(sim.demands.bluff_chance(sim, it)),
 					ColonyCard.guard(sim, it.star)]
+		if it is Reserve.Crisis:
+			# Made afresh each time, so it goes by what it says.
+			return "%s-%d-%d-%d" % [it.what, sim.reserve.left(sim), Reserve.can_wait(sim).size(),
+					int(Reserve.can_pay(sim, Reserve.Price.CONFIDENCE))]
 		if it is Credibility.Crossing:
 			return "%d-%d" % [it.get_instance_id(), int(sim.war.can_ask_for_war(sim, it.rival))]
 		if it is Opinion.Campaign:
@@ -289,7 +296,8 @@ func _show_incidents(sim: Simulation) -> void:
 				(card.get_meta("gauge") as Gauge).show_value(_gone(sim, waiting[i]))
 		return
 	_shown_incidents = key
-	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.has(item))
+	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.any(func(old: Object) -> bool:
+		return old == item or old is Reserve.Crisis and item is Reserve.Crisis))
 	if not fresh_items.is_empty():
 		_folded = false
 		_reveal.call_deferred(fresh_items[0])
@@ -393,6 +401,8 @@ func _show_incidents(sim: Simulation) -> void:
 			])
 	for demand: Demands.Demand in demands:
 		_add_demand(sim, demand)
+	for trouble: Reserve.Crisis in crisis:
+		_add_reserve(sim, trouble)
 	for petition: Separatism.Petition in petitions:
 		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition),
 				petition.text() + (" It is already working slowly. Turned down again, it may rise." if petition.colony.last_known(sim.now).slowdown else ""), [
@@ -569,6 +579,24 @@ const THREAT_NOTES := {
 }
 
 
+func _add_reserve(sim: Simulation, crisis: Reserve.Crisis) -> void:
+	var waiting := Reserve.can_wait(sim).size()
+	var count := sim.reserve.left(sim)
+	var body := "%s. The council would lend you %s from storage, ready at Sol in %d days and yours for a year. It pays the upkeep." % [
+			_capitalized(crisis.what), "two old frigates" if count == 2 else "an old frigate", roundi(Reserve.READY_DAYS)]
+	if waiting:
+		body += " %d mandate%s would get another year." % [waiting, "" if waiting == 1 else "s"]
+	var note := "They have %d%% of a new frigate's hull. They can be called once in three years, and one that is lost isn't replaced. The Hawks approve%s." % [
+			roundi(Ship.RESERVE_HULL * 100.0), "" if crisis.is_grave else ", and the Doves don't"]
+	var choices := []
+	if Reserve.can_pay(sim, Reserve.Price.CONFIDENCE):
+		choices.append(["For %d Confidence" % roundi(Reserve.CONFIDENCE_COST), note,
+				func() -> void: reserve_called.emit(Reserve.Price.CONFIDENCE)])
+	choices.append(["For %d of next year's budget" % roundi(Reserve.BUDGET_COST), note,
+			func() -> void: reserve_called.emit(Reserve.Price.BUDGET)])
+	_add_card(null, "CALL UP THE RESERVE", _days_left(sim, crisis), body, choices, ConsoleTheme.FRIENDLY, "", "Petition")
+
+
 func _add_demand(sim: Simulation, demand: Demands.Demand) -> void:
 	var colony := demand.colony
 	var pay := ["Pay", "They take %s, and this clan leaves the system alone for a year. The Hawks think less of you, and each payment makes demands higher everywhere for two years."
@@ -646,6 +674,8 @@ static func _days_left(sim: Simulation, item: Object) -> String:
 	if item is Uprisings.Uprising:
 		return "Since Day %d" % roundi(item.began) + (" · people may talk in %d d" % Uprisings.next_talk(item, sim.now)
 				if Uprisings.can_own_up(item) else "")
+	if item is Reserve.Crisis:
+		return "An offer: nothing happens if you leave it"
 	var days := maxi(0, ceili(item.deadline - sim.now))
 	var plural := "" if days == 1 else "s"
 	if item is War.Motion:

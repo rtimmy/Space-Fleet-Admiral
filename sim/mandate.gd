@@ -389,7 +389,7 @@ func _tally(sim: Simulation) -> float:
 		Kind.SAFE_SHIPPING:
 			return economy.raids_heard(issued, sim.now)
 		Kind.FRIGATES:
-			return frigates(sim)
+			return own_frigates(sim)
 		Kind.ENVOY_SHIP:
 			return envoy_ships(sim)
 		Kind.DESTROY_CLAN:
@@ -517,6 +517,11 @@ func _colony(sim: Simulation) -> Colony:
 ## Frigates in service.
 static func envoy_ships(sim: Simulation) -> int:
 	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "envoy" and not s.laid_up and not s.gone).size()
+
+
+## Those on loan from the reserve don't count toward a bigger fleet.
+static func own_frigates(sim: Simulation) -> int:
+	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone and not s.reserve).size()
 
 
 static func frigates(sim: Simulation) -> int:

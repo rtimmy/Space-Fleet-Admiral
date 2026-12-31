@@ -93,6 +93,10 @@ func _initialize() -> void:
 	_test_standing_raid_orders()
 	_test_small_clans_first()
 	await _test_demand_cards()
+	_test_reserve_called()
+	_test_reserve_goes_back()
+	_test_reserve_ships()
+	await _test_reserve_card()
 	_test_fuel_mandates()
 	_test_hawks_want_depots_and_belts()
 	_test_treaty_shares_fuel()
@@ -2484,6 +2488,148 @@ func _test_small_clans_first() -> void:
 	for i in 30:
 		sim.combat.plundered(sim, made[2])
 	_check(made[2].hulls.size() == Raider.MAX_GROWN, "a richer colony feeds a bigger one")
+
+
+# A raided outpost whose trouble headquarters has heard of.
+func _in_crisis() -> Array:
+	var made := _raided()
+	var sim: Simulation = made[0]
+	_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty())
+	return made
+
+
+func _test_reserve_called() -> void:
+	var calm := Simulation.new(42, "Middle")
+	_check(calm.reserve.offer(calm) == null, "no crisis, no reserve")
+	calm.reserve.call_up(calm, Reserve.Price.BUDGET)
+	_check(not calm.reserve.is_out, "and none can be called")
+	for price: Reserve.Price in [Reserve.Price.CONFIDENCE, Reserve.Price.BUDGET]:
+		var made := _in_crisis()
+		var sim: Simulation = made[0]
+		var star: int = made[1].star.id
+		var crisis := sim.reserve.offer(sim)
+		_check(crisis != null and crisis.star == star and not crisis.is_grave and crisis.by_raiders, "raiders' demands are a crisis")
+		var gov := sim.government
+		gov.mandates.clear()
+		for kind: Mandate.Kind in [Mandate.Kind.DELIVER, Mandate.Kind.GUARD, Mandate.Kind.SAFE_SHIPPING]:
+			var mandate := Mandate.new(kind, star if kind == Mandate.Kind.GUARD else -1)
+			mandate.deadline_year = 2
+			gov.mandates.append(mandate)
+		var confidence := gov.confidence
+		var owed := sim.economy.owed
+		var fleet := sim.ships.size()
+		var upkeep := sim.economy.total_upkeep(sim)
+		var dove: Councillor = gov.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.DOVES)[0]
+		var liked := dove.relationship
+		sim.reserve.call_up(sim, price)
+		_check_near(confidence - gov.confidence, 5.0 if price == Reserve.Price.CONFIDENCE else 0.0, "Confidence paid")
+		_check_near(sim.economy.owed - owed, 0.0 if price == Reserve.Price.CONFIDENCE else 4.0, "budget paid")
+		_check(dove.relationship < liked, "the Doves don't like it")
+		_check(gov.mandates.map(func(m: Mandate) -> int: return m.deadline_year) == [3, 2, 2], "what has nothing to do with it can wait a year")
+		_check(sim.reserve.offer(sim) == null and sim.ships.size() == fleet, "they aren't here yet")
+		sim.advance(Reserve.READY_DAYS + 1.0, false)
+		_check(sim.ships.size() == fleet + 2 and sim.ships[-1].role == "frigate" and Roster.is_at_sol(sim, sim.ships[-1]), "then two frigates wait at Sol")
+		_check_near(sim.economy.total_upkeep(sim), upkeep, "and cost the fleet nothing to keep")
+		_check(Mandate.frigates(sim) == Mandate.own_frigates(sim) + 2, "they don't count as a bigger fleet")
+	# With a colony already being starved, the Doves don't mind.
+	var made := _raided()
+	var sim: Simulation = made[0]
+	_until(sim, func() -> bool: return not sim.demands.list.is_empty() and Demands.known_camp(sim, sim.demands.list[0]))
+	_check(sim.reserve.offer(sim).is_grave, "a camp is worse")
+	sim.government.confidence = 4.0
+	sim.reserve.call_up(sim, Reserve.Price.CONFIDENCE)
+	_check(not sim.reserve.is_out, "Confidence the Admiral doesn't have can't be spent")
+	# Frigates enough on guard: no crisis.
+	for i in 3:
+		_place(_add_ship(sim, "frigate"), made[1].star.id)
+	_check(sim.reserve.offer(sim) == null, "nor is it one where the guard is a match for them")
+
+
+func _test_reserve_ships() -> void:
+	var made := _in_crisis()
+	var sim: Simulation = made[0]
+	sim.reserve.call_up(sim, Reserve.Price.BUDGET)
+	sim.advance(Reserve.READY_DAYS + 1.0, false)
+	var ship := sim.ships[-1]
+	_check_near(ship.hull, 8.0, "an old hull")
+	_check(not ship.known_needs_repair() and ship.repair_needed() == 0.0, "that no yard can make new")
+	ship.hull = 5.0
+	ship.learn()
+	sim.economy.om_funds = 50.0
+	_check(_until(sim, func() -> bool: return ship.repair_needed() <= 0.0, 200.0), "a yard mends it")
+	_check_near(ship.hull, 8.0, "as far as it goes")
+	sim.economy.lay_up(sim, ship)
+	_check(not ship.laid_up, "it isn't the Admiral's to lay up")
+
+
+func _test_reserve_goes_back() -> void:
+	var made := _in_crisis()
+	var sim: Simulation = made[0]
+	sim.reserve.call_up(sim, Reserve.Price.BUDGET)
+	sim.advance(Reserve.READY_DAYS + 1.0, false)
+	var pair: Array[Ship] = [sim.ships[-2], sim.ships[-1]]
+	var away: int = sim.lanes[0][0]
+	sim.order_ship(pair[0], away)
+	_until(sim, func() -> bool: return sim.now >= sim.reserve.until - 80.0)
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("back in storage from Day")), "the Admiral is reminded")
+	_until(sim, func() -> bool: return sim.now >= sim.reserve.until + 1.0)
+	_check(pair[1].laid_up and not pair[0].laid_up and sim.reserve.is_out, "the one at Sol goes into storage at once")
+	_check(pair[0].ordered_star == 0, "the other is called home")
+	sim.order_ship(pair[0], away)
+	sim.advance(1.0, false)
+	_check(pair[0].ordered_star == 0, "whatever the Admiral says")
+	_check(_check_saved(sim, "the reserve", 60) != null, "it is saved")
+	_check(_until(sim, func() -> bool: return pair[0].laid_up, 900.0) and not sim.reserve.is_out, "and goes back too")
+	_check(not sim.economy.can_reactivate(pair[0]), "only a crisis brings them out again")
+	# Called again after three years, and one was lost.
+	var count := sim.ships.size()
+	pair[0].alive = false
+	pair[0].gone = true
+	pair[1].hull = 3.0
+	_check(not sim.reserve.is_ready_to_call(sim), "not twice in three years")
+	sim.reserve.called = sim.now - Reserve.GAP
+	_check(sim.reserve.is_ready_to_call(sim) and sim.reserve.left(sim) == 1, "then one is left")
+	sim.reserve.is_out = true
+	sim.reserve.until = sim.now + 400.0
+	sim.reserve._commission(sim, int(sim.now))
+	_check(sim.ships.size() == count and not pair[1].laid_up and pair[1].hull == 8.0 and pair[0].laid_up, "and only that one comes")
+	pair[1].alive = false
+	pair[1].gone = true
+	sim.reserve.is_out = false
+	_check(not sim.reserve.is_ready_to_call(sim), "lost ships aren't replaced")
+	_clear_saves()
+
+
+func _test_reserve_card() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._council.close()
+	var sim: Simulation = main.sim
+	var star := _first_site(sim)
+	star.outpost = true
+	star.outpost_known = true
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony.news_delay = 0.0
+	var raider := sim.raiders[0]
+	raider.known_star = star.id
+	raider.known_count = 2
+	main.refresh()
+	var card: Control = main._mandates._incidents.get_child(0)
+	main.refresh()
+	_check(main._mandates._incidents.get_child(0) == card, "the card isn't made again each time")
+	var buttons: Array = card.find_children("*", "Button", true, false)
+	_check(buttons.map(func(b: Button) -> String: return b.text) == ["For 5 Confidence", "For 4 of next year's budget"], "two ways to pay")
+	(buttons[1] as Button).pressed.emit()
+	_check(sim.reserve.is_out and sim.economy.owed == 4.0 and main._mandates._incidents.get_child_count() == 0, "one calls them up")
+	sim.reserve._commission(sim, 0)
+	main.show_list(main.List.FLEET)
+	main.select_ship(sim.ships[-1].id)
+	main.refresh()
+	var shown: ShipCard = main._ships.card_of(sim.ships[-1])
+	_check(shown._note.text.contains("On loan from the reserve") and not shown._service.visible, "their cards say so")
+	main.free()
 
 
 func _test_demand_cards() -> void:

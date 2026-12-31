@@ -526,6 +526,13 @@ func laid_up(ship: Ship, day: float) -> void:
 		captain.feel(-5.0)
 
 
+## A ship on loan from the reserve goes back. Its captain knew it would.
+func stored(ship: Ship, day: float) -> void:
+	var captain := captain_of(ship)
+	if captain:
+		_put_ashore(captain, ship, day)
+
+
 func back_at_sol(sim: Simulation, ship: Ship, t: float) -> void:
 	_prove_first_officer(sim, ship, t)
 	ship.alone_since = -1.0

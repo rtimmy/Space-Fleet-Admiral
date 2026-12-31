@@ -834,6 +834,20 @@ A clan at a colony with too weak a guard makes a demand, leaves, and says when i
 - **Standing orders:** on a colony's card the player can tell it to ask, pay or refuse. The order goes by courier. A colony told to pay does so on the spot. One told to refuse still has the time before they return.
 - **Small clans at first:** while there are fewer than three colonies and none is past an outpost, no clan grows beyond two ships.
 
+### The reserve
+
+*Code: `reserve.gd`*
+
+Two old frigates, Veteran and Stalwart, lie in storage at Sol. In a crisis the council lends them to the Admiral.
+
+- **A crisis,** as far as HQ knows: raiders that outnumber the guard have made a demand of a colony, are camped there or were seen there in the last 60 days, or a rival blockades one. The offer is a card among the mandates, and costs nothing to leave.
+- **The price:** 5 Confidence now, or 4 out of next year's budget. Hawks +3. Doves −3, unless a colony is already blockaded or has a camp.
+- **What comes:** both frigates, ready at Sol after 30 days, with 80% of a new one's hull. No yard can do better. The council pays their upkeep, but not repairs or torpedoes. They need commanding officers like any other.
+- **Room to breathe:** open mandates that have nothing to do with the crisis get another year. Those about the colony in trouble don't, nor do those about raiders when raiders are the trouble.
+- **Going back:** they are due after a year, with a reminder 90 days before. From then on the council orders them home, with any ships that sail under them, and they go into storage once they are free at Sol.
+- **Again:** three years after the last call. One that is lost isn't replaced.
+- They don't count toward a mandate for more frigates, and can't be laid up.
+
 ### Battles
 
 A battle runs in rounds, at most 16. The player decides everything before it starts and can watch a replay when the report arrives.

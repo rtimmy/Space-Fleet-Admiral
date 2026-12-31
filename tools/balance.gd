@@ -278,6 +278,8 @@ func _command(sim: Simulation, style: String) -> void:
 		# Those with frigates to spare refuse, and the others pay.
 		sim.demands.reply(sim, demand, Demands.Answer.PAY if Mandate.frigates(sim) <= demand.count
 				else Demands.Answer.REFUSE)
+	if sim.reserve.offer(sim):
+		sim.reserve.call_up(sim, Reserve.Price.CONFIDENCE if sim.government.confidence >= 50.0 else Reserve.Price.BUDGET)
 	for declaration in sim.independence.open():
 		sim.independence.answer(sim, declaration, style not in TAKES, sim.now)
 	for uprising in sim.uprisings.known(sim):
@@ -374,7 +376,7 @@ func _command(sim: Simulation, style: String) -> void:
 		return
 	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0, "tanker": 0}
 	for ship in sim.ships:
-		if ship.alive:
+		if ship.alive and not ship.reserve:
 			count[ship.role] += 1
 	var want := "colony"
 	if style in FOLLOWS:

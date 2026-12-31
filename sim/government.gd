@@ -951,7 +951,7 @@ func _options(sim: Simulation, for_year: int) -> Array:
 		# Finding one takes a while.
 		add.call(Mandate.new(Mandate.Kind.DESTROY_CLAN), 1.0 + raids * 0.5, Economy.YEAR * 1.5)
 	if economy.upkeep_ahead(sim) + 4.0 < economy.budget * 0.8:
-		add.call(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 1), 1.5 + raids * 0.5,
+		add.call(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.own_frigates(sim) + 1), 1.5 + raids * 0.5,
 				_days_to_build(sim, "frigate"))
 	_add_hawk_options(sim, for_year, add)
 	if sim.fuel and sim.depots:
@@ -1235,7 +1235,7 @@ func _money_promised(sim: Simulation) -> float:
 			Mandate.Kind.GUARD:
 				guards += int(not Mandate.is_guarded(sim, mandate.star) and not _has_free_frigate(sim))
 			Mandate.Kind.FRIGATES:
-				frigates = int(mandate.goal) - Mandate.frigates(sim)
+				frigates = int(mandate.goal) - Mandate.own_frigates(sim)
 			Mandate.Kind.ENVOY_SHIP:
 				total += eco.cost("envoy") * maxi(0, 1 - Mandate.envoy_ships(sim) - being_built.envoy)
 			Mandate.Kind.BASING:
@@ -1270,7 +1270,7 @@ func _new_project(sim: Simulation, member: Councillor) -> Mandate:
 	var options: Array[Mandate] = []
 	match member.faction:
 		Councillor.Faction.HAWKS:
-			options.append(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.frigates(sim) + 2 + _rng.index(2)))
+			options.append(Mandate.new(Mandate.Kind.FRIGATES, -1, Mandate.own_frigates(sim) + 2 + _rng.index(2)))
 			for colony in sim.economy.known_colonies(sim.now):
 				if not Mandate.is_guarded(sim, colony.star.id):
 					options.append(Mandate.new(Mandate.Kind.GUARD, colony.star.id))

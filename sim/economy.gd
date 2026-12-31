@@ -318,7 +318,7 @@ func upkeep_by_kind(sim: Simulation, with_orders: bool) -> Dictionary:
 	for kind in UPKEEP_KINDS:
 		result[kind] = 0.0
 	for ship in sim.ships:
-		if ship.alive and not ship.laid_up:
+		if ship.alive and not ship.laid_up and not ship.reserve:
 			result[ship.role] += SHIP_TYPES[ship.role].upkeep
 	if with_orders:
 		for order in construction:
@@ -609,7 +609,7 @@ func condition_reason(day: float) -> String:
 func total_upkeep(sim: Simulation) -> float:
 	var total := 0.0
 	for ship in sim.ships:
-		if ship.alive and not ship.laid_up:
+		if ship.alive and not ship.laid_up and not ship.reserve:
 			total += SHIP_TYPES[ship.role].upkeep
 	for colony in known_colonies(sim.now):
 		total += holding_upkeep(colony)
@@ -703,7 +703,7 @@ func can_lay_up(sim: Simulation, ship: Ship) -> bool:
 
 
 func lay_up(sim: Simulation, ship: Ship) -> void:
-	if not can_lay_up(sim, ship):
+	if not can_lay_up(sim, ship) or ship.reserve:
 		return
 	sim.depots.release(sim, ship)
 	ship.laid_up = true
@@ -717,7 +717,7 @@ func lay_up(sim: Simulation, ship: Ship) -> void:
 
 
 func can_reactivate(ship: Ship) -> bool:
-	return ship.laid_up and shortfall <= 0.0 and om_funds >= REACTIVATION_COST
+	return ship.laid_up and not ship.reserve and shortfall <= 0.0 and om_funds >= REACTIVATION_COST
 
 
 func reactivate(sim: Simulation, ship: Ship) -> void:
@@ -949,12 +949,12 @@ func _repair_ships(sim: Simulation, day: int) -> void:
 		spent_on_repairs += cost
 		this_year().repairs += cost
 		# The hull first, then any knocked-out systems.
-		var to_hull := minf(points, Ship.FULL_HULL - ship.hull)
-		ship.hull = minf(Ship.FULL_HULL, ship.hull + to_hull)
-		if Ship.FULL_HULL - ship.hull < 1e-6:
-			ship.hull = Ship.FULL_HULL
+		var to_hull := minf(points, ship.full_hull() - ship.hull)
+		ship.hull = minf(ship.full_hull(), ship.hull + to_hull)
+		if ship.full_hull() - ship.hull < 1e-6:
+			ship.hull = ship.full_hull()
 		ship.system_work = maxf(0.0, ship.system_work - (points - to_hull))
-		if ship.hull >= Ship.FULL_HULL and ship.system_work < 1e-6:
+		if ship.hull >= ship.full_hull() and ship.system_work < 1e-6:
 			ship.system_work = 0.0
 			ship.drive_hit = false
 			ship.pdc_hit = false

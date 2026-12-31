@@ -27,6 +27,8 @@ var arrival_pending := false
 ## Unit citations, oldest first. They stay with the ship.
 var citations: Array[Awards.Citation] = []
 
+## One of the council's two old frigates, on loan in a crisis: see Reserve.
+var reserve := false
 ## Laid up at Sol: costs nothing and takes no orders.
 var laid_up := false
 ## What a colony ship has been told to settle.
@@ -125,6 +127,8 @@ var patrol_draft: Array[int] = []
 
 ## Every ship's hull rating when it is in good repair.
 const FULL_HULL := 10.0
+## The share of that an old frigate from the reserve can be brought back to.
+const RESERVE_HULL := 0.8
 ## Torpedo salvos a frigate carries when fully armed.
 const FULL_SALVOS := 8
 ## Hull points of yard work to put right a knocked-out system.
@@ -201,14 +205,19 @@ func unconfirmed_orders() -> int:
 	return count
 
 
+## The hull rating this ship has when it is in good repair.
+func full_hull() -> float:
+	return FULL_HULL * (RESERVE_HULL if reserve else 1.0)
+
+
 ## Yard work still needed, in hull points.
 func repair_needed() -> float:
-	return FULL_HULL - hull + system_work
+	return full_hull() - hull + system_work
 
 
 ## Headquarters knows it needs yard work.
 func known_needs_repair() -> bool:
-	return known_hull < FULL_HULL or known_drive_hit or known_pdc_hit
+	return known_hull < full_hull() or known_drive_hit or known_pdc_hit
 
 
 ## Headquarters sees its true state, as it does at Sol.

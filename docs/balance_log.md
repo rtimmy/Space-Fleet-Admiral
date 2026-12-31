@@ -651,3 +651,21 @@ Why the player runs short of frigates, measured before changing anything.
 - **Not met:** paying every time was meant to cost more than guarding. They cost about the same, partly because the bot pulls frigates off other work to defend.
 - **Raiders still visit** colonies between demands, as a clan makes only one a year.
 - **Not tested:** bots never bluff or use standing orders.
+
+## 2026-12-30: the reserve
+
+24 games of 20 years, 8 an era, with the bot that gives a mix of answers to raiders. It calls the reserve whenever it is offered, for Confidence at 50 or more and otherwise out of the budget.
+
+| | Before | After |
+| --- | --- | --- |
+| Materials delivered, as a share of need | 0.95 | 0.96 |
+| Home's condition (0 to 4) | 2.2 | 2.2 |
+| Confidence | 62 | 65 |
+| Mandates met | 7.8 | 7.4 |
+| Mandates failed | 0.4 | 0.3 |
+| Frigates lost | 1.5 | 2.2 |
+| Colonies robbed | 19.0 | 18.4 |
+
+- **Calls:** 1.2 a game: 1.5 in the Early era, 1.2 in the Middle and 0.9 in the Late. 0.3 reserve frigates were lost a game.
+- **Raiders at colonies:** in 12 games of 5 years, they outnumbered the guard on 74 days a game, against 87 before.
+- **It hardly prevents robberies,** because the bots don't send the two frigates to the colony in trouble. They join the fleet like any others.
