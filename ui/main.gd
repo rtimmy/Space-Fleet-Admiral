@@ -178,6 +178,12 @@ func _ready() -> void:
 	_system.shipyard_requested.connect(func() -> void:
 		sim.economy.build_shipyard(sim, _selected_star)
 		refresh())
+	_system.corvettes_requested.connect(func() -> void:
+		sim.corvettes.order(sim, sim.economy.colony_at(_selected_star))
+		refresh())
+	_system.corvettes_recalled.connect(func() -> void:
+		sim.corvettes.recall(sim, _selected_star)
+		refresh())
 	_system.depot_requested.connect(func() -> void:
 		sim.depots.order(sim, sim.stars[_selected_star])
 		refresh())

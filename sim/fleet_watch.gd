@@ -20,6 +20,8 @@ var _rows: Array[PackedInt32Array] = []
 # Frigate-days in each system over the window.
 var _sum: PackedInt32Array
 var _last_day := -1
+## Corvettes at each colony on an average day, as raiders know it.
+var _corvettes := {}
 
 
 func _init(star_count := 0, era: Era = null) -> void:
@@ -55,6 +57,12 @@ func record(sim: Simulation, day: int) -> void:
 	var leaving := _rows[posmod(day - lag - window, _rows.size())]
 	for star in _sum.size():
 		_sum[star] += entering[star] - leaving[star]
+	var posts := {}
+	for corvette in sim.corvettes.list:
+		if corvette.can_fight(day):
+			posts[corvette.star] = posts.get(corvette.star, 0) + 1
+	for star: int in _corvettes.merged(posts):
+		_corvettes[star] = _corvettes.get(star, 0.0) + (posts.get(star, 0) - _corvettes.get(star, 0.0)) / window
 
 
 ## Frigates in the system on an average day of the window, as they know it.
@@ -68,9 +76,9 @@ func level(star: int) -> float:
 
 
 ## How likely a band of a given size is to pass the system over: a band bigger than
-## the frigates usually there is less put off.
+## the frigates usually there is less put off. Two corvettes count as a frigate.
 func deters(star: int, band: int) -> float:
-	return minf(1.0, frigates(star) / maxf(1.0, band))
+	return minf(1.0, (frigates(star) + _corvettes.get(star, 0.0) * Corvettes.WORTH) / maxf(1.0, band))
 
 
 func _count(sim: Simulation, day: int) -> PackedInt32Array:

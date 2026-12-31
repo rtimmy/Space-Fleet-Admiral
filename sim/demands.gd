@@ -325,7 +325,7 @@ func _come_back(sim: Simulation, demand: Demand, day: int) -> void:
 	var raider := demand.raider
 	var name := demand.colony.name
 	if Combat.is_deterred(sim, raider, demand.star, day):
-		_send(sim, demand, day, "Raiders came back to %s, saw the frigates on guard and left with nothing." % name, "rep")
+		_send(sim, demand, day, "Raiders came back to %s, saw the guard there and left with nothing." % name, "rep")
 		_leave(sim, demand, day)
 	elif demand.answer == Answer.PAY:
 		_hand_over(sim, demand, day, "%s gave the raiders %s, and they are gone." % [name, demand.goods_text()])

@@ -113,6 +113,8 @@ static func mission(sim: Simulation, ship: Ship) -> String:
 		return "Carrying the envoy"
 	if ship.depot_run >= 0:
 		return "Building a depot at " + sim.stars[ship.depot_run].short_name()
+	if ship.corvette_run >= 0:
+		return "Moving corvettes, " + sim.stars[ship.corvette_run].short_name()
 	if ship.fuel_run >= 0:
 		return "Taking fuel to " + sim.stars[ship.fuel_run].short_name()
 	if ship.hauls:

@@ -669,3 +669,36 @@ Why the player runs short of frigates, measured before changing anything.
 - **Calls:** 1.2 a game: 1.5 in the Early era, 1.2 in the Middle and 0.9 in the Late. 0.3 reserve frigates were lost a game.
 - **Raiders at colonies:** in 12 games of 5 years, they outnumbered the guard on 74 days a game, against 87 before.
 - **It hardly prevents robberies,** because the bots don't send the two frigates to the colony in trouble. They join the fleet like any others.
+
+## 2026-12-30: corvettes
+
+Battles won against raiders, 400 a pairing, with an average captain on the frigate:
+
+| | 1 raider | 2 raiders | 3 raiders |
+| --- | --- | --- | --- |
+| 1 frigate | 95% | 40% | 1% |
+| 2 corvettes | 96% | 51% | 12% |
+| 4 corvettes | 100% | 99% | 82% |
+| 1 frigate and 2 corvettes | 100% | 99% | 78% |
+
+The plan gave them 4 salvos. With those, two won 60% against two raiders, so they have 2.
+
+24 games of 20 years, 8 an era, seeds 431 and 432. The bots order a pair for an unguarded colony with raiders within two jumps, up to a pair for every three colonies.
+
+| | Before | After |
+| --- | --- | --- |
+| Colonies robbed | 18.4 | 11.3 |
+| Frigates lost | 2.2 | 1.6 |
+| Mandates met | 7.4 | 9.5 |
+| Mandates failed | 0.3 | 0.4 |
+| Confidence | 65 | 66 |
+| Unrest | 7.5 | 8.3 |
+| Materials delivered, as a share of need | 0.96 | 0.89 |
+| Home's condition (0 to 4) | 2.2 | 1.9 |
+| Colonies | 10.8 | 9.3 |
+
+- **Bought:** 10.9 a game, of which 7.2 were left at the end. They cost 65 a game in all.
+- **The price is growth, in the Late era:** materials fell from 1.20 to 0.89 there and colonies from 17.4 to 12.9. In the Early and Middle eras materials rose slightly. With orders for corvettes switched off, the games are the same as before, so it is the spending.
+- **A first bot** bought them for every threatened colony, 18 a game. Colonies robbed fell to 9.7, and home's condition to 1.7.
+- **Raiders at colonies:** in 12 games of 5 years, they outnumbered the guard on 66 days a game, against 74 before.
+- **Not tested:** the bots never bring corvettes home.

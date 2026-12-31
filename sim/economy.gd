@@ -250,6 +250,8 @@ class Year:
 	var other := 0.0
 	## Forward shipyards begun.
 	var shipyards := 0.0
+	## Corvettes begun.
+	var corvettes := 0.0
 	## Fuel depots begun.
 	var depots := 0.0
 	## Agents abroad, paid out of the money to build with.
@@ -290,7 +292,7 @@ class Year:
 
 	## Everything spent: upkeep, pay, ships, repairs and torpedoes, and the rest.
 	func spent() -> float:
-		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards + depots + intelligence
+		return total_upkeep() + personnel + total_ships() + repairs + other + shipyards + depots + corvettes + intelligence
 
 
 ## A ship the Admiral plans to build. It is ordered on its day, or as soon after as
@@ -303,7 +305,7 @@ class Plan:
 
 
 ## Kinds of upkeep, in the order they are shown.
-const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport", "tanker", "depot"]
+const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport", "tanker", "depot", "corvette"]
 ## Ordering an envoy ship: Hawks see upkeep doing nothing, Doves a fleet that takes diplomacy seriously.
 const ENVOY_SHIP_FEELINGS := {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 2.0}
 
@@ -327,6 +329,8 @@ func upkeep_by_kind(sim: Simulation, with_orders: bool) -> Dictionary:
 		result["holding"] += holding_upkeep(colony)
 	if sim.depots:
 		result["depot"] = sim.depots.upkeep(sim)
+	if sim.corvettes:
+		result["corvette"] = sim.corvettes.upkeep(sim, with_orders)
 	return result
 
 
@@ -613,7 +617,7 @@ func total_upkeep(sim: Simulation) -> float:
 			total += SHIP_TYPES[ship.role].upkeep
 	for colony in known_colonies(sim.now):
 		total += holding_upkeep(colony)
-	return total + (sim.depots.upkeep(sim) if sim.depots else 0.0)
+	return total + (sim.depots.upkeep(sim) if sim.depots else 0.0) + (sim.corvettes.upkeep(sim) if sim.corvettes else 0.0)
 
 
 ## Upkeep once everything now being built is in service.
@@ -621,6 +625,8 @@ func upkeep_ahead(sim: Simulation) -> float:
 	var total := total_upkeep(sim)
 	for order in construction:
 		total += SHIP_TYPES[order.role].upkeep
+	if sim.corvettes:
+		total += sim.corvettes.upkeep(sim, true) - sim.corvettes.upkeep(sim)
 	return total
 
 
@@ -1379,6 +1385,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 			if not state.is_jumping() and state.f <= 0.0:
 				continue
 			var guarded := not Combat.defenders(sim, place.star, day).is_empty()
+			var watched := not sim.corvettes.guarding(place.star, day).is_empty()
 			if sim.combat.protects(sim, raider, place.star, day):
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
@@ -1393,7 +1400,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 					"RAID: raiders took %s from %s at %s on Day %d. %s"
 					% [Fuel.loot_text(ship, day), ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
-					else "It had no frigate to protect it."], "hos", true)
+					else "The corvettes there could not stop them." if watched else "It had no frigate to protect it."], "hos", true)
 			_name_raiders(sim, report, raider, place.star, day)
 			Fuel.strip(ship, day)
 

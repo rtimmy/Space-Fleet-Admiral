@@ -117,7 +117,7 @@ func run_day(sim: Simulation, day: int) -> void:
 
 func _step(sim: Simulation, colony: Colony, day: int) -> void:
 	var defenders := Combat.defenders(sim, colony.star.id, day)
-	var guarded := not defenders.is_empty()
+	var guarded := not defenders.is_empty() or sim.corvettes.is_guarded(colony.star.id, day)
 	for ship in defenders:
 		var captain := sim.roster.captain_of(ship)
 		if captain:

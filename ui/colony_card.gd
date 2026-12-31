@@ -92,8 +92,14 @@ static func guard(sim: Simulation, star_id: int) -> String:
 			here.append(ship.name)
 		elif ship.ordered_star == star_id:
 			coming.append(ship.name)
+	var corvettes := sim.corvettes.known_at(sim, star_id) if sim.corvettes else ([] as Array[Corvettes.Corvette])
+	if not corvettes.is_empty():
+		var hurt := corvettes.filter(func(c: Corvettes.Corvette) -> bool: return c.known_hull < Corvettes.FULL_HULL * Corvettes.LEAST_HULL).size()
+		here.append("%d corvette%s%s" % [corvettes.size(), "" if corvettes.size() == 1 else "s", " (%d too damaged to fight)" % hurt if hurt else ""])
 	if not here.is_empty():
 		return "Guarded by " + ", ".join(here)
+	if sim.corvettes and not sim.corvettes.coming(sim, star_id).is_empty():
+		coming.append("Corvettes")
 	if not coming.is_empty():
 		return "%s on the way to guard it" % ", ".join(coming)
 	return "No frigate on guard"

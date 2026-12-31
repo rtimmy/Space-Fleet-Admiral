@@ -76,6 +76,8 @@ class Unit:
 	var ours: bool
 	## Built as a frigate, as ours and rival warships are, rather than a raider.
 	var frigate := false
+	## One of our corvettes, or null.
+	var corvette: Corvettes.Corvette
 	## Id of one of our ships, or -1.
 	var ship := -1
 	## Who commands it, or null for a first officer or a raider.
@@ -175,9 +177,23 @@ var _hits := {true: 0, false: 0}
 var _expected := {true: 0.0, false: 0.0}
 
 
-## The frigates that survived and those that didn't.
+## Everyone on our side: frigates and corvettes.
+func our_side() -> Array[Unit]:
+	return units.filter(func(u: Unit) -> bool: return u.ours)
+
+
+func corvettes() -> Array[Unit]:
+	return units.filter(func(u: Unit) -> bool: return u.corvette != null)
+
+
+# What to call our side.
+func _our_name() -> String:
+	return "the corvettes" if ours().is_empty() else "the frigates" if corvettes().is_empty() else "our ships"
+
+
+## The frigates that survived and those that didn't. Corvettes aren't among them.
 func ours(only_destroyed := false) -> Array[Unit]:
-	return units.filter(func(u: Unit) -> bool: return u.ours and (u.destroyed or not only_destroyed))
+	return units.filter(func(u: Unit) -> bool: return u.ours and u.corvette == null and (u.destroyed or not only_destroyed))
 
 
 func raiders_left() -> int:
@@ -227,6 +243,21 @@ func add_frigate(ship: Ship, captain: Officer, as_known := false, drill := 0) ->
 	unit.salvos_before = unit.salvos
 	unit.drive_ok = not (ship.known_drive_hit if as_known else ship.drive_hit)
 	unit.pdc_ok = not (ship.known_pdc_hit if as_known else ship.pdc_hit)
+	units.append(unit)
+
+
+## They fight with a raider's weapons, but more torpedoes.
+func add_corvette(corvette: Corvettes.Corvette) -> void:
+	var unit := Unit.new()
+	unit.name = corvette.name
+	unit.ours = true
+	unit.corvette = corvette
+	unit.skill = Corvettes.SKILL
+	unit.full = Corvettes.FULL_HULL
+	unit.hull = corvette.hull
+	unit.before = unit.hull
+	unit.salvos = corvette.salvos
+	unit.salvos_before = unit.salvos
 	units.append(unit)
 
 
@@ -350,7 +381,7 @@ func _mover(by_us: bool) -> String:
 	var movers := _active(by_us)
 	if movers.size() == 1:
 		return movers[0].name if by_us else "the %s warship" % rival.tag if rival else "the raider"
-	return "the frigates" if by_us else enemy_name()
+	return _our_name() if by_us else enemy_name()
 
 
 ## A change of range in words, as it happens: "The raiders close in to medium range, to use railguns."
@@ -521,8 +552,8 @@ func _leave(round_number: int, our_side: bool) -> void:
 # Crippled ships left on a lost field may be finished off. Comrades who hold the field
 # pick up survivors.
 func _settle_fates(rng: SimRng) -> void:
-	var mates := ours().filter(func(u: Unit) -> bool: return not u.destroyed).size()
-	for unit in ours():
+	var mates := our_side().filter(func(u: Unit) -> bool: return not u.destroyed).size()
+	for unit in our_side():
 		if not unit.destroyed and not unit.active and not is_won() and rng.next() < 0.5:
 			unit.destroyed = true
 			unit.hull = 0.0
@@ -532,19 +563,19 @@ func _settle_fates(rng: SimRng) -> void:
 
 
 func _find_reason() -> void:
-	var count := ours().size()
+	var count := our_side().size()
 	var met := raiders_met()
 	var won := is_won()
 	var skill_gap := _skill(true, true) - _skill(false, true)
 	var luck: float = (_hits[true] - _expected[true]) - (_hits[false] - _expected[false])
-	var worn := ours().any(func(u: Unit) -> bool: return u.before < u.full * 0.7)
+	var worn := our_side().any(func(u: Unit) -> bool: return u.before < u.full * 0.7)
 	if won and count > met or not won and met > count:
 		reason = "numbers"
 	elif not won and worn:
-		reason = "the frigates went in already damaged"
-	elif not won and ours().all(func(u: Unit) -> bool: return u.salvos_before == 0):
-		reason = "the frigates had no torpedoes left"
-	elif not won and commander == null:
+		reason = _our_name() + " went in already damaged"
+	elif not won and our_side().all(func(u: Unit) -> bool: return u.salvos_before == 0):
+		reason = _our_name() + " had no torpedoes left"
+	elif not won and commander == null and not ours().is_empty():
 		reason = "no commanding officer was aboard to lead the fight"
 	elif won and skill_gap >= 1.0:
 		reason = "%s's handling of the fight" % commander.titled_name() if commander else "better gunnery"
@@ -553,9 +584,9 @@ func _find_reason() -> void:
 	elif won and luck >= 1.5 or not won and luck <= -1.5:
 		reason = "good luck" if won else "bad luck"
 	elif rival:
-		reason = "the frigates held their nerve" if won else "%s pressed harder" % enemy_name()
+		reason = _our_name() + " held their nerve" if won else "%s pressed harder" % enemy_name()
 	else:
-		reason = "frigates are tougher than raiders" if won else "the raiders pressed harder"
+		reason = ("frigates are tougher than raiders" if corvettes().is_empty() else _our_name() + " held their nerve") if won else "the raiders pressed harder"
 
 
 func _senior() -> Officer:

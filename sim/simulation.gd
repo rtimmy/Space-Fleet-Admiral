@@ -161,6 +161,8 @@ var starting_regime := Government.Regime.REPUBLIC
 var chronicle: Chronicle
 ## What raiders want from the colonies.
 var demands: Demands
+## Small warships that guard the colonies.
+var corvettes: Corvettes
 ## The council's old frigates.
 var reserve: Reserve
 ## What each ship and officer has done, or null without an economy.
@@ -245,6 +247,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		chronicle = Chronicle.new(self)
 		demands = Demands.new(self)
 		reserve = Reserve.new(self)
+		corvettes = Corvettes.new(self)
 		records = ServiceRecords.new(self)
 		awards = Awards.new(self)
 		fuel = Fuel.new(self)
@@ -355,6 +358,7 @@ func tick() -> bool:
 			watch.record(self, day)
 			economy.run_day(self, day)
 			depots.run_day(self, day)
+			corvettes.run_day(self, day)
 			fuel.run_day(self, day)
 			combat.run_day(self, day)
 			demands.run_day(self, day)

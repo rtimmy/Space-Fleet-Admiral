@@ -183,6 +183,8 @@ var load_days := PackedFloat64Array()
 var load_levels := PackedFloat64Array()
 ## The system a freighter is taking the parts for a fuel depot to, or -1.
 var depot_run := -1
+## The colony a freighter is taking corvettes to, or fetching them from, or -1.
+var corvette_run := -1
 ## A freighter that keeps the fuel depots filled.
 var hauls := false
 

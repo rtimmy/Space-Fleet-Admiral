@@ -848,6 +848,22 @@ Two old frigates, Veteran and Stalwart, lie in storage at Sol. In a crisis the c
 - **Again:** three years after the last call. One that is lost isn't replaced.
 - They don't count toward a mandate for more frigates, and can't be laid up.
 
+### Corvettes
+
+*Code: `corvettes.gd`*
+
+Small warships without a jump drive, which guard one colony.
+
+- **Ordering:** two at a time, at a colony. Each costs 2 from the building funds and 0.5 a year once built. A colony berths four. None can be ordered for one that is blockaded.
+- **Building:** 60 days, at the colony's own forward shipyard if it has one, or else at Sol.
+- **Delivery from Sol:** by a freighter that supplies the colony from Sol, in place of its supplies, or by one at Sol without a route. They are lost if the freighter is. A blockade stops delivery.
+- **Bringing them home:** a freighter without a route fetches up to two at a time. They wait at Sol, still costing upkeep, and go out again free as part of the next order.
+- **Guarding:** raiders count each as half a frigate, both on the spot and in what they learn over months. Two that are fit to fight meet a mandate to guard the colony, and answer its petition for protection. Rivals take no notice of them.
+- **In battle:** a hull of 5 and 2 salvos, with a raider's weapons and a skill of 2. They fight beside any frigates there. Alone, they fight defensively and withdraw at half hull. One below half hull keeps out of the fight. They don't fight rival warships.
+- **Repairs:** at the colony, 180 days from a wreck to a full hull, and a salvo every 30 days. At Sol the hull takes 45 days. Upkeep pays for it. Nothing is repaired at a colony while it is blockaded or raiders are camped there.
+- **Losses:** they are lost with their colony. Losing one costs no Confidence.
+- They have no commanding officers, and don't count as frigates.
+
 ### Battles
 
 A battle runs in rounds, at most 16. The player decides everything before it starts and can watch a replay when the report arrives.

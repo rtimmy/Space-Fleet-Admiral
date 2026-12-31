@@ -1101,44 +1101,53 @@ static func _head(sim: Simulation, ship: Ship) -> Ship:
 
 
 ## Too few frigates to take this clan on: they stand aside rather than be destroyed.
-static func is_outmatched(raider: Raider, frigates: int) -> bool:
+static func is_outmatched(raider: Raider, frigates: float) -> bool:
 	return raider.hulls.size() > frigates * OUTMATCHED
 
 
 ## Enough frigates that this clan would rather go elsewhere.
 static func is_deterred(sim: Simulation, raider: Raider, star_id: int, day: float) -> bool:
-	var count := defenders(sim, star_id, day).size()
-	return count > 0 and count >= raider.hulls.size()
+	var count := guard_strength(sim, star_id, day)
+	return count > 0.0 and count >= raider.hulls.size()
+
+
+## The guard in a system as raiders count it, in frigates.
+static func guard_strength(sim: Simulation, star_id: int, day: float) -> float:
+	return defenders(sim, star_id, day).size() + sim.corvettes.guarding(star_id, day).size() * Corvettes.WORTH
 
 
 ## A clan wants to rob a freighter, or a colony, where frigates are on hand. Returns true if they
 ## keep it safe, by facing the raiders down or by beating them.
 func protects(sim: Simulation, raider: Raider, star_id: int, day: int, what := "a freighter") -> bool:
 	var frigates := defenders(sim, star_id, day)
-	if frigates.is_empty():
+	var strength := guard_strength(sim, star_id, day)
+	if strength <= 0.0:
 		return false
+	var guard: Array = frigates if not frigates.is_empty() else sim.corvettes.guarding(star_id, day)
+	var delay := sim.courier_delay(star_id, 0.0) if frigates.is_empty() else sim.report_delay(frigates[0].track.state_at(day))
 	if day - raider.fought < REGROUP_DAYS:
 		return raider.beaten
 	var key := "%s/%d" % [raider.name, star_id]
 	if day - _standoffs.get(key, -1000) <= STANDOFF_DAYS:
 		return true
-	if is_outmatched(raider, frigates.size()):
+	if is_outmatched(raider, strength):
 		if day - _standoffs.get(key + "/aside", -1000) > STANDOFF_DAYS:
 			_standoffs[key + "/aside"] = day
-			var aside := sim.send_report(day + sim.report_delay(frigates[0].track.state_at(day)),
+			var aside := sim.send_report(day + delay,
 					"%s stood aside at %s on Day %d: %d raider ships were too many to fight." % [
-					names(frigates), sim.stars[star_id].full_name(), day, raider.hulls.size()], "rep", false)
-			aside.ship = frigates[0]
+					names(guard), sim.stars[star_id].full_name(), day, raider.hulls.size()], "rep", false)
+			aside.ship = frigates[0] if not frigates.is_empty() else null
 		return false
-	var ratio := raider.strength() / (frigates.size() * FRIGATE_STRENGTH)
+	var ratio := raider.strength() / (strength * FRIGATE_STRENGTH)
 	if _rng.next() < clampf((ratio - 0.4) * 1.1, 0.05, 0.9) * boldness:
 		return _fight(sim, raider, frigates, day, false).is_won()
 	_standoffs[key] = day
-	var report := sim.send_report(day + sim.report_delay(frigates[0].track.state_at(day)),
+	var report := sim.send_report(day + delay,
 			"%s kept raiders away from %s at %s on Day %d." % [
-			frigates[0].name, what, sim.stars[star_id].full_name(), day], "rep", false)
-	report.ship = frigates[0]
-	report.success = true
+			frigates[0].name if not frigates.is_empty() else names(guard), what, sim.stars[star_id].full_name(), day], "rep", false)
+	if not frigates.is_empty():
+		report.ship = frigates[0]
+		report.success = true
 	return true
 
 
@@ -1201,7 +1210,7 @@ func _seek_battle(sim: Simulation, raider: Raider, day: int) -> void:
 		if head.hunting or head.posture == Ship.Posture.AGGRESSIVE:
 			var captain := sim.roster.captain_of(ship)
 			best = maxi(best, captain.skills[Officer.Skill.TACTICS] if captain else 1)
-	if best and not is_outmatched(raider, frigates.size()) and _rng.next() < CATCH_CHANCE * (0.7 + 0.15 * best):
+	if best and not is_outmatched(raider, guard_strength(sim, place.star, day)) and _rng.next() < CATCH_CHANCE * (0.7 + 0.15 * best):
 		_fight(sim, raider, frigates, day, true)
 
 
@@ -1215,10 +1224,13 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 		battle.add_frigate(ship, sim.roster.captain_of(ship), false, drill(sim, ship, frigates, false, day))
 		for mate in squadron(sim, ship):
 			battle.leaders_before[mate.id] = mate.leader
+	for corvette in sim.corvettes.guarding(battle.star.id, day):
+		battle.add_corvette(corvette)
 	for hull in raider.hulls:
 		battle.add_raider(hull, raider.skill)
-	battle.posture = _head(sim, frigates[0]).posture
-	battle.fight(_rng, Ship.WITHDRAW_LIMITS[_head(sim, frigates[0]).withdraw])
+	var head: Ship = null if frigates.is_empty() else _head(sim, frigates[0])
+	battle.posture = head.posture if head else Ship.Posture.DEFENSIVE
+	battle.fight(_rng, Ship.WITHDRAW_LIMITS[head.withdraw if head else Ship.Withdraw.HALF])
 
 	raider.hulls.clear()
 	for unit in battle.units:
@@ -1226,7 +1238,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 			raider.hulls.append(unit.hull)
 	raider.fought = day
 	raider.beaten = battle.is_won()
-	var delay := INF
+	var delay := INF if not frigates.is_empty() else sim.courier_delay(battle.star.id, 0.0)
 	for ship in frigates:
 		delay = minf(delay, sim.report_delay(ship.track.state_at(day)))
 	if raider.hulls.is_empty():
@@ -1241,6 +1253,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
+	sim.corvettes.fought(battle, report.arrives)
 	sim.records.note_battle(sim, battle, report.arrives)
 	return battle
 
@@ -1340,7 +1353,7 @@ static func refusal_hurts(captain: Officer) -> void:
 
 
 func describe(sim: Simulation, battle: Battle) -> String:
-	var mine := battle.ours()
+	var mine := battle.our_side()
 	var met := battle.raiders_met()
 	var text := "BATTLE: %s met %s at %s on Day %d" % [
 			names(mine), battle.enemy_text(), battle.star.full_name(), battle.day]
@@ -1359,7 +1372,10 @@ func describe(sim: Simulation, battle: Battle) -> String:
 		if unit.captain:
 			fate = ("; %s was rescued" if unit.captain_saved else " with %s") % unit.captain.titled_name()
 		text += " %s was lost%s." % [unit.name, fate]
-	for unit in mine:
+	for unit in battle.corvettes():
+		if unit.destroyed:
+			text += " The corvette %s was lost." % unit.name
+	for unit in battle.ours():
 		if unit.destroyed:
 			continue
 		if Battle.System.PDC in unit.lost_systems:

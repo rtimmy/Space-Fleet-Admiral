@@ -358,6 +358,8 @@ func _command(sim: Simulation, style: String) -> void:
 
 	_build_shipyard(sim, style)
 	_build_depot(sim, style)
+	if style in FOLLOWS:
+		_post_corvettes(sim)
 	# The transports for a war are ordered together, as many as there is money for.
 	var wanted := _transports_wanted(sim, style)
 	if eco.construction.all(func(o: Economy.Construction) -> bool: return o.role == "transport"):
@@ -733,6 +735,27 @@ func _build_depot(sim: Simulation, style: String) -> void:
 			if best:
 				sim.freight.end_route(sim, best)
 			return
+
+
+# Two corvettes for an unguarded colony with raiders about, one pair at a time and no more than one
+# for every three colonies, so that there is money left to grow.
+func _post_corvettes(sim: Simulation) -> void:
+	var eco := sim.economy
+	if (eco.upkeep_ahead(sim) + 1.0 > eco.budget * 0.8
+			or sim.corvettes.list.size() / Corvettes.PAIR > eco.colonies.size() / 3):
+		return
+	var best := -1
+	for colony in eco.known_colonies(sim.now):
+		var star := colony.star.id
+		if not sim.corvettes.coming(sim, star).is_empty():
+			return
+		if (Mandate.is_guarded(sim, star) or not sim.corvettes.known_at(sim, star).is_empty() or sim.corvettes.problem(sim, star) != ""
+				or not sim.raiders.any(func(r: Raider) -> bool: return r.is_known() and sim.jumps(r.known_star, star) <= 2)):
+			continue
+		if best < 0 or sim.hops[star] < sim.hops[best]:
+			best = star
+	if best >= 0:
+		sim.corvettes.order(sim, eco.colony_at(best))
 
 
 # The council wants a depot, none has been begun, and there is money for it.

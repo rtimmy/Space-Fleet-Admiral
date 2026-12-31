@@ -23,6 +23,9 @@ signal red_line_toggled
 signal shipyard_requested
 ## Send a freighter to build a fuel depot in the selected system.
 signal depot_requested
+## Station two corvettes at the selected colony, or bring them home.
+signal corvettes_requested
+signal corvettes_recalled
 ## Build a ship of this kind at the selected colony's forward shipyard.
 signal forward_build_requested(role: String)
 
@@ -83,6 +86,8 @@ var _shipyard := VBoxContainer.new()
 var _shipyard_note := Label.new()
 var _shipyard_build := Button.new()
 var _depot := Button.new()
+var _corvettes := Button.new()
+var _corvettes_home := Button.new()
 # One above the other, so they fit the panel.
 var _forward_builds := VBoxContainer.new()
 
@@ -110,6 +115,14 @@ func _ready() -> void:
 	_depot.name = "DepotButton"
 	_depot.pressed.connect(depot_requested.emit)
 	_open.add_sibling(_depot)
+	_corvettes.name = "CorvettesButton"
+	_corvettes.pressed.connect(corvettes_requested.emit)
+	_corvettes_home.name = "CorvettesHomeButton"
+	_corvettes_home.text = "Bring the corvettes home"
+	_corvettes_home.tooltip_text = "A freighter at Sol without a route fetches them. They then wait at Sol, and can be sent to another colony."
+	_corvettes_home.pressed.connect(corvettes_recalled.emit)
+	_red_line.add_sibling(_corvettes_home)
+	_red_line.add_sibling(_corvettes)
 	_lost.name = "LostColonyBox"
 	_lost_note.theme_type_variation = "Value"
 	_lost_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -237,6 +250,8 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 		var ours := sim.diplomacy.recognized_ours(star.id) if sim.diplomacy else null
 		if ours and ours.heard >= 0.0:
 			facts.append(["Treaty", "Recognized as ours by %s, which may not claim it" % ours.rival.name])
+	if star.id == 0 and sim.corvettes and not sim.corvettes.idle(sim).is_empty():
+		facts.append(["Corvettes", "%d at Sol, waiting for a post" % sim.corvettes.idle(sim).size()])
 	if star.id != 0:
 		facts.append(["Reach", _reach(sim, star)])
 	var fuel := fuel_text(sim, star)
@@ -248,6 +263,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_show_shipyard(sim, star, colony)
 	_show_lost(sim, star)
 	_show_depot(sim, star)
+	_show_corvettes(sim, star, colony)
 	_open.visible = not in_system
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
@@ -350,6 +366,21 @@ func _show_lost(sim: Simulation, star: StarSystem) -> void:
 			LostColonies.Order.NONE:
 				button.visible = lost.order != order
 				button.text = "Call that off"
+
+
+func _show_corvettes(sim: Simulation, star: StarSystem, colony: Colony) -> void:
+	_corvettes.visible = sim.corvettes != null and colony != null and star.id != 0
+	_corvettes_home.visible = _corvettes.visible and sim.corvettes.can_recall(sim, star.id)
+	if not _corvettes.visible:
+		return
+	var problem := sim.corvettes.problem(sim, star.id)
+	var cost := sim.corvettes.price(sim)
+	_corvettes.disabled = problem != ""
+	_corvettes.text = "Corvettes: " + problem if problem else "Station two corvettes here (%s)" % (String.num(cost, 1) if cost > 0.0 else "from Sol")
+	_corvettes.tooltip_text = ("Small warships that stay here and guard the colony. Raiders count two as one frigate, and two answer a mandate to guard it. "
+			+ "They are no match for a rival's warships. Each costs %d and %.1f a year. They take %d days to build, and then a freighter brings them: "
+			+ "one that supplies this colony from Sol, in place of a load, or one at Sol without a route.") % [
+			roundi(Corvettes.COST), Corvettes.UPKEEP, Corvettes.BUILD_DAYS]
 
 
 # Ordering a fuel depot, where one can stand.

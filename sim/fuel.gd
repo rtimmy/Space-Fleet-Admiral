@@ -793,6 +793,8 @@ func _share_load(together: Array[Ship], star: int, t: float) -> void:
 
 ## A ship that stopped only for fuel, or brings some, goes on. Returns false if it came for something else.
 func goes_on(sim: Simulation, ship: Ship, star: int, t: float) -> bool:
+	if ship.role == "freighter" and ship.refuel_for < 0 and sim.corvettes.arrived(sim, ship, star, t):
+		return true
 	if ship.depot_run >= 0 and ship.refuel_for < 0 and sim.depots.arrived(sim, ship, star, t):
 		return true
 	if ship.fuel_run >= 0 and ship.refuel_for < 0:
@@ -964,7 +966,7 @@ func carrier(sim: Simulation) -> Ship:
 	var hauler: Ship
 	for ship in sim.ships:
 		if (ship.role == "freighter" and sim.economy.can_lay_up(sim, ship) and ship.aid_star < 0 and ship.fuel_run < 0
-				and ship.depot_run < 0 and sim.diplomacy.carrier(sim) != ship):
+				and ship.depot_run < 0 and ship.corvette_run < 0 and sim.diplomacy.carrier(sim) != ship):
 			if not ship.hauls:
 				return ship
 			hauler = ship

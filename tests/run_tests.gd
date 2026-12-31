@@ -93,6 +93,12 @@ func _initialize() -> void:
 	_test_standing_raid_orders()
 	_test_small_clans_first()
 	await _test_demand_cards()
+	_test_corvettes_ordered()
+	_test_corvettes_by_route()
+	_test_corvettes_guard()
+	_test_corvettes_fight()
+	_test_corvettes_come_home()
+	await _test_corvette_buttons()
 	_test_reserve_called()
 	_test_reserve_goes_back()
 	_test_reserve_ships()
@@ -2488,6 +2494,213 @@ func _test_small_clans_first() -> void:
 	for i in 30:
 		sim.combat.plundered(sim, made[2])
 	_check(made[2].hulls.size() == Raider.MAX_GROWN, "a richer colony feeds a bigger one")
+
+
+# Puts corvettes on guard at a colony, as if they had always been there.
+func _post(sim: Simulation, star: int, count: int) -> Array[Corvettes.Corvette]:
+	var result: Array[Corvettes.Corvette] = []
+	for i in count:
+		var corvette := Corvettes.Corvette.new()
+		corvette.name = "Corvette %d" % (sim.corvettes.list.size() + 1)
+		corvette.star = star
+		corvette.bound = star
+		sim.corvettes.list.append(corvette)
+		result.append(corvette)
+	return result
+
+
+func _test_corvettes_ordered() -> void:
+	var made := _raided(1)
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	var star := colony.star.id
+	sim.raiders.clear()
+	var eco := sim.economy
+	eco.funds = 20.0
+	var upkeep := eco.total_upkeep(sim)
+	sim.corvettes.order(sim, colony)
+	_check_near(eco.funds, 16.0, "two cost four")
+	_check_near(eco.this_year().corvettes, 4.0, "and are in the ledger")
+	_check(sim.corvettes.coming(sim, star).size() == 2 and sim.corvettes.known_at(sim, star).is_empty(), "they are on order")
+	_check_near(eco.total_upkeep(sim), upkeep, "and cost no upkeep yet")
+	_check_near(eco.upkeep_ahead(sim), upkeep + 1.0, "but will")
+	_check(ColonyCard.guard(sim, star).begins_with("Corvettes on the way"), "the colony's card says so")
+	var freighter := _ship_of(sim, "freighter")
+	_check(_until(sim, func() -> bool: return freighter.corvette_run == star, 80.0), "once built, a freighter without a route takes them")
+	_check(sim.corvettes.aboard(freighter).size() == 2 and not freighter.has_supplies, "in place of a load")
+	_check(sim.fuel.carrier(sim) != freighter, "and has no time for anything else")
+	_check(_check_saved(sim, "corvettes on the way", 60) != null, "it is saved")
+	_check(_until(sim, func() -> bool: return sim.corvettes.known_at(sim, star).size() == 2), "they reach the colony")
+	_check(sim.corvettes.guarding(star, sim.now).size() == 2 and Mandate.is_guarded(sim, star), "and guard it")
+	_check_near(eco.total_upkeep(sim), upkeep + 1.0, "for one a year")
+	_check(_until(sim, func() -> bool: return Roster.is_at_sol(sim, freighter) and freighter.corvette_run < 0 and freighter.has_supplies), "the freighter comes home")
+	_check(sim.corvettes.problem(sim, star) == "", "there is room for two more")
+	_post(sim, star, 2)
+	_check(sim.corvettes.problem(sim, star) != "", "and then no more")
+	_clear_saves()
+	# At a colony with its own shipyard they need no freighter.
+	made = _raided(1)
+	sim = made[0]
+	colony = made[1]
+	star = colony.star.id
+	sim.raiders.clear()
+	var yard := Economy.Shipyard.new()
+	yard.star = star
+	yard.ready_day = -200
+	sim.economy.shipyards[star] = yard
+	sim.economy.funds = 20.0
+	sim.corvettes.order(sim, colony)
+	_check(sim.corvettes.guarding(star, sim.now).is_empty(), "not before they are built")
+	_check(_until(sim, func() -> bool: return sim.corvettes.known_at(sim, star).size() == 2, 150.0), "its own shipyard builds them there")
+	# A freighter lost on the way takes them with it.
+	var pair := _post(sim, 0, 2)
+	freighter = _ship_of(sim, "freighter")
+	for corvette in pair:
+		corvette.carrier = freighter.id
+	freighter.alive = false
+	sim.advance(1.0, false)
+	_check(not pair[0].alive and not sim.corvettes.list.has(pair[0]), "lost with their freighter")
+	sim.economy.cede_colony(sim, colony)
+	sim.advance(1.0, false)
+	_check(sim.corvettes.guarding(star, sim.now).is_empty(), "or with their colony")
+
+
+func _test_corvettes_by_route() -> void:
+	var made := _raided(1)
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	var star := colony.star.id
+	sim.raiders.clear()
+	var freighter := _ship_of(sim, "freighter")
+	sim.send_duty(freighter, sim.freight.plan(sim, 0, star), "a route")
+	_until(sim, func() -> bool: return freighter.duty != null and not _is_home(sim, freighter), 200.0)
+	for corvette in _post(sim, 0, 2):
+		corvette.bound = star
+	_check(_until(sim, func() -> bool: return sim.corvettes.aboard(freighter).size() == 2), "a freighter on a route takes them on its next trip")
+	_check(freighter.corvette_run < 0 and not freighter.has_supplies, "in place of supplies")
+	_check(_until(sim, func() -> bool: return sim.corvettes.guarding(star, sim.now).size() == 2), "and drops them there")
+	_check(freighter.duty != null, "it keeps its route")
+	_check(_until(sim, func() -> bool: return freighter.has_supplies), "with supplies the next time")
+
+
+func _is_home(sim: Simulation, ship: Ship) -> bool:
+	var state := ship.track.state_at(sim.now)
+	return not state.is_jumping() and state.star == 0
+
+
+func _test_corvettes_guard() -> void:
+	var made := _raided(2)
+	var sim: Simulation = made[0]
+	var star: int = made[1].star.id
+	var raider: Raider = made[2]
+	_post(sim, star, 2)
+	_check(not Combat.is_deterred(sim, raider, star, 1), "two are too few for two raiders")
+	raider.hulls.pop_back()
+	_check(Combat.is_deterred(sim, raider, star, 1), "but enough for one")
+	raider.hulls.append(Battle.RAIDER_HULL)
+	_post(sim, star, 2)
+	_check(Combat.is_deterred(sim, raider, star, 1), "four are enough for two")
+	sim.advance(2.0, false)
+	_check(sim.demands.list.is_empty(), "who then ask for nothing")
+	_check(Mandate.is_guarded(sim, star), "a guard by the council's reckoning")
+	sim.corvettes.list.resize(1)
+	_check(not Mandate.is_guarded(sim, star), "one alone is not")
+	_check(Mandate.frigates(sim) == 1 and Combat.defenders(sim, star, sim.now).is_empty(), "they are no frigates")
+	# Raiders come to know of them over months.
+	_check(sim.watch.deters(star, 1) < 0.05, "unknown at first")
+	_post(sim, star, 1)
+	sim.raiders.clear()
+	sim.advance(sim.watch.window * 4.0, false)
+	_check(sim.watch.deters(star, 1) > 0.9 and sim.watch.frigates(star) == 0.0, "then raiders stay away, and rivals don't care")
+
+
+func _test_corvettes_fight() -> void:
+	var seen := {}
+	for seed_value in 40:
+		var made := _raided(2)
+		var sim: Simulation = made[0]
+		var star: int = made[1].star.id
+		var raider: Raider = made[2]
+		var pair := _post(sim, star, 2)
+		sim.combat._rng = SimRng.new(seed_value)
+		var none: Array[Ship] = []
+		var battle := sim.combat._fight(sim, raider, none, 1, false)
+		_check(battle.corvettes().size() == 2 and battle.ours().is_empty(), "corvettes can fight on their own")
+		_check(battle.text.contains("Corvette 1 and Corvette 2 met"), "the report names them: " + battle.text)
+		for i in 2:
+			var unit := battle.corvettes()[i]
+			_check(pair[i].alive != unit.destroyed and pair[i].hull == unit.hull, "what happened to them stays")
+			seen[unit.destroyed] = true
+		seen["won" if battle.is_won() else "beaten"] = true
+		var confidence := sim.government.confidence
+		_until(sim, func() -> bool: return battle.heard > 0.0, 200.0)
+		_check(sim.combat.battles.has(battle) and sim.government.confidence >= confidence - 0.01, "headquarters hears of it, and nobody blames the Admiral")
+		if seen.size() == 4:
+			break
+	_check(seen.size() == 4, "they win some and lose some")
+	# Beside a frigate, and mended afterwards.
+	var made := _raided(2)
+	var sim: Simulation = made[0]
+	var star: int = made[1].star.id
+	var frigate := _ship_of(sim, "frigate")
+	_place(frigate, star)
+	var pair := _post(sim, star, 2)
+	var battle := sim.combat._fight(sim, made[2], [frigate] as Array[Ship], 1, false)
+	_check(battle.our_side().size() == 3 and battle.ours().size() == 1, "they fight beside frigates")
+	sim.raiders.clear()
+	pair[0].alive = true
+	pair[0].hull = 2.0
+	pair[0].salvos = 0
+	_check(not pair[0].can_fight(sim.now), "one badly hurt keeps out of it")
+	sim.advance(200.0, false)
+	_check(pair[0].hull == Corvettes.FULL_HULL and pair[0].salvos == Corvettes.FULL_SALVOS and pair[0].can_fight(sim.now), "until it is mended")
+
+
+func _test_corvettes_come_home() -> void:
+	var made := _raided(1)
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	var star := colony.star.id
+	sim.raiders.clear()
+	var pair := _post(sim, star, 2)
+	sim.corvettes.recall(sim, star)
+	_check(not sim.corvettes.can_recall(sim, star), "told once")
+	_check(_until(sim, func() -> bool: return sim.corvettes.idle(sim).size() == 2), "a freighter fetches them")
+	_check(sim.corvettes.guarding(star, sim.now).is_empty() and pair[0].star == 0, "they wait at Sol")
+	sim.economy.funds = 0.0
+	_check(sim.corvettes.price(sim) == 0.0 and sim.corvettes.problem(sim, star) == "", "and cost nothing to send out again")
+	sim.corvettes.order(sim, colony)
+	_check(sim.corvettes.list.size() == 2 and pair[0].bound == star, "the same two")
+	_check(_until(sim, func() -> bool: return sim.corvettes.guarding(star, sim.now).size() == 2), "go back")
+
+
+func _test_corvette_buttons() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._council.close()
+	var sim: Simulation = main.sim
+	var star := _first_site(sim)
+	star.outpost = true
+	star.outpost_known = true
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony.news_delay = 0.0
+	main.select_star(star.id)
+	main.refresh()
+	var panel: SystemPanel = main._system
+	_check(panel._corvettes.visible and not panel._corvettes.disabled and not panel._corvettes_home.visible, "a colony can have corvettes: " + panel._corvettes.text)
+	panel._corvettes.pressed.emit()
+	_check(sim.corvettes.coming(sim, star.id).size() == 2, "the button orders them")
+	_post(sim, star.id, 2)
+	main.refresh()
+	_check(panel._corvettes.disabled and panel._corvettes_home.visible, "no more than four")
+	panel._corvettes_home.pressed.emit()
+	_check(not panel._corvettes_home.visible, "and they can be called home")
+	main.select_star(0)
+	main.refresh()
+	_check(not panel._corvettes.visible, "Sol needs none")
+	main.free()
 
 
 # A raided outpost whose trouble headquarters has heard of.

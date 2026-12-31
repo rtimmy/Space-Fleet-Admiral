@@ -194,6 +194,10 @@ func release(sim: Simulation, ship: Ship) -> void:
 
 ## If a freighter is still at Sol, what it had loaded comes off again.
 func take_off(sim: Simulation, ship: Ship) -> void:
+	if Fuel._is_at_sol(ship, sim.now) and ship.corvette_run >= 0:
+		sim.corvettes.unload(ship)
+		ship.has_supplies = true
+		ship.refuel_for = -1
 	if Fuel._is_at_sol(ship, sim.now) and (ship.fuel_run >= 0 or ship.depot_run >= 0):
 		unload(sim, ship, sim.now)
 		ship.fuel_run = -1
@@ -206,7 +210,7 @@ func take_off(sim: Simulation, ship: Ship) -> void:
 func can_haul(sim: Simulation, ship: Ship) -> bool:
 	return (ship.role == "freighter" and not ship.gone and not ship.laid_up and (ship.hauls or not list.is_empty()
 			and ship.ordered_duty == null and sim.economy.can_lay_up(sim, ship) and ship.aid_star < 0 and ship.fuel_run < 0
-			and ship.depot_run < 0 and sim.diplomacy.carrier(sim) != ship))
+			and ship.depot_run < 0 and ship.corvette_run < 0 and sim.diplomacy.carrier(sim) != ship))
 
 
 ## Gives a freighter at Sol that work. Told to stop while away, it finishes its trip first.
@@ -268,6 +272,6 @@ func run_day(sim: Simulation, day: int) -> void:
 			sim.send_report(day + delay, "The fuel depot at %s is mended and open again, and empty until freighters fill it. (Dated Day %d.)" % [
 					star.full_name(), day], "rep", false)
 	for ship in sim.ships:
-		if (ship.hauls and ship.alive and not ship.laid_up and ship.fuel_run < 0 and ship.depot_run < 0 and ship.aid_star < 0
+		if (ship.hauls and ship.alive and not ship.laid_up and ship.fuel_run < 0 and ship.depot_run < 0 and ship.corvette_run < 0 and ship.aid_star < 0
 				and ship.ordered_duty == null and sim.economy.can_lay_up(sim, ship) and sim.diplomacy.carrier(sim) != ship):
 			_send_out(sim, ship, day)

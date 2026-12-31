@@ -158,7 +158,7 @@ func describe(sim: Simulation) -> String:
 		Kind.DELIVER:
 			return "Bring %d materials home" % goal
 		Kind.GUARD:
-			return "Put a frigate on guard at %s" % place
+			return "Put a frigate or two corvettes on guard at %s" % place
 		Kind.SAFE_SHIPPING:
 			if goal < 1.0:
 				return "Lose no shipments to raiders"
@@ -528,8 +528,10 @@ static func frigates(sim: Simulation) -> int:
 	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone).size()
 
 
-## Has headquarters heard that a frigate is standing guard in a system?
+## Has headquarters heard that a frigate is standing guard in a system, or two corvettes?
 static func is_guarded(sim: Simulation, star_id: int) -> bool:
+	if sim.corvettes.known_guard(sim, star_id).size() >= Corvettes.PAIR:
+		return true
 	for ship in sim.ships:
 		if ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null and not ship.ordered_hunting:
 			var state := sim.last_known(ship).state

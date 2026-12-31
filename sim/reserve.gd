@@ -92,13 +92,13 @@ static func _crisis_at(sim: Simulation, colony: Colony) -> Crisis:
 const SIGHTING_DAYS := 60.0
 
 
-## Frigates headquarters believes to be in a system.
-static func known_guard(sim: Simulation, star: int) -> int:
+## The guard headquarters believes to be in a system, in frigates.
+static func known_guard(sim: Simulation, star: int) -> float:
 	return sim.ships.filter(func(s: Ship) -> bool:
 		if s.role != "frigate" or s.gone or s.laid_up or s.damage_known:
 			return false
 		var state := sim.last_known(s).state
-		return not state.is_jumping() and state.star == star).size()
+		return not state.is_jumping() and state.star == star).size() + sim.corvettes.known_guard(sim, star).size() * Corvettes.WORTH
 
 
 ## How many of the two are left.

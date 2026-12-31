@@ -163,7 +163,7 @@ func _update() -> void:
 	if _told:
 		_text.text = "%s %s" % [_battle.text.trim_prefix("BATTLE: "), _battle.range_story()]
 	else:
-		var names := Combat.names(_battle.ours())
+		var names := Combat.names(_battle.our_side())
 		_text.text = "%s met %s. The news took %d days to get here." % [names, _battle.enemy_text(),
 				roundi(_battle.heard - _battle.day)]
 	_list_battles()

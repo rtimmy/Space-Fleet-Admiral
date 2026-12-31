@@ -238,7 +238,7 @@ func _draw_unit(unit: Battle.Unit) -> void:
 	else:
 		outline = [Vector2(1.1, 0), Vector2(-0.5, -0.8), Vector2(-0.2, 0), Vector2(-0.5, 0.8), Vector2(1.1, 0)]
 	for i in outline.size():
-		outline[i] *= SHIP_SIZE
+		outline[i] *= SHIP_SIZE * (0.7 if unit.corvette else 1.0)
 	draw_colored_polygon(outline.slice(0, -1), Color(color, 0.15))
 	draw_polyline(outline, color, 1.5, true)
 	if not crippled:

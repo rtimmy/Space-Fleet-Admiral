@@ -249,6 +249,9 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 				else "Can't investigate without a commanding officer")
 	elif ship.depot_run >= 0:
 		notes.append("Taking the parts for a fuel depot to %s" % sim.stars[ship.depot_run].short_name())
+	elif ship.corvette_run >= 0:
+		notes.append(("Taking corvettes to %s" if not sim.corvettes.aboard(ship).is_empty() else "Fetching corvettes from %s")
+				% sim.stars[ship.corvette_run].short_name())
 	elif ship.fuel_run >= 0:
 		notes.append("Taking fuel to %s" % sim.stars[ship.fuel_run].short_name())
 	elif ship.aid_star >= 0:

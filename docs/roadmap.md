@@ -29,7 +29,7 @@ A survey ship becomes a frigate with strong sublight engines and long-range sens
 
 - It replaces the spec's "modules on a hull (drive, power, weapons, defense, cargo, habitat, sensors)". The two lists are nearly the same; habitat is missing from the new one, and passenger transports need it.
 - It supplies the classes that the fleet ladder below waits for.
-- Corvettes have no FTL, so they are system defense, and freighters carry them. They can be built before the other classes: see [Defending the colonies](#defending-the-colonies-proposed).
+- Corvettes have no FTL, so they are system defense, and freighters carry them. They are [already in the game](rules.md#corvettes), ahead of the other classes.
 
 **To decide:**
 
@@ -164,53 +164,18 @@ With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a
 - Do Mars or other bodies at Sol ever raise its output, or does only the era?
 - Does the "Fleet supply" idea below still add anything once ships carry fuel?
 
-## Defending the colonies `Proposed`
+## Defending the colonies
 
-From play on 2026-12-30: there are never enough frigates to cover the colonies and meet the mandates, and three raiders can sit at an outpost while the most the player can send is one frigate. Raiders should be a threat the player can answer.
+From play on 2026-12-30: there were never enough frigates to cover the colonies and meet the mandates. All three steps are built: raiders [make demands](rules.md#demands) instead of just sitting at a colony, the council lends the Admiral [two old frigates](rules.md#the-reserve) in a crisis, and [corvettes](rules.md#corvettes) guard colonies so that frigates needn't.
 
-**Why it happens today** (see the balance log, 2026-12-30):
+**To decide, after some play:**
 
-- One frigate never beats three raiders. Two win about two times in three, and three nearly always.
-- A frigate costs 6 and 2 a year. A new colony takes 12, for its ship and a freighter, out of about 11 a year to build with, and an outpost earns nothing.
-- A new frigate takes 120 days to build, and in the Middle era 90 more to cross a system.
-- A colony can't defend itself.
-
-**Steps 1 and 2 are built:** raiders [make demands](rules.md#demands) instead of just sitting at a colony, clans start small, and the council lends the Admiral [two old frigates](rules.md#the-reserve) in a crisis. Corvettes are left. Their numbers are first guesses, to be set by balance games.
-
-### 3. Corvettes
-
-Small warships that guard one system, so that frigates are free for everything else.
-
-| | Corvette | Frigate |
-| --- | --- | --- |
-| Cost / upkeep a year | 2 / 0.5 | 6 / 2 |
-| Days to build | 60 | 120 |
-| Hull | 5 | 10 |
-| Torpedo salvos | 4 of 1 torpedo | 8 of 2 torpedoes |
-| Jumps | No | Yes |
-
-- **Getting there:** Sol or a forward shipyard builds them. A freighter carries two in place of its load, and can bring them back.
-- **Guarding:** they protect the colony, and freighters on their way to and from orbit. Raiders count two corvettes as one frigate when they decide whether to stay away.
-- **In battle** they fight beside any frigates there, and never leave the system. They are repaired at the colony, slowly.
-- **No commanding officer:** a corvette is a lieutenant's command, so it takes no one from the roster.
-- **The limits:** they can't hunt, patrol or escort beyond their system, don't count as frigates for mandates or fleet reviews, and are no match for a rival's warships. They are lost with their colony.
-
-### How to tell it works
-
-In balance games, and then in play:
-
-- A player with two or three colonies in year 3 can answer a three-ship clan within the time a demand allows, by at least two different means.
-- Raiders still cost something in most games, and frigates are still worth building.
-- Paying every time costs more over ten years than guarding does.
-- The council's mandates are met about as often as now, or a little more.
-
-**To decide:**
-
-- Does a pair of corvettes meet the mandate to put a frigate on guard? It would free a frigate, but make the mandate cheap.
-- The fleet ladder below has corvettes in deltas of three or four, which never operate alone. Is a pair enough at a small colony, or should a freighter carry a whole delta?
-- Do the corvettes at a colony that rises against Sol go over to it?
+- Two corvettes meet the mandate to guard a colony. Does that make it too cheap?
+- The fleet ladder below has corvettes in deltas of three or four, which never operate alone. For now they come in pairs, as many as a freighter carries, and a colony berths four.
+- Should the corvettes at a colony that rises against Sol go over to it? For now they stay loyal and do nothing.
 - Can the player keep a reserve frigate for good, at a price?
 - Does paying raiders move the state, or only the Hawks? For now, only the Hawks.
+- Paying raiders every time costs about as much as guarding. It was meant to cost more.
 
 ### Put off `Deferred`
 
@@ -321,7 +286,7 @@ The Admiral boards a flagship and leaves with a fleet.
 - **Zealot sects** `Deferred` — guarantee autonomy, or crush them and radicalize the rest.
 - **Corporate holdouts** `Deferred` — buy out, contract or seize. Popular with Industrialists.
 - **Refugee flotillas** `Deferred` — settle them, or turn them away.
-- **Raiders who can be hired** `Deferred` — a clan paid to guard colonies against the others. Quick and cheap, but Doves and rivals object, and it may change sides when the money stops. Buying raiders off is part of [Defending the colonies](#defending-the-colonies-proposed).
+- **Raiders who can be hired** `Deferred` — a clan paid to guard colonies against the others. Quick and cheap, but Doves and rivals object, and it may change sides when the money stops. Buying raiders off is part of [Defending the colonies](#defending-the-colonies).
 - **Attitude and Leverage** `Proposed` — only Trust is built.
 - **Aliens** `Deferred` — perhaps an expansion.
 

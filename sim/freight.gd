@@ -175,6 +175,8 @@ func freighter_arrived(sim: Simulation, ship: Ship, star_id: int, day: float) ->
 		sim.economy.receive_materials(sim, ship, day)
 		sim.depots.unload(sim, ship, day)
 		ship.has_supplies = true
+		sim.corvettes.unload(ship)
+		sim.corvettes.load_route(sim, ship)
 	elif sim.rivals and sim.rivals.blockades.at(star_id):
 		# Warships cut the colony off: nothing goes down and nothing comes up.
 		if colony:
