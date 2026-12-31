@@ -4,7 +4,8 @@ extends PanelContainer
 
 const SECONDS := 2.5
 const ERROR_SECONDS := 7.0
-const ABOVE_BOTTOM := 190.0
+## Clear of the bar of matters for the player's decision.
+const ABOVE_BOTTOM := 256.0
 
 var _text := Label.new()
 var _fade: Tween

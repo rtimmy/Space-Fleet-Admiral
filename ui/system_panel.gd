@@ -40,6 +40,8 @@ const KIND_NAMES := {
 
 ## Where the selected cargo transport's new route would start, or -1 if there is no route.
 var route_start := -1
+## The selected ship can be sent to the selected star without a word: the form has nothing to warn of or to ask.
+var sends_at_once := false
 
 var _listed: Array[SystemBody] = []
 var _starts: Array[int] = []
@@ -178,6 +180,21 @@ func _ready() -> void:
 func clear() -> void:
 	_start_for = Vector2i(-1, -1)
 	_listed = []
+
+
+## Scrolls to the order form, which long facts about a system push out of view.
+func show_orders() -> void:
+	var scroll: Node = get_parent()
+	while scroll and not scroll is ScrollContainer:
+		scroll = scroll.get_parent()
+	if scroll == null:
+		return
+	# The panel has to take its new height first.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Its beginning matters most, if not all of it fits.
+	scroll.ensure_control_visible(_send)
+	scroll.ensure_control_visible(_order_note)
 
 
 func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
@@ -796,6 +813,7 @@ static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
 
 
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
+	sends_at_once = false
 	_warning.visible = false
 	_breaks.visible = false
 	_send.theme_type_variation = "Primary"
@@ -837,7 +855,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if plan == null:
 		_order_note.text = "No jump route from this ship's last known position."
 		return
-	_order_note.text = "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
+	var usual := "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
+	_order_note.text = usual
 	if settlers_home:
 		_order_note.text = "%s %s would come home with its settlers still aboard." % [_why_not_sol(star, body), ship.name]
 	if ship.role == "colony" and body == null and star.id != 0:
@@ -849,6 +868,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	elif ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
 				ship.name, sim.freight.ship_names(sim, ship.ordered_duty.convoy)]
+	if ship.ordered_investigation >= 0 and ship.ordered_investigation != star.id:
+		_order_note.text = "%s is investigating %s. Sending it here ends that." % [ship.name, sim.stars[ship.ordered_investigation].short_name()]
 	if ship.ordered_hunting:
 		_order_note.text = "%s is hunting raiders. Sending it here ends that." % ship.name
 	if not ship.ordered_patrol.is_empty():
@@ -934,6 +955,10 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	elif ship.captain >= 0:
 		rows.append(["Risk of a mishap", "%d%%" % roundi(sim.roster.risk(ship, true) * 100.0)])
 	_fill(_estimate, rows, "Data", "Data", true)
+	# A colony ship is used up where it lands, and a fight or a landing is for the Admiral to choose.
+	sends_at_once = (ship.role != "colony" and _order_note.text.begins_with(usual) and not _send.disabled
+			and _send.theme_type_variation == &"Primary" and not _warning.visible and not _breaks.visible
+			and not _retake.visible and not _is_outmatched(sim, star, ship))
 
 
 # What headquarters knows of a colony a rival took by force.
@@ -1164,6 +1189,15 @@ static func patrol_names(sim: Simulation, systems: Array[int]) -> String:
 	if names.size() < 2:
 		return "".join(names)
 	return ", ".join(names.slice(0, -1)) + " and " + names[-1]
+
+
+# Were raiders last seen there that would more likely than not beat the frigate and its squadron?
+static func _is_outmatched(sim: Simulation, star: StarSystem, ship: Ship) -> bool:
+	if ship.role != "frigate":
+		return false
+	return sim.raiders.any(func(raider: Raider) -> bool:
+		return (raider.is_known() and raider.known_star == star.id
+				and sim.combat.forecast(sim, Combat.known_squadron(sim, ship), raider.known_count).x < 0.5))
 
 
 # How a squadron would fare against raiders, as far as headquarters can tell.

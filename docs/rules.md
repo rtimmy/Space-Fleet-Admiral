@@ -100,6 +100,8 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a troop transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
 
+**Right-clicking a star** on the sector map sends the selected ship there at once. If the order form would warn of anything, nothing is sent and the form opens there instead. The same goes for an order that ends other work, such as a patrol, an investigation or a place in a squadron; for raiders last seen there who would probably win; and for a system where the ship could attack or land troops. Colony ships and cargo transports always go through the form, as they need a world or a route.
+
 **Return to Sol**, below the button that sends a ship out, orders it home whichever system is picked. Cargo transports have **End route, return to Sol** on their card instead.
 
 ### Fuel
@@ -1331,6 +1333,15 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 | M | Folds or opens the mandates panel |
 | F5 / F9 | Quick save / back to the quick save |
 | Esc | Closes a screen or leaves the system view |
+
+| Mouse, on the maps | What it does |
+| --- | --- |
+| Drag | Turns the map |
+| Shift and drag | Moves it |
+| Wheel | Zooms |
+| Click | Selects a star or a planet |
+| Double-click a star | Opens its system |
+| Right-click a star | Sends the selected ship there |
 
 The keys wait while a screen is open or the player is typing.
 

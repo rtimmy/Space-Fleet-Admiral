@@ -52,6 +52,8 @@ var _dragging := false
 var held := false
 var _drag_pans := false
 var _drag_distance := 0.0
+# Where the right button went down, or INF once the mouse has moved off or it has come up.
+var _right_from := Vector2.INF
 # The ship or star being pointed out, or -1, and how far its ring has closed in, from 0 to 1.
 var _flashed_ship := -1
 var _flashed_star := -1
@@ -155,6 +157,10 @@ func _double_clicked(_point: Vector2) -> void:
 	pass
 
 
+func _right_clicked(_point: Vector2) -> void:
+	pass
+
+
 func _wheel_turned(factor: float, point: Vector2) -> void:
 	zoom_by(factor, point)
 
@@ -164,8 +170,10 @@ func _wheel_turned(factor: float, point: Vector2) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		match event.button_index:
-			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT:
+			MOUSE_BUTTON_LEFT:
 				_mouse_button(event)
+			MOUSE_BUTTON_RIGHT:
+				_right_button(event)
 			MOUSE_BUTTON_WHEEL_UP:
 				if event.pressed:
 					_wheel_turned(WHEEL_STEP, event.position)
@@ -185,18 +193,27 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _mouse_button(event: InputEventMouseButton) -> void:
-	var left := event.button_index == MOUSE_BUTTON_LEFT
-	if event.pressed and left and event.double_click:
+	if event.pressed and event.double_click:
 		_dragging = false
 		_double_clicked(event.position)
 	elif event.pressed:
 		_dragging = true
 		_drag_distance = 0.0
-		_drag_pans = event.shift_pressed or not left
+		_drag_pans = event.shift_pressed
 	elif _dragging:
 		_dragging = false
-		if left and _drag_distance < DRAG_THRESHOLD:
+		if _drag_distance < DRAG_THRESHOLD:
 			_clicked(event.position)
+
+
+# It gives orders, so it counts only if the mouse stays where it was, and not in the middle of a drag.
+func _right_button(event: InputEventMouseButton) -> void:
+	if event.pressed:
+		_right_from = Vector2.INF if _dragging else event.position
+		return
+	if not _dragging and _right_from.is_finite() and _right_from.distance_to(event.position) < DRAG_THRESHOLD:
+		_right_clicked(event.position)
+	_right_from = Vector2.INF
 
 
 # ---------- Projection ----------

@@ -156,6 +156,7 @@ func _ready() -> void:
 	coverage.toggled.connect(_maps.set_show_coverage)
 	%ShowTruth.add_sibling(coverage)
 	_maps.star_picked.connect(select_star)
+	_maps.star_ordered.connect(order_to)
 	_maps.body_picked.connect(select_body)
 	_maps.view_changed.connect(refresh)
 	_system.body_picked.connect(select_body)
@@ -897,6 +898,26 @@ func select_star(id: int) -> void:
 	_selected_star = id
 	_selected_body = null
 	refresh()
+
+
+## Sends the selected ship to a star at once, if the order form has nothing to warn of or to ask.
+## Otherwise it only opens the form there.
+func order_to(id: int) -> void:
+	select_star(id)
+	var ship := sim.ships[_selected_ship]
+	var place := sim.stars[id].short_name()
+	var state := sim.last_known(ship).state
+	if ship.ordered_star == id and _system.sends_at_once:
+		_notice.tell("%s already has orders for %s" % [ship.name, place])
+	elif ship.ordered_star < 0 and state.kind == Leg.Kind.STAY and state.star == id:
+		_notice.tell("%s is at %s" % [ship.name, place])
+	elif _system.sends_at_once:
+		var arrival := sim.estimate(ship, id).arrival_day
+		send_order()
+		_notice.tell("%s ordered to %s, arriving about Day %d" % [ship.name, place, roundi(arrival)])
+	else:
+		_notice.tell("Not sent: look at the orders for %s first" % ship.name)
+		_system.show_orders()
 
 
 func select_body(body: SystemBody) -> void:

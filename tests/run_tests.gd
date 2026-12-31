@@ -231,6 +231,7 @@ func _initialize() -> void:
 	_test_other_lists()
 	_test_attention()
 	await _test_find_ship()
+	await _test_right_click_orders()
 	await _test_sky()
 	await _test_sounds()
 	await _test_shortcuts()
@@ -9287,6 +9288,98 @@ func _test_sky() -> void:
 	maps._process(0.0)
 	_check(is_equal_approx(sky._look.y, maps._system._pitch) and is_equal_approx(angle_difference(sky._look.x, maps._system._yaw), 0.0),
 			"and the system's when that is open")
+	main.queue_free()
+	await process_frame
+
+
+func _test_right_click_orders() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	main.custom_minimum_size = Vector2(1440, 900)
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	for i in 4:
+		await process_frame
+	var sim: Simulation = main.sim
+	var map: StarMap = main._maps._sector
+	var button := func(which: MouseButton, down: bool, at: Vector2) -> void:
+		var event := InputEventMouseButton.new()
+		event.button_index = which
+		event.position = at
+		event.pressed = down
+		map._gui_input(event)
+	var right := func(star: int, moved := Vector2.ZERO) -> void:
+		var at := map.star_position(sim.stars[star])
+		button.call(MOUSE_BUTTON_RIGHT, true, at)
+		button.call(MOUSE_BUTTON_RIGHT, false, at + moved)
+	var frigate := _ship_of(sim, "frigate")
+	var captain := sim.roster.captain_of(frigate)
+	captain.took_command = sim.now
+	sim.raiders.clear()
+	main.select_ship(frigate.id)
+	var there: int = sim.lanes[0][0] if sim.lanes[0][0] != 0 else sim.lanes[0][1]
+	right.call(there, Vector2(30, 0))
+	_check(frigate.ordered_star == -1 and map._pan == map._whole_pan, "a right-drag neither sends nor pans")
+	button.call(MOUSE_BUTTON_LEFT, true, map.star_position(sim.stars[there]))
+	right.call(there)
+	button.call(MOUSE_BUTTON_LEFT, false, map.star_position(sim.stars[there]))
+	_check(frigate.ordered_star == -1, "nor does a right-click during another drag")
+	right.call(0)
+	_check(frigate.ordered_star == -1 and main._notice._text.text.contains("is at Sol"), "a ship isn't sent where it is")
+	# Whatever the form would warn of keeps the ship where it is.
+	var held := func(ship: Ship, what: String) -> void:
+		main.select_ship(ship.id)
+		var before := ship.ordered_star
+		var orders := ship.unconfirmed_orders()
+		right.call(there)
+		_check(ship.ordered_star == before and ship.unconfirmed_orders() == orders and main._selected_star == there
+				and main._notice._text.text.begins_with("Not sent"), what)
+	captain.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR - 5.0
+	held.call(frigate, "a tour that is over asks first")
+	captain.took_command = sim.now
+	var form: SystemPanel = main._system
+	for i in 4:
+		await process_frame
+	var pane := form._order_note.get_parent()
+	while not pane is ScrollContainer:
+		pane = pane.get_parent()
+	_check((pane as Control).get_global_rect().grow(1.0).encloses(form._order_note.get_global_rect()), "and the form comes into view")
+	right.call(there)
+	_check(frigate.ordered_star == there and main._selected_star == there and frigate.unconfirmed_orders() == 1
+			and main._notice._text.text.contains("ordered to"), "a right-click on a star sends the selected ship")
+	right.call(there)
+	_check(frigate.unconfirmed_orders() == 1, "but not twice")
+	frigate.ordered_star = -1
+	frigate.ordered_hunting = true
+	held.call(frigate, "as does work the order would end")
+	frigate.ordered_hunting = false
+	frigate.ordered_investigation = 0
+	held.call(frigate, "such as an investigation")
+	_check(main._system._order_note.text.contains("is investigating"), "which the form says")
+	frigate.ordered_investigation = -1
+	var raider := Raider.new()
+	raider.known_star = there
+	raider.known_day = sim.now
+	raider.known_count = Raider.MAX_BAND
+	sim.raiders.append(raider)
+	main.refresh()
+	if sim.combat.forecast(sim, Combat.known_squadron(sim, frigate), Raider.MAX_BAND).x < 0.5:
+		held.call(frigate, "raiders who would likely win ask first")
+	sim.raiders.clear()
+	var post := frigate.captain
+	frigate.captain = -1
+	held.call(frigate, "a ship without a commanding officer asks first")
+	frigate.captain = post
+	held.call(_ship_of(sim, "colony"), "a colony ship asks where to settle")
+	held.call(_ship_of(sim, "cargo"), "a cargo transport asks for its route")
+	main.select_ship(frigate.id)
+	right.call(there)
+	_check(frigate.ordered_star == there, "with nothing left to warn of it goes")
+	# In a system there is nothing to right-click.
+	main._maps.enter_system(there)
+	main._maps._system._right_clicked(Vector2(100, 100))
+	_check(frigate.ordered_star == there, "the system view gives no orders")
 	main.queue_free()
 	await process_frame
 

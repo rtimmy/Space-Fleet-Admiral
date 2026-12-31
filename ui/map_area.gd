@@ -3,13 +3,15 @@ extends Control
 ## Holds the sector and system maps and moves between them.
 
 signal star_picked(star_id: int)
+## The selected ship is to go to a star.
+signal star_ordered(star_id: int)
 signal body_picked(body: SystemBody)
 ## The player switched between the sector map and a system.
 signal view_changed
 
 const OPEN_SECONDS := 0.45
-const SECTOR_HINT := "Drag to rotate · Shift-drag or right-drag to pan · Wheel to zoom · Double-click a star to open it · F5 to save · F9 to load\n"\
-		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · F to find anything by name · M to fold the mandates"
+const SECTOR_HINT := "Drag to rotate · Shift-drag to pan · Wheel to zoom · Double-click a star to open it · Right-click a star to send the ship there\n"\
+		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · F to find anything by name · M to fold the mandates · F5 to save · F9 to load"
 const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press Esc for the sector map"
 
 var in_system := false
@@ -32,6 +34,7 @@ func _ready() -> void:
 	add_child(_sky)
 	move_child(_sky, 0)
 	_sector.star_picked.connect(star_picked.emit)
+	_sector.star_ordered.connect(star_ordered.emit)
 	_sector.star_opened.connect(enter_system)
 	_system.body_picked.connect(body_picked.emit)
 	_system.left.connect(_zoom_out_of_system)

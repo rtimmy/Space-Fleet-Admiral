@@ -4,6 +4,8 @@ extends MapView
 ## the simulation. Ships and raiders appear where headquarters last heard they were.
 
 signal star_picked(star_id: int)
+## Right-clicked: the selected ship is to go there.
+signal star_ordered(star_id: int)
 ## Double-clicked, or zoomed all the way into.
 signal star_opened(star_id: int)
 
@@ -181,6 +183,12 @@ func _double_clicked(point: Vector2) -> void:
 	var star := _star_at(point, CLICK_RADIUS)
 	if star >= 0:
 		star_opened.emit(star)
+
+
+func _right_clicked(point: Vector2) -> void:
+	var star := _star_at(point, CLICK_RADIUS)
+	if star >= 0:
+		star_ordered.emit(star)
 
 
 func _wheel_turned(factor: float, point: Vector2) -> void:
