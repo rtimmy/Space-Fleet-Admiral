@@ -22,12 +22,14 @@ const RAID_FADE := 0.9
 const RAID_PULSE := 0.9
 const RAID_EVERY := Vector2(5.0, 8.5)
 const RAID_RADIUS := 17.0
+## How long Sol flares when news of a raid arrives.
+const ALARM_SECONDS := 1.6
 
 ## Raids only set the mood, so there are none where the player is choosing a sector.
 var raids := true:
 	set(on):
 		raids = on
-		_raided = -1
+		_forget_raids()
 		_next_raid = RAID_EVERY.x * 0.6
 
 var stars: Array[StarSystem] = []
@@ -45,6 +47,12 @@ var _age := 0.0
 var _raided := -1
 var _raid_age := 0.0
 var _next_raid := RAID_EVERY.x
+# The next star on each star's way to Sol, or -1.
+var _homeward: Array[int] = []
+# Couriers bringing news of raids: [the stars on the way to Sol, the jumps made].
+var _news: Array[Array] = []
+# Seconds since news of a raid last reached Sol.
+var _alarm_age := INF
 
 
 func _init() -> void:
@@ -96,8 +104,9 @@ func _take() -> void:
 	_radius = _made.radius
 	_lanes = _made.lanes
 	_jumps = _made.jumps
+	_homeward = _made.homeward
 	_age = 0.0
-	_raided = -1
+	_forget_raids()
 	_next_raid = RAID_EVERY.x
 	_fit()
 
@@ -128,6 +137,15 @@ static func _find_lanes(into: Dictionary, jump_range: float) -> void:
 			# From the end nearer Sol.
 			if jumps[a] < jumps[b] or jumps[a] == jumps[b] and a < b:
 				lanes.append([a, b, jumps[a], jumps[a] != jumps[b]])
+	# Of the ways with the fewest jumps, by the nearest star.
+	var homeward: Array[int] = []
+	homeward.resize(stars.size())
+	homeward.fill(-1)
+	for lane in lanes:
+		var known := homeward[lane[1]]
+		if lane[3] and (known < 0 or stars[lane[1]].distance_to(stars[lane[0]]) < stars[lane[1]].distance_to(stars[known])):
+			homeward[lane[1]] = lane[0]
+	into.homeward = homeward
 	into.lanes = lanes
 	into.jumps = jumps
 
@@ -147,9 +165,33 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _forget_raids() -> void:
+	_raided = -1
+	_news.clear()
+	_alarm_age = INF
+
+
+# The stars from this one to Sol.
+func _way_home(from: int) -> Array[int]:
+	var way: Array[int] = [from]
+	while _homeward[way[-1]] >= 0:
+		way.append(_homeward[way[-1]])
+	return way
+
+
 func _raid(delta: float) -> void:
 	if not raids or stars.is_empty():
 		return
+	_alarm_age += delta
+	for courier in _news:
+		courier[1] += delta * COURIER_SPEED
+		if courier[1] >= courier[0].size() - 1:
+			_alarm_age = 0.0
+	_news = _news.filter(func(courier: Array) -> bool: return courier[1] < courier[0].size() - 1)
+	# A courier sets out as the raid ends, no faster than any other.
+	var leaves := RAID_SECONDS - RAID_FADE
+	if _raided >= 0 and _raid_age < leaves and _raid_age + delta >= leaves:
+		_news.append([_way_home(_raided), 0.0])
 	_raid_age += delta
 	if _raided >= 0 and _raid_age >= RAID_SECONDS:
 		_raided = -1
@@ -196,8 +238,31 @@ func _draw() -> void:
 	var sol := Vector2(places[0].x, places[0].y)
 	_circle(sol, 13.0, Color(ConsoleTheme.FRIENDLY, 0.8), 1.4)
 	_text("Sol", sol + Vector2(18, 5), ConsoleTheme.INK, 12)
+	for courier in _news:
+		_draw_news(courier, places)
+	if _alarm_age < ALARM_SECONDS:
+		var left := 1.0 - _alarm_age / ALARM_SECONDS
+		var glow := Vector2.ONE * 44.0
+		draw_texture_rect(ConsoleTheme.glow(), Rect2(sol - glow, glow * 2.0), false, Color(RAID, left))
+		_circle(sol, 13.0, Color(RAID, left), 2.2)
+		_circle(sol, lerpf(44.0, 13.0, left), Color(RAID, left * 0.8), 1.6)
 	if _raided >= 0:
 		_draw_raid(Vector2(places[_raided].x, places[_raided].y))
+
+
+func _draw_news(courier: Array, places: Array[Vector3]) -> void:
+	var leg := int(courier[1])
+	var along: float = courier[1] - leg
+	var from := places[courier[0][leg]]
+	var to := places[courier[0][leg + 1]]
+	var start := Vector2(from.x, from.y)
+	var end := Vector2(to.x, to.y)
+	var at := start.lerp(end, along)
+	draw_line(start, end, Color(RAID, 0.35), 1.2, true)
+	draw_line(start.lerp(end, maxf(0.0, along - 0.5)), at, Color(RAID, 0.8), 2.0, true)
+	var glow := Vector2.ONE * 11.0
+	draw_texture_rect(ConsoleTheme.glow(), Rect2(at - glow, glow * 2.0), false, Color(RAID, 0.8))
+	draw_circle(at, 2.8, RAID, true, -1.0, true)
 
 
 func _draw_raid(at: Vector2) -> void:

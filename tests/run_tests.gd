@@ -3986,9 +3986,26 @@ func _test_title_painting() -> void:
 		if sector._raided >= 0:
 			raided[sector._raided] = true
 	_check(raided.size() >= 3 and not raided.has(0), "stars are raided one after another, but never Sol: %s" % [raided.keys()])
+	for star in sector.stars:
+		if sector._jumps[star.id] > 0:
+			var way := sector._way_home(star.id)
+			if way.size() != sector._jumps[star.id] + 1 or way[-1] != 0:
+				_check(false, "news takes the fewest jumps to Sol: %s from star %d" % [way, star.id])
+	sector._forget_raids()
+	sector._next_raid = 1000.0
+	sector._raided = sector._jumps.find(sector._jumps.max())
+	sector._raid_age = 0.0
+	sector._raid(1.0)
+	_check(sector._news.is_empty(), "no news leaves while the raid goes on")
+	sector._raid(SectorPreview.RAID_SECONDS)
+	_check(sector._raided == -1 and sector._news.size() == 1 and sector._alarm_age == INF, "the raid is over before Sol hears of it")
+	for i in ceili(sector._jumps.max() / SectorPreview.COURIER_SPEED / 0.1) + 1:
+		sector._raid(0.1)
+	_check(sector._news.is_empty() and sector._alarm_age < 0.3, "and then the news arrives")
+	sector._news.append([sector._way_home(1), 0.0])
 	title.show_page(TitleScreen.Page.NEW_GAME)
 	sector._raid(100.0)
-	_check(sector._raided == -1, "none is while the player chooses a sector")
+	_check(sector._raided == -1 and sector._news.is_empty(), "none is while the player chooses a sector")
 	sounds.free()
 	title.free()
 
