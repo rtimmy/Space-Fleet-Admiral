@@ -100,7 +100,7 @@ The design's main question is whether how you do the job changes the job you're 
 - **World view** `Proposed` — 6–20 surface regions, biomes, landing sites, region claims and terraforming.
 - **Colony view** `Proposed` — districts, infrastructure, garrison and local policy.
 - **Seamless zoom across all four levels** `Deferred` — needs those two views.
-- **Auto-pause by kind of event** `Ready` — each can be turned on or off: courier reports, a jump arrival in a system the player holds, battle reports, offers and ultimatums, a colony's new stage or unrest, reviews and readiness reports. There is one switch for all of them today.
+- **Auto-pause by kind of event** `Ready` — see [The Flag Desk](#the-flag-desk), step 1.
 - **Pace of play** `Proposed` — the spec wanted a year to take 4 to 30 minutes by speed. The speeds in the game make it about 12 seconds to 6 minutes. Decide which is right.
 - **Tech tree and R&D** `Proposed` — a budget share, a tree that changes with the regime, and something left to research in every era (terraforming, defenses, diplomatic tools, megastructures in a Late start).
 - **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for cargo transports that need no deuterium.
@@ -308,9 +308,57 @@ The Admiral boards a flagship and leaves with a fleet.
 - **Envoys from allied polities on the council** `Deferred` — at the Diplomacy extreme.
 - **Regime cues still missing** `Proposed` — euphemisms in orders, music, typography and frames, ship names, colony views, map borders, the government liaison, and ships that keep the look of the regime that built them.
 
+## The Flag Desk
+
+From a review of the interface on 2026-12-31. Two bot games in the Middle era were played to year 20. From year 5 the clock stopped 24 to 53 times a year. In the first 12 years only about 13% of the stops needed a decision. Bots leave officers idle, so some of the rest is their doing. At 1440×900 the mandates panel covered about half of the map by year 16. The reasons for what follows are in [design.md](design.md#attention-is-a-resource).
+
+Move each item's rules to [rules.md](rules.md) as it is finished. Sections 1, 3, 8 and 19 change the most.
+
+### Step 1: clear the desk
+
+- **What stops the clock** `Ready` — each kind of event is set to one of three levels: *stop*, *notify* (shown, but the clock runs on) or *log only*. This replaces the one Auto-pause switch. The defaults:
+
+| Level | Events |
+| --- | --- |
+| Stop | Ultimatums, incidents, raiders' demands, petitions, uprisings, war votes and other decisions with a deadline; battles; a ship or colony lost; a captain asking to come home; the yearly review; readiness reports that need the Admiral |
+| Notify | Raids and harassment, raiders or warships sighted, survey results, a ship built or arrived to wait for orders, a colony's new stage or low supplies, officers thinking of resigning, tours that are over, recommended decorations |
+| Log only | Scouts and unidentified ships, ships on station, finished courses, tours that end soon, officers growing restless |
+
+- **Readiness by exception** `Ready` — the report opens with a count, such as "13 ships C1, 1 needs you", and lists only the ships below C2, those the staff and the commanding officer rate differently, and problems. The full table is one click away. A quarterly report with nothing to list files itself as drafted, which is never misreporting, and is logged. A setting makes every report wait, for an Admiral who wants to change one. The annual report always waits, as it carries the budget request.
+- **Right-click to order** `Ready` — right-clicking a star sends the selected ship there. If the order form would warn of anything, the form opens instead and nothing is sent. Shift-drag still pans; right-drag no longer does.
+- **A title screen** `Ready` — new game (era, government, term, seed), load, settings and quit. These leave the header, with the typeface and sound. "Show true positions" moves behind a debug flag.
+- **Text size and key remapping** `Ready` — text at 100%, 125% and 150%, and every key in the table can be changed.
+
+**Done when** the same bot games average 12 stops a year or fewer outside of war, and one person has played a year without missing something that mattered.
+
+### Step 2: the desk
+
+- **One inbox** `Proposed` — replaces the "matters for your decision" bar and the decision cards in the mandates panel. Mandates become a thin strip that opens on demand, and never covers Sol.
+- **One decision card** `Proposed` — the same layout for every decision: what happened, how old the news is, the choices, who approves or objects to each, and the deadline.
+- **The Chief of Staff** `Proposed` — a portrait at the head of the inbox, always present. Sorts what comes in and recommends an answer, with a bias that follows the state's alignment. The raw report is one click away.
+- **Standing orders** `Proposed` — set once for the fleet, such as changing commanding officers when tours end, or sending damaged ships home.
+- **The order form beside the ship** `Proposed` — ship, destination, cost and Send in one place, with patrols planned and sent there too.
+
+**To decide:**
+
+- How strong is the bias, and does the player ever learn of it other than by noticing?
+- Is the Chief of Staff an officer from the roster, or someone the council appoints?
+- Which routine work may standing orders do without making the officers matter less (pillar 2)?
+
+### Step 3: couriers on the map
+
+- **Couriers you can see** `Proposed` — orders travel out along the lanes, and expected reports travel back. Selecting a ship shows when its order arrives and when an answer could return. Only what HQ could know is drawn: a report nobody expects appears when it arrives.
+
+**To decide:** how to keep the lanes readable with 20 or more ships. Perhaps only the selected ship's couriers, and urgent ones, are drawn in full.
+
+### Put off `Deferred`
+
+- Replaying how the news of a crisis reached HQ, day by day.
+- Map lenses for threat, supply, fuel and loyalty. "Show coverage" is the first of them.
+
 ## Interface
 
-- **The Chief of Staff** `Proposed` — a portrait at rare, serious moments, with a view on what to do first and a manner that changes with the regime. A few times a year at most. First see which moments the "matters for your decision" bar still misses.
+- **A tutorial in the first year** `Proposed` — the Chief of Staff walks a new Admiral through surveying, settling and supplying one colony. Needs [the desk](#step-2-the-desk).
 - **A cone of where an old contact could be by now** `Proposed`
 - **The bridge frame aboard a flagship** `Deferred` — needs commanding in person.
 - **A Steam release** `Deferred`

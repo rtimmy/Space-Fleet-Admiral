@@ -23,6 +23,7 @@ The player is a military commander, with the title of Admiral, serving a civilia
 5. **Grounded scale.** Distances, travel times, logistics and colony growth feel physical and plausible. Ships take time to build and time to arrive. FTL has costs and constraints, particularly early on, and is more than just a magical plot device.
 6. **Command, don't micromanage.** Combat and colony growth run themselves. The player makes strategic decisions: what to build, who commands it, where to send it, what posture to take, which deals to accept.
 7. **Readable from sector to street.** Players can zoom from a sector of dozens of stars down to a single colony, and each level shows the decisions made at that level.
+8. **The staff handles the routine; the Admiral decides.** What reaches the player is a decision, or news that changes one. Everything else is done, filed and easy to look up.
 
 ## Setting: after the Rush
 
@@ -84,6 +85,17 @@ The home world needs more every year than its own system can supply, and the col
 
 Ships burn deuterium to cross a system and iridium to jump between them. Stops cost the one and distance the other. Both come from worlds that somebody has to hold, so the fleet can only go as far as the program has built, and a rival can be worth fighting, or befriending, for what lies in its belts. Captains look after their own tanks. The player decides where the fuel is, and who goes without when there isn't enough.
 
+### Attention is a resource
+
+An Admiral has a staff, so the interface should act like one rather than make the player do its job. Every time the clock stops, the game spends some of the player's attention, and it should get a decision for it.
+
+- **The clock stops for decisions and serious losses.** Other news is shown without stopping, or only logged. The target is at most 12 stops in a normal year. A crisis may take more.
+- **One place to look.** Everything that waits for the Admiral is in one inbox, not spread over panels, bars and pop-ups.
+- **A decision shows its price.** What happened, how old the news is, the choices, who will approve or object, and the deadline are on the card itself, not in a tooltip.
+- **Routine work follows standing orders** that the Admiral sets once and can change at any time.
+
+**The Chief of Staff** sorts the inbox and recommends an answer. The advice is biased, and the bias drifts with the regime: under a Hegemony it leans toward force, under a Concord toward talks. The player's own staff slowly becomes the state they built. The bias must be fair to the player: the raw report is always one click away, the advice never states anything false, and nothing is held back without a trace.
+
 ### A threat needs an answer
 
 The fleet is always too small for everything asked of it, and choosing what to leave uncovered is part of the job. But when trouble comes there must be something to do about it, even for a poor fleet: fight, pay, bluff, call for help or accept the loss. Each has a price, and none is always right. A crisis that the player can only watch isn't hard, just frustrating. Missing a mandate because of a hard choice is fine. Losing a colony's supplies with no choice at all is not.
@@ -137,7 +149,7 @@ Units use military-style symbology, so allegiance is shown by shape as well as c
 
 ### Information age
 
-Because news only travels by ship, every contact shows how old its information is. Old contacts fade. The courier delay should be visible on the map.
+Because news only travels by ship, every contact shows how old its information is. Old contacts fade. The courier delay should be visible on the map: couriers travel the lanes, carrying orders out and news back. The map shows only what HQ could know, so a courier on its way in is not drawn before it arrives unless HQ was expecting it, and it never gives away what it carries.
 
 ### By view
 
@@ -165,6 +177,7 @@ Two kinds of change work together. **Continuous cues** shift a little with every
 | Government liaison | Civilian clothes, office with a garden view | Uniform with medals, a war room | Continuous |
 | Typography and UI chrome | Rounded type, soft panels | Condensed block capitals, hard angular frames | Continuous |
 | Main theme music | Strings and woodwinds | Brass, snare and percussion; same melody | Continuous |
+| Chief of Staff's advice | Urges talks, patience and restraint | Urges force, speed and a hard line | Continuous |
 | News ticker | Debate, protests and dissent reported openly | Rallies, victories and official announcements only | Continuous |
 | Automatic ship names | Explorers and scientists | Battles and weapons | Continuous |
 | Colony views | Parks, plazas, markets | Barracks, statues, propaganda posters | Continuous |
@@ -197,6 +210,8 @@ The sky behind the maps holds dark nebulae and faint stars under fine scanlines,
 ### Accessibility
 
 Color is never the only cue. Every color shift is paired with a change in shape, wording or emblem, so colorblind players can follow the drift.
+
+Text can be made larger, keys can be changed, and nothing the player needs in order to decide is found only in a tooltip.
 
 ## Sound direction
 
