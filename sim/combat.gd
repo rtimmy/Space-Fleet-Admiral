@@ -503,14 +503,14 @@ func _seek_lead(sim: Simulation, ship: Ship, day: int) -> void:
 				heard_join_failed.bind(ship, order, state.star))
 	elif head.alive and _together(head.track.state_at(day), state):
 		_fall_in(sim, ship, head, day)
-		sim.send_report(heard, "%s has joined %s at %s (dated Day %d)." % [ship.name, head.name, here, day], "rep", true).then(
+		sim.send_report(heard, "%s has joined %s at %s (dated Day %d)." % [ship.name, head.name, here, day], "rep", true, Alerts.Kind.STATION).then(
 				heard_joined.bind(sim, ship, order, head, ship.joined_day))
 	elif not head.alive or head.damaged or head.laid_up:
 		ship.joining = null
 		ship.station = state.star
 		var why := ("found no sign of %s at %s" if not head.alive else "could not join %s from %s, as it is going for repairs"
 				if head.damaged else "could not join %s from %s, as it is laid up") % [head.name, here]
-		sim.send_report(heard, "%s %s. It is holding there (dated Day %d)." % [ship.name, why, day], "rep", true).then(
+		sim.send_report(heard, "%s %s. It is holding there (dated Day %d)." % [ship.name, why, day], "rep", true, Alerts.Kind.SHIP).then(
 				heard_join_failed.bind(ship, order, state.star))
 	else:
 		var last: Leg = head.track.legs.back()
@@ -1068,7 +1068,7 @@ func _join_up(sim: Simulation, day: int) -> void:
 		var count := count_raiders(big)
 		var report := sim.send_report(day + seen[0],
 				"CONTACT: two raider clans joined forces at %s on Day %d: one band of %d ships now%s." % [
-				sim.stars[a.star].full_name(), day, count, seen[1]], "hos", true)
+				sim.stars[a.star].full_name(), day, count, seen[1]], "hos", true, Alerts.Kind.SIGHTING)
 		report.effect = Simulation.Effect.RAIDERS_JOINED
 		report.raider = big
 		report.joined = small
@@ -1250,7 +1250,7 @@ func _fight(sim: Simulation, raider: Raider, frigates: Array[Ship], day: int, pu
 	for id: int in battle.leaders_before:
 		battle.leaders_after[id] = sim.ships[id].leader
 	battle.text = describe(sim, battle)
-	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
+	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true, Alerts.Kind.BATTLE)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
 	sim.corvettes.fought(battle, report.arrives)

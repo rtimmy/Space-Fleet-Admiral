@@ -173,7 +173,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	elif (day + CAMPAIGN_DAYS) % (ELECTION_YEARS * Economy.YEAR) == 0 and holds_elections(sim):
 		campaign = Campaign.new()
 		campaign.deadline = day + CAMPAIGN_DAYS
-		sim.send_report(day, "CAMPAIGN: the voters choose in %d days. %s" % [CAMPAIGN_DAYS, forecast(sim)], "cmd", true)
+		sim.send_report(day, "CAMPAIGN: the voters choose in %d days. %s" % [CAMPAIGN_DAYS, forecast(sim)], "cmd", true, Alerts.Kind.POLITICS)
 	if day % Economy.YEAR == 0 or Readiness.QUARTER_DAYS.has(day % Economy.YEAR):
 		_take_poll()
 

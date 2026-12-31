@@ -563,7 +563,7 @@ func _prove_first_officer(sim: Simulation, ship: Ship, t: float) -> void:
 	_enlist(officer, t)
 	_take_command(officer, ship, t)
 	sim.send_report(t, "%s's first officer has earned the ship. %s takes command."
-			% [ship.name, officer.titled_name()], "rep", true)
+			% [ship.name, officer.titled_name()], "rep", true, Alerts.Kind.OFFICER)
 
 
 ## An officer at Sol leaves the fleet for another post.
@@ -593,7 +593,7 @@ func run_day(sim: Simulation, day: int) -> void:
 			officer.skills[officer.studying] += 1
 			officer.feel(3.0)
 			sim.send_report(day, "%s has finished a course in %s and awaits a command." % [
-					officer.titled_name(), Officer.SKILL_NAMES[officer.studying].to_lower()], "rep", true)
+					officer.titled_name(), Officer.SKILL_NAMES[officer.studying].to_lower()], "rep", true, Alerts.Kind.TRAINING)
 	_learn(sim, day)
 	_watch_tours(sim, day)
 	if day % 10 == 0:
@@ -642,10 +642,10 @@ func _watch_tours(sim: Simulation, day: int) -> void:
 			officer.feel(-OVERDUE_FEELING)
 	if not soon.is_empty():
 		sim.send_report(day, "TOURS: %d years in command end on Day %d for %s. Plan who takes over." % [
-				TOUR_YEARS, day + TOUR_NOTICE, " and ".join(soon)], "rep", true)
+				TOUR_YEARS, day + TOUR_NOTICE, " and ".join(soon)], "rep", true, Alerts.Kind.TRAINING)
 	if not over.is_empty():
 		sim.send_report(day, "TOURS: the tour is over for %s. Longer on the same ship could cost them a promotion, and they know it."
-				% " and ".join(over), "rep", true)
+				% " and ".join(over), "rep", true, Alerts.Kind.OFFICER)
 
 
 ## True while a ship is on its way to Sol, as ordered. Its captain can't be relieved any sooner.
@@ -677,7 +677,7 @@ func _wait(sim: Simulation, officer: Officer, day: int) -> void:
 		return
 	if not officer.restless:
 		officer.restless = true
-		sim.send_report(day, "%s is growing restless without a command." % officer.titled_name(), "hos", true)
+		sim.send_report(day, "%s is growing restless without a command." % officer.titled_name(), "hos", true, Alerts.Kind.TRAINING)
 		return
 	# Once every 60 days.
 	if floori(overdue / 60.0) == floori((overdue - 10.0) / 60.0):
@@ -686,10 +686,10 @@ func _wait(sim: Simulation, officer: Officer, day: int) -> void:
 	officer.feel(-10.0)
 	if officer.band() == 0:
 		officer.status = Officer.Status.GONE
-		sim.send_report(day, "%s has resigned, tired of waiting for a ship." % officer.titled_name(), "hos", true)
+		sim.send_report(day, "%s has resigned, tired of waiting for a ship." % officer.titled_name(), "hos", true, Alerts.Kind.OFFICER)
 	elif officer.band() == 1 and was > 1:
 		sim.send_report(day, "%s is thinking of resigning. A command or a course would keep them."
-				% officer.titled_name(), "hos", true)
+				% officer.titled_name(), "hos", true, Alerts.Kind.OFFICER)
 
 
 func _retire_the_old(sim: Simulation, day: int) -> void:
@@ -701,7 +701,7 @@ func _retire_the_old(sim: Simulation, day: int) -> void:
 				continue
 			_put_ashore(officer, sim.ships[officer.ship], day)
 		officer.status = Officer.Status.GONE
-		sim.send_report(day, "%s retires after a full career." % officer.titled_name(), "rep", true)
+		sim.send_report(day, "%s retires after a full career." % officer.titled_name(), "rep", true, Alerts.Kind.OFFICER)
 
 
 func _end_year(sim: Simulation, day: int) -> void:

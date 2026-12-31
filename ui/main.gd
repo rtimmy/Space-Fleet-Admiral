@@ -50,7 +50,9 @@ var _autosave: SaveGame.Job
 var _autosaved_year := 0
 
 @onready var _clock: Label = %Clock
-@onready var _auto_pause: CheckBox = %AutoPause
+## Which news stops the clock.
+var alerts := AlertLevels.new()
+var _feed := NewsFeed.new()
 @onready var _era: OptionButton = %Era
 var _regime := OptionButton.new()
 var _term := OptionButton.new()
@@ -118,6 +120,8 @@ func _ready() -> void:
 	_fuel.moved_up.connect(func(traffic: Fuel.Traffic) -> void:
 		sim.fuel.move_up(traffic)
 		refresh())
+	alerts.load_choices()
+	%Speeds.add_sibling(AlertMenu.new(alerts))
 	_era.add_sibling(regime_label)
 	regime_label.add_sibling(_regime)
 	for name in Government.REGIME_NAMES:
@@ -342,6 +346,8 @@ func _ready() -> void:
 	_attention.noticed.connect(func(kinds: Array[String]) -> void:
 		_sounds.play(Sounds.Cue.GRAVE if "ultimatum" in kinds else Sounds.Cue.DECISION))
 	_log.picked.connect(go_to)
+	_maps.add_child(_feed)
+	_feed.picked.connect(_log.open_entry)
 	_search.picked.connect(go_to)
 	add_child(_search)
 	# Under the screens, which come up over a search.
@@ -410,7 +416,7 @@ func _process(delta: float) -> void:
 	if speed <= 0.0:
 		return
 	# Cap the step so a stalled window doesn't skip ahead.
-	if sim.advance(minf(delta, 0.1) * speed, _auto_pause.button_pressed):
+	if sim.advance(minf(delta, 0.1) * speed, true, alerts.stopping()):
 		set_speed(0.0)
 	if int(sim.now / Economy.YEAR) != _autosaved_year:
 		_autosaved_year = int(sim.now / Economy.YEAR)
@@ -569,6 +575,7 @@ func _show_sim(new_sim: Simulation) -> void:
 		list.clear()
 	_groups.clear()
 	_attention.clear()
+	_feed.clear()
 	_heard = null
 	_mandates.clear()
 	_system.clear()
@@ -829,6 +836,7 @@ func set_speed(value: float) -> void:
 		if not _readiness.visible and not _threats.visible:
 			_readiness.open(sim, sim.readiness.draft())
 	speed = 0.0 if sim.is_over() else value
+	_feed.running = speed > 0.0
 	if speed > 0.0:
 		_last_speed = speed
 	for i in SPEEDS.size():
@@ -1168,17 +1176,30 @@ func refresh() -> void:
 func _rewrite_log() -> void:
 	_shown_revision = sim.revision
 	_log.show_log(sim)
-	_sound_reports()
+	_announce_reports()
 
 
-# Chimes when a courier has brought something since the last look.
-func _sound_reports() -> void:
+# Whether news that stops the clock comes with a screen of its own, which says it better.
+static func _opens_a_screen(entry: Simulation.LogEntry) -> bool:
+	return entry.battle != null or entry.text.begins_with("READINESS:") or entry.text.begins_with("Review of ")
+
+
+# Chimes when a courier has brought something since the last look, and shows what is worth it over the map.
+func _announce_reports() -> void:
+	var fresh: Array[Simulation.LogEntry] = []
 	if _heard:
 		for entry in sim.log_entries:
 			if entry == _heard:
 				break
-			if entry.type in ["rep", "hos"]:
+			var level := alerts.level(entry.kind as Alerts.Kind) if entry.kind >= 0 else AlertLevels.Level.LOG
+			if entry.type in ["rep", "hos"] and (entry.kind < 0 or level != AlertLevels.Level.LOG):
 				_sounds.play(Sounds.Cue.REPORT)
+			if level != AlertLevels.Level.LOG and not (speed <= 0.0 and _opens_a_screen(entry)):
+				fresh.append(entry)
+	# Only the newest have room.
+	for i in range(mini(fresh.size(), NewsFeed.MOST) - 1, -1, -1):
+		_feed.post(fresh[i], LogPanel.unspoiled(fresh[i]),
+				speed <= 0.0 and alerts.level(fresh[i].kind as Alerts.Kind) == AlertLevels.Level.STOP)
 	_heard = sim.log_entries[0] if not sim.log_entries.is_empty() else null
 
 

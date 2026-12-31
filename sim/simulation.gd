@@ -36,6 +36,8 @@ class LogEntry:
 	var type: String
 	## The battle it is about, or null.
 	var battle: Battle
+	## An Alerts.Kind if it is important, or -1.
+	var kind := -1
 
 
 ## News on its way to headquarters.
@@ -43,7 +45,9 @@ class Report:
 	var arrives: float
 	var text: String
 	var type: String
+	## Important enough that it may stop the clock, which goes by its kind.
 	var pauses := false
+	var kind := Alerts.Kind.DECISION
 	## What headquarters learns when it arrives.
 	var effect := Effect.NONE
 	var star := -1
@@ -188,6 +192,8 @@ var _unspent_days := 0.0
 var _last_detection_day := 0
 var _reports: Array[Report] = []
 var _known_cache := {}
+# The kinds of important news that came in the last step.
+var _heard_cache: Array[Alerts.Kind] = []
 var _patrol_rng: SimRng
 
 
@@ -295,8 +301,8 @@ func luck_streams() -> Array[SimRng]:
 # ---------- Commands and questions from the interface ----------
 
 ## Moves time forward. With stop_on_reports, stops early and returns true when an
-## important report arrives.
-func advance(days: float, stop_on_reports: bool) -> bool:
+## important report arrives, or only one of the kinds in stop_for if that is given.
+func advance(days: float, stop_on_reports: bool, stop_for: Variant = null) -> bool:
 	_unspent_days += days
 	while _unspent_days >= TICK_DAYS:
 		if term_over:
@@ -307,7 +313,8 @@ func advance(days: float, stop_on_reports: bool) -> bool:
 		if term_over:
 			# Before anything can be done that would change it.
 			epilogue()
-		if important and stop_on_reports:
+		if important and stop_on_reports and (stop_for == null
+				or _heard_cache.any(func(kind: Alerts.Kind) -> bool: return kind in stop_for)):
 			_unspent_days = 0.0
 			return true
 	return false
@@ -349,6 +356,7 @@ func news_to_come() -> String:
 
 ## Moves time forward one step. Returns true if an important report arrived.
 func tick() -> bool:
+	_heard_cache.clear()
 	_tick += 1
 	var target := _tick * TICK_DAYS
 	_apply_ship_events(target)
@@ -388,7 +396,10 @@ func tick() -> bool:
 	_known_cache.clear()
 	var important := _deliver_reports()
 	if records and now == floorf(now):
-		important = records.announce(self) or important
+		if records.announce(self):
+			important = true
+			log_entries[0].kind = Alerts.Kind.HONORS
+			_heard_cache.append(Alerts.Kind.HONORS)
 		awards.run_day(self, int(now))
 	return important
 
@@ -483,7 +494,7 @@ func _report_survey(ship: Ship, star: StarSystem, day: int, heard: float) -> Rep
 	var report := send_report(heard,
 			"Survey report from %s (dated Day %d): %s has %d planets; best world %s; %s resources%s."
 			% [ship.name, day, star.full_name(), star.planets, star.best_world(), star.resources, found],
-			"rep", true)
+			"rep", true, Alerts.Kind.SURVEY)
 	report.effect = Effect.SURVEY_KNOWN
 	report.star = star.id
 	if records:
@@ -1180,7 +1191,7 @@ func _limp_home(ship: Ship, star: StarSystem, heard: float) -> void:
 	send_to_yard(ship, ship.arrival_time)
 	var report := send_report(heard, ("MISHAP: %s was damaged at %s on Day %d%s. The survey failed and the ship is "
 			+ "limping %s for repairs.") % [ship.name, star.full_name(), day,
-			"" if ship.captain >= 0 else " under its first officer", yard_name(ship.yard)], "hos", true)
+			"" if ship.captain >= 0 else " under its first officer", yard_name(ship.yard)], "hos", true, Alerts.Kind.SHIP)
 	report.mishap = true
 	report.star = star.id
 	records.note(ServiceRecords.Kind.SURVEY, ship, star.id, day, heard, false)
@@ -1309,7 +1320,7 @@ func _arrive(ship: Ship) -> void:
 		_settle(ship, star, heard)
 		return
 	if economy and ship.role == "survey" and star.id == 0:
-		send_report(heard, "%s is back at Sol (dated Day %d)." % [ship.name, day], "rep", true)
+		send_report(heard, "%s is back at Sol (dated Day %d)." % [ship.name, day], "rep", true, Alerts.Kind.SHIP)
 		return
 	if roster and ship.role == "survey" and not star.surveyed and roster.has_mishap(ship, ship.arrival_time):
 		if roster.is_fatal(ship):
@@ -1331,13 +1342,13 @@ func _arrive(ship: Ship) -> void:
 				star.outpost = true
 				ship.alive = false
 				var report := send_report(heard, "%s reports an outpost founded at %s on Day %d."
-						% [ship.name, star.full_name(), day], "rep", true)
+						% [ship.name, star.full_name(), day], "rep", true, Alerts.Kind.COLONY)
 				report.effect = Effect.OUTPOST_KNOWN
 				report.star = star.id
 				report.ship = ship
 			else:
 				send_report(heard, "%s reports no suitable world at %s (dated Day %d). Awaiting orders."
-						% [ship.name, star.full_name(), day], "rep", true)
+						% [ship.name, star.full_name(), day], "rep", true, Alerts.Kind.SHIP)
 		_:
 			var working := ship.investigating == star.id and not star.surveyed
 			var text := "%s on station at %s (dated Day %d)." % [ship.name, star.full_name(), day]
@@ -1346,7 +1357,7 @@ func _arrive(ship: Ship) -> void:
 				var done := ship.investigated_days if ship.investigated_star == star.id else 0
 				text += (" It is investigating the system and expects to be done about Day %d." % (day + maxi(1, needed - done)) if needed > 0
 						else " It can't investigate the system without a commanding officer.")
-			send_report(heard, text, "rep", true)
+			send_report(heard, text, "rep", true, Alerts.Kind.STATION)
 
 
 ## A ship sent home for repairs is fit again and goes back to what it was doing.
@@ -1356,7 +1367,7 @@ func finish_repairs(ship: Ship, t: float) -> void:
 	ship.ask_again_below = 2.0
 	var star := stars[ship.yard]
 	var report := send_report(t + courier_delay(star.id, 0.0), "%s has been repaired at %s." % [
-			ship.name, "Sol" if star.id == 0 else star.full_name()], "rep", not ship.exploring)
+			ship.name, "Sol" if star.id == 0 else star.full_name()], "rep", not ship.exploring, Alerts.Kind.SHIP)
 	report.repaired = true
 	report.ship = ship
 	report.salvos = ship.salvos
@@ -1401,22 +1412,22 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 	if star.id == 0:
 		# Earth is full, and Mars has long been settled and is governed from Earth.
 		send_report(heard, "%s is back at Sol with its settlers still aboard (dated Day %d). Awaiting orders."
-				% [ship.name, day], "rep", true)
+				% [ship.name, day], "rep", true, Alerts.Kind.SHIP)
 	elif lost_colonies.holds(star.id):
 		send_report(heard, "%s finds people already living at %s, and the settlers won't land (dated Day %d). Awaiting orders."
-				% [ship.name, star.full_name(), day], "rep", true).then(lost_colonies.heard_of_people.bind(star.id))
+				% [ship.name, star.full_name(), day], "rep", true, Alerts.Kind.SHIP).then(lost_colonies.heard_of_people.bind(star.id))
 	elif star.outpost:
 		send_report(heard, "%s finds %s already settled (dated Day %d). Awaiting orders."
-				% [ship.name, star.full_name(), day], "rep", true)
+				% [ship.name, star.full_name(), day], "rep", true, Alerts.Kind.SHIP)
 	elif star.rival >= 0 or rivals.bars_claim(self, star.id):
 		var rival := rivals.by_id(star.rival if star.rival >= 0 else star.rival_claim)
 		send_report(heard, "%s finds %s %s by %s, and the settlers won't land (dated Day %d). Awaiting orders."
-				% [ship.name, star.full_name(), "held" if star.rival >= 0 else "claimed", rival.name, day], "hos", true)
+				% [ship.name, star.full_name(), "held" if star.rival >= 0 else "claimed", rival.name, day], "hos", true, Alerts.Kind.SHIP)
 		if star.rival_claim >= 0:
 			star.rival_claim_known = star.rival_claim
 	elif body == null:
 		send_report(heard, ("%s reports no livable world at %s (dated Day %d). To found a mining outpost, "
-				+ "pick a planet or belt in the system view.") % [ship.name, star.full_name(), day], "rep", true)
+				+ "pick a planet or belt in the system view.") % [ship.name, star.full_name(), day], "rep", true, Alerts.Kind.SHIP)
 	else:
 		var hard_landing := roster.has_mishap(ship, ship.arrival_time)
 		if hard_landing and roster.is_fatal(ship):
@@ -1427,7 +1438,7 @@ func _settle(ship: Ship, star: StarSystem, heard: float) -> void:
 		ship.alive = false
 		var colony := economy.found_colony(self, star, body, ship.arrival_time, 0.5 if hard_landing else 1.0)
 		var report := send_report(heard, "%s founded an outpost at %s on Day %d. It has supplies until about Day %d."
-				% [ship.name, body.name, day, roundi(ship.arrival_time + colony.supplies)], "rep", true)
+				% [ship.name, body.name, day, roundi(ship.arrival_time + colony.supplies)], "rep", true, Alerts.Kind.COLONY)
 		if hard_landing:
 			report.text = "MISHAP: %s came down hard at %s on Day %d%s. Half the settlers and supplies were lost." % [
 					ship.name, body.name, day, "" if ship.captain >= 0 else " under its first officer"]
@@ -1485,7 +1496,7 @@ func _detect_raiders(day: int) -> void:
 		raider.seen_day = day
 		var report := send_report(day + delay,
 				"CONTACT: unidentified armed ship, probable raider, at %s on Day %d%s."
-				% [star.full_name(), day, source], "hos", true)
+				% [star.full_name(), day, source], "hos", true, Alerts.Kind.SIGHTING)
 		report.effect = Effect.RAIDER_SIGHTED
 		report.raider = raider
 		report.star = star.id
@@ -1501,12 +1512,13 @@ func _detect_raiders(day: int) -> void:
 
 # ---------- Reports and the log ----------
 
-func send_report(arrives: float, text: String, type: String, pauses: bool) -> Report:
+func send_report(arrives: float, text: String, type: String, pauses: bool, kind := Alerts.Kind.DECISION) -> Report:
 	var report := Report.new()
 	report.arrives = arrives
 	report.text = text
 	report.type = type
 	report.pauses = pauses
+	report.kind = kind
 	# Keep the queue in arrival order; reports due at the same time stay in the order sent.
 	var i := _reports.size()
 	while i > 0 and _reports[i - 1].arrives > arrives:
@@ -1619,7 +1631,10 @@ func _deliver_reports() -> bool:
 				report.ship.ordered_exploring = false
 		add_log(report.arrives, report.text, report.type)
 		log_entries[0].battle = report.battle
-		important = important or report.pauses
+		if report.pauses:
+			important = true
+			log_entries[0].kind = report.kind
+			_heard_cache.append(report.kind)
 		if news:
 			news.heard(self, report)
 	if news:

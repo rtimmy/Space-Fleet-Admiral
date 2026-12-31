@@ -19,6 +19,8 @@ func _initialize() -> void:
 	_test_estimate_matches_arrival()
 	_test_past_survives_new_orders()
 	_test_auto_pause()
+	_test_alert_kinds()
+	await _test_alerts_on_screen()
 	_test_every_star_is_reachable()
 	_test_systems_match_surveys()
 	_test_known_bodies()
@@ -513,6 +515,77 @@ func _test_auto_pause() -> void:
 	var stopped := sim.now
 	sim.advance(1.0, false)
 	_check_near(sim.now, stopped + 1.0, "leftover time is dropped after a stop")
+
+
+func _test_alert_kinds() -> void:
+	_check(AlertLevels.KINDS.size() == Alerts.Kind.size(), "every kind of news has a name and a level")
+	var sim := Simulation.new(1977, "Middle")
+	sim.send_report(3.0, "A scout.", "hos", true, Alerts.Kind.CONTACT)
+	sim.send_report(6.0, "Nobody sorted this.", "rep", true)
+	sim.send_report(9.0, "Not important.", "rep", false, Alerts.Kind.DECISION)
+	var stops := AlertLevels.new().stopping()
+	_check(Alerts.Kind.DECISION in stops and Alerts.Kind.BATTLE in stops and Alerts.Kind.CONTACT not in stops, "decisions and battles stop the clock at first")
+	_check(sim.advance(20.0, true, stops), "stops for news that nobody sorted")
+	_check_near(sim.now, 6.0, "but not for a scout")
+	_check(sim.log_entries[0].kind == Alerts.Kind.DECISION, "the log knows the kind")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.kind == Alerts.Kind.CONTACT), "also of what didn't stop the clock")
+	sim.advance(5.0, true, stops)
+	_check_near(sim.now, 11.0, "news that isn't important never stops it")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text == "Not important." and e.kind == -1), "and has no kind")
+	sim.send_report(12.0, "Another.", "rep", true)
+	_check(not sim.advance(5.0, true, []), "nothing stops it if the player says so")
+	# News still on its way in an older save has no kind.
+	_check(Simulation.Report.new().kind == Alerts.Kind.DECISION, "without a kind it counts as serious")
+
+
+func _test_alerts_on_screen() -> void:
+	DirAccess.make_dir_recursive_absolute(SaveGame.folder)
+	var levels := AlertLevels.new()
+	levels.set_level(Alerts.Kind.RAID, AlertLevels.Level.STOP)
+	levels.save_choices()
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	_check(main.alerts.level(Alerts.Kind.RAID) == AlertLevels.Level.STOP, "the choice is kept between sessions")
+	main.get_node("%CouncilScreen").close()
+	var menu: AlertMenu = main.find_child("Alerts", true, false)
+	(menu.find_child("Defaults", true, false) as Button).pressed.emit()
+	_check(main.alerts.level(Alerts.Kind.RAID) == AlertLevels.Level.NOTIFY, "the defaults come back")
+	var sim: Simulation = main.sim
+	var feed: NewsFeed = main._feed
+	sim.send_report(sim.now + 0.1, "A survey of Sol.", "rep", true, Alerts.Kind.SURVEY)
+	sim.send_report(sim.now + 0.2, "A ship on station.", "rep", true, Alerts.Kind.STATION)
+	main.set_speed(30.0)
+	main._process(0.05)
+	_check(main.speed == 30.0 and feed.get_child_count() == 1, "news to notify of comes up while the clock runs, and the rest is only logged")
+	sim.send_report(sim.now + 0.1, "Something to decide.", "hos", true)
+	main._process(0.05)
+	_check(main.speed == 0.0 and feed.get_child_count() == 2, "a decision stops the clock and comes up")
+	feed._process(NewsFeed.SECONDS + 1.0)
+	_check(feed.get_child_count() == 1 and (feed.get_child(0) as Button).text == "Something to decide.", "what stopped the clock stays while it stands still")
+	main.set_speed(1.0)
+	feed._process(NewsFeed.SECONDS + 1.0)
+	_check(feed.get_child_count() == 0, "and goes once it runs again")
+	main.set_speed(0.0)
+	sim.add_log(sim.now, "READINESS: the staff have drafted a report.", "rep")
+	sim.log_entries[0].kind = Alerts.Kind.DECISION
+	main.refresh()
+	_check(feed.get_child_count() == 0, "what opens a screen of its own isn't told twice")
+	for i in 9:
+		sim.add_log(sim.now, "News %d." % i, "rep")
+		sim.log_entries[0].kind = Alerts.Kind.COLONY
+	main.refresh()
+	_check(feed.get_child_count() == NewsFeed.MOST and (feed.get_child(-1) as Button).text == "News 8.", "only the newest have room")
+	(feed.get_child(-1) as Button).pressed.emit()
+	_check(feed.get_child_count() == NewsFeed.MOST - 1, "clicking a line takes it away")
+	main.new_sector()
+	_check(feed.get_child_count() == 0, "another game starts without the last one's news")
+	# The other tests start from the defaults.
+	levels.reset()
+	levels.save_choices()
+	root.remove_child(main)
+	main.free()
 
 
 func _test_every_star_is_reachable() -> void:
@@ -14165,7 +14238,7 @@ func _test_autosave() -> void:
 	main.sim.advance(364.5, false)
 	if main.sim.readiness.draft():
 		main.sim.readiness.approve(main.sim)
-	main._auto_pause.button_pressed = false
+	main.alerts.set_all(AlertLevels.Level.NOTIFY)
 	main.set_speed(30.0)
 	_check(SaveGame.list().is_empty(), "nothing is saved during the year")
 	main._process(0.05)

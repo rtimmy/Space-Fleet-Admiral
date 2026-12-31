@@ -1023,7 +1023,7 @@ func _deliver(sim: Simulation, cargo_transport: Ship, star: int, t: float) -> vo
 		text = "%s reached %s on Day %d with no fuel left to give, and is on its way home." % [cargo_transport.name, place, roundi(t)]
 	elif helped.is_empty():
 		text = "%s found nobody in need of fuel at %s on Day %d and is on its way home." % [cargo_transport.name, place, roundi(t)]
-	sim.send_report(t + sim.courier_delay(star, 0.0), text, "rep", stored <= EPS).then(_heard_delivered.bind(cargo_transport, star))
+	sim.send_report(t + sim.courier_delay(star, 0.0), text, "rep", stored <= EPS, Alerts.Kind.SHIP).then(_heard_delivered.bind(cargo_transport, star))
 	sim.replan(cargo_transport, t, 0)
 
 

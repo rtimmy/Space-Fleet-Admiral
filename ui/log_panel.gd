@@ -156,8 +156,7 @@ func _line(entry: Simulation.LogEntry) -> Line:
 		return line
 	line = Line.new()
 	line.seen = seen
-	# Don't give the result away before the player has had a chance to watch.
-	var text := entry.text if seen else "BATTLE: a report has come in from %s." % entry.battle.star.full_name()
+	var text := unspoiled(entry)
 	var found := _names.search_all(text)
 	line.topics = _topics(text, found)
 	var body := ""
@@ -175,6 +174,20 @@ func _line(entry: Simulation.LogEntry) -> Line:
 	if target:
 		line.text = "[url=%s]%s[/url]" % [target, line.text]
 	return line
+
+
+## What an entry says. A battle's result isn't given away before the player has had a chance to watch it.
+static func unspoiled(entry: Simulation.LogEntry) -> String:
+	return entry.text if entry.battle == null or entry.battle.seen else "BATTLE: a report has come in from %s." % entry.battle.star.full_name()
+
+
+## Goes to what an entry is about, as clicking it does.
+func open_entry(entry: Simulation.LogEntry) -> void:
+	var text := unspoiled(entry)
+	var found := _names.search_all(text)
+	var target := _target(entry, text, found, _topics(text, found))
+	if target:
+		_pick(target)
 
 
 static func _escape(text: String) -> String:

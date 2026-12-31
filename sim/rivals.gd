@@ -1014,7 +1014,7 @@ func claim_star(sim: Simulation, rival: Rival, star: StarSystem, day: int) -> vo
 	rival.claims.append(star.id)
 	var report := sim.send_report(day + sim.courier_delay(star.id, 0.0),
 			"CLAIM: %s claims %s and warns other ships away (broadcast on Day %d)." % [
-			_capitalized(rival.name), star.full_name(), day], "hos", true)
+			_capitalized(rival.name), star.full_name(), day], "hos", true, Alerts.Kind.POLITICS)
 	report.effect = Simulation.Effect.RIVAL_CLAIM
 	report.day = day
 	report.star = star.id
@@ -1312,7 +1312,7 @@ func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int)
 			why += " Its commanding officer said it answers our frigates at %s, in space %s claims." % [
 					sim.stars[detachment.answering].full_name(), rival.name]
 		var report := sim.send_report(day + delay, "HARASSED: %s stopped %s at %s on Day %d and impounded %s.%s" % [
-				_capitalized(detachment.what()), ship.name, sim.stars[star].full_name(), day, what, why], "hos", true)
+				_capitalized(detachment.what()), ship.name, sim.stars[star].full_name(), day, what, why], "hos", true, Alerts.Kind.RAID)
 		_mark_sighting(report, detachment, star, day)
 		report.effect = Simulation.Effect.RIVAL_HARASSED
 
@@ -1394,7 +1394,7 @@ func _warn_off(sim: Simulation, detachment: Rival.Detachment, star: int, day: in
 		return Combat._head(sim, s).posture == Ship.Posture.AGGRESSIVE)
 	var stayed := sim.send_report(day + delay, "%s warned off %s at %s on Day %d. They refused to leave%s." % [
 			Combat.names(frigates), detachment.what(), sim.stars[star].full_name(), day,
-			", so the frigates opened fire" if not aggressive.is_empty() else ""], "hos", true)
+			", so the frigates opened fire" if not aggressive.is_empty() else ""], "hos", true, Alerts.Kind.SIGHTING)
 	_mark_sighting(stayed, detachment, star, day)
 	if not aggressive.is_empty():
 		fight(sim, detachment, frigates, day, Battle.Cause.ALLOWED)
@@ -1493,7 +1493,7 @@ func fight(sim: Simulation, detachment: Rival.Detachment, frigates: Array[Ship],
 	for id: int in battle.leaders_before:
 		battle.leaders_after[id] = sim.ships[id].leader
 	battle.text = sim.combat.describe(sim, battle) + _cause_text(sim, battle)
-	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true)
+	var report := sim.send_report(day + delay, battle.text, "rep" if battle.is_won() else "hos", true, Alerts.Kind.BATTLE)
 	report.effect = Simulation.Effect.BATTLE
 	report.battle = battle
 	sim.records.note_battle(sim, battle, report.arrives)
@@ -2005,13 +2005,16 @@ func _detect(sim: Simulation, day: int) -> void:
 			if detachment.kind == Rival.Kind.WARSHIPS or not detachment.identified:
 				text += ", holding station" if holding else ", passing through"
 			text += "."
+			var kind := Alerts.Kind.SIGHTING if detachment.kind == Rival.Kind.WARSHIPS and detachment.identified else Alerts.Kind.CONTACT
 			if state.star == 0:
 				detachment.asked_by = day + ALARM_AFTER
 				if not detachment.identified and _may_alarm(-1, day):
+					# There is a time limit.
+					kind = Alerts.Kind.SIGHTING
 					text += " The council wants to know whose %s within %d days." % [
 							"it is" if detachment.count == 1 else "they are", ALARM_AFTER]
 			var report := sim.send_report(day + seen[0], text, "hos",
-					detachment.kind == Rival.Kind.WARSHIPS or first or not detachment.identified)
+					detachment.kind == Rival.Kind.WARSHIPS or first or not detachment.identified, kind)
 			_mark_sighting(report, detachment, state.star, day)
 
 

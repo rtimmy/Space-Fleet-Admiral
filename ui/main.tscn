@@ -64,12 +64,6 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="AutoPause" type="CheckBox" parent="Layout/Header/Row"]
-unique_name_in_owner = true
-text = "Auto-pause on reports"
-button_pressed = true
-layout_mode = 2
-
 [node name="EraLabel" type="Label" parent="Layout/Header/Row"]
 theme_type_variation = &"Dim"
 text = "Era"

@@ -100,7 +100,6 @@ The design's main question is whether how you do the job changes the job you're 
 - **World view** `Proposed` — 6–20 surface regions, biomes, landing sites, region claims and terraforming.
 - **Colony view** `Proposed` — districts, infrastructure, garrison and local policy.
 - **Seamless zoom across all four levels** `Deferred` — needs those two views.
-- **Auto-pause by kind of event** `Ready` — see [The Flag Desk](#the-flag-desk), step 1.
 - **Pace of play** `Proposed` — the spec wanted a year to take 4 to 30 minutes by speed. The speeds in the game make it about 12 seconds to 6 minutes. Decide which is right.
 - **Tech tree and R&D** `Proposed` — a budget share, a tree that changes with the regime, and something left to research in every era (terraforming, defenses, diplomatic tools, megastructures in a Late start).
 - **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for cargo transports that need no deuterium.
@@ -316,13 +315,7 @@ Move each item's rules to [rules.md](rules.md) as it is finished. Sections 1, 3,
 
 ### Step 1: clear the desk
 
-- **What stops the clock** `Ready` — each kind of event is set to one of three levels: *stop*, *notify* (shown, but the clock runs on) or *log only*. This replaces the one Auto-pause switch. The defaults:
-
-| Level | Events |
-| --- | --- |
-| Stop | Ultimatums, incidents, raiders' demands, petitions, uprisings, war votes and other decisions with a deadline; battles; a ship or colony lost; a captain asking to come home; the yearly review; readiness reports that need the Admiral |
-| Notify | Raids and harassment, raiders or warships sighted, survey results, a ship built or arrived to wait for orders, a colony's new stage or low supplies, officers thinking of resigning, tours that are over, recommended decorations |
-| Log only | Scouts and unidentified ships, ships on station, finished courses, tours that end soon, officers growing restless |
+What stops the clock is built: see [rules.md](rules.md#1-time-news-and-travel). In bot games it brought a year without war to 6 stops: see the balance log, 2026-12-31. The rest is below.
 
 - **Readiness by exception** `Ready` — the report opens with a count, such as "13 ships C1, 1 needs you", and lists only the ships below C2, those the staff and the commanding officer rate differently, and problems. The full table is one click away. A quarterly report with nothing to list files itself as drafted, which is never misreporting, and is logged. A setting makes every report wait, for an Admiral who wants to change one. The annual report always waits, as it carries the budget request.
 - **Right-click to order** `Ready` — right-clicking a star sends the selected ship there. If the order form would warn of anything, the form opens instead and nothing is sent. Shift-drag still pans; right-drag no longer does.

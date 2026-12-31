@@ -37,7 +37,7 @@ func _run() -> void:
 		await process_frame
 	print("paused on day %d: %s" % [main.sim.now, main.sim.log_entries[0].text])
 	await _save("3_paused")
-	main.get_node("%AutoPause").button_pressed = false
+	main.alerts.set_all(AlertLevels.Level.NOTIFY)
 	main.set_speed(30.0)
 	var frames := 0
 	var slowest := 0.0

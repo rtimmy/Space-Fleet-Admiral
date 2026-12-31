@@ -521,7 +521,7 @@ func _draft(sim: Simulation, day: int) -> void:
 	assessment.recommendation = _recommend(sim, assessment)
 	assessments.append(assessment)
 	sim.send_report(day, "INTEL: %s, the Director of Fleet Intelligence, has drafted the threat assessment for Year %d. It goes to the council with the readiness report."
-			% [director, assessment.year + 1], "rep", true)
+			% [director, assessment.year + 1], "rep", true, Alerts.Kind.POLITICS)
 
 
 func _estimate(sim: Simulation, rival: Rival, day: int, previous: Assessment) -> Estimate:

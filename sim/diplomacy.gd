@@ -834,7 +834,7 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 			sim.rivals.cease_fire(sim, rival, day)
 		var report := _report(sim, envoy, day, "%s answers %s at %s: it will send a delegation, due in about %d days." % [
 				_capitalized(rival.name), envoy.name, sim.stars[envoy.border].full_name(),
-				roundi(envoy.delegation_day - day)], "rep", true)
+				roundi(envoy.delegation_day - day)], "rep", true, Alerts.Kind.POLITICS)
 		report.then(_heard_agreement.bind(sim, envoy))
 	elif roll < attack + agree + refuse:
 		var report := _end(sim, envoy, day, Outcome.REFUSED, "%s answers %s at %s: it will not talk. The envoy can try again next year." % [
@@ -1099,8 +1099,9 @@ static func _round_text(envoy: Envoy) -> String:
 
 # ---------- What headquarters hears ----------
 
-func _report(sim: Simulation, envoy: Envoy, day: float, text: String, type: String, pauses := false) -> Simulation.Report:
-	var report := sim.send_report(day + sim.courier_delay(envoy.border, 0.0), "ENVOY: " + text, type, pauses)
+func _report(sim: Simulation, envoy: Envoy, day: float, text: String, type: String, pauses := false,
+		kind := Alerts.Kind.DECISION) -> Simulation.Report:
+	var report := sim.send_report(day + sim.courier_delay(envoy.border, 0.0), "ENVOY: " + text, type, pauses, kind)
 	report.then(_heard_from.bind(envoy, report.arrives, text))
 	return report
 
@@ -1819,7 +1820,7 @@ func _maybe_found_wrong(sim: Simulation, treaty: Treaty, day: float, cost: float
 		return
 	var report := sim.send_report(day + _between(WRONG_DAYS),
 			"TREATY: it now seems the ships reported near the zone were not from %s. The council acted on the fleet's word, and the Doves remember it." % [
-			treaty.rival.name], "rep", true)
+			treaty.rival.name], "rep", true, Alerts.Kind.POLITICS)
 	report.then(sim.government.heard_feelings.bind({Councillor.Faction.DOVES: -WRONG_DOVES}))
 	report.then(sim.government.heard_lost_confidence.bind(sim, cost))
 

@@ -36,11 +36,18 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 ## 1. Time, news and travel
 
-*Code: `simulation.gd`, `era.gd`, `leg.gd`, `courier_order.gd`*
+*Code: `simulation.gd`, `alerts.gd`, `era.gd`, `leg.gd`, `courier_order.gd`*
 
 - The game runs in real time and can be paused. Speeds are 1, 7 and 30 days a second. Any order can be given while paused.
 - A year is 365 days. The council reviews the Admiral at the end of each.
-- One switch, Auto-pause, stops the clock for every important report.
+- **What stops the clock.** Important news comes in 13 kinds, and each is set to *stop*, *notify* (shown over the map while the clock runs on) or *log only*, under Alerts in the header. The choices are kept between sessions, not in saved games. Readiness reports stop the clock whatever is chosen. News that nobody has sorted counts as serious, and stops it.
+
+| At first | Kinds |
+| --- | --- |
+| Stop | Decisions and serious news (demands, ultimatums, petitions, votes, reviews, uprisings, losses); battles |
+| Notify | Raids and harassment; raiders and warships sighted; survey results; ships ready for orders; colonies; officers; decorations; politics |
+| Log only | Other ships sighted; ships on station; officers' training and plans |
+
 - **News travels only by courier.** What is true and what HQ knows differ. Orders take as long to arrive as reports take to come back.
 - **Jumps** take 7 days whatever the distance. The era sets how far a ship can jump.
 - **The jump limit** is a sphere around each star that ships can't jump inside. It is always at least 2.2 times as far out as the main world. Ships cross between it and orbit at a speed set by the era's drive. Small stars are quicker to cross.
@@ -1303,6 +1310,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
+- **News over the map:** up to four lines at the top left, each for 7 seconds. What stopped the clock is outlined and stays until it runs again, unless it opened a screen of its own. Clicking a line goes to what it is about.
 - **Matters for your decision:** a bar over the bottom of the map, listing what needs the player, most pressing first. Red is urgent, amber can wait, and white is idle ships. It turns small and gray once opened, unless something is urgent.
 - **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel and battle replays. The last 20 battles can be watched again.
 - **Personnel**, opened from the Officers tab, grows with the window past 1080p. It has a board above a table of officers and timelines of officers and ships. Officers are dragged between three columns: ashore (those waiting at Sol, and this year's recruits), the ships that need an officer, and The Academy with a box for each skill. Dropping a recruit on a ship or course recruits them too. While one is dragged, places that can take them light up, with their fit for each ship and what each course would teach. The game asks first when someone will resent the move or a course is lost. Officers can't be moved while their ship is away or has orders.

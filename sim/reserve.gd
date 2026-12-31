@@ -179,7 +179,7 @@ func run_day(sim: Simulation, day: int) -> void:
 			var out := _serving(sim)
 			if not out.is_empty():
 				sim.send_report(day, "The council wants %s back in storage from Day %d. Any ships that sail under them come home too." % [
-						Combat.names(out), roundi(until)], "rep", true)
+						Combat.names(out), roundi(until)], "rep", true, Alerts.Kind.SHIP)
 		if day >= until:
 			_take_back(sim, day)
 
@@ -215,7 +215,7 @@ func _commission(sim: Simulation, day: int) -> void:
 		ship.learn()
 		ready.append(ship)
 	sim.send_report(day, "%s %s ready at Sol, on loan until Day %d. They are old: their hulls take %d%% of what a new frigate's does." % [
-			Combat.names(ready), "is" if ready.size() == 1 else "are", roundi(until), roundi(Ship.RESERVE_HULL * 100.0)], "rep", true)
+			Combat.names(ready), "is" if ready.size() == 1 else "are", roundi(until), roundi(Ship.RESERVE_HULL * 100.0)], "rep", true, Alerts.Kind.SHIP)
 
 
 # The council wants them back. They are ordered home, however often they are sent elsewhere, and

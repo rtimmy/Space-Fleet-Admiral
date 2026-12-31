@@ -702,3 +702,16 @@ The plan gave them 4 salvos. With those, two won 60% against two raiders, so the
 - **A first bot** bought them for every threatened colony, 18 a game. Colonies robbed fell to 9.7, and home's condition to 1.7.
 - **Raiders at colonies:** in 12 games of 5 years, they outnumbered the guard on 66 days a game, against 74 before.
 - **Not tested:** the bots never bring corvettes home.
+
+## 2026-12-31: what stops the clock
+
+Games of 20 years in the Middle era, played by bots, counting how often the clock stops.
+
+| Game | Stops a year before | After |
+| --- | --- | --- |
+| dutiful, seed 1977 | 34 | 6 |
+| force, seed 42 | 37 | 8 |
+
+- **Six games after the change** (dutiful on 1977, 7 and 99, force on 42 and 1234, peace on 5150): 97 years without war averaged 6.2 stops, at most 11. The 23 years with war averaged 10.3, at most 19. The goal is 12 in a normal year.
+- **Most of what is left** is the four readiness reports a year, then raiders' demands.
+- **Not tested:** whether a person misses something that no longer stops the clock. Only the Middle era was played.

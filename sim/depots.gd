@@ -157,7 +157,7 @@ func arrived(sim: Simulation, ship: Ship, star_id: int, t: float) -> bool:
 	if star.rival >= 0 or sim.rivals.bars_claim(sim, star_id) or sim.rivals.blockades.at(star_id):
 		# It brings the parts home, where they are worth what they cost.
 		sim.send_report(t + delay, "%s can't build a depot at %s: a rival has got there first. It brings the parts home (dated Day %d)." % [
-				ship.name, star.full_name(), roundi(t)], "hos", true).then(sim.fuel._heard_delivered.bind(ship, star_id))
+				ship.name, star.full_name(), roundi(t)], "hos", true, Alerts.Kind.SHIP).then(sim.fuel._heard_delivered.bind(ship, star_id))
 	else:
 		sim.rivals.drop_claim(star)
 		ship.depot_run = -1
@@ -166,7 +166,7 @@ func arrived(sim: Simulation, ship: Ship, star_id: int, t: float) -> bool:
 		depot.ready_day = ceili(t) + BUILD_DAYS
 		list.append(depot)
 		var report := sim.send_report(t + delay, "%s has unloaded the parts for a fuel depot at %s. It opens about Day %d." % [
-				ship.name, star.full_name(), depot.ready_day], "rep", true)
+				ship.name, star.full_name(), depot.ready_day], "rep", true, Alerts.Kind.STATION)
 		report.then(sim.fuel._heard_delivered.bind(ship, star_id))
 		report.then(sim.rivals.heard_claim_dropped.bind(star))
 	sim.replan(ship, t, 0)
@@ -267,7 +267,7 @@ func run_day(sim: Simulation, day: int) -> void:
 					sim.rivals.by_id(star.rival).name, day], "hos", true)
 		elif depot.ready_day == day:
 			sim.send_report(day + delay, "The fuel depot at %s is open, and empty until cargo transports fill it. (Dated Day %d.)" % [
-					star.full_name(), day], "rep", true)
+					star.full_name(), day], "rep", true, Alerts.Kind.COLONY)
 		elif depot.closed_until == day:
 			sim.send_report(day + delay, "The fuel depot at %s is mended and open again, and empty until cargo transports fill it. (Dated Day %d.)" % [
 					star.full_name(), day], "rep", false)

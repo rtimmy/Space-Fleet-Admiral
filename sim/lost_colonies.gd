@@ -360,7 +360,7 @@ func _found(sim: Simulation, lost: Lost, day: int) -> void:
 	lost.heard = day
 	lost.known_goodwill = lost.goodwill
 	sim.send_report(day, "LOST COLONY: about %s people live at %s, cut off since the Rush. %s They have no ships." % [
-			Colony.people_text(lost.people), sim.stars[lost.star].full_name(), STORY_TEXT[lost.story]], "rep", true)
+			Colony.people_text(lost.people), sim.stars[lost.star].full_name(), STORY_TEXT[lost.story]], "rep", true, Alerts.Kind.SURVEY)
 
 
 func _brief(sim: Simulation, lost: Lost) -> void:
@@ -379,7 +379,9 @@ static func _wants_talks(lost: Lost) -> bool:
 
 
 func _tell(sim: Simulation, lost: Lost, day: float, text: String, type := "rep") -> Simulation.Report:
-	var report := sim.send_report(day + sim.courier_delay(lost.star, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
+	# Bad news asks for an answer.
+	var kind := Alerts.Kind.DECISION if type == "hos" else Alerts.Kind.COLONY
+	var report := sim.send_report(day + sim.courier_delay(lost.star, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true, kind)
 	report.then(_heard_goodwill.bind(lost, lost.goodwill))
 	return report
 

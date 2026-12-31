@@ -234,7 +234,7 @@ func _petition(sim: Simulation, colony: Colony, demand: Demand, day: int) -> voi
 	petition.heard = day + sim.courier_delay(petition.star, 0.0)
 	petition.deadline = petition.heard + ANSWER_DAYS
 	petitions.append(petition)
-	sim.economy.tell(sim, colony, day, "PETITION from %s. %s" % [colony.name, ASKS[demand]], "cmd", "petition")
+	sim.economy.tell(sim, colony, day, "PETITION from %s. %s" % [colony.name, ASKS[demand]], "cmd", "petition", Alerts.Kind.DECISION)
 
 
 ## The petition a colony has not had settled, or null.

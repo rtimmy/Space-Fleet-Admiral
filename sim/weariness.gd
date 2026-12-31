@@ -183,7 +183,7 @@ func _restage(sim: Simulation, day: int) -> void:
 	var worse := stage > before
 	var text := ("Sol is tired of war" if stage == Stage.TIRED else "Sol is worn out by war") if worse else (
 			"Sol is no longer worn out by war, but still tired of it" if stage == Stage.TIRED else "Sol has got over the war")
-	sim.send_report(day, "WAR-WEARINESS: %s%s. %s" % [text, ": " + because() if worse and because() else "", effect(sim)], "hos" if worse else "rep", worse)
+	sim.send_report(day, "WAR-WEARINESS: %s%s. %s" % [text, ": " + because() if worse and because() else "", effect(sim)], "hos" if worse else "rep", worse, Alerts.Kind.POLITICS)
 	sim.news.post(sim, "exhausted" if stage == Stage.EXHAUSTED else "tired" if worse else "rested")
 
 

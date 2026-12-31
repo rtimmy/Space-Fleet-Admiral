@@ -264,7 +264,7 @@ func _demand(sim: Simulation, raider: Raider, colony: Colony, day: int) -> void:
 		Standing.REFUSE:
 			demand.answer = Answer.REFUSE
 			opening += " The colony refused, as you ordered."
-	_send(sim, demand, day, opening + " They will be back about Day %d." % roundi(demand.returns))
+	_send(sim, demand, day, opening + " They will be back about Day %d." % roundi(demand.returns)).kind = Alerts.Kind.DECISION
 	sim.send_raider(raider, day, -1, _rng)
 
 
@@ -441,7 +441,7 @@ func _settle(sim: Simulation, demand: Demand, day: int) -> void:
 
 # News from the colony, which saw the clan there.
 func _send(sim: Simulation, demand: Demand, day: int, text: String, type := "hos", seen := true) -> Simulation.Report:
-	var report := sim.send_report(day + sim.courier_delay(demand.star, 0.0), text, type, true)
+	var report := sim.send_report(day + sim.courier_delay(demand.star, 0.0), text, type, true, Alerts.Kind.RAID)
 	if text.contains("RAID:"):
 		report.then(sim.news.heard_headline.bind(sim, "raid", demand.star))
 	if seen and not demand.raider.destroyed:

@@ -898,8 +898,9 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 
 ## Sends news from a colony to headquarters. The kind of headline it makes, if any, is in the
 ## news once the report arrives, unless the Admiral is keeping an uprising there quiet.
-func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "") -> void:
-	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true)
+func tell(sim: Simulation, colony: Colony, day: float, text: String, type: String, news := "",
+		kind := Alerts.Kind.COLONY) -> void:
+	var report := sim.send_report(day + sim.courier_delay(colony.star.id, 0.0), "%s (Dated Day %d.)" % [text, roundi(day)], type, true, kind)
 	if news:
 		report.then(_heard_news.bind(sim, colony.star.id, news))
 
@@ -1003,7 +1004,7 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 			var where := "Sol" if order.yard == 0 else "the shipyard at %s" % sim.stars[order.yard].short_name()
 			sim.send_report(day + sim.courier_delay(order.yard, 0.0), "%s (%s) is complete and waiting at %s%s." % [
 					order.ship_name, Ship.type_name(order.role), where, " for a supply route" if order.role == "cargo" else ""],
-					"rep", true)
+					"rep", true, Alerts.Kind.SHIP)
 	for star: int in shipyards:
 		var yard: Shipyard = shipyards[star]
 		if yard.ready_day + yard.unheard == day:
@@ -1091,7 +1092,7 @@ func build_at(sim: Simulation, role: String, star: int) -> void:
 func _shipyard_opens(sim: Simulation, yard: Shipyard, day: int) -> void:
 	var star := sim.stars[yard.star]
 	sim.send_report(day + sim.courier_delay(yard.star, 0.0), "The forward shipyard at %s is open. (Dated Day %d.)" % [
-			star.full_name(), day], "rep", true)
+			star.full_name(), day], "rep", true, Alerts.Kind.COLONY)
 	if sim.government:
 		var feelings := {}
 		var colony := colony_at(yard.star)
@@ -1353,7 +1354,7 @@ func _attract_raiders(sim: Simulation, day: int) -> void:
 	sim.add_raider(day, _rng)
 	sim.combat.fit_out(sim, sim.raiders.back())
 	sim.send_report(day, "Word of rich colonies is spreading. Another raider clan is active in the sector; "
-			+ "unguarded worlds and lone cargo transports are at greater risk.", "hos", true)
+			+ "unguarded worlds and lone cargo transports are at greater risk.", "hos", true, Alerts.Kind.SIGHTING)
 
 
 ## The system a ship is in, or jumped through since yesterday, or -1.
@@ -1400,7 +1401,7 @@ func _rob_cargo_transports(sim: Simulation, day: int) -> void:
 					"RAID: raiders took %s from %s at %s on Day %d. %s"
 					% [Fuel.loot_text(ship, day), ship.name,
 					sim.stars[place.star].full_name(), day, "Its frigate could not stop them." if guarded
-					else "The corvettes there could not stop them." if watched else "It had no frigate to protect it."], "hos", true)
+					else "The corvettes there could not stop them." if watched else "It had no frigate to protect it."], "hos", true, Alerts.Kind.RAID)
 			_name_raiders(sim, report, raider, place.star, day)
 			Fuel.strip(ship, day)
 
@@ -1421,7 +1422,7 @@ func _rob_depots(sim: Simulation, day: int) -> void:
 		var heard := day + sim.courier_delay(place.star, 0.0)
 		_raid_news.append(heard)
 		_name_raiders(sim, sim.send_report(heard, "RAID: raiders took fuel for %d crossings from the depot at %s on Day %d. It had no frigate to guard it."
-				% [roundi(taken), sim.stars[place.star].full_name(), day], "hos", true), raider, place.star, day)
+				% [roundi(taken), sim.stars[place.star].full_name(), day], "hos", true, Alerts.Kind.RAID), raider, place.star, day)
 
 
 # News of a raid tells headquarters where the clan was and how many ships it has.
