@@ -1,3 +1,7 @@
 .godot/
 build/
 *.tmp
+
+# Source material. The few reference files the docs refer to were added before this and stay tracked.
+/reference/
+/style/
