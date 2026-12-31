@@ -3,7 +3,7 @@ extends SceneTree
 ## Run: godot --headless --path . --script res://tools/balance.gd
 ##
 ## idle: gives no orders. steady: surveys, settles the best worlds, keeps them supplied
-## and guarded. convoy: the same, but its frigates escort freighters instead of standing
+## and guarded. convoy: the same, but its frigates escort cargo transports instead of standing
 ## guard. dutiful: like steady, but puts what the council asks for first.
 ## hunter: like dutiful, but once it has five colonies it builds three more frigates, holds
 ##   them at Sol until all three are there, and sends them hunting as a squadron. It tops the
@@ -341,7 +341,7 @@ func _command(sim: Simulation, style: String) -> void:
 					dest = _best_site(sim, style, targeted)
 					if dest > 0:
 						body = sim.stars[dest].main_body
-			"freighter":
+			"cargo":
 				# One at Sol waits for the parts of a depot the council asked for.
 				if not (state.star == 0 and _depot_due(sim, style)):
 					_assign_route(sim, ship)
@@ -376,7 +376,7 @@ func _command(sim: Simulation, style: String) -> void:
 		if eco.can_build("colony"):
 			eco.build(sim, "colony")
 		return
-	var count := {"survey": 0, "freighter": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0, "tanker": 0}
+	var count := {"survey": 0, "cargo": 0, "frigate": 0, "colony": 0, "envoy": 0, "transport": 0, "tanker": 0}
 	for ship in sim.ships:
 		if ship.alive and not ship.reserve:
 			count[ship.role] += 1
@@ -386,14 +386,14 @@ func _command(sim: Simulation, style: String) -> void:
 				+ int(_asked(sim, Mandate.Kind.FRONTIER) != null))
 	if style in HUNTS and eco.colonies.size() >= 5:
 		count.frigate -= GROUP_HUNTERS if style == "group" else HUNTERS
-	if count.freighter < sim.freight.total_wanted(sim):
-		want = "freighter"
+	if count.cargo < sim.freight.total_wanted(sim):
+		want = "cargo"
 	elif count.frigate < (eco.colonies.size() + 1) / 2:
 		want = "frigate"
 	elif count.colony > 0:
 		return
 	# An envoy ship, when the Doves ask for one, or for the dutiful bot once they hold two seats.
-	if count.envoy == 0 and want != "freighter" and style in FOLLOWS and (
+	if count.envoy == 0 and want != "cargo" and style in FOLLOWS and (
 			_asked(sim, Mandate.Kind.ENVOY_SHIP) != null
 			or style in ["dutiful", "peace"] and sim.government.seats(Councillor.Faction.DOVES) >= 2):
 		want = "envoy"
@@ -715,7 +715,7 @@ func _forward_yard(sim: Simulation) -> int:
 	return best
 
 
-# The depot the council asked for. With no freighter free, the one whose route is shortest is called home.
+# The depot the council asked for. With no cargo transport free, the one whose route is shortest is called home.
 func _build_depot(sim: Simulation, style: String) -> void:
 	if not _depot_due(sim, style):
 		return
@@ -726,7 +726,7 @@ func _build_depot(sim: Simulation, style: String) -> void:
 				return
 			var best: Ship
 			for ship in sim.ships:
-				if ship.role != "freighter" or ship.gone:
+				if ship.role != "cargo" or ship.gone:
 					continue
 				if ship.ordered_duty == null and ship.ordered_star == 0:
 					return
@@ -838,15 +838,15 @@ func _watch_rival(sim: Simulation, held: Dictionary) -> void:
 		_order(sim, best, post)
 
 
-# Sends an unused freighter to the colony that is shortest of them.
+# Sends an unused cargo transport to the colony that is shortest of them.
 func _assign_route(sim: Simulation, ship: Ship) -> void:
 	if ship.ordered_duty:
 		return
 	var best: Colony
 	var best_share := 1.0
 	for colony in sim.economy.known_colonies(sim.now):
-		var share := (float(sim.freight.freighters_serving(sim, colony.star.id).size())
-				/ sim.freight.freighters_wanted(sim, colony))
+		var share := (float(sim.freight.cargo_transports_serving(sim, colony.star.id).size())
+				/ sim.freight.cargo_transports_wanted(sim, colony))
 		if share < best_share:
 			best = colony
 			best_share = share
@@ -854,13 +854,13 @@ func _assign_route(sim: Simulation, ship: Ship) -> void:
 		sim.freight.assign(sim, ship, 0, best.star.id)
 
 
-# Gives an unused frigate the freighters of the first route without an escort.
+# Gives an unused frigate the cargo transports of the first route without an escort.
 func _assign_escort(sim: Simulation, frigate: Ship) -> void:
 	if frigate.ordered_duty:
 		return
 	for ship in sim.ships:
-		if ship.role == "freighter" and ship.ordered_duty and ship.ordered_duty.escort < 0:
-			for other in sim.freight.freighters_serving(sim, ship.ordered_duty.to):
+		if ship.role == "cargo" and ship.ordered_duty and ship.ordered_duty.escort < 0:
+			for other in sim.freight.cargo_transports_serving(sim, ship.ordered_duty.to):
 				sim.freight.set_escort(sim, other, frigate)
 			return
 

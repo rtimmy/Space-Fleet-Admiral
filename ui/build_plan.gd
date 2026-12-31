@@ -257,7 +257,7 @@ func _get_tooltip(at: Vector2) -> String:
 		"plan":
 			var plan: Economy.Plan = row.plan
 			var text := "Planned %s: ordered Day %d (Year %d), ready Day %d. Costs %d, then upkeep %d a year." % [
-					row.role, plan.day, floori(plan.day / float(Economy.YEAR)) + 1, plan.day + type.days, type.cost, type.upkeep]
+					Ship.type_name(row.role), plan.day, floori(plan.day / float(Economy.YEAR)) + 1, plan.day + type.days, type.cost, type.upkeep]
 			var short: float = _gaps.get(plan, 0.0)
 			if short > 0.0:
 				text += "\nThe staff expect to be %.1f short on that day: it would wait for money." % short

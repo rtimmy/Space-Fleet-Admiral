@@ -58,7 +58,7 @@ const SAY_HAWKS := -3.0
 
 enum Demand { SUPPLIES, PROTECTION, QUOTA, SAY }
 const ASKS: Array[String] = [
-	"Its stores are empty. It asks for a freighter to bring supplies.",
+	"Its stores are empty. It asks for a cargo transport to bring supplies.",
 	"Its people don't feel safe. They ask for a frigate to stand guard there.",
 	"It says it sends home more than it gets back. It asks to keep 30% of what it makes.",
 	"It supports itself now, and asks for a say in the council.",

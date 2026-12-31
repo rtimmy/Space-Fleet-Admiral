@@ -2,7 +2,7 @@ class_name Ship
 extends RefCounted
 ## One of the player's ships.
 
-## Peaceful frigates avoid fights, Defensive ones protect colonies and freighters, and
+## Peaceful frigates avoid fights, Defensive ones protect colonies and cargo transports, and
 ## Aggressive ones attack raiders on sight.
 enum Posture { PEACEFUL, DEFENSIVE, AGGRESSIVE }
 enum Withdraw { EARLY, HALF, NEVER }
@@ -14,7 +14,11 @@ const WITHDRAW_LIMITS: Array[float] = [0.25, 0.5, 2.0]
 
 var id: int
 var name: String
-## "survey", "frigate", "freighter", "colony", "envoy", "transport" or "tanker".
+## What the player calls each role in the middle of a sentence. "frigate" and "tanker" are their own names.
+const TYPE_NAMES := {"survey": "survey ship", "cargo": "cargo transport", "colony": "colony ship", "envoy": "envoy ship",
+		"transport": "troop transport"}
+
+## "survey", "frigate", "cargo", "colony", "envoy", "transport" or "tanker".
 var role: String
 var track := Track.new()
 var orders: Array[CourierOrder] = []
@@ -40,10 +44,10 @@ var ordered_duty: Duty
 ## A survey ship that picks its own targets, and whether headquarters has told it to.
 var exploring := false
 var ordered_exploring := false
-## Materials a freighter is carrying, and where they came from.
+## Materials a cargo transport is carrying, and where they came from.
 var cargo := 0.0
 var cargo_from := ""
-## A freighter carries supplies on the way out.
+## A cargo transport carries supplies on the way out.
 var has_supplies := true
 
 ## The officer in command, or -1 when the first officer has to do it.
@@ -157,13 +161,13 @@ var ordered_day := -1.0
 var ready_day := 0.0
 ## Last destination headquarters ordered, or -1.
 var ordered_star := -1
-## The lost colony a freighter is taking aid to, or -1.
+## The lost colony a cargo transport is taking aid to, or -1.
 var aid_star := -1
 
 ## When fuel was put in the tank or taken out of it, and the crossings it then held: see Fuel.
 var fuel_days := PackedFloat64Array()
 var fuel_levels := PackedFloat64Array()
-## Iridium drawn from the stockpile for the jumps since iridium_since, and what a freighter carries as cargo.
+## Iridium drawn from the stockpile for the jumps since iridium_since, and what a cargo transport carries as cargo.
 var iridium_held := 0.0
 var iridium_since := 0.0
 var iridium_cargo := 0.0
@@ -176,16 +180,16 @@ var refuel_told := false
 var presses_on := false
 ## It hasn't the fuel to leave, and headquarters has been sent word.
 var stranded := false
-## The system a freighter is taking fuel to, or -1.
+## The system a cargo transport is taking fuel to, or -1.
 var fuel_run := -1
-## Fuel carried for others, by a freighter or tanker, after each change: see Fuel.carried.
+## Fuel carried for others, by a cargo transport or tanker, after each change: see Fuel.carried.
 var load_days := PackedFloat64Array()
 var load_levels := PackedFloat64Array()
-## The system a freighter is taking the parts for a fuel depot to, or -1.
+## The system a cargo transport is taking the parts for a fuel depot to, or -1.
 var depot_run := -1
-## The colony a freighter is taking corvettes to, or fetching them from, or -1.
+## The colony a cargo transport is taking corvettes to, or fetching them from, or -1.
 var corvette_run := -1
-## A freighter that keeps the fuel depots filled.
+## A cargo transport that keeps the fuel depots filled.
 var hauls := false
 
 
@@ -228,3 +232,9 @@ func learn() -> void:
 	known_salvos = salvos
 	known_drive_hit = drive_hit
 	known_pdc_hit = pdc_hit
+
+
+## What a role is called: "cargo transport", or "Cargo transport" to start a line.
+static func type_name(of: String, starts_line := false) -> String:
+	var its_name: String = TYPE_NAMES.get(of, of)
+	return its_name.left(1).to_upper() + its_name.substr(1) if starts_line else its_name

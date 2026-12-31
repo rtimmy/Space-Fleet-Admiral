@@ -199,7 +199,7 @@ func _begin(sim: Simulation, blockade: Blockade, detachment: Rival.Detachment, d
 	detachment.seen_day = day
 	detachment.seen_trip = detachment.home_by
 	var star := sim.stars[blockade.star]
-	var report := sim.send_report(day + sim.courier_delay(star.id, 0.0), ("BLOCKADE: %s cut off %s on Day %d. No freighter "
+	var report := sim.send_report(day + sim.courier_delay(star.id, 0.0), ("BLOCKADE: %s cut off %s on Day %d. No cargo transport "
 			+ "gets in or out. Your staff expect the colony to fall on Day %d unless frigates drive them away.") % [
 			detachment.what(), blockade.colony_name, day, roundi(blockade.falls)], "hos", true)
 	Rivals._mark_sighting(report, detachment, star.id, day)

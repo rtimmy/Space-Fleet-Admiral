@@ -53,7 +53,7 @@ const REVIEW_MOST := 6.0
 const WORDS: Array[String] = ["doubts we will answer", "unsure we will answer", "expects an answer", "fears our answer"]
 
 enum Kind { STOP, CLASH, RAID }
-const KIND_NAMES: Array[String] = ["stopped a freighter", "fired on the fleet", "attacked a colony"]
+const KIND_NAMES: Array[String] = ["stopped a cargo transport", "fired on the fleet", "attacked a colony"]
 
 
 ## Something a rival did that the fleet should answer.
@@ -100,7 +100,7 @@ var crossings: Array[Crossing] = []
 var changes: Array = []
 ## Each rival's credibility when the year began, by id.
 var _year_start := {}
-## Stopped freighters already counted against each rival this quarter, by id, in points.
+## Stopped cargo transports already counted against each rival this quarter, by id, in points.
 var _stops_counted := {}
 ## Days the Admiral asked the council for war on each rival, by id.
 var _war_asked := {}
@@ -213,7 +213,7 @@ func armistice_asked(sim: Simulation, rival: Rival, ahead: bool, day: float) -> 
 		change(sim, rival, ARMISTICE_AHEAD, day, "asked for an armistice while ahead")
 
 
-## Headquarters heard that a rival stopped a freighter, fired on the fleet or attacked a colony.
+## Headquarters heard that a rival stopped a cargo transport, fired on the fleet or attacked a colony.
 func heard_of(sim: Simulation, rival: Rival, kind: Kind, star: int, day: float) -> void:
 	var grievance := Grievance.new()
 	grievance.rival = rival
@@ -262,7 +262,7 @@ func _follow_up_grievances(sim: Simulation, day: int) -> void:
 			var cost := maxf(STOP_UNANSWERED, STOPS_MOST - counted)
 			if cost < 0.0:
 				_stops_counted[rival.id] = counted + cost
-				change(sim, rival, cost, day, "let a stopped freighter go unanswered")
+				change(sim, rival, cost, day, "let a stopped cargo transport go unanswered")
 		else:
 			change(sim, rival, ATTACK_UNANSWERED, day, "let an attack go unanswered")
 			if grievance.kind == Kind.RAID:

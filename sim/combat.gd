@@ -1116,9 +1116,9 @@ static func guard_strength(sim: Simulation, star_id: int, day: float) -> float:
 	return defenders(sim, star_id, day).size() + sim.corvettes.guarding(star_id, day).size() * Corvettes.WORTH
 
 
-## A clan wants to rob a freighter, or a colony, where frigates are on hand. Returns true if they
+## A clan wants to rob a cargo transport, or a colony, where frigates are on hand. Returns true if they
 ## keep it safe, by facing the raiders down or by beating them.
-func protects(sim: Simulation, raider: Raider, star_id: int, day: int, what := "a freighter") -> bool:
+func protects(sim: Simulation, raider: Raider, star_id: int, day: int, what := "a cargo transport") -> bool:
 	var frigates := defenders(sim, star_id, day)
 	var strength := guard_strength(sim, star_id, day)
 	if strength <= 0.0:

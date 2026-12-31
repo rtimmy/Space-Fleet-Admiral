@@ -1,7 +1,7 @@
 class_name Corvettes
 extends RefCounted
 ## Small warships without a jump drive, which guard one colony so that frigates are free for other
-## work. They are ordered for a colony two at a time. A freighter carries them there, and they stay.
+## work. They are ordered for a colony two at a time. A cargo transport carries them there, and they stay.
 ## Lieutenants command them, so they take nobody from the roster.
 
 const NAMES: Array[String] = ["Kite", "Merlin", "Harrier", "Osprey", "Hobby", "Goshawk", "Buzzard", "Shrike"]
@@ -28,9 +28,9 @@ const REARM_DAYS := 30
 class Corvette:
 	extends RefCounted
 	var name := ""
-	## Where it is: 0 for Sol, or a colony. Aboard a freighter it is where that set out from.
+	## Where it is: 0 for Sol, or a colony. Aboard a cargo transport it is where that set out from.
 	var star := 0
-	## The freighter it is aboard, or -1.
+	## The cargo transport it is aboard, or -1.
 	var carrier := -1
 	## The colony it was ordered for, 0 to come home, or -1 to wait at Sol.
 	var bound := -1
@@ -101,7 +101,7 @@ func idle(sim: Simulation) -> Array[Corvette]:
 		return c.star == 0 and c.carrier < 0 and c.bound < 0 and c.is_ready(sim.now))
 
 
-## Those built at Sol that wait for a freighter to take them to a colony.
+## Those built at Sol that wait for a cargo transport to take them to a colony.
 func waiting(sim: Simulation, star: int) -> Array[Corvette]:
 	return list.filter(func(c: Corvette) -> bool:
 		return c.star == 0 and c.carrier < 0 and c.bound == star and star > 0 and c.is_ready(sim.now))
@@ -165,7 +165,7 @@ func order(sim: Simulation, colony: Colony) -> void:
 		built += 1
 	sim.add_log(sim.now, "The corvettes %s are to guard %s.%s%s" % [Combat.names(pair), colony.name,
 			" %s built at %s by Day %d." % ["They will be" if built == PAIR else "One will be", "its shipyard" if yard else "Sol",
-			ceili(sim.now) + BUILD_DAYS] if built else "", "" if yard else " A freighter takes them there."], "cmd")
+			ceili(sim.now) + BUILD_DAYS] if built else "", "" if yard else " A cargo transport takes them there."], "cmd")
 
 
 ## Whether there are any at a colony to bring home.
@@ -178,10 +178,10 @@ func recall(sim: Simulation, star: int) -> void:
 		return
 	for corvette in known_at(sim, star):
 		corvette.bound = 0
-	sim.add_log(sim.now, "The corvettes at %s are to come home. A freighter without a route fetches them." % sim.stars[star].full_name(), "cmd")
+	sim.add_log(sim.now, "The corvettes at %s are to come home. A cargo transport without a route fetches them." % sim.stars[star].full_name(), "cmd")
 
 
-# ---------- Freighters ----------
+# ---------- Cargo transports ----------
 
 # One leaves Sol empty for a colony, or with up to two for it.
 func _send_out(sim: Simulation, ship: Ship, star: int, day: int) -> void:
@@ -197,7 +197,7 @@ static func _load(ship: Ship, corvettes: Array[Corvette]) -> void:
 		corvette.carrier = ship.id
 
 
-## A freighter that serves a colony from Sol takes corvettes that wait for it in place of supplies.
+## A cargo transport that serves a colony from Sol takes corvettes that wait for it in place of supplies.
 func load_route(sim: Simulation, ship: Ship) -> void:
 	if ship.duty == null or ship.duty.from != 0 or waiting(sim, ship.duty.to).is_empty():
 		return
@@ -205,7 +205,7 @@ func load_route(sim: Simulation, ship: Ship) -> void:
 	ship.has_supplies = false
 
 
-## A freighter has reached orbit. Any corvettes for the colony there go on guard. Returns whether it
+## A cargo transport has reached orbit. Any corvettes for the colony there go on guard. Returns whether it
 ## came only for that, and so turns for home.
 func arrived(sim: Simulation, ship: Ship, star: int, t: float) -> bool:
 	if star == 0:
@@ -236,7 +236,7 @@ func arrived(sim: Simulation, ship: Ship, star: int, t: float) -> bool:
 	return true
 
 
-## A freighter is at Sol: whatever it has aboard comes off.
+## A cargo transport is at Sol: whatever it has aboard comes off.
 func unload(ship: Ship) -> void:
 	ship.corvette_run = -1
 	for corvette in aboard(ship):
@@ -256,7 +256,7 @@ func run_day(sim: Simulation, day: int) -> void:
 		var star := colony.star.id
 		var built := waiting(sim, star).filter(func(c: Corvette) -> bool: return c.ready_day == day)
 		if not built.is_empty():
-			sim.send_report(day, "The corvette%s %s %s complete at Sol, for %s. A freighter takes them there." % ["" if built.size() == 1 else "s",
+			sim.send_report(day, "The corvette%s %s %s complete at Sol, for %s. A cargo transport takes them there." % ["" if built.size() == 1 else "s",
 					Combat.names(built), "is" if built.size() == 1 else "are", sim.stars[star].full_name()], "rep", false)
 		if sim.rivals and sim.rivals.blockades.known_at(star):
 			continue

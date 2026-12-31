@@ -129,7 +129,7 @@ static func _what(sim: Simulation, order: CourierOrder) -> String:
 	if order.is_carry_on:
 		return "carry on"
 	if order.is_duty:
-		return "escort freighters" if order.duty else "end the escort"
+		return "escort cargo transports" if order.duty else "end the escort"
 	if order.is_retake:
 		return "retake " + sim.stars[order.dest].short_name()
 	if order.is_investigate:
@@ -348,7 +348,7 @@ func _show_buttons(members: Array[Ship]) -> void:
 		_send.text = "No route to " + _sim.stars[_star].short_name()
 	elif Fuel.forecast(_sim, _head, _star).stuck and not Fuel.forecast(_sim, _head, _star).waits:
 		_send.text = "Too little fuel to go"
-		_send.tooltip_text = "Select a ship in the Fleet tab to have a freighter bring some."
+		_send.tooltip_text = "Select a ship in the Fleet tab to have a cargo transport bring some."
 	else:
 		var risks := _sim.diplomacy.order_warnings(_sim, _head, _star) if _sim.diplomacy else ([] as Array[String])
 		if _head.captain < 0:

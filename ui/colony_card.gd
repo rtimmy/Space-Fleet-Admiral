@@ -37,7 +37,7 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
 	if Fuel.mines(colony):
-		_status.text += "\nMines iridium: %.1f waiting for a freighter" % known.iridium
+		_status.text += "\nMines iridium: %.1f waiting for a cargo transport" % known.iridium
 	_note.text = supply(sim, colony) + "\n" + guard(sim, colony.star.id) + ("\n" + problem if problem else "")
 
 
@@ -67,14 +67,14 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 	return ""
 
 
-## Which freighters serve a colony, and whether they are enough.
+## Which cargo transports serve a colony, and whether they are enough.
 static func supply(sim: Simulation, colony: Colony) -> String:
-	var ships := sim.freight.freighters_serving(sim, colony.star.id)
+	var ships := sim.freight.cargo_transports_serving(sim, colony.star.id)
 	if ships.is_empty():
-		return "No freighter assigned"
+		return "No cargo transport assigned"
 	var names: Array = ships.map(func(s: Ship) -> String: return s.name)
-	var want := sim.freight.freighters_wanted(sim, colony)
-	return "Supplied by %s%s" % [", ".join(names), " · needs %d freighters" % want if want > ships.size() else ""]
+	var want := sim.freight.cargo_transports_wanted(sim, colony)
+	return "Supplied by %s%s" % [", ".join(names), " · needs %d cargo transports" % want if want > ships.size() else ""]
 
 
 ## Which frigates are protecting a system, as far as headquarters knows. Escorts

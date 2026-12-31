@@ -942,7 +942,7 @@ func _options(sim: Simulation, for_year: int) -> Array:
 	for colony in economy.known_colonies(sim.now):
 		output += colony.last_known(sim.now).output
 	if output >= 2.0:
-		# A little over a year's output in up to two years, as freighters take a while.
+		# A little over a year's output in up to two years, as cargo transports take a while.
 		add.call(Mandate.new(Mandate.Kind.DELIVER, -1, roundf(output)), 4.0 if short_of_materials else 2.0,
 				Economy.YEAR * 1.2)
 	if raids:
@@ -976,8 +976,8 @@ func _add_fuel_options(sim: Simulation, add: Callable) -> void:
 		if depot:
 			var carrier := fuel.carrier(sim)
 			var days := Depots.BUILD_DAYS + _trip_days(sim, sim.stars[depot.star]) + _days_to_save(sim, Depots.COST)
-			# With none free, a freighter has to come home first, or be built.
-			add.call(depot, 1.5, days + (0.0 if carrier else sim.economy.build_days("freighter") + _trip_days(sim, sim.stars[depot.star])))
+			# With none free, a cargo transport has to come home first, or be built.
+			add.call(depot, 1.5, days + (0.0 if carrier else sim.economy.build_days("cargo") + _trip_days(sim, sim.stars[depot.star])))
 	# Only once a year's use can be told.
 	if sim.now - fuel.began >= Economy.YEAR:
 		var goal := ceilf(maxf(fuel.used_in_year(sim), Fuel.SOL_IRIDIUM[sim.era.name]))

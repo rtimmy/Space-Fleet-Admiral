@@ -14,7 +14,7 @@ Tags were first assigned on 2026-12-26, when `spec.md` was split. They are a fir
 
 ### Ship classes and modules `Proposed`
 
-Replace ship types (survey, frigate, freighter) with classes (corvette, frigate, destroyer, cruiser, transport) that carry capability modules: energy production (EP), sublight engine (SE), FTL propulsion (FTL), cargo (C), offensive weapons (OW), defensive weapons (DW), sensors and countermeasures (S/CM) and armor (AR).
+Replace ship types (survey, frigate, cargo transport) with classes (corvette, frigate, destroyer, cruiser, transport) that carry capability modules: energy production (EP), sublight engine (SE), FTL propulsion (FTL), cargo (C), offensive weapons (OW), defensive weapons (DW), sensors and countermeasures (S/CM) and armor (AR).
 
 | Class | EP | SE | FTL | C | OW | DW | S/CM | AR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -29,11 +29,11 @@ A survey ship becomes a frigate with strong sublight engines and long-range sens
 
 - It replaces the spec's "modules on a hull (drive, power, weapons, defense, cargo, habitat, sensors)". The two lists are nearly the same; habitat is missing from the new one, and passenger transports need it.
 - It supplies the classes that the fleet ladder below waits for.
-- Corvettes have no FTL, so they are system defense, and freighters carry them. They are [already in the game](rules.md#corvettes), ahead of the other classes.
+- Corvettes have no FTL, so they are system defense, and cargo transports carry them. They are [already in the game](rules.md#corvettes), ahead of the other classes.
 
 **To decide:**
 
-- The transport class has no modules listed.
+- The transport class has no modules listed. Today there are two military kinds, cargo and troop transports. "Freighter" is kept free for civilian ships, which the fleet would not own.
 - Mission fit, mandates, readiness ratings and the budget charts all go by ship type today. Do they go by class, or by what the modules make the ship?
 - Does the player design ships, or pick from set variants? Pillar 6 (command, don't micromanage) favors set variants.
 
@@ -41,7 +41,7 @@ A survey ship becomes a frigate with strong sublight engines and long-range sens
 
 - Exploring sometimes reveals a scientific anomaly.
 - The council orders a research station there.
-- The player sends a science vessel and three freighters of station supplies.
+- The player sends a science vessel and three cargo transports of station supplies.
 - The station yields research points.
 - Rivals can capture or destroy it. Raiders ignore it, as it has no economic value to them.
 
@@ -51,9 +51,9 @@ A survey ship becomes a frigate with strong sublight engines and long-range sens
 
 ### Colony convoys instead of the colony ship `Proposed`
 
-Replace the colony ship with several personnel transports and freighters. The player forms a convoy and sends it to the system. All its ships can be used again afterwards.
+Replace the colony ship with several personnel transports and cargo transports. The player forms a convoy and sends it to the system. All its ships can be used again afterwards.
 
-**How it fits the game today:** convoys exist, but only as a frigate escorting freighters along a supply route to a colony that exists. A colony ship costs 8 and is used up, which is the main price of expanding.
+**How it fits the game today:** convoys exist, but only as a frigate escorting cargo transports along a supply route to a colony that exists. A colony ship costs 8 and is used up, which is the main price of expanding.
 
 **To decide:** what replaces that price if every ship comes back; whether a convoy can lose some ships and still found a colony; how Living space deadlines allow for the return trip.
 
@@ -77,7 +77,7 @@ The design's main question is whether how you do the job changes the job you're 
 - **Founding Father** `Deferred` — needs alliances.
 - **Setup options** `Proposed` — sector size, number and type of polities, and difficulty (how strictly the government grades and how quickly it removes an Admiral).
 - **Holdings by era** `Proposed` — 2–3 colonies in a Middle start; 6–10 colonies and known neighbors in a Late one. Every era starts with the same five ships and no colonies today.
-- **Fleet by regime** `Proposed` — more warships toward Force; more envoys, freighters and survey ships toward Diplomacy.
+- **Fleet by regime** `Proposed` — more warships toward Force; more envoys, cargo transports and survey ships toward Diplomacy.
 - **Mandates that scale with the era** `Proposed` — an outpost or first contact early; treaties, sector control or a dozen colonies late.
 
 ## Succession
@@ -103,14 +103,14 @@ The design's main question is whether how you do the job changes the job you're 
 - **Auto-pause by kind of event** `Ready` — each can be turned on or off: courier reports, a jump arrival in a system the player holds, battle reports, offers and ultimatums, a colony's new stage or unrest, reviews and readiness reports. There is one switch for all of them today.
 - **Pace of play** `Proposed` — the spec wanted a year to take 4 to 30 minutes by speed. The speeds in the game make it about 12 seconds to 6 minutes. Decide which is right.
 - **Tech tree and R&D** `Proposed` — a budget share, a tree that changes with the regime, and something left to research in every era (terraforming, defenses, diplomatic tools, megastructures in a Late start).
-- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for freighters that need no deuterium.
+- **Drives as research** `Deferred` — needs the tech tree. Older ships stay slow until refitted. Fusion and antimatter torches can be weapons, which regimes and treaties may restrict. The table below is from before [fuel](#fuel) made every era's drive a fusion one, from crude to advanced, with today's crossing times. It needs to be redone to match: the starting, chemical and nuclear drives go, or become drives for cargo transports that need no deuterium.
 
 | Drive | Era | Time to cross (Sun-like star) | Strengths | Weaknesses |
 | --- | --- | --- | --- | --- |
 | Chemical rocket | Starting | 6–9 months | Cheap, reliable, high thrust for landing | Very slow; fuel-hungry |
 | Solar sail | Early | Several months | No fuel; cheap bulk freight | Weak around dim red dwarfs; can't land |
 | Nuclear thermal | Early | 2–4 months | About twice as efficient as chemical | Radiation; heavy shielding |
-| Fission-electric (ion) | Mid | 1–3 months | Very efficient; ideal for freighters | Low thrust; needs a high-thrust lander |
+| Fission-electric (ion) | Mid | 1–3 months | Very efficient; ideal for cargo transports | Low thrust; needs a high-thrust lander |
 | Fusion torch | Late | 1–4 weeks | Fast and efficient; capital-ship standard | Expensive; the exhaust is a weapon |
 | Antimatter | Endgame | Days | Fastest; deep-strike capable | Fuel is rare and dangerous to store |
 
@@ -171,7 +171,7 @@ From play on 2026-12-30: there were never enough frigates to cover the colonies 
 **To decide, after some play:**
 
 - Two corvettes meet the mandate to guard a colony. Does that make it too cheap?
-- The fleet ladder below has corvettes in deltas of three or four, which never operate alone. For now they come in pairs, as many as a freighter carries, and a colony berths four.
+- The fleet ladder below has corvettes in deltas of three or four, which never operate alone. For now they come in pairs, as many as a cargo transport carries, and a colony berths four.
 - Should the corvettes at a colony that rises against Sol go over to it? For now they stay loyal and do nothing.
 - Can the player keep a reserve frigate for good, at a price?
 - Does paying raiders move the state, or only the Hawks? For now, only the Hawks.
@@ -180,7 +180,7 @@ From play on 2026-12-30: there were never enough frigates to cover the colonies 
 ### Put off `Deferred`
 
 - Colony militia: settlers who arm themselves as a colony grows, and may turn the guns on Sol if they are unhappy. Fits with garrisons, under [Colonies and the economy](#colonies-and-the-economy).
-- Armed freighters: a cheap refit that lets one fight, weakly.
+- Armed cargo transports: a cheap refit that lets one fight, weakly.
 
 ## Fleet and ships
 
@@ -195,7 +195,7 @@ From play on 2026-12-30: there were never enough frigates to cover the colonies 
 
 - **Capital ships** `Deferred` — need ship classes. Using one moves the state toward Force.
 - **Stations and starbases** `Deferred` — need MILCON. Fixed yard, defense or trade hub that anchors a system.
-- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or freighter routes, the weaker it gets. [Fuel](#fuel) may cover this.
+- **Fleet supply** `Proposed` — the farther a fleet operates from friendly colonies or cargo transport routes, the weaker it gets. [Fuel](#fuel) may cover this.
 - **Joining whole squadrons and groups away from Sol** `Proposed` — only a single frigate can today.
 - **Detailed maintenance** `Deferred` — then readiness reports say when one ship was stripped of parts to keep another running.
 
@@ -298,7 +298,7 @@ The Admiral boards a flagship and leaves with a fleet.
 - **Envoys to other peoples** `Deferred` — need those peoples.
 - **More than one envoy at a time** `Proposed`
 - **A mandate to keep a treaty for a year** `Ready`
-- **A Vain envoy who asks for a Captain to lead the escort** `Ready` — today they only complain about a freighter.
+- **A Vain envoy who asks for a Captain to lead the escort** `Ready` — today they only complain about a cargo transport.
 - **Restoring a suspended treaty** `Proposed`
 
 ## Government and regimes

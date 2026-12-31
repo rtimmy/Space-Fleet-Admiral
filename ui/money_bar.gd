@@ -9,7 +9,7 @@ signal pressed
 
 ## Each kind of upkeep, and each kind of spending, keeps its colour in every budget chart.
 const COLORS := {
-	"frigate": Color("338ced"), "freighter": Color("e76624"), "survey": Color("00a888"),
+	"frigate": Color("338ced"), "cargo": Color("e76624"), "survey": Color("00a888"),
 	"colony": Color("d28e05"), "holding": Color("e24d8b"), "envoy": Color("9887ef"),
 	"transport": Color("8a8f1f"), "tanker": Color("b0673f"), "depot": Color("4fa3a0"), "corvette": Color("a3b8d9"),
 	"ships": Color("5b7fa3"), "repairs": Color("3f5f80"), "other": Color("2f4a66"),
@@ -17,7 +17,7 @@ const COLORS := {
 	"personnel": Color("8a6fc4"), "agents": Color("2f8f9d"), "om_left": Color("16293b"),
 }
 const NAMES := {
-	"frigate": "Upkeep: frigates", "freighter": "Upkeep: freighters", "survey": "Upkeep: survey ships",
+	"frigate": "Upkeep: frigates", "cargo": "Upkeep: cargo transports", "survey": "Upkeep: survey ships",
 	"colony": "Upkeep: colony ships", "holding": "Upkeep: colonies held", "envoy": "Upkeep: envoy ships",
 	"transport": "Upkeep: troop transports", "tanker": "Upkeep: tankers", "depot": "Upkeep: fuel depots", "corvette": "Upkeep: corvettes",
 	"ships": "New ships ordered",

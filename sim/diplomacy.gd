@@ -1,7 +1,7 @@
 class_name Diplomacy
 extends RefCounted
 ## Envoys, talks and treaties. The Doves ask the council to open contact with a rival, and the
-## council appoints a civilian envoy. The Admiral embarks the envoy on a freighter or frigate
+## council appoints a civilian envoy. The Admiral embarks the envoy on a cargo transport or frigate
 ## at Sol and gets them to the border system, under escort rules the envoy sets. Every ten days
 ## the rival may answer: meet, refuse, stall or attack. A delegation comes to talk, the envoy
 ## negotiates, and the council ratifies whatever the envoy signs. The fleet then keeps it.
@@ -12,7 +12,7 @@ const TRAIT_TIPS: Array[String] = [
 	"Takes what is on offer and no more. Accepts the escort you send.",
 	"Trusts readily and gives away more. Wants no escort at all.",
 	"Concedes little and walks out more often. Wants a show of strength, up to a point.",
-	"Wants ceremony: complains if sent on a freighter.",
+	"Wants ceremony: complains if sent on a cargo transport.",
 	"Settles fast to get home, and leaves at the first sign of the rival's warships.",
 ]
 ## The most escorting frigates each kind of envoy accepts, besides the ship that carries them.
@@ -48,8 +48,8 @@ const TREATY_CHANCE := {
 	Rival.Intention.EXPANSIONIST: 0.4, Rival.Intention.OPPORTUNIST: 0.35,
 	Rival.Intention.DEFENSIVE: 0.6, Rival.Intention.HOSTILE: 0.2,
 }
-## A freighter caught without escort gets away this often.
-const FREIGHTER_ESCAPE := 0.35
+## A cargo transport caught without escort gets away this often.
+const CARGO_TRANSPORT_ESCAPE := 0.35
 ## An envoy ship is built to run, and gives the best chance of a meeting.
 const ENVOY_SHIP_ESCAPE := 0.6
 const ENVOY_SHIP_AGREE := 1.3
@@ -95,7 +95,7 @@ const SEEN_GAP := 20
 ## Ships near the zone sometimes mistake raiders or merchants for the rival's warships.
 const FALSE_SIGHTING := 0.004
 const FALSE_GAP := 90
-## Unmarked warships stop a loaded freighter near the zone with this chance every five days.
+## Unmarked warships stop a loaded cargo transport near the zone with this chance every five days.
 const UNMARKED_STOP := 0.3
 const EVIDENCE: Array[float] = [0.2, 0.5, 1.0]
 const EVIDENCE_CAP := 2.5
@@ -238,7 +238,7 @@ class Envoy:
 		var cap: int = ESCORT_CAP[envoy_trait]
 		var escort := "no escort" if cap == 0 else "an escort of at most %d frigate%s" % [cap, "" if cap == 1 else "s"]
 		return "%s, none of them aggressive or hunting%s" % [escort,
-				"; and not on a freighter" if envoy_trait == Trait.VAIN else ""]
+				"; and not on a cargo transport" if envoy_trait == Trait.VAIN else ""]
 
 
 ## An agreement with a rival, signed by the envoy and ratified by the council.
@@ -570,7 +570,7 @@ func appoint(sim: Simulation, rival: Rival, border: int, peace := false, request
 	envoys.append(envoy)
 	_heard_from(envoy, sim.now, "Waiting at Sol for a ship to %s." % sim.stars[border].full_name())
 	if requested:
-		sim.send_report(sim.now, ("ENVOY: %s will go to %s%s. Embark them on a freighter or frigate at Sol and send it to %s "
+		sim.send_report(sim.now, ("ENVOY: %s will go to %s%s. Embark them on a cargo transport or frigate at Sol and send it to %s "
 				+ "within %d days. Their rules: %s.") % [envoy.title(), rival.name,
 				" without the council's knowledge" if quiet else ", as you asked the council", sim.stars[border].full_name(),
 				ASK_LAPSES, envoy.rules_text(sim)], "cmd", false)
@@ -579,7 +579,7 @@ func appoint(sim: Simulation, rival: Rival, border: int, peace := false, request
 			"The council sues for peace with %s" % rival.name if peace else
 			"The Doves ask the council to open contact with %s" % rival.name, PATIENCE_DAYS[0])
 	mandate.peace = peace
-	sim.send_report(sim.now, ("ENVOY: the council appoints %s as envoy to %s%s. Embark them on a freighter or frigate at "
+	sim.send_report(sim.now, ("ENVOY: the council appoints %s as envoy to %s%s. Embark them on a cargo transport or frigate at "
 			+ "Sol and send it to %s. Their rules: %s.") % [envoy.title(), rival.name, " to sue for peace" if peace else "",
 			sim.stars[border].full_name(), envoy.rules_text(sim)], "rep", true)
 	return envoy
@@ -601,7 +601,7 @@ func sue_for_peace(sim: Simulation, rival: Rival, day: int) -> Envoy:
 func can_embark(sim: Simulation, ship: Ship) -> bool:
 	var envoy := active_envoy()
 	return (envoy != null and envoy.stage == Stage.WAITING and Roster.is_at_sol(sim, ship) and not ship.laid_up
-			and not ship.damage_known and (ship.role in ["frigate", "envoy"] or ship.role == "freighter" and ship.ordered_duty == null))
+			and not ship.damage_known and (ship.role in ["frigate", "envoy"] or ship.role == "cargo" and ship.ordered_duty == null))
 
 
 func embark(sim: Simulation, ship: Ship) -> void:
@@ -615,8 +615,8 @@ func embark(sim: Simulation, ship: Ship) -> void:
 		sim.landings.instruct(sim, envoy.rival)
 	_heard_from(envoy, sim.now, "Aboard %s, bound for %s." % [ship.name, sim.stars[envoy.border].full_name()])
 	sim.add_log(sim.now, "The envoy %s goes aboard %s." % [envoy.name, ship.name], "cmd")
-	if envoy.envoy_trait == Trait.VAIN and ship.role == "freighter":
-		_complain(sim, envoy, "freighter", sim.now, "being sent to %s on a freighter" % envoy.rival.name)
+	if envoy.envoy_trait == Trait.VAIN and ship.role == "cargo":
+		_complain(sim, envoy, "cargo", sim.now, "being sent to %s on a cargo transport" % envoy.rival.name)
 
 
 ## The ship carrying the envoy, or null.
@@ -843,7 +843,7 @@ func _answer(sim: Simulation, envoy: Envoy, day: int) -> void:
 
 
 # Warships jump in and go for the envoy's ship. Frigates there fight them off if they can;
-# otherwise a freighter may get away, and a frigate fights alone.
+# otherwise a cargo transport may get away, and a frigate fights alone.
 func _attack(sim: Simulation, envoy: Envoy, day: int) -> void:
 	var rival := envoy.rival
 	var ship := sim.ships[envoy.ship]
@@ -915,7 +915,7 @@ func _heard_killed(sim: Simulation, envoy: Envoy) -> void:
 
 
 static func _escape_chance(ship: Ship) -> float:
-	return ENVOY_SHIP_ESCAPE if ship.role == "envoy" else FREIGHTER_ESCAPE
+	return ENVOY_SHIP_ESCAPE if ship.role == "envoy" else CARGO_TRANSPORT_ESCAPE
 
 
 # The talks end: a treaty, no deal, or a walkout.
@@ -1573,7 +1573,7 @@ func _cheat(sim: Simulation, treaty: Treaty, day: int) -> void:
 
 
 ## The rival starts a breach: warships in a demilitarized system, a buildup next to the zone,
-## or unmarked ships stopping freighters near it.
+## or unmarked ships stopping cargo transports near it.
 func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Cheat:
 	var rival := treaty.rival
 	var outside: Array[int] = []
@@ -1627,11 +1627,11 @@ func start_cheat(sim: Simulation, treaty: Treaty, day: float, kind := -1) -> Che
 	return cheat
 
 
-# Unmarked warships stop loaded freighters in or next to the zone.
+# Unmarked warships stop loaded cargo transports in or next to the zone.
 func _unmarked_stops(sim: Simulation, treaty: Treaty, cheat: Cheat, day: int) -> void:
 	var near := Array(sim.lanes[cheat.star]) + [cheat.star]
 	for ship in sim.ships:
-		if ship.role != "freighter" or not ship.alive or (ship.cargo <= 0.0 and not ship.has_supplies):
+		if ship.role != "cargo" or not ship.alive or (ship.cargo <= 0.0 and not ship.has_supplies):
 			continue
 		var star := sim.economy.system_of(ship, day)
 		if star <= 0 or not near.has(star) or treaty.rival.systems.has(star) or _rng.next() >= UNMARKED_STOP:

@@ -234,6 +234,7 @@ func _initialize() -> void:
 	_test_what_saves_can_hold()
 	_test_damaged_saves()
 	_test_hostile_saves()
+	_test_saves_with_freighters()
 	_test_older_saves()
 	_test_save_files()
 	await _test_save_screen()
@@ -772,7 +773,7 @@ func _ship_of(sim: Simulation, role: String) -> Ship:
 	return null
 
 
-# A supplied colony grows and its freighter brings materials home; news lags behind.
+# A supplied colony grows and its cargo transport brings materials home; news lags behind.
 # Where nothing is livable, the order form offers the richest site, and a ship sent there lands.
 func _test_barren_site() -> void:
 	var main: Control = load("res://ui/main.tscn").instantiate()
@@ -925,7 +926,7 @@ func _test_colony_names() -> void:
 
 
 func _test_colony_life() -> void:
-	for with_freighter: bool in [true, false]:
+	for with_cargo_transport: bool in [true, false]:
 		var sim := Simulation.new(42, "Middle")
 		sim.raiders.clear()
 		sim.rivals.list.clear()
@@ -938,15 +939,15 @@ func _test_colony_life() -> void:
 		_check(sim.economy.known_colonies(sim.now).is_empty(), "unknown colony is not listed")
 		sim.advance(colony.news_delay + 1.0, false)
 		_check(colony.is_known(sim.now) and star.outpost_known, "founding becomes known")
-		if with_freighter:
-			sim.freight.assign(sim, _ship_of(sim, "freighter"), 0, star.id)
+		if with_cargo_transport:
+			sim.freight.assign(sim, _ship_of(sim, "cargo"), 0, star.id)
 		sim.advance(365.0 * 5, false)
 		var known := colony.last_known(sim.now)
 		var newest := sim.now - colony.news_delay
 		_check(known.day <= newest and known.day > newest - 11.0, "news lags")
-		if with_freighter:
+		if with_cargo_transport:
 			_check(colony.stage >= Colony.Stage.SETTLEMENT, "supplied colony grows")
-			_check(sim.economy.materials_delivered(sim.now) > 0.0, "freighter delivers")
+			_check(sim.economy.materials_delivered(sim.now) > 0.0, "cargo transport delivers")
 		else:
 			_check(colony.stage == Colony.Stage.OUTPOST, "unsupplied outpost does not grow")
 			_check(colony.supplies == 0.0, "supplies run out")
@@ -966,7 +967,7 @@ func _test_choose_world() -> void:
 		return
 
 
-# Raiders rob freighters unless a frigate is in the system.
+# Raiders rob cargo transports unless a frigate is in the system.
 func _test_raids_and_frigates() -> void:
 	for guarded: bool in [false, true]:
 		var sim := Simulation.new(42, "Middle")
@@ -977,10 +978,10 @@ func _test_raids_and_frigates() -> void:
 		raider.track.legs.assign([Leg.stay(star.id, 1.0, 0.0, Leg.FOREVER)])
 		if guarded:
 			_ship_of(sim, "frigate").track.legs.assign([Leg.stay(star.id, 0.0, 0.0, Leg.FOREVER)])
-		var freighter := _ship_of(sim, "freighter")
-		freighter.track.legs.assign([Leg.stay(star.id, 0.5, 0.0, Leg.FOREVER)])
+		var cargo_transport := _ship_of(sim, "cargo")
+		cargo_transport.track.legs.assign([Leg.stay(star.id, 0.5, 0.0, Leg.FOREVER)])
 		sim.advance(5.0, false)
-		_check(freighter.has_supplies == guarded, "raid happens only without a frigate")
+		_check(cargo_transport.has_supplies == guarded, "raid happens only without a frigate")
 
 
 func _test_budget() -> void:
@@ -1027,7 +1028,7 @@ func _test_ships_a_year() -> void:
 		_check(free >= pair - 0.01, "%s: a frigate and a colony ship in a year (%.1f of %.1f)" % [era_name, free, pair])
 		_check(free < pair + eco.cost("frigate"), "%s: but not another frigate too" % era_name)
 		_check(eco.funds >= eco.cost("colony"), "%s: the first year can start with a colony ship" % era_name)
-		# Four frigates, three freighters, two survey ships and four colonies.
+		# Four frigates, three cargo transports, two survey ships and four colonies.
 		var grown := eco.budget * 0.8 - 16.0
 		_check(grown < pair and grown > 0.0, "%s: a grown fleet leaves less to build with (%.1f)" % [era_name, grown])
 
@@ -1218,14 +1219,14 @@ func _test_records_of_convoys() -> void:
 	var sim := _with_colonies(1)
 	var colony := sim.economy.colonies[0]
 	var frigate := _ship_of(sim, "frigate")
-	var freighter := _ship_of(sim, "freighter")
-	sim.freight.assign(sim, freighter, 0, colony.star.id)
-	sim.freight.set_escort(sim, freighter, frigate)
+	var cargo_transport := _ship_of(sim, "cargo")
+	sim.freight.assign(sim, cargo_transport, 0, colony.star.id)
+	sim.freight.set_escort(sim, cargo_transport, frigate)
 	var trips := 0
 	var was_there := false
 	for i in 1500:
 		sim.advance(1.0, false)
-		var state := freighter.track.state_at(sim.now)
+		var state := cargo_transport.track.state_at(sim.now)
 		var there := state.star == colony.star.id and state.f <= 0.0 and not state.is_jumping()
 		trips += int(there and not was_there)
 		was_there = there
@@ -1233,15 +1234,15 @@ func _test_records_of_convoys() -> void:
 	var mine := sim.records.of_ship(sim, frigate)
 	_check(trips >= 3 and absi(ServiceRecords.count(mine, ServiceRecords.Kind.CONVOY) - trips) <= 1,
 			"each trip counts once: %d of %d" % [mine.size(), trips])
-	_check(ServiceRecords.count(sim.records.of_ship(sim, freighter), ServiceRecords.Kind.CONVOY) == mine.size(), "for the freighter as well")
+	_check(ServiceRecords.count(sim.records.of_ship(sim, cargo_transport), ServiceRecords.Kind.CONVOY) == mine.size(), "for the cargo transport as well")
 	var lines := RecordScreen.deeds(mine)
 	_check(lines.size() == 1 and lines[0].what == "%d convoys brought in" % mine.size(), "convoys to one place share a line")
-	# A freighter on its own is no convoy.
-	sim.freight.set_escort(sim, freighter, null)
+	# A cargo transport on its own is no convoy.
+	sim.freight.set_escort(sim, cargo_transport, null)
 	sim.advance(400.0, false)
 	var before := sim.records.entries.size()
 	sim.advance(600.0, false)
-	_check(sim.records.entries.size() == before, "a lone freighter earns nothing")
+	_check(sim.records.entries.size() == before, "a lone cargo transport earns nothing")
 
 
 func _test_records_of_landings() -> void:
@@ -1423,32 +1424,32 @@ func _test_pressing_on() -> void:
 func _test_bringing_fuel() -> void:
 	var sim := _fuel_sim()
 	var ship := _ship_of(sim, "frigate")
-	var freighter := _ship_of(sim, "freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
 	var far := _far(sim, 2)
 	_place(ship, far)
 	sim.advance(60.0, false)
 	sim.fuel.send_fuel(sim, ship)
-	_check(freighter.fuel_run < 0, "no fuel is sent to a ship that has some")
+	_check(cargo_transport.fuel_run < 0, "no fuel is sent to a ship that has some")
 	_set_fuel(sim, ship, 0.0)
 	sim.advance(120.0, false)
-	_check(sim.fuel.carrier(sim) == freighter and Fuel.known_dry(sim, ship), "a freighter at Sol can help")
+	_check(sim.fuel.carrier(sim) == cargo_transport and Fuel.known_dry(sim, ship), "a cargo transport at Sol can help")
 	sim.fuel.send_fuel(sim, ship)
-	_check(freighter.fuel_run == far and sim.fuel.incoming(sim, far) == freighter, "one is sent")
-	_check(ShipList.mission(sim, freighter).begins_with("Taking fuel"), "and the list says so")
-	_until_still(sim, freighter)
+	_check(cargo_transport.fuel_run == far and sim.fuel.incoming(sim, far) == cargo_transport, "one is sent")
+	_check(ShipList.mission(sim, cargo_transport).begins_with("Taking fuel"), "and the list says so")
+	_until_still(sim, cargo_transport)
 	_check(Fuel.left(ship, sim.now) == 12.0 and not ship.stranded, "the frigate has a full tank")
-	_check(freighter.fuel_run < 0 and freighter.track.state_at(sim.now).star == 0, "and the freighter is home")
-	_check(Fuel.carried(freighter, sim.now) == 0.0 and sim.fuel.deuterium > 100.0, "what it had left is back in store")
+	_check(cargo_transport.fuel_run < 0 and cargo_transport.track.state_at(sim.now).star == 0, "and the cargo transport is home")
+	_check(Fuel.carried(cargo_transport, sim.now) == 0.0 and sim.fuel.deuterium > 100.0, "what it had left is back in store")
 	# Nobody needs it any more when it gets there.
 	sim.advance(5.0, false)
 	_set_fuel(sim, ship, 0.0)
 	sim.advance(120.0, false)
 	sim.fuel.send_fuel(sim, ship)
 	_set_fuel(sim, ship, 12.0)
-	_until_still(sim, freighter)
+	_until_still(sim, cargo_transport)
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("nobody in need")), "it says when nobody needs any")
 	sim.advance(5.0, false)
-	_check(freighter.ordered_star == 0 and sim.economy.can_lay_up(sim, freighter), "free for other work")
+	_check(cargo_transport.ordered_star == 0 and sim.economy.can_lay_up(sim, cargo_transport), "free for other work")
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("refueled %s" % ship.name)), "as reported")
 
 
@@ -1554,7 +1555,7 @@ func _test_fuel_stocks() -> void:
 	sim.advance(1.0, false)
 	_check(Fuel.left(ship, sim.now) == 12.0 and absf(fuel.deuterium - 113.0) < 0.3, "filling up takes it from the stock")
 	# With little left, ships further down the line leave some for those ahead.
-	fuel.line.assign([Fuel.Traffic.WARSHIPS, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.SURVEY, Fuel.Traffic.SETTLERS])
+	fuel.line.assign([Fuel.Traffic.WARSHIPS, Fuel.Traffic.CARGO_TRANSPORTS, Fuel.Traffic.SURVEY, Fuel.Traffic.SETTLERS])
 	var scout := _ship_of(sim, "survey")
 	fuel.deuterium = 20.0
 	_set_fuel(sim, scout, 2.0)
@@ -1622,7 +1623,7 @@ func _test_iridium_drawn() -> void:
 func _test_iridium_priority() -> void:
 	var sim := _fuel_sim()
 	var fuel := sim.fuel
-	fuel.line.assign([Fuel.Traffic.SURVEY, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.WARSHIPS, Fuel.Traffic.SETTLERS])
+	fuel.line.assign([Fuel.Traffic.SURVEY, Fuel.Traffic.CARGO_TRANSPORTS, Fuel.Traffic.WARSHIPS, Fuel.Traffic.SETTLERS])
 	var ship := _ship_of(sim, "frigate")
 	var scout := _ship_of(sim, "survey")
 	fuel.iridium = 10.0
@@ -1632,7 +1633,7 @@ func _test_iridium_priority() -> void:
 	_check(fuel.waiting(sim) == ([ship] as Array[Ship]) and scout.arrival_pending, "only the first in line leaves")
 	fuel.move_up(Fuel.Traffic.WARSHIPS)
 	fuel.move_up(Fuel.Traffic.WARSHIPS)
-	_check(fuel.line == ([Fuel.Traffic.WARSHIPS, Fuel.Traffic.SURVEY, Fuel.Traffic.FREIGHTERS, Fuel.Traffic.SETTLERS] as Array[int]), "the order can be changed")
+	_check(fuel.line == ([Fuel.Traffic.WARSHIPS, Fuel.Traffic.SURVEY, Fuel.Traffic.CARGO_TRANSPORTS, Fuel.Traffic.SETTLERS] as Array[int]), "the order can be changed")
 	sim.advance(1.0, false)
 	_check(fuel.waiting(sim).is_empty() and ship.arrival_pending, "which lets it go")
 	fuel.move_up(Fuel.Traffic.WARSHIPS)
@@ -1655,15 +1656,15 @@ func _test_iridium_mines() -> void:
 	colony.unrest = 0.0
 	_check_near(Fuel.mined(sim, colony), Fuel.SOL_IRIDIUM["Middle"] * Fuel.STAGE_IRIDIUM[colony.stage], "one on a rich belt does")
 	colony.iridium = 7.0
-	var freighter := _ship_of(sim, "freighter")
-	sim.freight.assign(sim, freighter, 0, colony.star.id)
+	var cargo_transport := _ship_of(sim, "cargo")
+	sim.freight.assign(sim, cargo_transport, 0, colony.star.id)
 	for i in 1500:
 		sim.advance(1.0, false)
 		if not fuel._iridium_brought.is_empty():
 			break
-	_check(not fuel._iridium_brought.is_empty() and fuel._iridium_brought[0].y >= 7.0, "a freighter brings it to Sol")
+	_check(not fuel._iridium_brought.is_empty() and fuel._iridium_brought[0].y >= 7.0, "a cargo transport brings it to Sol")
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("iridium from")), "and the log says so")
-	var ship := Ship.new(0, "x", "freighter")
+	var ship := Ship.new(0, "x", "cargo")
 	ship.iridium_cargo = 2.0
 	_check(Fuel.cargo_text(ship) == "2.0 iridium", "iridium alone")
 	ship.cargo = 3.0
@@ -1673,16 +1674,16 @@ func _test_iridium_mines() -> void:
 func _test_convoys_wait_together() -> void:
 	var sim := _with_colonies(1)
 	var star := sim.economy.colonies[0].star.id
-	var freighter := _ship_of(sim, "freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
 	var frigate := _ship_of(sim, "frigate")
 	sim.fuel.iridium = -2.0
-	sim.freight.assign(sim, freighter, 0, star)
-	sim.freight.set_escort(sim, freighter, frigate)
+	sim.freight.assign(sim, cargo_transport, 0, star)
+	sim.freight.set_escort(sim, cargo_transport, frigate)
 	sim.advance(5.0, false)
 	_check(sim.fuel.waiting(sim).size() == 2, "the whole convoy waits: %d" % sim.fuel.waiting(sim).size())
 	sim.fuel.iridium = 60.0
 	sim.advance(2.0, false)
-	_check(freighter.arrival_star == star and frigate.arrival_star == star and freighter.arrival_time == frigate.arrival_time,
+	_check(cargo_transport.arrival_star == star and frigate.arrival_star == star and cargo_transport.arrival_time == frigate.arrival_time,
 			"and leaves together")
 
 
@@ -1701,7 +1702,7 @@ func _add_depot(sim: Simulation, star: int, fuel: float) -> Depots.Depot:
 func _test_depot_fuel_building() -> void:
 	var sim := _fuel_sim()
 	var star := sim.stars[_far(sim, 2)]
-	var freighter := _ship_of(sim, "freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
 	_check(not sim.depots.fits(sim, star), "no depot where nothing is surveyed")
 	star.survey_known = true
 	star.surveyed = true
@@ -1710,15 +1711,15 @@ func _test_depot_fuel_building() -> void:
 	_check(sim.depots.problem(sim) != "", "it takes money")
 	sim.economy.funds = 10.0
 	sim.depots.order(sim, star)
-	_check(sim.economy.funds == 4.0 and freighter.depot_run == star.id and sim.depots.problem(sim) != "", "a freighter takes the parts")
+	_check(sim.economy.funds == 4.0 and cargo_transport.depot_run == star.id and sim.depots.problem(sim) != "", "a cargo transport takes the parts")
 	_check(sim.economy.this_year().depots == 6.0, "the ledger has it")
 	sim.economy.funds = 10.0
 	sim.depots.order(sim, star)
 	_check(sim.economy.funds == 10.0, "it can't be ordered twice")
-	_until_still(sim, freighter)
+	_until_still(sim, cargo_transport)
 	var depot := sim.depots.at(star.id)
-	_check(depot != null and not depot.is_open(sim.now) and freighter.track.state_at(sim.now).star == 0 and freighter.depot_run < 0,
-			"the parts are unloaded and the freighter is home")
+	_check(depot != null and not depot.is_open(sim.now) and cargo_transport.track.state_at(sim.now).star == 0 and cargo_transport.depot_run < 0,
+			"the parts are unloaded and the cargo transport is home")
 	_check(not Fuel.is_known_source(sim, star.id), "it isn't open yet")
 	var before := sim.economy.total_upkeep(sim)
 	while sim.now < depot.ready_day + sim.courier_delay(star.id, 0.0) + 2.0:
@@ -1732,48 +1733,48 @@ func _test_depot_fuel_building() -> void:
 	sim = _fuel_sim()
 	star = sim.stars[_far(sim, 2)]
 	star.survey_known = true
-	freighter = _ship_of(sim, "freighter")
+	cargo_transport = _ship_of(sim, "cargo")
 	sim.economy.funds = 10.0
 	sim.depots.order(sim, star)
 	star.rival_claim = 0
-	_until_still(sim, freighter)
+	_until_still(sim, cargo_transport)
 	sim.advance(1.0, false)
-	_check(sim.depots.list.is_empty() and freighter.depot_run < 0 and sim.economy.this_year().depots == 0.0, "the parts come home and are paid back")
+	_check(sim.depots.list.is_empty() and cargo_transport.depot_run < 0 and sim.economy.this_year().depots == 0.0, "the parts come home and are paid back")
 	# Changing its orders at Sol gives the money back too.
 	sim = _fuel_sim()
 	star = sim.stars[_far(sim, 2)]
 	star.survey_known = true
-	freighter = _ship_of(sim, "freighter")
+	cargo_transport = _ship_of(sim, "cargo")
 	sim.economy.funds = 10.0
 	sim.depots.order(sim, star)
-	sim.depots.release(sim, freighter)
-	_check(sim.economy.funds == 10.0 and freighter.depot_run < 0, "parts taken off at Sol cost nothing")
+	sim.depots.release(sim, cargo_transport)
+	_check(sim.economy.funds == 10.0 and cargo_transport.depot_run < 0, "parts taken off at Sol cost nothing")
 
 
 func _test_depot_fuel_hauled() -> void:
 	var sim := _fuel_sim()
 	var star := _far(sim, 2)
 	var depot := _add_depot(sim, star, 0.0)
-	var freighter := _ship_of(sim, "freighter")
-	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.text.contains("no freighter fills it")), "the staff ask for a freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.text.contains("no cargo transport fills it")), "the staff ask for a cargo transport")
 	sim.fuel.deuterium = 60.0
-	sim.depots.set_hauling(sim, freighter, true)
-	_check(freighter.hauls and ShipList.status(sim, freighter) == ShipList.Status.MISSION, "a freighter is given the work")
+	sim.depots.set_hauling(sim, cargo_transport, true)
+	_check(cargo_transport.hauls and ShipList.status(sim, cargo_transport) == ShipList.Status.MISSION, "a cargo transport is given the work")
 	sim.advance(2.0, false)
-	_check(freighter.fuel_run < 0, "it leaves Sol half a store")
+	_check(cargo_transport.fuel_run < 0, "it leaves Sol half a store")
 	sim.fuel.deuterium = 120.0
 	sim.advance(2.0, false)
-	_check(freighter.fuel_run == star and Fuel.carried(freighter, sim.now) == 36.0 and sim.fuel.deuterium < 85.0, "it takes a load from Sol")
-	_until_still(sim, freighter)
+	_check(cargo_transport.fuel_run == star and Fuel.carried(cargo_transport, sim.now) == 36.0 and sim.fuel.deuterium < 85.0, "it takes a load from Sol")
+	_until_still(sim, cargo_transport)
 	_check(depot.fuel() >= 30.0 and depot.fuel() <= 36.0, "and stores it, less what it burns: %.1f" % depot.fuel())
-	_check(Fuel.carried(freighter, sim.now) == 0.0 and freighter.hauls, "it comes home for more")
+	_check(Fuel.carried(cargo_transport, sim.now) == 0.0 and cargo_transport.hauls, "it comes home for more")
 	sim.advance(30.0, false)
 	for i in 2000:
 		sim.advance(1.0, false)
-		if depot.fuel() >= Depots.CAPACITY - Depots.LEAST_LOAD and freighter.fuel_run < 0 and not freighter.arrival_pending:
+		if depot.fuel() >= Depots.CAPACITY - Depots.LEAST_LOAD and cargo_transport.fuel_run < 0 and not cargo_transport.arrival_pending:
 			break
 	sim.advance(20.0, false)
-	_check(depot.fuel() <= Depots.CAPACITY and freighter.fuel_run < 0, "it waits when there is no room: %.1f" % depot.fuel())
+	_check(depot.fuel() <= Depots.CAPACITY and cargo_transport.fuel_run < 0, "it waits when there is no room: %.1f" % depot.fuel())
 	# A ship refuels there, and officers count on it.
 	var ship := _ship_of(sim, "frigate")
 	_place(ship, star)
@@ -1792,8 +1793,8 @@ func _test_depot_fuel_hauled() -> void:
 		_place(ship, beyond)
 		_set_fuel(sim, ship, 3.0)
 		_check(Fuel.plot(sim, ship, [] as Array[Ship], sim.now, _far(sim, 4), 0.0).via == star, "ships go there when it is nearest")
-	sim.depots.set_hauling(sim, freighter, false)
-	_check(not freighter.hauls, "it can be let go")
+	sim.depots.set_hauling(sim, cargo_transport, false)
+	_check(not cargo_transport.hauls, "it can be let go")
 
 
 func _test_depot_fuel_lost() -> void:
@@ -1832,14 +1833,14 @@ func _test_raiders_rob_fuel() -> void:
 	var star := _far(sim, 2)
 	var depot := _add_depot(sim, star, 0.0)
 	var clan := _clan_at(sim, star)
-	var hauler := _ship_of(sim, "freighter")
+	var hauler := _ship_of(sim, "cargo")
 	hauler.cargo = 0.0
 	hauler.has_supplies = false
 	Fuel._set_carried(hauler, 0.0, 36.0)
 	hauler.fuel_run = star
 	hauler.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
-	sim.economy._rob_freighters(sim, 1)
-	_check(Fuel.carried(hauler, 1.0) == 0.0, "raiders take the fuel a freighter carries")
+	sim.economy._rob_cargo_transports(sim, 1)
+	_check(Fuel.carried(hauler, 1.0) == 0.0, "raiders take the fuel a cargo transport carries")
 	_check(clan.plunder == 1 and clan.year_plunder == 2, "and it counts twice toward staying big")
 	_check(sim.economy._last_raid_news == INF, "no materials were lost")
 	sim.fuel._deliver(sim, hauler, star, 2.0)
@@ -1851,7 +1852,7 @@ func _test_raiders_rob_fuel() -> void:
 	hauler.iridium_cargo = 1.5
 	hauler.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
 	clan.track.legs.assign([Leg.stay(star, 1.0, 0.0, Leg.FOREVER)])
-	sim.economy._rob_freighters(sim, 200)
+	sim.economy._rob_cargo_transports(sim, 200)
 	_check(hauler.cargo == 0.0 and hauler.iridium_cargo == 0.0 and clan.year_plunder == 3, "ordinary cargo counts once")
 
 
@@ -1927,7 +1928,7 @@ func _test_rivals_raid_depots() -> void:
 	_check(sim.rivals.depot_target(sim, rival, 5) < 0, "an empty one is not worth a trip")
 	depot.set_fuel(-400.0, 30.0)
 	_check(sim.rivals.depot_target(sim, rival, 5) == star, "an opportunist sees a depot nobody guards")
-	_ship_of(sim, "freighter").hauls = true
+	_ship_of(sim, "cargo").hauls = true
 	_check(sim.rivals.available_top(sim, rival, 5) == Rival.Step.CLASHES, "and it is reason enough for a border clash")
 	var frigate := _ship_of(sim, "frigate")
 	_place(frigate, star)
@@ -2525,20 +2526,20 @@ func _test_corvettes_ordered() -> void:
 	_check_near(eco.total_upkeep(sim), upkeep, "and cost no upkeep yet")
 	_check_near(eco.upkeep_ahead(sim), upkeep + 1.0, "but will")
 	_check(ColonyCard.guard(sim, star).begins_with("Corvettes on the way"), "the colony's card says so")
-	var freighter := _ship_of(sim, "freighter")
-	_check(_until(sim, func() -> bool: return freighter.corvette_run == star, 80.0), "once built, a freighter without a route takes them")
-	_check(sim.corvettes.aboard(freighter).size() == 2 and not freighter.has_supplies, "in place of a load")
-	_check(sim.fuel.carrier(sim) != freighter, "and has no time for anything else")
+	var cargo_transport := _ship_of(sim, "cargo")
+	_check(_until(sim, func() -> bool: return cargo_transport.corvette_run == star, 80.0), "once built, a cargo transport without a route takes them")
+	_check(sim.corvettes.aboard(cargo_transport).size() == 2 and not cargo_transport.has_supplies, "in place of a load")
+	_check(sim.fuel.carrier(sim) != cargo_transport, "and has no time for anything else")
 	_check(_check_saved(sim, "corvettes on the way", 60) != null, "it is saved")
 	_check(_until(sim, func() -> bool: return sim.corvettes.known_at(sim, star).size() == 2), "they reach the colony")
 	_check(sim.corvettes.guarding(star, sim.now).size() == 2 and Mandate.is_guarded(sim, star), "and guard it")
 	_check_near(eco.total_upkeep(sim), upkeep + 1.0, "for one a year")
-	_check(_until(sim, func() -> bool: return Roster.is_at_sol(sim, freighter) and freighter.corvette_run < 0 and freighter.has_supplies), "the freighter comes home")
+	_check(_until(sim, func() -> bool: return Roster.is_at_sol(sim, cargo_transport) and cargo_transport.corvette_run < 0 and cargo_transport.has_supplies), "the cargo transport comes home")
 	_check(sim.corvettes.problem(sim, star) == "", "there is room for two more")
 	_post(sim, star, 2)
 	_check(sim.corvettes.problem(sim, star) != "", "and then no more")
 	_clear_saves()
-	# At a colony with its own shipyard they need no freighter.
+	# At a colony with its own shipyard they need no cargo transport.
 	made = _raided(1)
 	sim = made[0]
 	colony = made[1]
@@ -2552,14 +2553,14 @@ func _test_corvettes_ordered() -> void:
 	sim.corvettes.order(sim, colony)
 	_check(sim.corvettes.guarding(star, sim.now).is_empty(), "not before they are built")
 	_check(_until(sim, func() -> bool: return sim.corvettes.known_at(sim, star).size() == 2, 150.0), "its own shipyard builds them there")
-	# A freighter lost on the way takes them with it.
+	# A cargo transport lost on the way takes them with it.
 	var pair := _post(sim, 0, 2)
-	freighter = _ship_of(sim, "freighter")
+	cargo_transport = _ship_of(sim, "cargo")
 	for corvette in pair:
-		corvette.carrier = freighter.id
-	freighter.alive = false
+		corvette.carrier = cargo_transport.id
+	cargo_transport.alive = false
 	sim.advance(1.0, false)
-	_check(not pair[0].alive and not sim.corvettes.list.has(pair[0]), "lost with their freighter")
+	_check(not pair[0].alive and not sim.corvettes.list.has(pair[0]), "lost with their cargo transport")
 	sim.economy.cede_colony(sim, colony)
 	sim.advance(1.0, false)
 	_check(sim.corvettes.guarding(star, sim.now).is_empty(), "or with their colony")
@@ -2571,16 +2572,16 @@ func _test_corvettes_by_route() -> void:
 	var colony: Colony = made[1]
 	var star := colony.star.id
 	sim.raiders.clear()
-	var freighter := _ship_of(sim, "freighter")
-	sim.send_duty(freighter, sim.freight.plan(sim, 0, star), "a route")
-	_until(sim, func() -> bool: return freighter.duty != null and not _is_home(sim, freighter), 200.0)
+	var cargo_transport := _ship_of(sim, "cargo")
+	sim.send_duty(cargo_transport, sim.freight.plan(sim, 0, star), "a route")
+	_until(sim, func() -> bool: return cargo_transport.duty != null and not _is_home(sim, cargo_transport), 200.0)
 	for corvette in _post(sim, 0, 2):
 		corvette.bound = star
-	_check(_until(sim, func() -> bool: return sim.corvettes.aboard(freighter).size() == 2), "a freighter on a route takes them on its next trip")
-	_check(freighter.corvette_run < 0 and not freighter.has_supplies, "in place of supplies")
+	_check(_until(sim, func() -> bool: return sim.corvettes.aboard(cargo_transport).size() == 2), "a cargo transport on a route takes them on its next trip")
+	_check(cargo_transport.corvette_run < 0 and not cargo_transport.has_supplies, "in place of supplies")
 	_check(_until(sim, func() -> bool: return sim.corvettes.guarding(star, sim.now).size() == 2), "and drops them there")
-	_check(freighter.duty != null, "it keeps its route")
-	_check(_until(sim, func() -> bool: return freighter.has_supplies), "with supplies the next time")
+	_check(cargo_transport.duty != null, "it keeps its route")
+	_check(_until(sim, func() -> bool: return cargo_transport.has_supplies), "with supplies the next time")
 
 
 func _is_home(sim: Simulation, ship: Ship) -> bool:
@@ -2665,7 +2666,7 @@ func _test_corvettes_come_home() -> void:
 	var pair := _post(sim, star, 2)
 	sim.corvettes.recall(sim, star)
 	_check(not sim.corvettes.can_recall(sim, star), "told once")
-	_check(_until(sim, func() -> bool: return sim.corvettes.idle(sim).size() == 2), "a freighter fetches them")
+	_check(_until(sim, func() -> bool: return sim.corvettes.idle(sim).size() == 2), "a cargo transport fetches them")
 	_check(sim.corvettes.guarding(star, sim.now).is_empty() and pair[0].star == 0, "they wait at Sol")
 	sim.economy.funds = 0.0
 	_check(sim.corvettes.price(sim) == 0.0 and sim.corvettes.problem(sim, star) == "", "and cost nothing to send out again")
@@ -3365,21 +3366,21 @@ func _test_depot_fuel_on_screen() -> void:
 	main.refresh()
 	_check(main._system._depot.visible and not main._system._depot.disabled, "a surveyed one offers it")
 	main._system._depot.pressed.emit()
-	_check(_ship_of(sim, "freighter").depot_run == star.id and main._system._depot.disabled, "the button sends a freighter")
-	sim.depots.release(sim, _ship_of(sim, "freighter"))
-	_ship_of(sim, "freighter").orders.clear()
-	_ship_of(sim, "freighter").ordered_star = -1
+	_check(_ship_of(sim, "cargo").depot_run == star.id and main._system._depot.disabled, "the button sends a cargo transport")
+	sim.depots.release(sim, _ship_of(sim, "cargo"))
+	_ship_of(sim, "cargo").orders.clear()
+	_ship_of(sim, "cargo").ordered_star = -1
 	_add_depot(sim, star.id, 20.0)
 	main.refresh()
 	_check(not main._system._depot.visible and SystemPanel.fuel_text(sim, star).begins_with("Depot: 20 of 48"), "the panel says what is in store")
 	sim.advance(1.0, false)
-	var freighter := _ship_of(sim, "freighter")
-	main.select_ship(freighter.id)
+	var cargo_transport := _ship_of(sim, "cargo")
+	main.select_ship(cargo_transport.id)
 	main.refresh()
-	var card: ShipCard = main._ships.card_of(freighter)
-	_check(card._haul.visible, "a freighter can be set to filling it")
+	var card: ShipCard = main._ships.card_of(cargo_transport)
+	_check(card._haul.visible, "a cargo transport can be set to filling it")
 	card._haul.pressed.emit()
-	_check(freighter.hauls and card._haul.text == "Stop filling depots", "with one click")
+	_check(cargo_transport.hauls and card._haul.text == "Stop filling depots", "with one click")
 	var tanker := _add_ship(sim, "tanker")
 	main.select_ship(tanker.id)
 	main.refresh()
@@ -3453,7 +3454,7 @@ func _test_fuel_on_screen() -> void:
 	_check(card._fuel.visible and not card._fuel.disabled and card._fuel.text.begins_with("Send "), "a stranded ship can be sent fuel")
 	_check(main._system._send.disabled and main._system._send.text == "Too little fuel to go", "but no orders to leave")
 	card._fuel.pressed.emit()
-	_check(_ship_of(sim, "freighter").fuel_run == near and card._fuel.disabled, "once")
+	_check(_ship_of(sim, "cargo").fuel_run == near and card._fuel.disabled, "once")
 	main.free()
 
 
@@ -3554,15 +3555,15 @@ func _test_campaigns() -> void:
 	rival.at_war = true
 	rival.wars = 3
 	var guard := _add_ship(sim, "frigate")
-	var freighter := _add_ship(sim, "freighter")
+	var cargo_transport := _add_ship(sim, "cargo")
 	var far := 0
 	for other in sim.stars:
 		if rival.reach[other.id] > rival.reach[far]:
 			far = other.id
-	sim.records.note_convoy(sim, guard, [freighter] as Array[Ship], far, 32.0, 32.0)
+	sim.records.note_convoy(sim, guard, [cargo_transport] as Array[Ship], far, 32.0, 32.0)
 	_check(rival.reach[far] > ServiceRecords.WAR_ZONE and Streamers.of_ship(sim, guard).is_empty(), "a convoy far from the war isn't in it")
-	sim.records.note_convoy(sim, guard, [freighter] as Array[Ship], world.star, 33.0, 33.0)
-	for ship: Ship in [guard, freighter]:
+	sim.records.note_convoy(sim, guard, [cargo_transport] as Array[Ship], world.star, 33.0, 33.0)
+	for ship: Ship in [guard, cargo_transport]:
 		_check(_streamer(sim, ship, "Third war with " + rival.name) != null, "one near it is, the %s too" % ship.role)
 	# Putting down an uprising.
 	var calm := _with_colonies(1)
@@ -3895,11 +3896,11 @@ func _add_ship(sim: Simulation, role: String) -> Ship:
 	return ship
 
 
-# Once given a route, a freighter keeps running it until told to stop.
+# Once given a route, a cargo transport keeps running it until told to stop.
 func _test_supply_routes() -> void:
 	var sim := _with_colonies(2)
 	var freight := sim.freight
-	var ship := _ship_of(sim, "freighter")
+	var ship := _ship_of(sim, "cargo")
 	var colony := sim.economy.colonies[0]
 	var other := sim.economy.colonies[1]
 	var empty: StarSystem = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and not s.outpost)[0]
@@ -3908,19 +3909,19 @@ func _test_supply_routes() -> void:
 	var back := freight.plan(sim, colony.star.id, 0)
 	_check(back.from == 0 and back.to == colony.star.id, "a route works whichever end is picked first")
 	_check(freight.starts(sim, ship, colony.star.id) == ([0] as Array[int]), "a route starts where the ship is")
-	_check(freight.freighters_serving(sim, colony.star.id).is_empty(), "nobody serves the colony yet")
+	_check(freight.cargo_transports_serving(sim, colony.star.id).is_empty(), "nobody serves the colony yet")
 	sim.advance(50.0, false)
-	_check(ship.track.state_at(sim.now).f == 0.0, "a freighter without a route stays put")
+	_check(ship.track.state_at(sim.now).f == 0.0, "a cargo transport without a route stays put")
 
 	freight.assign(sim, ship, 0, colony.star.id)
 	var ran_out := false
 	for i in 300:
 		sim.advance(10.0, false)
 		ran_out = ran_out or (colony.supplies <= 0.0 and colony.stage < Colony.Stage.COLONY)
-	_check(not ran_out, "one freighter keeps a nearby colony supplied")
+	_check(not ran_out, "one cargo transport keeps a nearby colony supplied")
 	_check(sim.economy.materials_delivered(sim.now) > 0.0, "and brings its materials home")
 	_check(other.supplies == 0.0 or other.is_hub(), "the other colony gets nothing")
-	_check(not sim.economy.can_lay_up(sim, ship), "a freighter on a route can't be laid up")
+	_check(not sim.economy.can_lay_up(sim, ship), "a cargo transport on a route can't be laid up")
 
 	freight.assign(sim, ship, 0, other.star.id)
 	sim.advance(400.0, false)
@@ -3941,7 +3942,7 @@ func _test_feeder_route() -> void:
 	hub.population = 200000.0
 	sim.advance(hub.news_delay + 30.0, false)
 	_check(sim.freight.can_supply(sim, hub.star.id), "a grown colony can")
-	var ship := _ship_of(sim, "freighter")
+	var ship := _ship_of(sim, "cargo")
 	sim.freight.assign(sim, ship, hub.star.id, small.star.id)
 	_check(ship.ordered_duty.from == hub.star.id, "the route starts at the hub")
 	# With fuel at the hub, it has no need of Sol.
@@ -3963,24 +3964,24 @@ func _test_feeder_route() -> void:
 		visited_sol = visited_sol or (i > 200 and not state.is_jumping() and state.star == 0)
 	_check(small.supplies > 0.0, "the hub supplies the small colony")
 	_check(fed, "its materials pile up at the hub")
-	_check(not visited_sol, "the freighter never goes back to Sol")
-	var alone := sim.freight.freighters_needed(sim, hub, 0)
-	_check(alone >= 1, "the hub still needs a freighter of its own")
-	sim.freight.assign(sim, _add_ship(sim, "freighter"), 0, hub.star.id)
+	_check(not visited_sol, "the cargo transport never goes back to Sol")
+	var alone := sim.freight.cargo_transports_needed(sim, hub, 0)
+	_check(alone >= 1, "the hub still needs a cargo transport of its own")
+	sim.freight.assign(sim, _add_ship(sim, "cargo"), 0, hub.star.id)
 	var before := sim.economy.materials_delivered(sim.now)
 	sim.advance(1000.0, false)
-	_check(sim.economy.materials_delivered(sim.now) > before, "a second freighter brings them home")
+	_check(sim.economy.materials_delivered(sim.now) > before, "a second cargo transport brings them home")
 
 
-# Every crossing a freighter makes must be beside its escort.
+# Every crossing a cargo transport makes must be beside its escort.
 func _test_convoys() -> void:
 	for late: bool in [false, true]:
 		var sim := _with_colonies(1)
 		var freight := sim.freight
 		var colony := sim.economy.colonies[0]
 		var frigate := _ship_of(sim, "frigate")
-		var first := _ship_of(sim, "freighter")
-		var second := _add_ship(sim, "freighter")
+		var first := _ship_of(sim, "cargo")
+		var second := _add_ship(sim, "cargo")
 		_check(not freight.can_escort(sim, frigate, first), "nothing to escort without a route")
 		freight.assign(sim, first, 0, colony.star.id)
 		if late:
@@ -4007,14 +4008,14 @@ func _test_convoys() -> void:
 		_check(trips >= 4, "the convoy keeps running: %d trips" % trips)
 		_check(colony.supplies > 0.0 or colony.is_hub(), "the convoy delivers")
 
-		# Taking the frigate away sends the freighters on alone.
+		# Taking the frigate away sends the cargo transports on alone.
 		var elsewhere := sim.stars[sim.lanes[0][0]].id
 		sim.order_ship(frigate, elsewhere)
 		_check(first.ordered_duty.escort < 0 and second.ordered_duty.escort < 0, "the convoy is dissolved")
 		sim.advance(800.0, false)
 		_check(frigate.track.state_at(sim.now).star == elsewhere, "the frigate goes where it was sent")
 		var stored := colony.supplies
-		_check(first.duty.escort < 0 and first.duty.to == colony.star.id, "the freighters keep their route")
+		_check(first.duty.escort < 0 and first.duty.to == colony.star.id, "the cargo transports keep their route")
 		_check(stored > 0.0 or colony.is_hub(), "and go on supplying the colony")
 
 		# An escort with nobody left to protect waits at its next stop.
@@ -4027,7 +4028,7 @@ func _test_convoys() -> void:
 		_check(guard.duty == null and guard.track.state_at(sim.now).kind == Leg.Kind.STAY, "its escort holds")
 
 
-# Raiders catch lone freighters at the systems they pass through, but not convoys.
+# Raiders catch lone cargo transports at the systems they pass through, but not convoys.
 func _test_ambush_between_jumps() -> void:
 	for escorted: bool in [false, true]:
 		var sim := Simulation.new(42, "Middle")
@@ -4044,16 +4045,16 @@ func _test_ambush_between_jumps() -> void:
 		sim.raiders.assign([raider])
 		sim.combat.boldness = 0.0
 		sim.advance(150.0, false)
-		var ship := _ship_of(sim, "freighter")
+		var ship := _ship_of(sim, "cargo")
 		sim.freight.assign(sim, ship, 0, far.id)
 		if escorted:
 			sim.freight.set_escort(sim, ship, _ship_of(sim, "frigate"))
 		raider.track.legs.assign([Leg.stay(route[1], 1.0, 0.0, Leg.FOREVER)])
-		# Until just before the freighter reaches the colony, watching for a robbery.
+		# Until just before the cargo transport reaches the colony, watching for a robbery.
 		while not (ship.track.state_at(sim.now).star == far.id):
 			raider.track.legs.assign([Leg.stay(route[1], 1.0, 0.0, Leg.FOREVER)])
 			sim.advance(1.0, false)
-		_check(ship.has_supplies == escorted, "an ambush between jumps only works on a lone freighter")
+		_check(ship.has_supplies == escorted, "an ambush between jumps only works on a lone cargo transport")
 
 
 # Poor sectors keep the raiders they start with; rich ones draw one more a year.
@@ -4435,7 +4436,7 @@ func _test_captains() -> void:
 	var sim := Simulation.new(42, "Middle")
 	var roster := sim.roster
 	for ship in sim.ships:
-		_check((ship.captain >= 0) == (ship.role != "freighter"), ship.name + ": freighters have civilian crews")
+		_check((ship.captain >= 0) == (ship.role != "cargo"), ship.name + ": cargo transports have civilian crews")
 	_check(roster.capacity(sim) == 7, "four ships and a bench of three")
 	_check(roster.candidates.size() in [3, 4, 5], "3 to 5 candidates")
 	roster.recruit(sim, roster.candidates[0])
@@ -4981,16 +4982,16 @@ func _test_convoy_changes_hands() -> void:
 	var place := sim.economy.colonies[0].star.id
 	var head := _ship_of(sim, "frigate")
 	var mate := _add_ship(sim, "frigate")
-	var freighter := _ship_of(sim, "freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
 	sim.combat.join(sim, mate, head)
-	sim.freight.assign(sim, freighter, 0, place)
-	sim.freight.set_escort(sim, freighter, head)
-	_check(not sim.freight.can_escort(sim, mate, freighter), "only a leader can be given a convoy")
+	sim.freight.assign(sim, cargo_transport, 0, place)
+	sim.freight.set_escort(sim, cargo_transport, head)
+	_check(not sim.freight.can_escort(sim, mate, cargo_transport), "only a leader can be given a convoy")
 	sim.advance(400.0, false)
 	_check(mate.track.state_at(sim.now).star == head.track.state_at(sim.now).star, "the whole squadron escorts")
 	sim.combat._hand_over(sim, head, mate)
 	sim.combat._hand_over_known(sim, head, mate)
-	_check(freighter.duty.escort == mate.id and freighter.ordered_duty.escort == mate.id, "the convoy follows the new leader")
+	_check(cargo_transport.duty.escort == mate.id and cargo_transport.ordered_duty.escort == mate.id, "the convoy follows the new leader")
 	var brought := sim.economy.total_delivered
 	sim.advance(1500.0, false)
 	_check(sim.economy.total_delivered > brought and mate.duty != null, "and supplies keep moving")
@@ -5100,7 +5101,7 @@ func _run_wars(with_forecasts: bool) -> Array:
 	sim.add_raider(0.0, SimRng.new(3))
 	sim.combat.fit_out(sim, sim.raiders[0])
 	for i in 2:
-		sim.freight.assign(sim, _add_ship(sim, "freighter"), 0, sim.economy.colonies[i].star.id)
+		sim.freight.assign(sim, _add_ship(sim, "cargo"), 0, sim.economy.colonies[i].star.id)
 	sim.set_hunting(_ship_of(sim, "frigate"), true)
 	for year in 8:
 		sim.advance(365.0, false)
@@ -5473,17 +5474,17 @@ func _test_lost_ships() -> void:
 	_check(sim.government.confidence == before - Roster.LOSS_COST, "the news costs Confidence")
 	_check(sim.roster.losses(0.0, sim.now) == 1, "and counts at the review")
 
-	# Freighters whose escort is lost carry on alone.
+	# Cargo transports whose escort is lost carry on alone.
 	sim = _with_colonies(1)
 	var place := sim.economy.colonies[0].star.id
 	var frigate := _ship_of(sim, "frigate")
-	var freighter := _ship_of(sim, "freighter")
-	sim.freight.assign(sim, freighter, 0, place)
-	sim.freight.set_escort(sim, freighter, frigate)
+	var cargo_transport := _ship_of(sim, "cargo")
+	sim.freight.assign(sim, cargo_transport, 0, place)
+	sim.freight.set_escort(sim, cargo_transport, frigate)
 	sim.advance(150.0, false)
 	sim.lose_ship(frigate, sim.stars[0], sim.now)
 	sim.advance(400.0, false)
-	_check(freighter.ordered_duty.escort < 0 and freighter.duty.escort < 0, "the convoy is dissolved")
+	_check(cargo_transport.ordered_duty.escort < 0 and cargo_transport.duty.escort < 0, "the convoy is dissolved")
 	var brought := sim.economy.total_delivered
 	sim.advance(1200.0, false)
 	_check(sim.economy.total_delivered > brought, "and supplies keep moving")
@@ -5496,9 +5497,9 @@ func _test_captains_for_new_ships() -> void:
 	eco.funds = 100.0
 	eco.build(sim, "colony")
 	eco.build(sim, "survey")
-	eco.build(sim, "freighter")
+	eco.build(sim, "cargo")
 	var orders := eco.building()
-	_check(orders.map(func(o: Economy.Construction) -> String: return o.role) == ["survey", "freighter", "colony"],
+	_check(orders.map(func(o: Economy.Construction) -> String: return o.role) == ["survey", "cargo", "colony"],
 			"soonest first")
 	_check(orders[0].progress(0.0) == 0.0 and is_equal_approx(orders[0].progress(30.0), 0.5), "halfway after 30 of 60 days")
 	_check(orders[0].time_left(17.5) == "43 days" and orders[0].time_left(59.5) == "1 day", "time left")
@@ -5511,7 +5512,7 @@ func _test_captains_for_new_ships() -> void:
 	roster.recruit(sim, roster.candidates[0])
 	found = roster.captains_for_new_ships(sim)
 	_check(found.size() == 2 and found[orders[0]] != found[orders[2]], "two officers, two ships")
-	_check(not found.has(orders[1]), "freighters need nobody")
+	_check(not found.has(orders[1]), "cargo transports need nobody")
 
 	var wren_captain := _strand(sim, sim.ships[1])
 	roster.discharge(sim, wren_captain)
@@ -6077,7 +6078,7 @@ func _test_misreporting() -> void:
 	for officer in sim.roster.officers:
 		officer.traits.assign([Officer.Trait.BY_THE_BOOK])
 	for ship in sim.ships:
-		if ship.role != "freighter":
+		if ship.role != "cargo":
 			_place(ship, sim.lanes[0][0])
 			ship.hull = 4.0
 	sim.advance(365.0 * 2.0, false)
@@ -7232,13 +7233,13 @@ func _test_harassment() -> void:
 	var sim: Simulation = pair[0]
 	var rival: Rival = pair[1]
 	var star := _near_rival(sim, rival, 2)
-	var freighter := _ship_of(sim, "freighter")
-	freighter.has_supplies = false
-	freighter.cargo = 3.0
-	freighter.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
+	var cargo_transport := _ship_of(sim, "cargo")
+	cargo_transport.has_supplies = false
+	cargo_transport.cargo = 3.0
+	cargo_transport.track.legs.assign([Leg.stay(star, 0.5, 0.0, Leg.FOREVER)])
 	var detachment := _station(rival, star, Rival.Mission.HARASS)
 	sim.rivals._on_station(sim, detachment, 1)
-	_check(freighter.cargo == 0.0, "warships impound a lone freighter's cargo")
+	_check(cargo_transport.cargo == 0.0, "warships impound a lone cargo transport's cargo")
 	sim.advance(200.0, false)
 	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("HARASSED: 2 warships of")),
 			"headquarters hears who did it")
@@ -7249,15 +7250,15 @@ func _test_harassment() -> void:
 	rival.rules = Rival.Rules.HOLD_FIRE
 	var faced := 0
 	for attempt in 40:
-		freighter.cargo = 3.0
+		cargo_transport.cargo = 3.0
 		detachment.stopped.clear()
 		sim.rivals._harass(sim, detachment, star, 400 + attempt)
-		faced += int(freighter.cargo > 0.0)
+		faced += int(cargo_transport.cargo > 0.0)
 	_check(detachment.fought < 0 and faced > 0 and faced < 40,
 			"under hold fire the frigate faces them down sometimes, and never fires: %d of 40" % faced)
-	# Under defend it fights for the freighter when they won't back off, if it isn't outnumbered.
+	# Under defend it fights for the cargo transport when they won't back off, if it isn't outnumbered.
 	rival.rules = Rival.Rules.DEFEND
-	freighter.cargo = 3.0
+	cargo_transport.cargo = 3.0
 	detachment.stopped.clear()
 	sim.rivals._harass(sim, detachment, star, 450)
 	_check(detachment.fought < 0, "one frigate stands aside from two warships")
@@ -7266,10 +7267,10 @@ func _test_harassment() -> void:
 	for attempt in 40:
 		if detachment.fought >= 0 or detachment.hulls.is_empty():
 			break
-		freighter.cargo = 3.0
+		cargo_transport.cargo = 3.0
 		detachment.stopped.clear()
 		sim.rivals._harass(sim, detachment, star, 500 + attempt * 20)
-	_check(detachment.fought >= 500, "under defend the frigate fights for the freighter")
+	_check(detachment.fought >= 500, "under defend the frigate fights for the cargo transport")
 
 
 func _test_border_clashes() -> void:
@@ -7422,9 +7423,9 @@ func _test_ultimatums() -> void:
 	sim.stars[star].outpost = true
 	sim.stars[star].outpost_known = true
 	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
-	var freighter := _add_ship(sim, "freighter")
-	freighter.ordered_duty = Duty.new(0, star)
-	freighter.duty = freighter.ordered_duty
+	var cargo_transport := _add_ship(sim, "cargo")
+	cargo_transport.ordered_duty = Duty.new(0, star)
+	cargo_transport.duty = cargo_transport.ordered_duty
 	rival.step = Rival.Step.ULTIMATUM
 	sim.rivals._issue_ultimatum(sim, rival, 10)
 	var ultimatum := sim.rivals.open_ultimatum(rival)
@@ -7439,7 +7440,7 @@ func _test_ultimatums() -> void:
 	sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
 	_check(sim.economy.colony_at(star) == null and sim.stars[star].rival == rival.id
 			and rival.systems.has(star) and not sim.stars[star].outpost, "giving in hands the colony over")
-	_check(freighter.ordered_duty == null, "and ends the route that served it")
+	_check(cargo_transport.ordered_duty == null, "and ends the route that served it")
 	_check(hawk.relationship < liked, "the Hawks think less of the fleet")
 	_check(rival.step <= Rival.Step.CLAIMS and sim.rivals.available_top(sim, rival, roundi(sim.now) + 30) <= Rival.Step.CLAIMS,
 			"the rival is content for a while")
@@ -7815,13 +7816,13 @@ func _test_blockade_seizes() -> void:
 		_check_near(member.relationship, 78.0, "the Industrialists mind at once")
 		_check(is_equal_approx(colony.population, people), "it stops growing")
 		_check_near(colony.unrest - unrest, (heard - roundi(blockade.begins) - 1) * 5.0 / 30.0, "and its people grow restless")
-		# A freighter brings nothing in and takes nothing out.
-		var freighter := _ship_of(sim, "freighter")
-		freighter.has_supplies = true
-		freighter.cargo = 0.0
+		# A cargo transport brings nothing in and takes nothing out.
+		var cargo_transport := _ship_of(sim, "cargo")
+		cargo_transport.has_supplies = true
+		cargo_transport.cargo = 0.0
 		colony.stock = 5.0
-		sim.freight.freighter_arrived(sim, freighter, star, sim.now)
-		_check(freighter.has_supplies and freighter.cargo == 0.0 and colony.stock == 5.0, "no freighter gets through")
+		sim.freight.cargo_transport_arrived(sim, cargo_transport, star, sim.now)
+		_check(cargo_transport.has_supplies and cargo_transport.cargo == 0.0 and colony.stock == 5.0, "no cargo transport gets through")
 		_run_blockade(sim, heard + 1, heard + 65)
 		_check_near(member.relationship, 76.0, "and mind more each month")
 		if fights:
@@ -8416,7 +8417,7 @@ func _test_threat_assessment() -> void:
 	_check(assessment != null and assessment.year == 1 and assessment.estimates.size() == 1,
 			"the Director drafts an assessment at the year's end")
 	var estimate := assessment.estimates[0]
-	_check(estimate.highest_seen == Rival.Step.HARASSMENT and estimate.activity.has("Freighters stopped once"),
+	_check(estimate.highest_seen == Rival.Step.HARASSMENT and estimate.activity.has("Cargo transports stopped once"),
 			"it lists what the rival was seen doing")
 	_check(absi(estimate.director_level - Intel.Level.SUBSTANTIAL) <= 2, "and rates it from that")
 	_check(not estimate.gaps.is_empty() and assessment.recommendation != "", "it names the gaps and recommends")
@@ -8693,7 +8694,7 @@ func _test_envoy_voyage() -> void:
 	_check(diplomacy.can_embark(sim, frigate), "a frigate at Sol can carry the envoy")
 	diplomacy.embark(sim, frigate)
 	_check(envoy.stage == Diplomacy.Stage.SAILING and diplomacy.carrier(sim) == frigate, "the envoy goes aboard")
-	_check(not diplomacy.can_embark(sim, _ship_of(sim, "freighter")), "and nobody else can take them")
+	_check(not diplomacy.can_embark(sim, _ship_of(sim, "cargo")), "and nobody else can take them")
 	_place(frigate, border)
 	var escort := _add_ship(sim, "frigate")
 	_place(escort, border)
@@ -8732,10 +8733,10 @@ func _test_envoy_attacked() -> void:
 		sim.diplomacy._rng = SimRng.new(i)
 		if i % 2 == 0:
 			sim.diplomacy.enter_dissent(sim)
-		var freighter := _ship_of(sim, "freighter")
-		_place(freighter, 0)
-		sim.diplomacy.embark(sim, freighter)
-		_place(freighter, border)
+		var cargo_transport := _ship_of(sim, "cargo")
+		_place(cargo_transport, 0)
+		sim.diplomacy.embark(sim, cargo_transport)
+		_place(cargo_transport, border)
 		envoy.stage = Diplomacy.Stage.CONTACT
 		sim.diplomacy._attack(sim, envoy, 200)
 		_deliver_until(sim, 400.0)
@@ -8754,7 +8755,7 @@ func _test_envoy_attacked() -> void:
 		else:
 			escaped += 1
 			_check(envoy.escaped and envoy.stage == Diplomacy.Stage.RETURNING, "an envoy who got away waits to go home")
-	_check(killed > 0 and escaped > 0, "an unescorted freighter sometimes gets away")
+	_check(killed > 0 and escaped > 0, "an unescorted cargo transport sometimes gets away")
 
 
 # What the fleet list shows follows what headquarters knows, in the groups and order chosen.
@@ -8765,7 +8766,7 @@ func _test_ship_list() -> void:
 	var asks := _add_ship(sim, "frigate")
 	var idle := _add_ship(sim, "survey")
 	var away := _add_ship(sim, "survey")
-	var laid := _add_ship(sim, "freighter")
+	var laid := _add_ship(sim, "cargo")
 	var lost := _add_ship(sim, "frigate")
 	var near: int = sim.lanes[0][0]
 	_place(guard, near)
@@ -9304,7 +9305,7 @@ func _test_log() -> void:
 	_check(topics_of.call("Mandate met: Have 2 frigates in service.") == [LogPanel.Topic.COUNCIL], "a mandate is under the council")
 	_check(text.call().begins_with("[url=council]"), "and leads there")
 	_check(topics_of.call("CLAIM: %s claims %s." % [rival.name, star.full_name()]) == [LogPanel.Topic.RIVALS], "a claim is about a rival")
-	_check(topics_of.call("Construction of Ceres (freighter) has begun at Sol.") == [LogPanel.Topic.FLEET], "building is about the fleet")
+	_check(topics_of.call("Construction of Ceres (cargo transport) has begun at Sol.") == [LogPanel.Topic.FLEET], "building is about the fleet")
 	_check(topics_of.call("Bastion: supplies are low.") == [LogPanel.Topic.COLONIES], "supplies are about a colony")
 	_check(topics_of.call("NEWS: %s claims %s." % [rival.name, star.full_name()], "news") == [LogPanel.Topic.NEWS], "a headline is only news")
 	panel.choose(LogPanel.Topic.RIVALS)
@@ -9828,12 +9829,12 @@ func _test_uprising() -> void:
 	sim.uprisings.consider(sim, other, roundi(sim.now))
 	_check(sim.uprisings.list.size() == 1, "one uprising at a time")
 	# Supplies go in and nothing comes out.
-	var freighter := Ship.new(sim.ships.size(), "Hauler", "freighter")
-	freighter.has_supplies = true
+	var cargo_transport := Ship.new(sim.ships.size(), "Hauler", "cargo")
+	cargo_transport.has_supplies = true
 	colony.stock = 5.0
 	colony.supplies = 0.0
-	sim.freight.freighter_arrived(sim, freighter, colony.star.id, sim.now)
-	_check(freighter.cargo == 0.0 and colony.stock == 5.0 and colony.supplies > 0.0, "supplies go in and nothing comes out")
+	sim.freight.cargo_transport_arrived(sim, cargo_transport, colony.star.id, sim.now)
+	_check(cargo_transport.cargo == 0.0 and colony.stock == 5.0 and colony.supplies > 0.0, "supplies go in and nothing comes out")
 
 	# Each state words it its own way, and the Hawks press for it only where the council gives orders.
 	var texts := ["You will pacify", "You are to restore order at", "End the uprising at", "Please settle the dispute at",
@@ -10733,7 +10734,7 @@ func _test_weariness_effects() -> void:
 		var member := sim.government.councillors[0]
 		var lean := sim.government.refusals.lean(sim, peace, member)
 		var colony := sim.economy.found_colony(sim, sim.stars[1], sim.stars[1].main_body, 0.0)
-		var yard := sim.economy.build_days("freighter")
+		var yard := sim.economy.build_days("cargo")
 		var frigate := sim.economy.build_days("frigate")
 		tired.value = 39.0
 		tired._restage(sim, 10)
@@ -10745,15 +10746,15 @@ func _test_weariness_effects() -> void:
 		_check_near(sim.government.refusals.lean(sim, talks, member), lean, "%s: other talks are not" % name)
 		var settles: Array = sim.separatism._causes(sim, colony, false).filter(func(c: Array) -> bool: return c[0] == "tired of the war")
 		_check(settles.is_empty() if free else settles[0][1] == -5.0, "%s: colonies turn only where nobody may complain" % name)
-		_check(sim.economy.build_days("freighter") == yard and sim.roster.recruits(30) == 3, "%s: nothing slows yet" % name)
+		_check(sim.economy.build_days("cargo") == yard and sim.roster.recruits(30) == 3, "%s: nothing slows yet" % name)
 		tired.value = 90.0
 		tired._restage(sim, 12)
 		_check(tired.stage == Weariness.Stage.EXHAUSTED, "90 is exhausted")
 		_check_near(tired.refusal_confidence(sim, peace), 8.0 if free else 4.0, "%s: what refusing peace costs" % name)
 		_check_near(tired.refusal_confidence(sim, talks), 4.0, "%s: and refusing other orders" % name)
-		_check(sim.economy.build_days("freighter") == (roundi(yard * 1.25) if free else yard), "%s: strikes" % name)
+		_check(sim.economy.build_days("cargo") == (roundi(yard * 1.25) if free else yard), "%s: strikes" % name)
 		_check(absi(sim.economy.build_days("frigate") - roundi(frigate * 1.25)) <= 1, "%s: a frigate takes longer either way" % name)
-		_check((sim.economy.build_days("freighter", 5) == yard) and sim.roster.recruits(30) == (3 if free else 1), "%s: recruits" % name)
+		_check((sim.economy.build_days("cargo", 5) == yard) and sim.roster.recruits(30) == (3 if free else 1), "%s: recruits" % name)
 		_check(Epilogue.write(sim).text().contains("worn out by war"), "the epilogue says so")
 		_check(tired.note(sim).contains("worn out") and tired.note(sim).contains("90") == (regime > 0), "%s: the war form warns" % name)
 		tired.value = 66.0
@@ -10761,7 +10762,7 @@ func _test_weariness_effects() -> void:
 		_check(tired.stage == Weariness.Stage.EXHAUSTED, "it doesn't flicker at the edge")
 		tired.value = 10.0
 		tired._restage(sim, 14)
-		_check(tired.stage == Weariness.Stage.RESTED and sim.economy.build_days("freighter") == yard
+		_check(tired.stage == Weariness.Stage.RESTED and sim.economy.build_days("cargo") == yard
 				and sim.roster.recruits(30) == 3 and tired.note(sim) == "", "%s: and it all ends" % name)
 	# Where the public settles.
 	var sim := Simulation.new(42, "Middle")
@@ -11115,7 +11116,7 @@ func _test_bars() -> void:
 	_check(is_equal_approx(row.call("Mood").get_child(1).value, 0.7) and row.call("Mood").get_child(1).fill == ConsoleTheme.HOSTILE, "an angry colony's bar is red")
 	_check(is_equal_approx(row.call("Loyalty").get_child(1).value, 0.3) and row.call("Loyalty").get_child(1).fill == ConsoleTheme.STALE, "a wavering one's is amber")
 	_check(row.call("Freight").get_child(0).state == StatusMark.State.MISSING and row.call("Guard").get_child(0).state == StatusMark.State.WANTED,
-			"rings show a missing freighter and guard")
+			"rings show a missing cargo transport and guard")
 	_check(not row.call("Stage").get_child(1).visible and row.call("Stage").get_child(0).state == StatusMark.State.NONE, "plain facts have neither")
 	var home: HomePanel = main._home
 	home._show_shares(0.8, 1.6)
@@ -11492,18 +11493,18 @@ func _test_breach_seen() -> void:
 	_check(treaty.heard_as(Diplomacy.Heard.NEW).is_empty(), "the news is not home yet")
 	_deliver_until(sim, 400.0)
 	_check(treaty.heard_as(Diplomacy.Heard.NEW).size() == treaty.sightings.size(), "until a courier brings it")
-	# Unmarked ships stop a loaded freighter next to the zone.
+	# Unmarked ships stop a loaded cargo transport next to the zone.
 	var stops := sim.diplomacy.start_cheat(sim, treaty, 500, Diplomacy.Breach.UNMARKED)
-	var freighter := _ship_of(sim, "freighter")
+	var cargo_transport := _ship_of(sim, "cargo")
 	var next: int = sim.lanes[stops.star][0]
-	_place(freighter, next if not treaty.rival.systems.has(next) else stops.star)
+	_place(cargo_transport, next if not treaty.rival.systems.has(next) else stops.star)
 	var seen := treaty.sightings.size()
 	for day in range(500, 600, 5):
-		freighter.cargo = 2.0
+		cargo_transport.cargo = 2.0
 		sim.diplomacy._unmarked_stops(sim, treaty, stops, day)
 		if treaty.sightings.size() > seen:
 			break
-	_check(treaty.sightings.size() > seen and freighter.cargo == 0.0 and treaty.sightings.back().sure == Intel.Sure.LOW,
+	_check(treaty.sightings.size() > seen and cargo_transport.cargo == 0.0 and treaty.sightings.back().sure == Intel.Sure.LOW,
 			"unmarked warships impound cargo, and the crew can only guess whose")
 	# With no breach, ships near the zone now and then see things.
 	var other := _treaty_sim(Rival.Intention.DEFENSIVE)
@@ -11703,16 +11704,16 @@ func _test_order_warnings() -> void:
 	var pair := _lone_rival(Rival.Intention.DEFENSIVE)
 	var other: Simulation = pair[0]
 	var envoy := other.diplomacy.appoint(other, pair[1], Diplomacy.border_system(other, pair[1]))
-	var freighter := _ship_of(other, "freighter")
-	_place(freighter, 0)
-	var dutiful := _ship_of(other, "freighter")
+	var cargo_transport := _ship_of(other, "cargo")
+	_place(cargo_transport, 0)
+	var dutiful := _ship_of(other, "cargo")
 	other.order_ship(dutiful, envoy.border)
-	_check(dutiful.ordered_star != envoy.border, "a freighter without the envoy takes no plain move order")
-	other.diplomacy.embark(other, freighter)
-	other.order_ship(freighter, envoy.border)
-	_check(freighter.ordered_star == envoy.border and freighter.ordered_duty == null, "the envoy's freighter sails for the border")
-	_check(other.diplomacy.order_warnings(other, freighter, envoy.border).is_empty(), "which breaks nothing")
-	_check(other.diplomacy.order_warnings(other, freighter, 0).any(func(w: String) -> bool: return w.contains("walkout")),
+	_check(dutiful.ordered_star != envoy.border, "a cargo transport without the envoy takes no plain move order")
+	other.diplomacy.embark(other, cargo_transport)
+	other.order_ship(cargo_transport, envoy.border)
+	_check(cargo_transport.ordered_star == envoy.border and cargo_transport.ordered_duty == null, "the envoy's cargo transport sails for the border")
+	_check(other.diplomacy.order_warnings(other, cargo_transport, envoy.border).is_empty(), "which breaks nothing")
+	_check(other.diplomacy.order_warnings(other, cargo_transport, 0).any(func(w: String) -> bool: return w.contains("walkout")),
 			"sending it elsewhere warns that the talks would end")
 
 
@@ -11805,7 +11806,7 @@ func _test_envoy_ship() -> void:
 		_check(hawk[0].relationship < hawk_was, "the Hawks don't")
 	_check(sim.economy.upkeep_by_kind(sim, true).envoy == Economy.SHIP_TYPES.envoy.upkeep, "its upkeep is its own kind")
 	# Carrying the envoy: the best chance of a meeting.
-	var agreed := {"freighter": 0, "envoy": 0}
+	var agreed := {"cargo": 0, "envoy": 0}
 	for role: String in agreed:
 		for i in 60:
 			var pair := _lone_rival(Rival.Intention.DEFENSIVE)
@@ -11815,7 +11816,7 @@ func _test_envoy_ship() -> void:
 			var border := Diplomacy.border_system(test_sim, rival)
 			var envoy := test_sim.diplomacy.appoint(test_sim, rival, border)
 			envoy.envoy_trait = Diplomacy.Trait.PROFESSIONAL
-			var ship := _ship_of(test_sim, "freighter") if role == "freighter" else _add_ship(test_sim, "envoy")
+			var ship := _ship_of(test_sim, "cargo") if role == "cargo" else _add_ship(test_sim, "envoy")
 			_place(ship, 0)
 			_check(test_sim.diplomacy.can_embark(test_sim, ship), "a %s at Sol can take the envoy" % role)
 			test_sim.diplomacy.embark(test_sim, ship)
@@ -11824,9 +11825,9 @@ func _test_envoy_ship() -> void:
 			test_sim.diplomacy._rng = SimRng.new(i)
 			test_sim.diplomacy._answer(test_sim, envoy, 200)
 			agreed[role] += int(envoy.outcome == Diplomacy.Outcome.AGREED)
-	_check(agreed.envoy > agreed.freighter, "an envoy ship is likelier to get a meeting (%d to %d)" % [agreed.envoy, agreed.freighter])
+	_check(agreed.envoy > agreed.cargo, "an envoy ship is likelier to get a meeting (%d to %d)" % [agreed.envoy, agreed.cargo])
 	# Attacked, it usually gets away.
-	var escaped := {"freighter": 0, "envoy": 0}
+	var escaped := {"cargo": 0, "envoy": 0}
 	for role: String in escaped:
 		for i in 80:
 			var pair := _lone_rival(Rival.Intention.HOSTILE)
@@ -11835,7 +11836,7 @@ func _test_envoy_ship() -> void:
 			rival.warships = 4
 			var border := Diplomacy.border_system(test_sim, rival)
 			var envoy := test_sim.diplomacy.appoint(test_sim, rival, border)
-			var ship := _ship_of(test_sim, "freighter") if role == "freighter" else _add_ship(test_sim, "envoy")
+			var ship := _ship_of(test_sim, "cargo") if role == "cargo" else _add_ship(test_sim, "envoy")
 			_place(ship, 0)
 			test_sim.diplomacy.embark(test_sim, ship)
 			_place(ship, border)
@@ -11843,7 +11844,7 @@ func _test_envoy_ship() -> void:
 			test_sim.diplomacy._rng = SimRng.new(i)
 			test_sim.diplomacy._attack(test_sim, envoy, 200)
 			escaped[role] += int(envoy.outcome == Diplomacy.Outcome.ESCAPED)
-	_check(escaped.envoy > escaped.freighter, "an envoy ship gets away more often (%d to %d)" % [escaped.envoy, escaped.freighter])
+	_check(escaped.envoy > escaped.cargo, "an envoy ship gets away more often (%d to %d)" % [escaped.envoy, escaped.cargo])
 	# After a mission on a frigate comes to nothing, the Doves may ask for one.
 	var asked := 0
 	for i in 10:
@@ -12066,9 +12067,9 @@ func _test_flag_answered() -> void:
 	sim.stars[star].outpost = true
 	sim.stars[star].outpost_known = true
 	sim.economy.found_colony(sim, sim.stars[star], sim.stars[star].main_body, 0.0)
-	var freighter := _add_ship(sim, "freighter")
-	freighter.ordered_duty = Duty.new(0, star)
-	freighter.duty = freighter.ordered_duty
+	var cargo_transport := _add_ship(sim, "cargo")
+	cargo_transport.ordered_duty = Duty.new(0, star)
+	cargo_transport.duty = cargo_transport.ordered_duty
 	rival.step = Rival.Step.CLAIMS
 	rival.warships = 4
 	_check(sim.rivals.harass_target(sim, rival) >= 0, "there is shipping in reach")
@@ -12124,9 +12125,9 @@ func _test_flag_reach() -> void:
 	sim.stars[far].outpost = true
 	sim.stars[far].outpost_known = true
 	sim.economy.found_colony(sim, sim.stars[far], sim.stars[far].main_body, 0.0)
-	var freighter := _add_ship(sim, "freighter")
-	freighter.ordered_duty = Duty.new(0, far)
-	freighter.duty = freighter.ordered_duty
+	var cargo_transport := _add_ship(sim, "cargo")
+	cargo_transport.ordered_duty = Duty.new(0, far)
+	cargo_transport.duty = cargo_transport.ordered_duty
 	rival.step = Rival.Step.CLAIMS
 	_check(sim.rivals.harass_target(sim, rival) < 0, "a lane just beyond its reach is out of reach for harassment")
 	# Any stop on the lane one jump farther will do; on a larger map there may be more than one.
@@ -12543,7 +12544,7 @@ func _test_credibility() -> void:
 	cred.run_day(sim, 150)
 	_check_near(rival.credibility, 50.0, "the fleet has 90 days to answer")
 	cred.run_day(sim, 191)
-	_check_near(rival.credibility, 41.0, "unanswered stopped freighters cost 3 each, at most 9 a quarter")
+	_check_near(rival.credibility, 41.0, "unanswered stopped cargo transports cost 3 each, at most 9 a quarter")
 	_check(cred.grievances.is_empty(), "and are settled")
 	cred.heard_of(sim, rival, Credibility.Kind.RAID, far, 200.0)
 	cred.run_day(sim, 291)
@@ -13265,7 +13266,7 @@ func _test_shipyard_raids() -> void:
 	order.days = 100
 	order.ready_day = 100
 	eco.construction.append(order)
-	var docked := _add_ship(sim, "freighter")
+	var docked := _add_ship(sim, "cargo")
 	docked.track.legs.assign([Leg.stay(star, 0.0, 0.0, Leg.FOREVER)])
 	var guard := _armed(sim, star)
 	detachment = _station(rival, star, Rival.Mission.CLASH, 2)
@@ -13816,6 +13817,38 @@ func _test_hostile_saves() -> void:
 
 
 # A game saved before something was added to the rules, or that has something since taken away.
+func _test_saves_with_freighters() -> void:
+	var sim := Simulation.new(5, "Middle")
+	sim.advance(400.0, false)
+	sim.add_log(sim.now, "Freighters wait for a freighter.", "cmd")
+	var ship := _ship_of(sim, "cargo")
+	var trades: Dictionary = sim.economy.this_year().upkeep.duplicate()
+	_check(trades.has("cargo"), "upkeep is noted by role")
+	# The same game as it was written before the name changed.
+	var old_words := func(value: Variant, again: Callable) -> Variant:
+		if value is Array:
+			return value.map(func(item: Variant) -> Variant: return again.call(item, again))
+		return "freighter" if value is String and value == "cargo" else value
+	var data: Array = old_words.call(bytes_to_var(SaveGame.Writer.new().pack(sim)), old_words)
+	var path := SaveGame.folder.path_join("freighters.save")
+	_forge(data, path)
+	var bytes := FileAccess.get_file_as_bytes(path)
+	bytes.encode_u32(SaveGame.MAGIC.length(), SaveGame.FREIGHTERS_UNTIL)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+	var loaded := SaveGame.open(path)
+	_check(loaded.sim != null, "a save with freighters opens: %s" % loaded.error)
+	if loaded.sim:
+		_check(loaded.sim.ships[ship.id].role == "cargo", "they are cargo transports now")
+		_check(loaded.sim.economy.this_year().upkeep == trades, "in the accounts too")
+		_check(loaded.sim.log_entries.any(func(entry: Variant) -> bool: return entry.text == "Cargo transports wait for a cargo transport."), "and in the log")
+		loaded.sim.advance(100.0, false)
+		_check(loaded.sim.economy.funds >= 0.0 and loaded.sim.now == 500.0, "and the game goes on")
+	_check(Ship.type_name("cargo", true) == "Cargo transport" and Ship.type_name("frigate") == "frigate", "each role has a name to show")
+	_clear_saves()
+
+
 func _test_older_saves() -> void:
 	var sim := Simulation.new(5, "Middle")
 	sim.advance(200.0, false)
@@ -14230,21 +14263,21 @@ func _test_winning_over() -> void:
 	var delay := ceili(sim.courier_delay(lost.star, 0.0))
 	_live_lost(sim, 11)
 	_check(not part.can_choose(sim, lost, LostColonies.Order.PACT), "they aren't ready for a pact")
-	var freighter := part.aid_ship(sim)
-	_check(freighter != null and part.wants_load(sim, lost), "there is a freighter for aid")
-	part.send_aid(sim, lost, freighter)
-	_check(part.aid_ship(sim) != freighter and part.loads_coming(sim, lost) == 1, "and it is on its way")
-	while freighter.aid_star >= 0 and sim.now < 900.0:
+	var cargo_transport := part.aid_ship(sim)
+	_check(cargo_transport != null and part.wants_load(sim, lost), "there is a cargo transport for aid")
+	part.send_aid(sim, lost, cargo_transport)
+	_check(part.aid_ship(sim) != cargo_transport and part.loads_coming(sim, lost) == 1, "and it is on its way")
+	while cargo_transport.aid_star >= 0 and sim.now < 900.0:
 		sim.advance(5.0, false)
 		if sim.readiness.draft():
 			sim.readiness.approve(sim)
-	_check(freighter.aid_star < 0 and lost.loads.size() == 1 and lost.goodwill >= 45.0, "it arrives, and they think better of Sol")
+	_check(cargo_transport.aid_star < 0 and lost.loads.size() == 1 and lost.goodwill >= 45.0, "it arrives, and they think better of Sol")
 	_check(gov.drift.totals.get("sent aid to a lost colony", 0.0) != 0.0 or gov.drift.shifts.any(func(s: Array) -> bool: return s[2] == "sent aid to a lost colony"), "the state takes note")
-	while not Roster.is_at_sol(sim, freighter) and sim.now < 1500.0:
+	while not Roster.is_at_sol(sim, cargo_transport) and sim.now < 1500.0:
 		sim.advance(5.0, false)
 		if sim.readiness.draft():
 			sim.readiness.approve(sim)
-	_check(Roster.is_at_sol(sim, freighter), "the freighter comes home by itself")
+	_check(Roster.is_at_sol(sim, cargo_transport), "the cargo transport comes home by itself")
 
 	parts = _lost_colony(5000.0, 60.0)
 	sim = parts[0]

@@ -303,11 +303,11 @@ func choose(sim: Simulation, lost: Lost, order: Order) -> void:
 	}[order] % lost.name, "cmd")
 
 
-## A freighter at Sol that can take a load to them: one without a route if there is any.
+## A cargo transport at Sol that can take a load to them: one without a route if there is any.
 func aid_ship(sim: Simulation) -> Ship:
 	var best: Ship
 	for ship in sim.ships:
-		if (ship.role == "freighter" and Roster.is_at_sol(sim, ship) and not ship.laid_up and not ship.damage_known
+		if (ship.role == "cargo" and Roster.is_at_sol(sim, ship) and not ship.laid_up and not ship.damage_known
 				and ship.unconfirmed_orders() == 0 and sim.diplomacy.carrier(sim) != ship
 				and (best == null or best.ordered_duty != null and ship.ordered_duty == null)):
 			best = ship
@@ -394,7 +394,7 @@ func _move(lost: Lost, amount: float) -> void:
 
 # ---------- Aid and protection ----------
 
-## A freighter sent with aid has arrived. It goes home by itself.
+## A cargo transport sent with aid has arrived. It goes home by itself.
 func aid_arrived(sim: Simulation, ship: Ship, day: float) -> void:
 	var lost := at(ship.aid_star)
 	var star := ship.aid_star
@@ -691,7 +691,7 @@ func text(sim: Simulation, lost: Lost) -> String:
 		lines.append("%d load%s of aid on the way." % [coming, "" if coming == 1 else "s"])
 	match lost.order:
 		Order.OCCUPY:
-			lines.append("Ordered: occupy it. That takes %d frigates in orbit for %d days, or %d transport%s and a frigate for %d." % [FRIGATES[lost.size()], DAYS[lost.size()],
+			lines.append("Ordered: occupy it. That takes %d frigates in orbit for %d days, or %d troop transport%s and a frigate for %d." % [FRIGATES[lost.size()], DAYS[lost.size()],
 					REGIMENTS[lost.size()], "" if REGIMENTS[lost.size()] == 1 else "s", TROOP_DAYS])
 		Order.PACT, Order.JOIN:
 			lines.append("Offered: %s. An envoy ship or a frigate must carry the offer from Sol." % (

@@ -87,12 +87,12 @@ func note_all(kind: Kind, ships: Array[Ship], star: int, day: float, heard: floa
 		note(kind, ship, star, day, heard, success, detail)
 
 
-## A convoy has come in: the frigate and the freighters that made the trip with it.
-func note_convoy(sim: Simulation, frigate: Ship, freighters: Array[Ship], star: int, day: float, heard: float) -> void:
-	note(Kind.CONVOY, frigate, star, day, heard, true, Combat.names(freighters))
-	note_all(Kind.CONVOY, freighters, star, day, heard, true, frigate.name)
+## A convoy has come in: the frigate and the cargo transports that made the trip with it.
+func note_convoy(sim: Simulation, frigate: Ship, cargo_transports: Array[Ship], star: int, day: float, heard: float) -> void:
+	note(Kind.CONVOY, frigate, star, day, heard, true, Combat.names(cargo_transports))
+	note_all(Kind.CONVOY, cargo_transports, star, day, heard, true, frigate.name)
 	var together: Array[Ship] = [frigate]
-	together.append_array(freighters)
+	together.append_array(cargo_transports)
 	for rival in sim.rivals.list:
 		if rival.reach[star] <= WAR_ZONE:
 			note_war(rival, together, star, day, heard)

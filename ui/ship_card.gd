@@ -5,7 +5,7 @@ extends RosterCard
 
 ## Lay the ship up, return it to service, or end its supply route.
 signal service_toggled
-## A frigate was chosen to escort this freighter, or null for none.
+## A frigate was chosen to escort this cargo transport, or null for none.
 signal escort_picked(frigate: Ship)
 ## Start or stop exploring without orders.
 signal explore_toggled
@@ -35,13 +35,13 @@ signal groups_pressed
 signal envoy_embarked
 ## Open the ship's service record.
 signal record_pressed
-## Send a freighter with fuel to the ship.
+## Send a cargo transport with fuel to the ship.
 signal fuel_pressed
-## Set a freighter to filling the fuel depots, or take it off that work.
+## Set a cargo transport to filling the fuel depots, or take it off that work.
 signal haul_toggled
 
 const POSTURE_TIPS: Array[String] = [
-	"Avoids fights, and protects nobody", "Protects colonies and freighters", "Attacks raiders on sight",
+	"Avoids fights, and protects nobody", "Protects colonies and cargo transports", "Attacks raiders on sight",
 ]
 
 var _service := Button.new()
@@ -199,7 +199,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 				" A frigate is safest, but %s is less likely to agree to meet." % envoy.rival.name
 				if ship.role == "frigate" else
 				" An envoy ship gives the best chance of a meeting, and usually gets away if attacked."
-				if ship.role == "envoy" else " The freighter can't fight, and may not get away if attacked."])
+				if ship.role == "envoy" else " The cargo transport can't fight, and may not get away if attacked."])
 	var alone := ship.captain < 0
 	_explore.visible = selected and ship.role == "survey" and not ship.laid_up and not ship.damage_known
 	_explore.text = ("Stop exploring" if ship.ordered_exploring
@@ -258,7 +258,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		notes.append("Taking aid to %s" % sim.stars[ship.aid_star].short_name())
 	elif ship.hauls:
 		notes.append("Keeps the fuel depots filled: waits at Sol until one has room")
-	elif ship.role == "freighter":
+	elif ship.role == "cargo":
 		notes.append("No route")
 	elif Convoys.known_lead(sim, ship):
 		notes.append("Sails in convoy with %s, which gives it its orders" % Convoys.known_lead(sim, ship).name)
@@ -299,7 +299,7 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		var load_known := Fuel.known_carried(sim, ship)
 		if ship.role == "tanker" or load_known > 0.0:
 			notes.append("Carries fuel for %d of %d crossings for others" % [floori(load_known + 0.01),
-					roundi(Fuel.TANKER_LOAD if ship.role == "tanker" else Fuel.FREIGHTER_LOAD)])
+					roundi(Fuel.TANKER_LOAD if ship.role == "tanker" else Fuel.CARGO_TRANSPORT_LOAD)])
 	if ship.unconfirmed_orders() > 0:
 		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
 	_note.text = "\n".join(notes)
@@ -465,16 +465,16 @@ func _show_fuel(sim: Simulation, ship: Ship) -> void:
 	_haul.text = "Stop filling depots" if ship.hauls else "Keep the fuel depots filled"
 	_haul.tooltip_text = ("It finishes the trip it is on, then waits at Sol." if ship.hauls
 			else "It waits at Sol and takes up to %d crossings of fuel to any depot with room for it, for as long as Sol has more than half a full store."
-			% roundi(Fuel.FREIGHTER_LOAD))
+			% roundi(Fuel.CARGO_TRANSPORT_LOAD))
 	_fuel.visible = selected and Fuel.known_dry(sim, ship)
 	if not _fuel.visible:
 		return
 	var coming := sim.fuel.incoming(sim, sim.last_known(ship).state.star)
 	_fuel.disabled = coming != null or sim.fuel.carrier(sim) == null
 	_fuel.theme_type_variation = "" if _fuel.disabled else "Primary"
-	_fuel.text = ("%s is bringing fuel" % coming.name if coming else "No freighter free at Sol to bring fuel" if _fuel.disabled
+	_fuel.text = ("%s is bringing fuel" % coming.name if coming else "No cargo transport free at Sol to bring fuel" if _fuel.disabled
 			else "Send %s with fuel" % sim.fuel.carrier(sim).name)
-	_fuel.tooltip_text = "The freighter must be at Sol without a route. It carries up to three frigates' tanks, and comes home afterward."
+	_fuel.tooltip_text = "The cargo transport must be at Sol without a route. It carries up to three frigates' tanks, and comes home afterward."
 
 
 func _show_repairs(sim: Simulation, ship: Ship) -> void:
@@ -587,7 +587,7 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 	var options := sim.combat.options(sim, ship)
 	_squadron.visible = options.size() > 1 or options.size() == 1 and not options[0].current
 	_squadron_note.visible = not _squadron.visible and ship.role == "frigate"
-	_squadron.tooltip_text = ("The frigate that covers it. Orders to the lead ship move the whole convoy. Each frigate covers %d transports or tankers." % Convoys.PER_FRIGATE
+	_squadron.tooltip_text = ("The frigate that covers it. Orders to the lead ship move the whole convoy. Each frigate covers %d troop transports or tankers." % Convoys.PER_FRIGATE
 			if ship.role in Convoys.ROLES else "")
 	_squadron_note.text = ("There is no other frigate free to sail with. See Groups." if sim.economy.can_lay_up(sim, ship)
 			else "It takes no orders until it is repaired" if ship.damage_known
@@ -620,7 +620,7 @@ func _show_squadrons(sim: Simulation, ship: Ship) -> void:
 
 
 func _show_service(sim: Simulation, ship: Ship) -> void:
-	var on_route := ship.role == "freighter" and ship.ordered_duty != null
+	var on_route := ship.role == "cargo" and ship.ordered_duty != null
 	_service.visible = selected and not ship.reserve and (ship.laid_up or on_route or sim.economy.can_lay_up(sim, ship))
 	_service.disabled = false
 	_service.tooltip_text = ""
@@ -637,7 +637,7 @@ func _show_service(sim: Simulation, ship: Ship) -> void:
 
 # The list is only rebuilt when it changes, so a refresh can't disturb an open menu.
 func _show_escort(sim: Simulation, ship: Ship) -> void:
-	_escort.visible = selected and ship.role == "freighter" and ship.ordered_duty != null
+	_escort.visible = selected and ship.role == "cargo" and ship.ordered_duty != null
 	if not _escort.visible:
 		return
 	var frigates := sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone)

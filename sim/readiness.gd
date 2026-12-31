@@ -821,18 +821,18 @@ func _describe_support(sim: Simulation, report: Report) -> void:
 		report.support.append("Orbital repair yards at %s, at %d%% of Sol's usual speed." % [
 				", ".join(yards), roundi(Economy.FIELD_YARD_SPEED * 100.0)])
 	var active := sim.ships.filter(func(s: Ship) -> bool: return not s.gone and not s.laid_up)
-	var freighters := active.filter(func(s: Ship) -> bool: return s.role == "freighter")
-	var on_routes := freighters.filter(func(s: Ship) -> bool: return s.ordered_duty != null).size()
-	var escorted := freighters.filter(func(s: Ship) -> bool:
+	var cargo_transports := active.filter(func(s: Ship) -> bool: return s.role == "cargo")
+	var on_routes := cargo_transports.filter(func(s: Ship) -> bool: return s.ordered_duty != null).size()
+	var escorted := cargo_transports.filter(func(s: Ship) -> bool:
 		return s.ordered_duty != null and s.ordered_duty.escort >= 0).size()
-	report.support.append("Freighters: %d on supply routes, %d without one; %d sail in convoys." % [
-			on_routes, freighters.size() - on_routes, escorted])
+	report.support.append("Cargo transports: %d on supply routes, %d without one; %d sail in convoys." % [
+			on_routes, cargo_transports.size() - on_routes, escorted])
 	var colony_ships := active.filter(func(s: Ship) -> bool: return s.role == "colony" and s.ordered_star < 0).size()
 	report.support.append("Colony ships ready for orders: %d." % colony_ships)
 	if not economy.construction.is_empty():
 		var building: Array[String] = []
 		for order in economy.construction:
-			building.append("%s (%s, Day %d)" % [order.ship_name, order.role, order.ready_day])
+			building.append("%s (%s, Day %d)" % [order.ship_name, Ship.type_name(order.role), order.ready_day])
 		report.support.append("Being built: %s." % ", ".join(building))
 	var idle := sim.roster.idle().size()
 	report.support.append("Officers ashore without a ship: %d." % idle)

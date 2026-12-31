@@ -16,7 +16,7 @@ enum Act { RANGE, HIT, MISS, DISABLED, DESTROYED, LEAVE }
 enum Weapon { PDC, RAILGUN, TORPEDO }
 enum System { NONE = -1, DRIVE, PDC }
 ## Who started a fight with a rival: its warships, our frigates within the council's rules
-## (to protect a freighter, or with the rules at Engage), our frigates against those rules on
+## (to protect a cargo transport, or with the rules at Engage), our frigates against those rules on
 ## the Admiral's orders, or a captain who took them for raiders.
 enum Cause { THEY_FIRED, ALLOWED, BREACH, INCIDENT }
 

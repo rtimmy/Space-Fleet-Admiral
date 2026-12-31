@@ -214,7 +214,7 @@ func needs_text() -> String:
 	if kind == Kind.RETAKE:
 		return "Select frigates, then the system, and press Retake"
 	if kind == Kind.TAKE_COLONY:
-		return "Send frigates to attack it, then transports to land"
+		return "Send frigates to attack it, then troop transports to land"
 	if kind == Kind.FUEL_MINE:
 		return "Send a colony ship to settle the belt itself"
 	if kind == Kind.FUEL_DEPOT:

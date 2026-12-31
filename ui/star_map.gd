@@ -45,7 +45,7 @@ var selected_star := -1:
 	set(value):
 		selected_star = value
 		queue_redraw()
-## Where the selected freighter's new route would start, or -1.
+## Where the selected cargo transport's new route would start, or -1.
 var route_start := -1
 ## Shows how often frigates have been at each system lately, as raiders and rivals know it.
 var show_coverage := false:
@@ -234,7 +234,7 @@ func _draw() -> void:
 	var crowded := (chosen + ships).filter(_is_docked_at_sol).size() > MAX_NAMED_AT_SOL
 	for ship: Ship in chosen + ships:
 		# Up close there is room to name them all.
-		var named := _zoom >= FOCUS_ZOOM or ship.role != "freighter" and not (crowded and _is_docked_at_sol(ship))
+		var named := _zoom >= FOCUS_ZOOM or ship.role != "cargo" and not (crowded and _is_docked_at_sol(ship))
 		_draw_ship(ship, named or ship.id == selected_ship)
 	ships.append_array(chosen)
 	_draw_stars()
@@ -266,12 +266,12 @@ func _draw_grid() -> void:
 		draw_line(_flat(Vector3.ZERO), _point(cos(angle) * (edge + 1.0), sin(angle) * (edge + 1.0), 0.0), SPOKE, 1.0, true)
 
 
-# Each supply route once, beside the lanes it uses: solid when all its freighters
+# Each supply route once, beside the lanes it uses: solid when all its cargo transports
 # travel in convoy, dotted when some go alone.
 func _draw_supply_routes() -> void:
 	var escorted := {}
 	for ship in sim.ships:
-		if ship.role == "freighter" and ship.ordered_duty:
+		if ship.role == "cargo" and ship.ordered_duty:
 			var key := Vector2i(ship.ordered_duty.from, ship.ordered_duty.to)
 			escorted[key] = escorted.get(key, true) and ship.ordered_duty.escort >= 0
 	var selected := sim.ships[selected_ship].ordered_duty
@@ -341,12 +341,12 @@ func _draw_order_preview() -> void:
 	if selected_star < 0 or ship.gone or ship.laid_up:
 		return
 	var start := sim.last_known(ship).state.next_star()
-	if ship.role == "freighter":
+	if ship.role == "cargo":
 		if route_start < 0:
 			return
 		start = route_start
 	var route := sim.ship_route(ship, start, selected_star)
-	if sim.fuel and ship.role != "freighter":
+	if sim.fuel and ship.role != "cargo":
 		var stop := Fuel.forecast(sim, ship, selected_star).via
 		if stop >= 0:
 			route = sim.ship_route(ship, start, stop) + sim.ship_route(ship, stop, selected_star).slice(1)

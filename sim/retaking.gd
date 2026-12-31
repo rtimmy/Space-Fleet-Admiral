@@ -575,7 +575,7 @@ func _free(sim: Simulation, occupation: Occupation, day: int) -> void:
 	colony.unrest_warning_sent = false
 	colony.record(day)
 	sim.send_report(day + sim.courier_delay(occupation.star, 0.0),
-			"COLONY FREED: %s is ours again since Day %d, with %s people. It has supplies for %d days, so send a freighter." % [
+			"COLONY FREED: %s is ours again since Day %d, with %s people. It has supplies for %d days, so send a cargo transport." % [
 			colony.name, day, Colony.people_text(colony.population), roundi(FREED_SUPPLIES)], "rep", true).then(
 			_heard_freed.bind(sim, occupation))
 

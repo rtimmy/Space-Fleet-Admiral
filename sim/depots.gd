@@ -1,7 +1,7 @@
 class_name Depots
 extends RefCounted
-## Fuel depots: stores of deuterium in systems where nobody refines any. A freighter takes the parts out
-## from Sol, and once the depot is open, freighters given that work keep it filled from what Sol can spare.
+## Fuel depots: stores of deuterium in systems where nobody refines any. A cargo transport takes the parts out
+## from Sol, and once the depot is open, cargo transports given that work keep it filled from what Sol can spare.
 ##
 ## Headquarters hears of everything there by courier, so what it knows to be in store is a little old.
 
@@ -10,7 +10,7 @@ const BUILD_DAYS := 180
 const UPKEEP := 0.5
 ## What one holds, in a frigate's crossings: four full tanks.
 const CAPACITY := 48.0
-## The least a freighter sets out with: one full tank. The most is Fuel.FREIGHTER_LOAD.
+## The least a cargo transport sets out with: one full tank. The most is Fuel.CARGO_TRANSPORT_LOAD.
 const LEAST_LOAD := 12.0
 ## The staff warn when a depot holds less than this.
 const LOW := 12.0
@@ -96,7 +96,7 @@ func upkeep(sim: Simulation) -> float:
 
 # ---------- Building one ----------
 
-## The freighter taking the parts for a depot to a system, or null.
+## The cargo transport taking the parts for a depot to a system, or null.
 func builder(sim: Simulation, star: int) -> Ship:
 	for ship in sim.ships:
 		if ship.depot_run == star and not ship.gone:
@@ -133,10 +133,10 @@ func problem(sim: Simulation) -> String:
 		return "upkeep is unpaid"
 	if sim.economy.funds < COST:
 		return "%.1f left to build with" % sim.economy.funds
-	return "" if sim.fuel.carrier(sim) else "no freighter without a route at Sol"
+	return "" if sim.fuel.carrier(sim) else "no cargo transport without a route at Sol"
 
 
-## Pays for a depot and sends a freighter with the parts.
+## Pays for a depot and sends a cargo transport with the parts.
 func order(sim: Simulation, star: StarSystem) -> void:
 	if not fits(sim, star) or builder(sim, star.id) or problem(sim) != "":
 		return
@@ -148,7 +148,7 @@ func order(sim: Simulation, star: StarSystem) -> void:
 	sim.add_log(sim.now, "%s takes the parts for a fuel depot to %s." % [ship.name, star.full_name()], "cmd")
 
 
-## A freighter has reached orbit with the parts for a depot. Returns whether it came to build one there.
+## A cargo transport has reached orbit with the parts for a depot. Returns whether it came to build one there.
 func arrived(sim: Simulation, ship: Ship, star_id: int, t: float) -> bool:
 	if star_id == 0 or ship.depot_run != star_id:
 		return false
@@ -173,7 +173,7 @@ func arrived(sim: Simulation, ship: Ship, star_id: int, t: float) -> bool:
 	return true
 
 
-## A freighter at Sol gives back fuel it has left and parts it couldn't use.
+## A cargo transport at Sol gives back fuel it has left and parts it couldn't use.
 func unload(sim: Simulation, ship: Ship, t: float) -> void:
 	var left := Fuel.carried(ship, t)
 	if left > 0.0:
@@ -186,13 +186,13 @@ func unload(sim: Simulation, ship: Ship, t: float) -> void:
 		sim.economy.this_year().depots -= COST
 
 
-## A freighter gets other work for good.
+## A cargo transport gets other work for good.
 func release(sim: Simulation, ship: Ship) -> void:
 	ship.hauls = false
 	take_off(sim, ship)
 
 
-## If a freighter is still at Sol, what it had loaded comes off again.
+## If a cargo transport is still at Sol, what it had loaded comes off again.
 func take_off(sim: Simulation, ship: Ship) -> void:
 	if Fuel._is_at_sol(ship, sim.now) and ship.corvette_run >= 0:
 		sim.corvettes.unload(ship)
@@ -206,14 +206,14 @@ func take_off(sim: Simulation, ship: Ship) -> void:
 
 # ---------- Keeping them filled ----------
 
-## Whether a freighter can be given the work of filling depots, or let go from it.
+## Whether a cargo transport can be given the work of filling depots, or let go from it.
 func can_haul(sim: Simulation, ship: Ship) -> bool:
-	return (ship.role == "freighter" and not ship.gone and not ship.laid_up and (ship.hauls or not list.is_empty()
+	return (ship.role == "cargo" and not ship.gone and not ship.laid_up and (ship.hauls or not list.is_empty()
 			and ship.ordered_duty == null and sim.economy.can_lay_up(sim, ship) and ship.aid_star < 0 and ship.fuel_run < 0
 			and ship.depot_run < 0 and ship.corvette_run < 0 and sim.diplomacy.carrier(sim) != ship))
 
 
-## Gives a freighter at Sol that work. Told to stop while away, it finishes its trip first.
+## Gives a cargo transport at Sol that work. Told to stop while away, it finishes its trip first.
 func set_hauling(sim: Simulation, ship: Ship, on: bool) -> void:
 	if ship.hauls == on or not can_haul(sim, ship):
 		return
@@ -224,7 +224,7 @@ func set_hauling(sim: Simulation, ship: Ship, on: bool) -> void:
 	sim.add_log(sim.now, "%s will %s." % [ship.name, "keep the fuel depots filled" if on else "take no more fuel to the depots"], "cmd")
 
 
-## Freighters that keep the depots filled.
+## Cargo transports that keep the depots filled.
 func haulers(sim: Simulation) -> Array[Ship]:
 	return sim.ships.filter(func(s: Ship) -> bool: return s.hauls and not s.gone and not s.laid_up)
 
@@ -238,7 +238,7 @@ func _expected(sim: Simulation, depot: Depot) -> float:
 	return total
 
 
-# A freighter waiting at Sol for this work takes a load to the depot that has least, if it has room.
+# A cargo transport waiting at Sol for this work takes a load to the depot that has least, if it has room.
 func _send_out(sim: Simulation, ship: Ship, day: int) -> void:
 	var emptiest: Depot
 	var least := CAPACITY - LEAST_LOAD
@@ -248,7 +248,7 @@ func _send_out(sim: Simulation, ship: Ship, day: int) -> void:
 			least = _expected(sim, depot)
 	if emptiest == null:
 		return
-	var amount := minf(minf(Fuel.FREIGHTER_LOAD, CAPACITY - least), sim.fuel.spare(sim, 0))
+	var amount := minf(minf(Fuel.CARGO_TRANSPORT_LOAD, CAPACITY - least), sim.fuel.spare(sim, 0))
 	if amount < LEAST_LOAD:
 		return
 	sim.fuel.load_up(ship, day, amount)
@@ -266,10 +266,10 @@ func run_day(sim: Simulation, day: int) -> void:
 			sim.send_report(day + delay, "The fuel depot at %s is lost to %s (dated Day %d)." % [star.full_name(),
 					sim.rivals.by_id(star.rival).name, day], "hos", true)
 		elif depot.ready_day == day:
-			sim.send_report(day + delay, "The fuel depot at %s is open, and empty until freighters fill it. (Dated Day %d.)" % [
+			sim.send_report(day + delay, "The fuel depot at %s is open, and empty until cargo transports fill it. (Dated Day %d.)" % [
 					star.full_name(), day], "rep", true)
 		elif depot.closed_until == day:
-			sim.send_report(day + delay, "The fuel depot at %s is mended and open again, and empty until freighters fill it. (Dated Day %d.)" % [
+			sim.send_report(day + delay, "The fuel depot at %s is mended and open again, and empty until cargo transports fill it. (Dated Day %d.)" % [
 					star.full_name(), day], "rep", false)
 	for ship in sim.ships:
 		if (ship.hauls and ship.alive and not ship.laid_up and ship.fuel_run < 0 and ship.depot_run < 0 and ship.corvette_run < 0 and ship.aid_star < 0

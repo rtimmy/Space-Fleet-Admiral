@@ -9,9 +9,9 @@ signal yard_pressed
 ## The budget bar was clicked.
 signal budget_requested
 
-const BUILD_ORDER: Array[String] = ["survey", "freighter", "frigate", "colony", "envoy", "transport", "tanker"]
+const BUILD_ORDER: Array[String] = ["survey", "cargo", "frigate", "colony", "envoy", "transport", "tanker"]
 const BUILD_NAMES := {
-	"survey": "Survey ship", "freighter": "Freighter", "frigate": "Frigate", "colony": "Colony ship",
+	"survey": "Survey ship", "cargo": "Cargo transport", "frigate": "Frigate", "colony": "Colony ship",
 	"envoy": "Envoy ship", "transport": "Troop transport", "tanker": "Tanker",
 }
 const CONDITION_COLORS: Array[Color] = [

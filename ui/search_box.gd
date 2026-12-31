@@ -79,7 +79,7 @@ static func find(sim: Simulation, typed: String) -> Array[Match]:
 		return found
 	for ship in sim.ships:
 		if not ship.gone:
-			_try(found, words, ship, ship.name, "%s · %s" % [ship.role.capitalize(), ShipCard.brief(sim, ship)])
+			_try(found, words, ship, ship.name, "%s · %s" % [Ship.type_name(ship.role, true), ShipCard.brief(sim, ship)])
 	for officer in sim.roster.serving():
 		_try(found, words, officer, officer.name, "%s · %s" % [Officer.RANK_NAMES[officer.rank], OfficerCard.brief(sim, officer)])
 	var settled := {}

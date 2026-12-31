@@ -13,8 +13,8 @@ enum Status { ASKING, IDLE, UNDER_WAY, MISSION, ON_STATION, REPAIR, LAID_UP }
 const STATUS_NAMES: Array[String] = [
 	"Asking for repairs", "Waiting for orders", "Under way", "On a mission", "On station", "In for repairs", "Laid up",
 ]
-const ROLES: Array[String] = ["frigate", "survey", "freighter", "colony", "envoy", "transport", "tanker"]
-const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Freighters", "Colony ships", "Envoy ships", "Troop transports", "Tankers"]
+const ROLES: Array[String] = ["frigate", "survey", "cargo", "colony", "envoy", "transport", "tanker"]
+const ROLE_TITLES: Array[String] = ["Frigates", "Survey ships", "Cargo transports", "Colony ships", "Envoy ships", "Troop transports", "Tankers"]
 
 var _memorial := Button.new()
 

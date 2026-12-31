@@ -1,7 +1,7 @@
 class_name Roster
 extends RefCounted
 ## The officers who command the ships, and those waiting at Sol for a ship. A captain
-## can only join or leave a ship that is docked at Sol. Freighters have civilian crews
+## can only join or leave a ship that is docked at Sol. Cargo transports have civilian crews
 ## and need no captain.
 
 ## Chance of a mishap on a mission, by how well the captain suits the ship.
@@ -93,9 +93,9 @@ static func needs_captain(ship: Ship) -> bool:
 	return role_needs_captain(ship.role) and not ship.gone and not ship.laid_up
 
 
-## Freighters, envoy ships, transports and tankers sail under their masters, and need no captain from the bench.
+## Cargo transports, envoy ships, transports and tankers sail under their masters, and need no captain from the bench.
 static func role_needs_captain(role: String) -> bool:
-	return role not in ["freighter", "envoy", "transport", "tanker"]
+	return role not in ["cargo", "envoy", "transport", "tanker"]
 
 
 func captain_of(ship: Ship) -> Officer:

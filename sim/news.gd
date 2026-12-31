@@ -44,7 +44,7 @@ const HEADLINES := {
 	],
 	"raid": [
 		[],
-		["Raiders rob a freighter at {place}.", "Cargo lost to raiders at {place}."],
+		["Raiders rob a cargo transport at {place}.", "Cargo lost to raiders at {place}."],
 		["Merchants protest after raiders strike at {place}."],
 	],
 	"outpost": [
@@ -154,8 +154,8 @@ const HEADLINES := {
 	],
 	"harassed": [
 		["{Rival} insults the flag. Rallies demand an answer.", "{Rival} preys on honest merchants. Patience wears thin."],
-		["{Rival} stops one of our freighters."],
-		["{Rival} stops a freighter. Some call for talks, others for escorts.", "Freighter crews tell of being stopped by {rival}."],
+		["{Rival} stops one of our cargo transports."],
+		["{Rival} stops a cargo transport. Some call for talks, others for escorts.", "Cargo transport crews tell of being stopped by {rival}."],
 	],
 	"attack": [
 		["Cowardly attack on {place}! Citizens rally to the flag."],

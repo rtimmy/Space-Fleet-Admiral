@@ -136,7 +136,7 @@ static func scatter(sim: Simulation, battle: Battle, day: int) -> void:
 			if is_ashore(sim, ship, day):
 				ship.station = battle.star.id
 				holding.append(ship)
-			elif battle.rival == null or sim.landings._rng.next() < Diplomacy.FREIGHTER_ESCAPE:
+			elif battle.rival == null or sim.landings._rng.next() < Diplomacy.CARGO_TRANSPORT_ESCAPE:
 				ship.station = -1
 				ship.retaking = -1
 				sim.replan(ship, day, 0)

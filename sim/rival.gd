@@ -102,7 +102,7 @@ class Detachment:
 	var known_identified := false
 	## The last day it fought.
 	var fought := -1000
-	## Freighters it has stopped or been faced down over, by ship id: the day.
+	## Cargo transports it has stopped or been faced down over, by ship id: the day.
 	var stopped := {}
 	## The claim where frigates showed the flag, when it harasses shipping in answer; else -1.
 	var answering := -1
@@ -191,7 +191,7 @@ var trust := TRUST_START
 var credibility := Credibility.START
 ## Whether it will test the Admiral's red lines this quarter.
 var tests_lines := false
-## The last day the council heard of this rival striking the state: stopping a freighter,
+## The last day the council heard of this rival striking the state: stopping a cargo transport,
 ## firing on the fleet, raiding a colony or making demands. -1 if never.
 var struck_heard := -1.0
 var _trust_year := -1
@@ -199,7 +199,7 @@ var _trust_gained := 0.0
 ## Warships it has lost, this year and in all.
 var year_losses := 0
 var losses := 0
-## The last day its warships stopped a freighter, fired first on the fleet, or were fired on
+## The last day its warships stopped a cargo transport, fired first on the fleet, or were fired on
 ## against the council's rules. Headquarters' knowledge, for the council's votes.
 var harassed_heard := -1000.0
 var clashed_heard := -1000.0

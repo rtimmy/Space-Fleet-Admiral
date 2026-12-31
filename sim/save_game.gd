@@ -15,7 +15,9 @@ extends RefCounted
 
 const MAGIC := "STARCOLONIES"
 ## Goes up when an older game could no longer read what this one writes.
-const FORMAT := 1
+const FORMAT := 2
+## Until this one, cargo transports were called freighters.
+const FREIGHTERS_UNTIL := 1
 const ENDING := ".save"
 const AUTOSAVES := 3
 const MOST_NAME := 48
@@ -281,6 +283,7 @@ static func _read_into(loaded: Loaded, path: String, whole: bool) -> String:
 	if body.size() != size or not _is_plain(body):
 		return DAMAGED
 	var reader := Reader.new()
+	reader.renames = format <= FREIGHTERS_UNTIL
 	loaded.sim = reader.unpack(bytes_to_var(body))
 	return reader.error
 
@@ -512,6 +515,8 @@ class Writer:
 class Reader:
 	## What was wrong, or "".
 	var error := ""
+	## The game is from when cargo transports were called freighters.
+	var renames := false
 
 	var _objects: Array[Object] = []
 	# [script, the fields in the file, their property list entries or null] for each kind of object.
@@ -577,7 +582,7 @@ class Reader:
 			var property: Variant = kind[2][i]
 			if property == null:
 				continue
-			var value: Variant = row[i + 1]
+			var value: Variant = _renamed(row[i + 1])
 			var type := typeof(value)
 			var wanted: int = property.type
 			if type == TYPE_ARRAY:
@@ -597,6 +602,12 @@ class Reader:
 		for field: StringName in kind[3]:
 			_missing.append([object, SaveGame.fields(kind[0])[field]])
 		return true
+
+	# Both the role itself and what was written about such ships, in the log for one.
+	func _renamed(value: Variant) -> Variant:
+		if not renames or not value is String:
+			return value
+		return "cargo" if value == "freighter" else value.replace("freighter", "cargo transport").replace("Freighter", "Cargo transport")
 
 	func _object(id: Variant) -> Object:
 		if id is int and id >= 0 and id < _objects.size():
@@ -654,7 +665,7 @@ class Reader:
 				value = _unmark(value)
 			elif value is Dictionary:
 				_fail(SaveGame.DAMAGED)
-			result.append(value)
+			result.append(_renamed(value))
 		_depth -= 1
 		return result
 

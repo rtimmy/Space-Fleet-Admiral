@@ -708,7 +708,7 @@ func _describe_activity(file: Dossier, estimate: Estimate, day: int) -> void:
 		[Rival.Step.PROBES, "Scouts seen %s", false],
 		[Rival.Step.CLAIMS, "Systems claimed: %s", true],
 		[Rival.Step.SHADOWING, "Warships seen in our systems %s", false],
-		[Rival.Step.HARASSMENT, "Freighters stopped %s", false],
+		[Rival.Step.HARASSMENT, "Cargo transports stopped %s", false],
 		[Rival.Step.CLASHES, "Fired on the fleet or raided an outpost %s", false],
 		[Rival.Step.ULTIMATUM, "Ultimatums issued: %s", true],
 	]

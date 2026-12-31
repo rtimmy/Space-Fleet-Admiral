@@ -891,7 +891,7 @@ func select_body(body: SystemBody) -> void:
 
 func send_order() -> void:
 	var ship := sim.ships[_selected_ship]
-	if ship.role == "freighter" and sim.diplomacy.carrier(sim) != ship:
+	if ship.role == "cargo" and sim.diplomacy.carrier(sim) != ship:
 		sim.freight.assign(sim, ship, _system.route_start, _selected_star)
 	else:
 		sim.order_ship(ship, _selected_star, _selected_body if ship.role == "colony" else null)
@@ -929,8 +929,8 @@ func ask_council() -> void:
 	refresh()
 
 
-func set_escort(frigate: Ship, freighter: Ship) -> void:
-	sim.freight.set_escort(sim, freighter, frigate)
+func set_escort(frigate: Ship, cargo_transport: Ship) -> void:
+	sim.freight.set_escort(sim, cargo_transport, frigate)
 	refresh()
 
 
@@ -1065,7 +1065,7 @@ func name_fleet(name: String, ship: Ship) -> void:
 func toggle_service(ship: Ship) -> void:
 	if ship.laid_up:
 		sim.economy.reactivate(sim, ship)
-	elif ship.role == "freighter" and ship.ordered_duty:
+	elif ship.role == "cargo" and ship.ordered_duty:
 		sim.freight.end_route(sim, ship)
 	else:
 		sim.economy.lay_up(sim, ship)

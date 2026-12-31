@@ -17,7 +17,7 @@ const YEAR := 365
 ## Cost to build, yearly upkeep, days to build and crew, not counting settlers.
 const SHIP_TYPES := {
 	"survey": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 12},
-	"freighter": {"cost": 4.0, "upkeep": 1.0, "days": 90, "crew": 8},
+	"cargo": {"cost": 4.0, "upkeep": 1.0, "days": 90, "crew": 8},
 	"frigate": {"cost": 6.0, "upkeep": 2.0, "days": 120, "crew": 40},
 	"colony": {"cost": 8.0, "upkeep": 1.0, "days": 150, "crew": 30},
 	"envoy": {"cost": 3.0, "upkeep": 1.0, "days": 60, "crew": 10},
@@ -26,7 +26,7 @@ const SHIP_TYPES := {
 }
 const SHIP_NAMES := {
 	"survey": ["Sandpiper", "Heron", "Petrel", "Swift", "Plover", "Tern"],
-	"freighter": ["Ceres", "Vesta", "Pallas", "Hestia", "Iris", "Flora", "Hygiea", "Davida"],
+	"cargo": ["Ceres", "Vesta", "Pallas", "Hestia", "Iris", "Flora", "Hygiea", "Davida"],
 	"frigate": ["Steadfast", "Vigilant", "Dauntless", "Intrepid", "Valiant", "Constant"],
 	"colony": ["Perseverance", "New Dawn", "Far Harbor", "Prospect", "Endeavour", "Good Hope"],
 	"envoy": ["Concord", "Amity", "Parley", "Accord", "Covenant"],
@@ -57,7 +57,7 @@ const SHIPYARD_COST := 12.0
 const SHIPYARD_DAYS := 365
 const SHIPYARD_UPKEEP := 1.0
 const FORWARD_BUILD_SPEED := 0.75
-const FORWARD_ROLES: Array[String] = ["frigate", "freighter", "envoy"]
+const FORWARD_ROLES: Array[String] = ["frigate", "cargo", "envoy"]
 const SHIPYARD_REPAIR_SPEED := 1.0
 ## When a shipyard opens: the Industrialists like one at a world with exotic resources, and the
 ## Doves dislike one this near a rival's space, where the rival is stirred as by an incursion.
@@ -90,7 +90,7 @@ const PAY_SCALE := 1.25
 ## Per era: yearly budget without the fleet's pay, enough for two or three new ships a year while the
 ## fleet is small and fewer as its upkeep grows; yearly growth of home's needs, millions more people who
 ## want to settle each year, days of supplies a
-## freighter brings, and how much a freighter carries.
+## cargo transport brings, and how much a cargo transport carries.
 const ERA_NUMBERS := {
 	"Early": {"budget": 20.0, "growth": 0.03, "settlers": 0.3, "supplies": 1100.0, "cargo": 12.0},
 	"Middle": {"budget": 22.0, "growth": 0.05, "settlers": 0.4, "supplies": 600.0, "cargo": 9.0},
@@ -305,7 +305,7 @@ class Plan:
 
 
 ## Kinds of upkeep, in the order they are shown.
-const UPKEEP_KINDS: Array[String] = ["frigate", "freighter", "survey", "colony", "holding", "envoy", "transport", "tanker", "depot", "corvette"]
+const UPKEEP_KINDS: Array[String] = ["frigate", "cargo", "survey", "colony", "holding", "envoy", "transport", "tanker", "depot", "corvette"]
 ## Ordering an envoy ship: Hawks see upkeep doing nothing, Doves a fleet that takes diplomacy seriously.
 const ENVOY_SHIP_FEELINGS := {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 2.0}
 
@@ -473,11 +473,11 @@ func _order_plans(sim: Simulation, day: int) -> void:
 			break
 		if can_build(plan.role):
 			plans.erase(plan)
-			sim.add_log(day, "As planned, the yard at Sol starts a new %s." % plan.role, "cmd")
+			sim.add_log(day, "As planned, the yard at Sol starts a new %s." % Ship.type_name(plan.role), "cmd")
 			build(sim, plan.role, day)
 		elif not plan.waiting:
 			plan.waiting = true
-			sim.send_report(day, "A planned %s can't be started: %s. It waits until there is money." % [plan.role,
+			sim.send_report(day, "A planned %s can't be started: %s. It waits until there is money." % [Ship.type_name(plan.role),
 					"upkeep is unpaid" if shortfall > 0.0 else "%.1f left of the %.1f it costs" % [
 					funds, cost(plan.role)]], "hos", false)
 
@@ -565,7 +565,7 @@ func materials_needed(day: float) -> float:
 
 
 ## Materials per year reaching home from the colonies, averaged over two years
-## because freighters arrive in lumps.
+## because cargo transports arrive in lumps.
 func materials_delivered(day: float) -> float:
 	var total := 0.0
 	for delivery: Vector2 in _deliveries + _traded:
@@ -691,7 +691,7 @@ func build(sim: Simulation, role: String, day := -1.0, yard := 0) -> void:
 		order.unheard = maxi(0, shipyards[yard].closed_until - ceili(day))
 	construction.append(order)
 	sim.add_log(day, "Construction of %s (%s) has begun at %s. Ready on Day %d." % [order.ship_name,
-			"envoy ship" if role == "envoy" else "troop transport" if role == "transport" else role,
+			Ship.type_name(role),
 			"Sol" if yard == 0 else "the forward shipyard at %s" % sim.stars[yard].short_name(), order.ready_day], "cmd")
 	if role == "envoy" and sim.government:
 		sim.government.factions_feel(ENVOY_SHIP_FEELINGS)
@@ -802,7 +802,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	_finish_construction(sim, day)
 	_repair_ships(sim, day)
 	sim.freight.run_convoys(sim, day)
-	_rob_freighters(sim, day)
+	_rob_cargo_transports(sim, day)
 	_rob_depots(sim, day)
 	if day % 30 == 0:
 		_direct_raiders(sim, day)
@@ -1002,7 +1002,7 @@ func _finish_construction(sim: Simulation, day: int) -> void:
 			sim.ships.append(ship)
 			var where := "Sol" if order.yard == 0 else "the shipyard at %s" % sim.stars[order.yard].short_name()
 			sim.send_report(day + sim.courier_delay(order.yard, 0.0), "%s (%s) is complete and waiting at %s%s." % [
-					order.ship_name, order.role, where, " for a supply route" if order.role == "freighter" else ""],
+					order.ship_name, Ship.type_name(order.role), where, " for a supply route" if order.role == "cargo" else ""],
 					"rep", true)
 	for star: int in shipyards:
 		var yard: Shipyard = shipyards[star]
@@ -1222,7 +1222,7 @@ func _start_year(sim: Simulation, day: int) -> void:
 	var wanted := sim.freight.total_wanted(sim)
 	var have := sim.freight.in_service(sim).size()
 	if have < wanted:
-		text += " The colonies need about %d freighters and the fleet has %d." % [wanted, have]
+		text += " The colonies need about %d cargo transports and the fleet has %d." % [wanted, have]
 	sim.send_report(day, text, "hos" if condition < before or shortfall > 0.0 else "rep", true)
 	if condition != before:
 		sim.news.post(sim, "home_worse" if condition < before else "home_better", null, -1,
@@ -1261,12 +1261,12 @@ func found_colony(sim: Simulation, star: StarSystem, body: SystemBody, day: floa
 
 
 ## The Admiral hands a colony over to a rival. Supply routes that serve it or start from it
-## end, and the freighters on them come home.
+## end, and the cargo transports on them come home.
 func cede_colony(sim: Simulation, colony: Colony) -> void:
 	var star := colony.star.id
 	var touches := func(duty: Duty) -> bool: return duty != null and (duty.from == star or duty.to == star)
 	for ship in sim.ships:
-		if ship.role == "freighter" and touches.call(ship.ordered_duty):
+		if ship.role == "cargo" and touches.call(ship.ordered_duty):
 			sim.freight.end_route(sim, ship)
 	for ship in sim.ships:
 		if touches.call(ship.ordered_duty):
@@ -1288,7 +1288,7 @@ func reclaim_colony(sim: Simulation, colony: Colony) -> void:
 	_update_hubs(sim)
 
 
-func freighter_capacity() -> float:
+func cargo_transport_capacity() -> float:
 	return _numbers.cargo
 
 
@@ -1301,7 +1301,7 @@ func trade(day: float, materials: float) -> void:
 	_traded.append(Vector2(day, materials))
 
 
-## A freighter has brought materials to the home world.
+## A cargo transport has brought materials to the home world.
 func receive_materials(sim: Simulation, ship: Ship, day: float) -> void:
 	if ship.cargo > 0.0:
 		_deliveries.append(Vector2(day, ship.cargo))
@@ -1353,7 +1353,7 @@ func _attract_raiders(sim: Simulation, day: int) -> void:
 	sim.add_raider(day, _rng)
 	sim.combat.fit_out(sim, sim.raiders.back())
 	sim.send_report(day, "Word of rich colonies is spreading. Another raider clan is active in the sector; "
-			+ "unguarded worlds and lone freighters are at greater risk.", "hos", true)
+			+ "unguarded worlds and lone cargo transports are at greater risk.", "hos", true)
 
 
 ## The system a ship is in, or jumped through since yesterday, or -1.
@@ -1367,16 +1367,16 @@ func system_of(ship: Ship, day: float) -> int:
 	return -1
 
 
-# Raiders take the load of any freighter they catch away from orbit, whether it is
+# Raiders take the load of any cargo transport they catch away from orbit, whether it is
 # crossing a system or passing through between jumps, unless a frigate is there too. A tanker's
-# load of fuel is as good to them as a freighter's.
-func _rob_freighters(sim: Simulation, day: int) -> void:
+# load of fuel is as good to them as a cargo transport's.
+func _rob_cargo_transports(sim: Simulation, day: int) -> void:
 	for raider in sim.raiders:
 		var place := raider.track.state_at(day)
 		if place.is_jumping() or place.star == 0 or raider.destroyed:
 			continue
 		for ship in sim.ships:
-			if (ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day)
+			if (ship.role not in ["cargo", "tanker"] or not Fuel.has_loot(ship, day)
 					or sim.demands.holds_off(raider, place.star, day)):
 				continue
 			if system_of(ship, day) != place.star:
@@ -1449,14 +1449,14 @@ func _least_watched(sim: Simulation, targets: Array[int], band: int, rich := {})
 	return targets.back()
 
 
-# Where raiders could rob someone: colonies, and the systems that freighters without an
+# Where raiders could rob someone: colonies, and the systems that cargo transports without an
 # escort pass through; and fuel depots.
 func _raid_targets(sim: Simulation) -> Array[int]:
 	var places := PackedInt32Array()
 	for colony in colonies:
 		places.append(colony.star.id)
 	for ship in sim.ships:
-		if ship.role == "freighter" and ship.duty and ship.duty.escort < 0:
+		if ship.role == "cargo" and ship.duty and ship.duty.escort < 0:
 			places.append_array(sim.find_route(ship.duty.from, ship.duty.to))
 	places.append_array(PackedInt32Array(_fuel_places(sim).keys()))
 	var targets: Array[int] = []
@@ -1466,7 +1466,7 @@ func _raid_targets(sim: Simulation) -> Array[int]:
 	return targets
 
 
-# Where there is fuel or iridium to take: depots with some in store, the way there of freighters that
+# Where there is fuel or iridium to take: depots with some in store, the way there of cargo transports that
 # carry it, and mines.
 func _fuel_places(sim: Simulation) -> Dictionary:
 	var places := {}
@@ -1474,7 +1474,7 @@ func _fuel_places(sim: Simulation) -> Dictionary:
 		if depot.is_open(sim.now) and depot.fuel() >= 1.0:
 			places[depot.star] = true
 	for ship in sim.ships:
-		if ship.role == "freighter" and ship.alive and ship.fuel_run > 0 and Fuel.carried(ship, sim.now) > 0.0:
+		if ship.role == "cargo" and ship.alive and ship.fuel_run > 0 and Fuel.carried(ship, sim.now) > 0.0:
 			for star in sim.find_route(0, ship.fuel_run):
 				places[star] = true
 	for colony in colonies:

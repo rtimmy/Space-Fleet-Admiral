@@ -35,7 +35,7 @@ func _init() -> void:
 	_blocked_title.theme_type_variation = "Heading"
 	_blocked_title.text = "CAN'T JOIN NOW"
 	_only.theme_type_variation = "Note"
-	_only.text = "A ship must be at Sol with no orders on the way. Only frigates sail in groups; freighters are given an escort instead."
+	_only.text = "A ship must be at Sol with no orders on the way. Only frigates sail in groups; cargo transports are given an escort instead."
 	for label: Label in [_step, _outlook, _only]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lead_row.add_button("Change", func() -> void:

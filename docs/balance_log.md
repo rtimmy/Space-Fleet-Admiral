@@ -495,7 +495,7 @@ With the milestones in force, on the second 48 games:
 | 11 to 15 | 20 / 21 | 76 / 62 | 383 / 289 |
 | 16 to 20 | 25 / 29 | 105 / 97 | 553 / 444 |
 
-- **Freighters** made 68%, 77% and 89% of the crossings in years 16 to 20, by era, and 48%, 59% and 80% of the jumps.
+- **Cargo transports** made 68%, 77% and 89% of the crossings in years 16 to 20, by era, and 48%, 59% and 80% of the jumps.
 - **Crossings a frigate made in a year,** from years 6 on: about 1.3 in the Early era, 2.5 in the Middle and 6 in the Late. The bots mostly keep frigates on guard.
 - **Giants and belts:** 52 to 54% of systems have a gas or ice giant and 48 to 51% a belt. Within 3 jumps of Sol there were on average 6 systems with a giant and 4 with a belt in the Early era, 14.5 and 14 in the Middle, and 29 and 24 in the Late.
 
@@ -510,14 +510,14 @@ With the milestones in force, on the second 48 games:
 | Late | 17.2 → 17.5 | 706 → 706 | 127 → 127 | 1.8 → 2.1 | 5.2 |
 
 - **The economy didn't move,** and no ship was ever stranded.
-- **Fuel seldom matters to the bots.** Survey ships stopped for it most, about once in 4 years of service in the Late era, 10 in the Middle and 25 in the Early. Frigates almost never did, and freighters never, as their routes end at fuel. Stops are counted every 5 days, so a few short ones may be missed.
+- **Fuel seldom matters to the bots.** Survey ships stopped for it most, about once in 4 years of service in the Late era, 10 in the Middle and 25 in the Early. Frigates almost never did, and cargo transports never, as their routes end at fuel. Stops are counted every 5 days, so a few short ones may be missed.
 - **Hunting raiders** is unchanged: 60 games of 6 years in the Middle era, with a squadron of three hunting, beat 23 clans both before and after. Hunters wait at the jump limit, where moving on costs nothing.
 
 ## 2026-12-29: fuel stocks and iridium
 
 Games of 20 years from a Republic start, on the same seeds before and after, for the dutiful, patrol, force and peace bots. Middle and Late: 16 games each, seeds 421, 422, 431 and 432. Early: 24 games, seeds 421, 422, 431, 432, 441 and 442. The bots settle a rich belt when the stockpile won't last eight years, and then put settlers first. Averages at year 20:
 
-| | Home's condition (0 to 4) | Colonies | Materials delivered | Iridium mines | Iridium left | Time waiting for iridium: freighters / frigates |
+| | Home's condition (0 to 4) | Colonies | Materials delivered | Iridium mines | Iridium left | Time waiting for iridium: cargo transports / frigates |
 | --- | --- | --- | --- | --- | --- | --- |
 | Early | 1.9 → 2.0 | 5.0 → 5.5 | 85 → 84 | 1.0 | 93 | 4% / 3% |
 | Middle | 3.2 → 3.1 | 12.3 → 12.2 | 349 → 331 | 1.6 | 48 | 7% / 5% |
@@ -526,13 +526,13 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **When it bites:** the stockpile grows until about year 8 to 12 in the Early and Middle eras and year 6 in the Late, then shrinks. Big fleets run short from about year 14. Deuterium at Sol almost never did, but in the Late era it was down to a third by year 20.
 - **Changed from the plan:**
   - Sol makes 18 iridium a year in the Early era, not 12, and 45 in the Middle, not 35. With 12, home's condition in the Early era fell by about half a level on average and by three in the worst game: trips take years there, so a mine came too late to help. The Middle era was raised together with the new order of priority below.
-  - Mines make 40% of what Sol does as outposts and 70% as settlements, not 20% and 40%. A freighter serving a mine burnt about as much as it brought.
-  - Freighters go first by default, not warships. With warships first, patrols starved home in the Middle era.
+  - Mines make 40% of what Sol does as outposts and 70% as settlements, not 20% and 40%. A cargo transport serving a mine burnt about as much as it brought.
+  - Cargo transports go first by default, not warships. With warships first, patrols starved home in the Middle era.
 - **Stranded ships:** 2 in the 56 games, both survey ships that reached a small colony after others had emptied it.
 
 ## 2026-12-29: depots and tankers
 
-**A distant campaign.** Three frigates in one formation go back and forth between a system 4 jumps from Sol and one 5 jumps out for 10 years, with no raiders or rivals. Six seeds an era (421, 422, 431, 432, 441 and 442). The depot is ordered on day 0 at the nearer system, with one freighter to fill it. The tanker sails with the frigates. Averages a game:
+**A distant campaign.** Three frigates in one formation go back and forth between a system 4 jumps from Sol and one 5 jumps out for 10 years, with no raiders or rivals. Six seeds an era (421, 422, 431, 432, 441 and 442). The depot is ordered on day 0 at the nearer system, with one cargo transport to fill it. The tanker sails with the frigates. Averages a game:
 
 | | Trips: alone / depot / tanker | Stops for fuel elsewhere: alone / depot / tanker |
 | --- | --- | --- |
@@ -543,7 +543,7 @@ Games of 20 years from a Republic start, on the same seeds before and after, for
 - **A depot** is worth 12 to 17% more trips, and nearly ends the long way back for fuel. No ship was stranded.
 - **A tanker** is worth 7% in the Middle and Late eras and nothing in the Early era, where Sol can spare only a third of a load. Its use is where no depot can stand.
 
-**Whole games.** 24 games of 20 years, seeds 431 and 432. The bots use neither, and in the Middle and Late eras every average is the same as before. With a depot ordered as soon as money and a freighter allowed, home's condition didn't move in any era. But bots rarely have a freighter without a route, so only about 4 games in 10 had one and few loads were hauled. What several depots cost home is not measured.
+**Whole games.** 24 games of 20 years, seeds 431 and 432. The bots use neither, and in the Middle and Late eras every average is the same as before. With a depot ordered as soon as money and a cargo transport allowed, home's condition didn't move in any era. But bots rarely have a cargo transport without a route, so only about 4 games in 10 had one and few loads were hauled. What several depots cost home is not measured.
 
 ## 2026-12-29: raiders and rivals go after fuel
 

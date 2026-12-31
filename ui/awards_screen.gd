@@ -149,7 +149,7 @@ func _ship_row(one: Awards.ShipRecommendation) -> Control:
 	var emblem := Emblem.new(FACE)
 	emblem.show_government(_sim.government.regime())
 	var lines := _fill(card, emblem, ship.name, ship)
-	_add(lines, "%s · reputation: %s" % ["Lost in service" if ship.gone else ship.role.capitalize(),
+	_add(lines, "%s · reputation: %s" % ["Lost in service" if ship.gone else Ship.type_name(ship.role, true),
 			Awards.SHIP_REPUTATIONS[Awards.ship_reputation(_sim, ship)].to_lower()], "Note")
 	_add(lines, one.text, "Value")
 	var row := HBoxContainer.new()

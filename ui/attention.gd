@@ -162,24 +162,24 @@ static func _fuel(sim: Simulation, items: Array[Item]) -> void:
 					Fuel.remedy(sim, what == "iridium")], ["fuel"])
 
 
-# A depot that is running out while no freighter sees to it.
+# A depot that is running out while no cargo transport sees to it.
 static func _depots(sim: Simulation, items: Array[Item]) -> void:
 	if sim.depots == null or not sim.depots.haulers(sim).is_empty():
 		return
 	for depot in sim.depots.list:
 		if depot.is_known(sim) and depot.known_fuel(sim) < Depots.LOW:
-			_add(items, Urgency.SOON, "depot", "The depot at %s is %s, and no freighter fills it" % [sim.stars[depot.star].short_name(),
+			_add(items, Urgency.SOON, "depot", "The depot at %s is %s, and no cargo transport fills it" % [sim.stars[depot.star].short_name(),
 					"empty" if depot.known_fuel(sim) < 1.0 else "nearly empty"], [sim.stars[depot.star]])
 
 
 ## Ships waiting for orders. Those that sail with another follow its orders, an envoy ship waits
-## for an envoy, a freighter for a colony that needs it, and a colony ship for a world to settle.
+## for an envoy, a cargo transport for a colony that needs it, and a colony ship for a world to settle.
 static func idle_ships(sim: Simulation) -> Array[Ship]:
 	var short_of_freight := sim.freight.total_wanted(sim) > sim.freight.in_service(sim).filter(
 			func(s: Ship) -> bool: return s.ordered_duty != null).size()
 	var can_settle := has_world_to_settle(sim)
 	return sim.ships.filter(func(s: Ship) -> bool:
-		return (not s.gone and s.ordered_leader < 0 and s.role not in ["envoy", "transport", "tanker"] and (s.role != "freighter" or short_of_freight)
+		return (not s.gone and s.ordered_leader < 0 and s.role not in ["envoy", "transport", "tanker"] and (s.role != "cargo" or short_of_freight)
 				and (s.role != "colony" or can_settle)
 				and ShipList.status(sim, s) == ShipList.Status.IDLE))
 

@@ -17,11 +17,11 @@ class Snapshot:
 	var population: float
 	## Days of supplies left.
 	var supplies: float
-	## Materials waiting for a freighter.
+	## Materials waiting for a cargo transport.
 	var stock: float
 	## Materials produced per year.
 	var output: float
-	## Deuterium in store, and iridium waiting for a freighter: see Fuel.
+	## Deuterium in store, and iridium waiting for a cargo transport: see Fuel.
 	var fuel := 0.0
 	var iridium := 0.0
 	## 0 is calm, 100 is revolt.

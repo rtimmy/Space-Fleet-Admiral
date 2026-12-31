@@ -69,7 +69,7 @@ const DRIFT_CHANCE := 0.04
 const REPEAT_CONTACT_DAYS := 45
 
 ## Harassment: warships sent, how long they stay on a shipping lane, and how soon they try the
-## same freighter again.
+## same cargo transport again.
 const HARASS_SHIPS := 2
 const HARASS_STAY: Array[float] = [60.0, 120.0]
 const RESTOP_DAYS := 30
@@ -295,8 +295,8 @@ var _objected := {}
 ## Frigate-days showing the flag, incursions and Dove objections, for the record.
 var flag_total := 0.0
 var incursions := 0
-## Harassment missions sent in answer to the flag, and freighters stopped on them; all
-## freighters stopped.
+## Harassment missions sent in answer to the flag, and cargo transports stopped on them; all
+## cargo transports stopped.
 var answers := 0
 var answer_stops := 0
 var stops := 0
@@ -788,7 +788,7 @@ func shadow_target(sim: Simulation, rival: Rival, day: int) -> int:
 
 
 ## A system on the Admiral's shipping lanes within some jumps of its space, nearest it, where its
-## warships can stop freighters: for a hostile state, on a lane serving the colony it wants,
+## warships can stop cargo transports: for a hostile state, on a lane serving the colony it wants,
 ## nearest that colony; for an expansionist, next to its claims if it can. -1 if there is none.
 func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 	var lanes := _lanes(sim)
@@ -828,11 +828,11 @@ func harass_target(sim: Simulation, rival: Rival, reach := REACH) -> int:
 	return best
 
 
-# The two ends of each lane that freighters run: supply routes, and the way to the fuel depots.
+# The two ends of each lane that cargo transports run: supply routes, and the way to the fuel depots.
 func _lanes(sim: Simulation) -> Array[Vector2i]:
 	var lanes: Array[Vector2i] = []
 	for ship in sim.ships:
-		if ship.role != "freighter" or not ship.alive or ship.laid_up:
+		if ship.role != "cargo" or not ship.alive or ship.laid_up:
 			continue
 		if ship.duty:
 			lanes.append(Vector2i(ship.duty.from, ship.duty.to))
@@ -1259,12 +1259,12 @@ func _frigates_in(sim: Simulation, star: int, day: int) -> Array[Ship]:
 				and sim.economy.system_of(s, day) == star))
 
 
-# Harassment: its warships stop the Admiral's freighters and impound their cargo. Frigates
+# Harassment: its warships stop the Admiral's cargo transports and impound their cargo. Frigates
 # on hand may face them down, or fight if the council's rules allow.
 func _harass(sim: Simulation, detachment: Rival.Detachment, star: int, day: int) -> void:
 	var rival := detachment.rival
 	for ship in sim.ships:
-		if ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day):
+		if ship.role not in ["cargo", "tanker"] or not Fuel.has_loot(ship, day):
 			continue
 		if sim.economy.system_of(ship, day) != star or day - detachment.stopped.get(ship.id, -1000) < RESTOP_DAYS:
 			continue
@@ -1904,14 +1904,14 @@ func heard_of_battle(sim: Simulation, battle: Battle, day: float) -> void:
 			sim.send_report(day, "INCIDENT: %s Decide what to do about it." % incident.text(), "hos", true)
 
 
-## Headquarters heard that a rival's warships stopped a freighter.
+## Headquarters heard that a rival's warships stopped a cargo transport.
 func heard_of_harassment(sim: Simulation, rival: Rival, star: int, day: float) -> void:
 	rival.harassed_heard = day
 	if sim.credibility:
 		sim.credibility.heard_of(sim, rival, Credibility.Kind.STOP, star, day)
 	if rival.rules == Rival.Rules.HOLD_FIRE:
 		motion(sim, rival, Rival.Rules.DEFEND, Councillor.Faction.HAWKS,
-				"after its warships stopped a freighter the fleet was not allowed to defend", roundi(day))
+				"after its warships stopped a cargo transport the fleet was not allowed to defend", roundi(day))
 
 
 ## Headquarters heard that a rival's warships attacked an outpost.

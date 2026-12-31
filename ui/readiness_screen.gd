@@ -186,8 +186,8 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(name_label)
-	var role := _label("%d frigates" % entry.members.size() if entry.is_formation() else ship.role.capitalize(), "Note")
-	role.custom_minimum_size.x = 80
+	var role := _label("%d frigates" % entry.members.size() if entry.is_formation() else Ship.type_name(ship.role, true), "Note")
+	role.custom_minimum_size.x = 100
 	if entry.is_formation():
 		var leader := sim.roster.captain_of(ship)
 		var squadron := entry.level == Combat.Level.SQUADRON

@@ -21,7 +21,7 @@ signal aid_requested
 signal red_line_toggled
 ## Begin a forward shipyard at the selected colony.
 signal shipyard_requested
-## Send a freighter to build a fuel depot in the selected system.
+## Send a cargo transport to build a fuel depot in the selected system.
 signal depot_requested
 ## Station two corvettes at the selected colony, or bring them home.
 signal corvettes_requested
@@ -38,7 +38,7 @@ const KIND_NAMES := {
 	SystemBody.Kind.ICE_GIANT: "Ice giant", SystemBody.Kind.BELT: "Asteroid belt",
 }
 
-## Where the selected freighter's new route would start, or -1 if there is no route.
+## Where the selected cargo transport's new route would start, or -1 if there is no route.
 var route_start := -1
 
 var _listed: Array[SystemBody] = []
@@ -119,7 +119,7 @@ func _ready() -> void:
 	_corvettes.pressed.connect(corvettes_requested.emit)
 	_corvettes_home.name = "CorvettesHomeButton"
 	_corvettes_home.text = "Bring the corvettes home"
-	_corvettes_home.tooltip_text = "A freighter at Sol without a route fetches them. They then wait at Sol, and can be sent to another colony."
+	_corvettes_home.tooltip_text = "A cargo transport at Sol without a route fetches them. They then wait at Sol, and can be sent to another colony."
 	_corvettes_home.pressed.connect(corvettes_recalled.emit)
 	_red_line.add_sibling(_corvettes_home)
 	_red_line.add_sibling(_corvettes)
@@ -316,7 +316,7 @@ func _show_red_line(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 	else:
 		_red_line.text = "Draw a red line here"
 		_red_line.tooltip_text = ("Declare that an attack on %s will be answered. Every rival hears of it by courier. "
-				+ "Those that believe you mostly keep away; those that doubt you test it more often. If one stops a freighter, fires "
+				+ "Those that believe you mostly keep away; those that doubt you test it more often. If one stops a cargo transport, fires "
 				+ "on the fleet or attacks here, you have %d days to fight its warships or ask the council for war: "
 				+ "+%d credibility with it if you do, %d and the Hawks' anger if you don't. The Doves dislike it (%d).") % [
 				star.short_name(), roundi(Credibility.ANSWER_DAYS), roundi(Credibility.LINE_HELD),
@@ -333,10 +333,10 @@ func _show_lost(sim: Simulation, star: StarSystem) -> void:
 	_lost_note.text = part.text(sim, lost)
 	var ship := part.aid_ship(sim)
 	_aid.disabled = ship == null or not part.wants_load(sim, lost)
-	_aid.text = "Send aid with %s" % ship.name if ship else "Send aid: no freighter at Sol"
+	_aid.text = "Send aid with %s" % ship.name if ship else "Send aid: no cargo transport at Sol"
 	if ship and _aid.disabled:
 		_aid.text = "Enough aid for this year"
-	_aid.tooltip_text = "A freighter load from Sol raises their goodwill by %d, up to %d loads a year.%s" % [roundi(LostColonies.AID),
+	_aid.tooltip_text = "A cargo transport load from Sol raises their goodwill by %d, up to %d loads a year.%s" % [roundi(LostColonies.AID),
 			LostColonies.LOADS_A_YEAR, " This takes %s off its supply route." % ship.name if ship and ship.ordered_duty else ""]
 	for i in _lost_orders.size():
 		var order: LostColonies.Order = [LostColonies.Order.PACT, LostColonies.Order.JOIN, LostColonies.Order.OCCUPY,
@@ -378,7 +378,7 @@ func _show_corvettes(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 	_corvettes.disabled = problem != ""
 	_corvettes.text = "Corvettes: " + problem if problem else "Station two corvettes here (%s)" % (String.num(cost, 1) if cost > 0.0 else "from Sol")
 	_corvettes.tooltip_text = ("Small warships that stay here and guard the colony. Raiders count two as one frigate, and two answer a mandate to guard it. "
-			+ "They are no match for a rival's warships. Each costs %d and %.1f a year. They take %d days to build, and then a freighter brings them: "
+			+ "They are no match for a rival's warships. Each costs %d and %.1f a year. They take %d days to build, and then a cargo transport brings them: "
 			+ "one that supplies this colony from Sol, in place of a load, or one at Sol without a route.") % [
 			roundi(Corvettes.COST), Corvettes.UPKEEP, Corvettes.BUILD_DAYS]
 
@@ -393,8 +393,8 @@ func _show_depot(sim: Simulation, star: StarSystem) -> void:
 	_depot.disabled = builder != null or problem != ""
 	_depot.text = ("%s is on its way to build a depot" % builder.name if builder else "Build a fuel depot here (%d)" % roundi(Depots.COST) if problem == ""
 			else "Fuel depot: " + problem)
-	_depot.tooltip_text = ("Costs %d from the building funds and %.1f a year. A freighter at Sol without a route takes the parts, and it opens %d days after they arrive. "
-			+ "Ships can then refuel here. It holds %d crossings for a frigate, and opens empty: set a freighter to keeping the depots filled, on the freighter's card.") % [
+	_depot.tooltip_text = ("Costs %d from the building funds and %.1f a year. A cargo transport at Sol without a route takes the parts, and it opens %d days after they arrive. "
+			+ "Ships can then refuel here. It holds %d crossings for a frigate, and opens empty: set a cargo transport to keeping the depots filled, on the cargo transport's card.") % [
 			roundi(Depots.COST), Depots.UPKEEP, Depots.BUILD_DAYS, roundi(Depots.CAPACITY)]
 
 
@@ -417,7 +417,7 @@ func _show_shipyard(sim: Simulation, star: StarSystem, colony: Colony) -> void:
 			_shipyard_note.text = "Forward shipyard: none. You promised a rival not to build one here before Day %d." % ceili(barred)
 		_shipyard_build.text = "Build a forward shipyard here"
 		_shipyard_build.disabled = not eco.can_build_shipyard(sim, star.id)
-		_shipyard_build.tooltip_text = ("Builds frigates, freighters and envoy ships here at %d%% of Sol's speed, and "
+		_shipyard_build.tooltip_text = ("Builds frigates, cargo transports and envoy ships here at %d%% of Sol's speed, and "
 				+ "repairs at Sol's full speed whatever home's condition. A new ship still needs a commanding officer sent from Sol. "
 				+ "The Industrialists like one at a world with exotic resources; the Doves dislike one within %d jumps of "
 				+ "a rival, which is stirred as by an incursion. A hostile or opportunist rival may raid it if no frigate is on guard, and "
@@ -477,8 +477,8 @@ func _show_colony(sim: Simulation, colony: Colony) -> void:
 			"Loyalty to Sol is %d of 100. Left of the first line they are disloyal, and right of the second loyal." % roundi(known.loyalty)])
 	if not known.complaints.is_empty():
 		facts.append(["Complaints", ", ".join(known.complaints)])
-	var serving := sim.freight.freighters_serving(sim, colony.star.id).size()
-	var wanted := sim.freight.freighters_wanted(sim, colony)
+	var serving := sim.freight.cargo_transports_serving(sim, colony.star.id).size()
+	var wanted := sim.freight.cargo_transports_wanted(sim, colony)
 	facts.append(["Freight", ColonyCard.supply(sim, colony).trim_prefix("Supplied by "), {}, "",
 			StatusMark.State.PARTLY if serving > 0 and serving < wanted else StatusMark.State.PRESENT if serving > 0
 			else StatusMark.State.MISSING if wanted > 0 else StatusMark.State.NONE])
@@ -661,7 +661,7 @@ static func _short_number(value: float) -> String:
 # them while the same ship and star stay selected.
 func _update_start(sim: Simulation, star_id: int, ship: Ship) -> void:
 	var starts: Array[int] = []
-	if star_id >= 0 and ship.role == "freighter" and not ship.laid_up and not (sim.diplomacy and sim.diplomacy.carrier(sim) == ship):
+	if star_id >= 0 and ship.role == "cargo" and not ship.laid_up and not (sim.diplomacy and sim.diplomacy.carrier(sim) == ship):
 		starts = sim.freight.starts(sim, ship, star_id)
 	var subject := Vector2i(ship.id, star_id)
 	if subject != _start_for or not starts.has(route_start):
@@ -686,7 +686,7 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	_estimate_box.visible = duty != null
 	_send.visible = duty != null
 	if duty == null and sim.depots and sim.depots.at(star.id):
-		_order_note.text = "To take fuel to the depot here, use “Keep the fuel depots filled” on the card of a freighter at Sol."
+		_order_note.text = "To take fuel to the depot here, use “Keep the fuel depots filled” on the card of a cargo transport at Sol."
 		return
 	if duty == null:
 		_order_note.text = ("To give %s a supply route, pick a system with a colony." % ship.name
@@ -711,8 +711,8 @@ func _show_route_form(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		["Round trip · " + _jumps(sim.find_route(duty.from, duty.to).size() - 1), "%d d" % (days * 2)],
 		["One load lasts", "%d d" % roundi(sim.economy.full_supplies())],
 		["Iridium a round trip", str(2 * (sim.find_route(duty.from, duty.to).size() - 1))],
-		["Freighters on it", "%d of %d" % [sim.freight.freighters_serving(sim, duty.to).size(),
-				sim.freight.freighters_needed(sim, colony, duty.from)]],
+		["Cargo transports on it", "%d of %d" % [sim.freight.cargo_transports_serving(sim, duty.to).size(),
+				sim.freight.cargo_transports_needed(sim, colony, duty.from)]],
 		["Raiders seen", "None lately" if raider == null else "%d d ago" % roundi(sim.now - raider.known_day)],
 	] as Array[Array], "Data", "Data", true)
 
@@ -804,7 +804,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_retake.visible = false
 	_show_return(sim, star, ship)
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
-	if ship.role == "freighter" and not ship.laid_up and not carries_envoy:
+	if ship.role == "cargo" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
 		return
 	var plan: Simulation.Estimate = null if ship.gone or ship.laid_up else sim.estimate(ship, star.id)
@@ -844,7 +844,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_show_landing(sim, star, ship)
 	if ship.ordered_exploring:
 		_order_note.text = "%s is exploring on its own. Sending it here ends that." % ship.name
-	if ship.ordered_duty and ship.role == "freighter":
+	if ship.ordered_duty and ship.role == "cargo":
 		_order_note.text = "This takes %s off its supply route to carry the envoy." % ship.name
 	elif ship.ordered_duty:
 		_order_note.text = "This ends %s's escort. %s will go on alone." % [
@@ -1040,12 +1040,12 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	_retake.theme_type_variation = &"" if under_way else &"Danger"
 	if lands:
 		_retake.text = "Already sent to land" if under_way else "Land troops at %s" % star.short_name()
-		_retake.tooltip_text = ("The troops go in together once every transport you have sent has arrived and a frigate has held orbit "
-				+ "%d days. If they fail, half the transports are lost with everyone aboard. With no frigate there, warships will "
+		_retake.tooltip_text = ("The troops go in together once every troop transport you have sent has arrived and a frigate has held orbit "
+				+ "%d days. If they fail, half the troop transports are lost with everyone aboard. With no frigate there, warships will "
 				+ "destroy them. Taking a world pushes the state hard toward Force, angers the Doves and frightens every other rival.") % Landings.ORBIT_DAYS
 	elif Convoys.known(sim, ship).any(func(s: Ship) -> bool: return s.role == "transport"):
 		_retake.text = "Already sent to attack and land" if under_way else "Attack and land at %s" % star.short_name()
-		_retake.tooltip_text = ("The frigates fight the warships that guard it while the transports stand off. After %d days in orbit the troops "
+		_retake.tooltip_text = ("The frigates fight the warships that guard it while the troop transports stand off. After %d days in orbit the troops "
 				+ "land together. If the frigates are beaten, the transports go home with them. If a world is taken, %s is likely to try once "
 				+ "to take it back, with up to %d warships.") % [Landings.ORBIT_DAYS, world.rival.name, Blockades.MOST_SHIPS]
 	else:
@@ -1058,9 +1058,9 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 
 # A quick way home from wherever the ship is, whichever system is picked. With Sol picked, the button above does it.
 func _show_return(sim: Simulation, star: StarSystem, ship: Ship) -> void:
-	# A freighter ends its route on its card, and a captain who asks to come home for repairs is answered there.
+	# A cargo transport ends its route on its card, and a captain who asks to come home for repairs is answered there.
 	_return.visible = not (star.id == 0 or ship.gone or ship.laid_up or ship.damage_known or ship.request_known
-			or ship.role == "freighter" or Roster.is_at_sol(sim, ship))
+			or ship.role == "cargo" or Roster.is_at_sol(sim, ship))
 	var plan := sim.estimate(ship, 0) if _return.visible else null
 	_return.visible = plan != null
 	if plan == null:

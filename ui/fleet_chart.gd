@@ -6,8 +6,8 @@ extends Control
 
 enum Mode { PURCHASES, FLEET }
 
-const ROLES: Array[String] = ["frigate", "freighter", "survey", "colony", "envoy", "transport", "tanker"]
-const ROLE_NAMES := {"frigate": "Frigates", "freighter": "Freighters", "survey": "Survey ships", "colony": "Colony ships",
+const ROLES: Array[String] = ["frigate", "cargo", "survey", "colony", "envoy", "transport", "tanker"]
+const ROLE_NAMES := {"frigate": "Frigates", "cargo": "Cargo transports", "survey": "Survey ships", "colony": "Colony ships",
 		"envoy": "Envoy ships", "transport": "Troop transports", "tanker": "Tankers"}
 const LEFT := 40.0
 const RIGHT := 12.0
@@ -174,7 +174,7 @@ func _draw_goal(font: Font, font_size: int) -> void:
 	var x := _x(_now) - 20.0
 	var top := _y(frigates)
 	if frigates != _goal:
-		# Ink, not amber: it crosses the freighter and colony ship layers.
+		# Ink, not amber: it crosses the cargo transport and colony ship layers.
 		draw_line(Vector2(x, top), Vector2(x, y), ConsoleTheme.INK, 2.0)
 		for end in [top, y]:
 			draw_line(Vector2(x - 4, end), Vector2(x + 4, end), ConsoleTheme.INK, 2.0)

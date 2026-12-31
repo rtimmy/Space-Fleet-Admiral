@@ -219,7 +219,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		ships.append(Ship.new(i, STARTING_SHIPS[i][0], STARTING_SHIPS[i][1]))
 	_place_raiders()
 	if with_economy:
-		ships.append(Ship.new(ships.size(), "Juno", "freighter"))
+		ships.append(Ship.new(ships.size(), "Juno", "cargo"))
 		economy = Economy.new(self)
 		freight = Freight.new()
 		roster = Roster.new(self)
@@ -394,13 +394,13 @@ func tick() -> bool:
 
 
 ## Sends a courier with orders for a ship to go to a star. A colony ship can be
-## told which body to settle. Freighters are given routes instead: see Freight. A ship told to press
+## told which body to settle. Cargo transports are given routes instead: see Freight. A ship told to press
 ## on doesn't stop for fuel.
 func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false, press_on := false) -> void:
 	if ship.laid_up or ship.damage_known:
 		return
-	# Freighters run supply routes; only the one carrying the envoy takes a plain move order.
-	if economy and ship.role == "freighter":
+	# Cargo transports run supply routes; only the one carrying the envoy takes a plain move order.
+	if economy and ship.role == "cargo":
 		if diplomacy and diplomacy.carrier(self) == ship:
 			freight.send_direct(self, ship, dest)
 		return
@@ -1291,8 +1291,8 @@ func _arrive(ship: Ship) -> void:
 		return
 	if fuel and fuel.goes_on(self, ship, star.id, ship.arrival_time):
 		return
-	if economy and ship.role == "freighter":
-		freight.freighter_arrived(self, ship, star.id, ship.arrival_time)
+	if economy and ship.role == "cargo":
+		freight.cargo_transport_arrived(self, ship, star.id, ship.arrival_time)
 		return
 	if ship.duty or ship.leader >= 0 or ship.escort >= 0 or ship.joining:
 		# An escort doesn't report every stop, a squadron's leader reports for all, and a ship

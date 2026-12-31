@@ -15,12 +15,12 @@ extends RefCounted
 ## Sources refine a limited amount of deuterium a year. Amounts in store are in a frigate's crossings
 ## and a frigate's jumps.
 
-## Who goes first when there isn't enough: warships with the transports they cover, freighters, survey
+## Who goes first when there isn't enough: warships with the troop transports they cover, cargo transports, survey
 ## ships, and colony and envoy ships.
-enum Traffic { WARSHIPS, FREIGHTERS, SURVEY, SETTLERS }
+enum Traffic { WARSHIPS, CARGO_TRANSPORTS, SURVEY, SETTLERS }
 
-const TRAFFIC_NAMES: Array[String] = ["Warships, transports, tankers", "Freighters", "Survey ships", "Settlers and envoys"]
-const TRAFFIC_OF := {"frigate": Traffic.WARSHIPS, "transport": Traffic.WARSHIPS, "tanker": Traffic.WARSHIPS, "freighter": Traffic.FREIGHTERS,
+const TRAFFIC_NAMES: Array[String] = ["Warships, troops, tankers", "Cargo transports", "Survey ships", "Settlers and envoys"]
+const TRAFFIC_OF := {"frigate": Traffic.WARSHIPS, "transport": Traffic.WARSHIPS, "tanker": Traffic.WARSHIPS, "cargo": Traffic.CARGO_TRANSPORTS,
 		"survey": Traffic.SURVEY, "colony": Traffic.SETTLERS, "envoy": Traffic.SETTLERS}
 ## Each place further down the line leaves this much more of a full store for those ahead.
 const HELD_BACK := 0.1
@@ -39,20 +39,20 @@ const STORED_YEARS := 2.0
 const RICH_SHARE := 0.25
 const RICH_WITHIN := {3: 1, 5: 2}
 ## Iridium a jump, next to a frigate.
-const JUMP_BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "freighter": 1.0, "tanker": 1.0, "transport": 2.0, "colony": 2.0}
+const JUMP_BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "cargo": 1.0, "tanker": 1.0, "transport": 2.0, "colony": 2.0}
 ## The staff warn when a stock will last less than this many years.
 const LOW_YEARS := 1.0
 ## Under a treaty with refueling rights, a rival's merchants take this part of what Sol refines.
 const GUEST_SHARE := 0.1
 
 ## Crossings a full tank lasts, by the ship's role.
-const TANKS := {"survey": 24, "envoy": 16, "frigate": 12, "freighter": 12, "tanker": 12, "transport": 8, "colony": 8}
+const TANKS := {"survey": 24, "envoy": 16, "frigate": 12, "cargo": 12, "tanker": 12, "transport": 8, "colony": 8}
 ## How much each burns in a crossing, next to a frigate. It matters only when fuel changes hands.
-const BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "freighter": 1.5, "tanker": 1.5, "transport": 2.0, "colony": 2.0}
+const BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "cargo": 1.5, "tanker": 1.5, "transport": 2.0, "colony": 2.0}
 ## Out of a system and into the next.
 const RESERVE := 2.0
-## What a freighter sent with fuel can hand over, in a frigate's crossings.
-const FREIGHTER_LOAD := 36.0
+## What a cargo transport sent with fuel can hand over, in a frigate's crossings.
+const CARGO_TRANSPORT_LOAD := 36.0
 ## A stranded ship is sent at least this much, however little Sol has.
 const LEAST_HELP := 6.0
 ## What a tanker carries for the ships it sails with, in the same measure.
@@ -83,8 +83,8 @@ class Course:
 ## In store at Sol.
 var deuterium := 0.0
 var iridium := 0.0
-## Who is served first. Freighters start there, as home and the mines depend on them.
-var line: Array[int] = [Traffic.FREIGHTERS, Traffic.WARSHIPS, Traffic.SETTLERS, Traffic.SURVEY]
+## Who is served first. Cargo transports start there, as home and the mines depend on them.
+var line: Array[int] = [Traffic.CARGO_TRANSPORTS, Traffic.WARSHIPS, Traffic.SETTLERS, Traffic.SURVEY]
 ## The day the stocks began, or -1 in a game saved before there were any.
 var began := -1.0
 # What was used of each in the last year, and iridium brought in, as (day, amount).
@@ -189,12 +189,12 @@ static func _in_depot(sim: Simulation, star: int) -> float:
 	return depot.fuel() if depot else 0.0
 
 
-## What a place can spare for a freighter or tanker to carry elsewhere. A depot spares nothing.
+## What a place can spare for a cargo transport or tanker to carry elsewhere. A depot spares nothing.
 func spare(sim: Simulation, star: int) -> float:
 	return maxf(0.0, (deuterium if star == 0 else _refined(sim, star)) - KEPT_AT_HOME * STORED_YEARS * yearly(sim, star))
 
 
-## Loads a freighter or tanker at Sol.
+## Loads a cargo transport or tanker at Sol.
 func load_up(ship: Ship, t: float, amount: float) -> void:
 	deuterium -= amount
 	_deuterium_used.append(Vector2(t, amount))
@@ -215,13 +215,13 @@ func _fill_load(sim: Simulation, ship: Ship, star: int, t: float) -> void:
 
 
 ## A ship's place in line, from 0. Taking fuel to a stranded ship comes before everything, and
-## freighters with an escort go as freighters.
+## cargo transports with an escort go as cargo transports.
 func place(ships: Array[Ship]) -> int:
 	if ships.any(func(s: Ship) -> bool: return s.fuel_run >= 0 and not s.hauls):
 		return 0
 	var traffic: int = TRAFFIC_OF[ships[0].role]
-	if ships.any(func(s: Ship) -> bool: return s.role == "freighter"):
-		traffic = Traffic.FREIGHTERS
+	if ships.any(func(s: Ship) -> bool: return s.role == "cargo"):
+		traffic = Traffic.CARGO_TRANSPORTS
 	return line.find(traffic)
 
 
@@ -259,7 +259,7 @@ func _fill(sim: Simulation, ship: Ship, star: int, t: float) -> void:
 	_set_left(ship, t, left(ship, t) + given / BURNS[ship.role])
 
 
-## A freighter has brought iridium to Sol.
+## A cargo transport has brought iridium to Sol.
 func receive(ship: Ship, day: float) -> void:
 	if ship.iridium_cargo > 0.0:
 		iridium += ship.iridium_cargo
@@ -277,7 +277,7 @@ static func cargo_text(ship: Ship) -> String:
 	return " and ".join(parts)
 
 
-## Whether a freighter or tanker has anything aboard worth taking.
+## Whether a cargo transport or tanker has anything aboard worth taking.
 static func has_loot(ship: Ship, t: float) -> bool:
 	return ship.cargo > 0.0 or ship.iridium_cargo > 0.0 or ship.has_supplies or carried(ship, t) > EPS
 
@@ -481,7 +481,7 @@ static func _burnt(track: Track, from: float, to: float) -> float:
 	return total
 
 
-## Fuel a freighter or tanker carries for others at a moment, in a frigate's crossings.
+## Fuel a cargo transport or tanker carries for others at a moment, in a frigate's crossings.
 static func carried(ship: Ship, t: float) -> float:
 	for i in range(ship.load_days.size() - 1, -1, -1):
 		if ship.load_days[i] <= t + EPS:
@@ -793,7 +793,7 @@ func _share_load(together: Array[Ship], star: int, t: float) -> void:
 
 ## A ship that stopped only for fuel, or brings some, goes on. Returns false if it came for something else.
 func goes_on(sim: Simulation, ship: Ship, star: int, t: float) -> bool:
-	if ship.role == "freighter" and ship.refuel_for < 0 and sim.corvettes.arrived(sim, ship, star, t):
+	if ship.role == "cargo" and ship.refuel_for < 0 and sim.corvettes.arrived(sim, ship, star, t):
 		return true
 	if ship.depot_run >= 0 and ship.refuel_for < 0 and sim.depots.arrived(sim, ship, star, t):
 		return true
@@ -902,7 +902,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for star: int in dry:
 		var one: bool = dry[star].size() == 1
 		sim.send_report(day + sim.courier_delay(star, 0.0), ("OUT OF FUEL: %s %s too little fuel to leave %s (dated Day %d). "
-				+ "Any ship with some to spare can help, or a freighter can bring it from Sol.") % [Combat.names(dry[star]),
+				+ "Any ship with some to spare can help, or a cargo transport can bring it from Sol.") % [Combat.names(dry[star]),
 				"has" if one else "have", sim.stars[star].full_name(), day], "hos", true)
 
 
@@ -923,7 +923,7 @@ func _tell_of_stop(sim: Simulation, ship: Ship, state: TrackState, day: int) -> 
 	if ship.refuel_told or ship.refuel_for < 0 or state.kind == Leg.Kind.STAY:
 		return
 	ship.refuel_told = true
-	if ship.leader >= 0 or ship.escort >= 0 or ship.role == "freighter" and ship.duty and ship.duty.escort >= 0:
+	if ship.leader >= 0 or ship.escort >= 0 or ship.role == "cargo" and ship.duty and ship.duty.escort >= 0:
 		return
 	sim.send_report(day + sim.report_delay(state), "%s is low on fuel and will refuel at %s%s (dated Day %d)." % [ship.name,
 			sim.stars[ship.arrival_star].full_name(),
@@ -961,11 +961,11 @@ func _is_given_some(sim: Simulation, ship: Ship, star: int, day: int) -> bool:
 
 # ---------- Bringing fuel to a ship ----------
 
-## A freighter at Sol that could take fuel to a stranded ship, or null. One that fills depots comes last.
+## A cargo transport at Sol that could take fuel to a stranded ship, or null. One that fills depots comes last.
 func carrier(sim: Simulation) -> Ship:
 	var hauler: Ship
 	for ship in sim.ships:
-		if (ship.role == "freighter" and sim.economy.can_lay_up(sim, ship) and ship.aid_star < 0 and ship.fuel_run < 0
+		if (ship.role == "cargo" and sim.economy.can_lay_up(sim, ship) and ship.aid_star < 0 and ship.fuel_run < 0
 				and ship.depot_run < 0 and ship.corvette_run < 0 and sim.diplomacy.carrier(sim) != ship):
 			if not ship.hauls:
 				return ship
@@ -973,7 +973,7 @@ func carrier(sim: Simulation) -> Ship:
 	return hauler
 
 
-## A freighter that is on its way to a system with fuel, or null.
+## A cargo transport that is on its way to a system with fuel, or null.
 func incoming(sim: Simulation, star: int) -> Ship:
 	for ship in sim.ships:
 		if ship.fuel_run == star and not ship.gone:
@@ -983,19 +983,19 @@ func incoming(sim: Simulation, star: int) -> Ship:
 
 func send_fuel(sim: Simulation, ship: Ship) -> void:
 	var star := sim.last_known(ship).state.star
-	var freighter := carrier(sim)
-	if freighter == null or not known_dry(sim, ship) or incoming(sim, star):
+	var cargo_transport := carrier(sim)
+	if cargo_transport == null or not known_dry(sim, ship) or incoming(sim, star):
 		return
 	# What it doesn't use comes back.
-	load_up(freighter, sim.now, clampf(deuterium, LEAST_HELP, FREIGHTER_LOAD))
+	load_up(cargo_transport, sim.now, clampf(deuterium, LEAST_HELP, CARGO_TRANSPORT_LOAD))
 	deuterium = maxf(0.0, deuterium)
-	freighter.fuel_run = star
-	sim.freight.send_direct(sim, freighter, star)
+	cargo_transport.fuel_run = star
+	sim.freight.send_direct(sim, cargo_transport, star)
 
 
-func _deliver(sim: Simulation, freighter: Ship, star: int, t: float) -> void:
+func _deliver(sim: Simulation, cargo_transport: Ship, star: int, t: float) -> void:
 	# In a game saved before loads were counted, it carries a full one.
-	var load_left := carried(freighter, t) if not freighter.load_days.is_empty() else FREIGHTER_LOAD
+	var load_left := carried(cargo_transport, t) if not cargo_transport.load_days.is_empty() else CARGO_TRANSPORT_LOAD
 	var robbed := load_left <= EPS
 	var place := sim.stars[star].full_name()
 	var depot := sim.depots.open_at(sim, star, t)
@@ -1006,7 +1006,7 @@ func _deliver(sim: Simulation, freighter: Ship, star: int, t: float) -> void:
 		load_left -= stored
 	var helped: Array[Ship] = []
 	var here := sim.ships.filter(func(s: Ship) -> bool:
-		return s != freighter and s.alive and not s.laid_up and s.track.state_at(t).star == star and _is_in_orbit(s.track.state_at(t)))
+		return s != cargo_transport and s.alive and not s.laid_up and s.track.state_at(t).star == star and _is_in_orbit(s.track.state_at(t)))
 	here.sort_custom(func(a: Ship, b: Ship) -> bool:
 		return [left(a, t), a.id] < [left(b, t), b.id])
 	for ship: Ship in here:
@@ -1015,18 +1015,18 @@ func _deliver(sim: Simulation, freighter: Ship, star: int, t: float) -> void:
 			_set_left(ship, t, left(ship, t) + given / BURNS[ship.role])
 			load_left -= given
 			helped.append(ship)
-	_set_carried(freighter, t, load_left)
-	var text := "" if helped.is_empty() else "%s refueled %s at %s on Day %d and is on its way home." % [freighter.name, Combat.names(helped), place, roundi(t)]
+	_set_carried(cargo_transport, t, load_left)
+	var text := "" if helped.is_empty() else "%s refueled %s at %s on Day %d and is on its way home." % [cargo_transport.name, Combat.names(helped), place, roundi(t)]
 	if stored > EPS:
-		text = "%s brought fuel for %d crossings to the depot at %s on Day %d and is on its way home." % [freighter.name, roundi(stored), place, roundi(t)]
+		text = "%s brought fuel for %d crossings to the depot at %s on Day %d and is on its way home." % [cargo_transport.name, roundi(stored), place, roundi(t)]
 	elif robbed:
-		text = "%s reached %s on Day %d with no fuel left to give, and is on its way home." % [freighter.name, place, roundi(t)]
+		text = "%s reached %s on Day %d with no fuel left to give, and is on its way home." % [cargo_transport.name, place, roundi(t)]
 	elif helped.is_empty():
-		text = "%s found nobody in need of fuel at %s on Day %d and is on its way home." % [freighter.name, place, roundi(t)]
-	sim.send_report(t + sim.courier_delay(star, 0.0), text, "rep", stored <= EPS).then(_heard_delivered.bind(freighter, star))
-	sim.replan(freighter, t, 0)
+		text = "%s found nobody in need of fuel at %s on Day %d and is on its way home." % [cargo_transport.name, place, roundi(t)]
+	sim.send_report(t + sim.courier_delay(star, 0.0), text, "rep", stored <= EPS).then(_heard_delivered.bind(cargo_transport, star))
+	sim.replan(cargo_transport, t, 0)
 
 
-func _heard_delivered(freighter: Ship, star: int) -> void:
-	if freighter.ordered_star == star:
-		freighter.ordered_star = 0
+func _heard_delivered(cargo_transport: Ship, star: int) -> void:
+	if cargo_transport.ordered_star == star:
+		cargo_transport.ordered_star = 0
