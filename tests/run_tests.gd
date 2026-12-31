@@ -3742,7 +3742,7 @@ func _test_posting_moves() -> void:
 	sim.advance(3.0, false)
 	_check(PostingMoves.bar(sim, recruit, Officer.Skill.EXPLORATION).contains("both courses"), "but never a third course")
 	var waiting := roster.idle()
-	_check(not waiting.is_empty() and PostingMoves.bar(sim, waiting[0], Officer.Skill.LEADERSHIP).begins_with("All 1 course"), "others wait for a place")
+	_check(not waiting.is_empty() and PostingMoves.bar(sim, waiting[0], Officer.Skill.LEADERSHIP).begins_with("The only course place is taken: %s has it" % recruit.name), "others wait for a place")
 
 
 func _test_crew_board() -> void:
@@ -6950,9 +6950,33 @@ func _test_personnel_share() -> void:
 	if waiting.size() >= 2:
 		roster.train(sim, waiting[0], Officer.Skill.TACTICS)
 		_check(waiting[0].status == Officer.Status.TRAINING, "the first takes the place")
-		_check(roster.training_bar(sim, waiting[1]).begins_with("All 1 course"), "the second waits for a place")
+		_check(roster.training_bar(sim, waiting[1]) == "The only course place is taken: %s has it until Day %d." % [
+				waiting[0].name, waiting[0].back_from_course], "the second waits, and is told for whom")
+		_check(PostingMoves.bar(sim, waiting[1], Officer.Skill.TACTICS) == roster.training_bar(sim, waiting[1]), "wherever they are sent from")
+		var card := OfficerCard.new()
+		card.selected = true
+		card.show_officer(sim, waiting[1])
+		_check(card._train_bar.visible and card._train_bar.text.contains(waiting[0].name) and card._train.disabled, "the card says so")
+		card.selected = false
+		card.show_officer(sim, waiting[1])
+		_check(not card._train_bar.visible, "but not when it is small")
+		card.selected = true
+		card.show_officer(sim, waiting[0])
+		_check(not card._train_bar.visible, "nor to the one on the course")
 		sim.economy.split = [40, 20, 40]
 		_check(roster.training_bar(sim, waiting[1]) == "", "a bigger share opens another")
+		card.show_officer(sim, waiting[1])
+		_check(not card._train_bar.visible and not card._train.disabled, "and the card lets them go")
+		card.free()
+		roster.train(sim, waiting[1], Officer.Skill.TACTICS)
+		waiting[1].back_from_course += 30
+		_check(roster.places_taken(sim).begins_with("All 2 course places are taken. The next is free on Day %d, when %s" % [
+				waiting[0].back_from_course, waiting[0].name]), "with more places it names the first to finish")
+		sim.economy.split = [40, 10, 50]
+		_check(roster.places_taken(sim).contains("Day %d, when %s" % [waiting[1].back_from_course, waiting[1].name]),
+				"after a cut, one place is free only when both have finished")
+		sim.economy.split = [40, 5, 55]
+		_check(roster.places_taken(sim).contains("too small"), "a tiny share pays for none")
 	else:
 		_check(false, "two officers ashore to train: %d" % idle.size())
 	roster.recruits_left = 2

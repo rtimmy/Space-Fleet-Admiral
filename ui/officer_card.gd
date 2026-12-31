@@ -25,6 +25,7 @@ var _strip := SkillStrip.new()
 var _medals := MedalBar.new()
 var _recruit := Button.new()
 var _train := MenuButton.new()
+var _train_bar := Label.new()
 var _promote := Button.new()
 var _remove := Button.new()
 var _record := Button.new()
@@ -64,6 +65,11 @@ func _init() -> void:
 	_record.pressed.connect(record_pressed.emit)
 	for button: Button in [_recruit, _train, _promote, _remove, _record]:
 		_rows.add_child(button)
+	_train_bar.theme_type_variation = "Note"
+	_train_bar.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_train_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_train_bar.visible = false
+	_train.add_sibling(_train_bar)
 
 
 func show_candidate(sim: Simulation, officer: Officer) -> void:
@@ -78,6 +84,7 @@ func show_candidate(sim: Simulation, officer: Officer) -> void:
 	_note.visible = false
 	for button: Button in [_train, _promote, _remove, _record]:
 		button.visible = false
+	_train_bar.visible = false
 	_recruit.visible = true
 	_recruit.disabled = not sim.roster.can_recruit(sim)
 
@@ -181,8 +188,11 @@ func _show_actions(sim: Simulation, officer: Officer) -> void:
 	_train.visible = selected and idle
 	var course_bar := sim.roster.training_bar(sim, officer)
 	_train.disabled = course_bar != ""
-	_train.tooltip_text = (course_bar if _train.disabled
-			else "Takes %d days at Sol and raises the skill by 1. There is no calling them back early." % Roster.COURSE_DAYS)
+	_train_bar.visible = _train.visible and _train.disabled
+	_train_bar.text = course_bar
+	_train.tooltip_text = ("The Personnel share of the budget pays for one course place per 10%. You ask for next year's split in the fourth-quarter report."
+			if officer.can_train() and _train.disabled else course_bar if _train.disabled
+			else "Takes %d days at Sol and raises the skill by 1. Called back early, they learn nothing." % Roster.COURSE_DAYS)
 	var menu := _train.get_popup()
 	for i in PostingMoves.COURSES.size():
 		var level := officer.skills[PostingMoves.COURSES[i]]

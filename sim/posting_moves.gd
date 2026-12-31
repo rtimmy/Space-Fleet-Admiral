@@ -51,9 +51,8 @@ static func bar(sim: Simulation, officer: Officer, target: Variant) -> String:
 			return "%s's %s is already at its best" % [officer.name, its_name.to_lower()]
 		if officer.courses - (1 if studying and not officer.has_begun_course(sim.now) else 0) >= Officer.MAX_COURSES:
 			return "%s has taken both courses open to a %s" % [officer.name, Officer.RANK_NAMES[officer.rank]]
-		var places := sim.roster.course_places_now(sim)
-		if not studying and sim.roster.students() >= places:
-			return "All %d course places are taken. The Personnel share pays for one place per 10%%" % places
+		if not studying:
+			return sim.roster.places_taken(sim)
 	return ""
 
 

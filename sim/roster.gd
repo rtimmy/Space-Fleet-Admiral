@@ -383,14 +383,28 @@ func leave_course(sim: Simulation, officer: Officer) -> void:
 	sim.add_log(sim.now, "%s leaves the course in %s unfinished." % [officer.titled_name(), skill], "cmd")
 
 
+## Who is in the way when every course place is taken, or "" if one is free.
+func places_taken(sim: Simulation) -> String:
+	var places := course_places_now(sim)
+	if students() < places:
+		return ""
+	if places <= 0:
+		return "The Personnel share is too small to pay for a course place."
+	var studying := officers.filter(func(o: Officer) -> bool: return o.status == Officer.Status.TRAINING)
+	studying.sort_custom(func(a: Officer, b: Officer) -> bool: return a.back_from_course < b.back_from_course)
+	# After a cut in the share, more may be studying than there are places.
+	var next: Officer = studying[studying.size() - places]
+	if places == 1 and studying.size() == 1:
+		return "The only course place is taken: %s has it until Day %d." % [next.name, next.back_from_course]
+	return "%s taken. The next is free on Day %d, when %s finishes." % [
+			"The only course place is" if places == 1 else "All %d course places are" % places, next.back_from_course, next.name]
+
+
 ## Why an officer can't start a course now, or "" if they can.
 func training_bar(sim: Simulation, officer: Officer) -> String:
 	if not officer.can_train():
 		return "%s has taken both courses open to a %s" % [officer.name, Officer.RANK_NAMES[officer.rank]]
-	var places := course_places_now(sim)
-	if students() >= places:
-		return "All %d course places are taken. The Personnel share pays for one place per 10%%." % places
-	return ""
+	return places_taken(sim)
 
 
 func train(sim: Simulation, officer: Officer, skill: Officer.Skill) -> void:
