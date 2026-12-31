@@ -10,6 +10,11 @@ signal star_opened(star_id: int)
 const CLICK_RADIUS := 16.0
 ## Every star is named when zoomed in past this point.
 const NAMES_ZOOM := 45.0
+const NAME_SIZE := 14
+## Between a star's name and the outermost ring around the star, in pixels.
+const NAME_GAP := 6.0
+## Keeps names readable over lanes, rings and other stars.
+const NAME_EDGE := Color(ConsoleTheme.BACKGROUND, 0.9)
 ## Zooming in past this point on a star opens its system.
 const OPEN_ZOOM := 600.0
 const OPEN_RADIUS := 60.0
@@ -54,6 +59,12 @@ var show_coverage := false:
 		queue_redraw()
 
 var _glide: Tween
+# Names still to be drawn, once every star is: [star, where it is, how far out its rings go].
+var _names: Array[Array] = []
+# Stars, raiders and rivals' ships that names had better not cover, and our ships, whose markers are
+# drawn over the names.
+var _markers: Array[Rect2] = []
+var _ship_markers: Array[Rect2] = []
 
 
 func _init() -> void:
@@ -225,8 +236,8 @@ func _draw() -> void:
 		_draw_patrol(ship)
 		_draw_planned_route(ship)
 	_draw_order_preview()
-	# Ship names are placed before star names, which keep clear of them, and the selected ship's
-	# before the rest. The markers come last, over everything, with the selected ship's on top.
+	# Ships', raiders' and rivals' labels are placed before star names, which keep clear of them, and
+	# the selected ship's before the rest. The markers come last, over everything, with the selected ship's on top.
 	var ships := sim.ships.filter(func(s: Ship) -> bool:
 		return not s.gone and not s.laid_up and s.id != selected_ship)
 	var chosen := sim.ships.filter(func(s: Ship) -> bool:
@@ -248,6 +259,7 @@ func _draw() -> void:
 			for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
 				if detachment.is_known() and sim.now - detachment.known_day < CONTACT_FADE_DAYS:
 					_draw_rival_contact(detachment)
+	_draw_names()
 	for ship: Ship in ships:
 		_draw_ship(ship, false)
 	if show_truth:
@@ -361,49 +373,133 @@ func _draw_stars() -> void:
 		projected.append(_project(_star_place(star.id)))
 	var order := range(sim.stars.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return projected[a].z < projected[b].z)
+	_names.clear()
 	for id: int in order:
 		_draw_star(sim.stars[id], Vector2(projected[id].x, projected[id].y), projected[id].z)
+
+
+# Those that matter most choose their places first. In a crowd the rest go without, until the map is
+# zoomed in or the star is picked.
+func _draw_names() -> void:
+	_find_markers()
+	var rank := func(star: StarSystem) -> int:
+		return 0 if star.id == selected_star else 1 if star.id == 0 else 2 if star.outpost_known else 3 if star.survey_known else 4
+	_names.sort_custom(func(a: Array, b: Array) -> bool:
+		var first: int = rank.call(a[0])
+		var second: int = rank.call(b[0])
+		return first < second or first == second and a[0].id < b[0].id)
+	for entry in _names:
+		var star: StarSystem = entry[0]
+		var text := star.short_name()
+		var area := _name_area(entry[1], entry[2], Vector2(_text_width(text, NAME_SIZE), NAME_SIZE + ConsoleTheme.map_extra + 3),
+				rank.call(star) <= 2)
+		if not area.has_area():
+			continue
+		_label_areas.append(area)
+		var at := area.position + Vector2(0, NAME_SIZE + ConsoleTheme.map_extra)
+		draw_string_outline(ConsoleTheme.mono, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE + ConsoleTheme.map_extra, 5, NAME_EDGE)
+		_text(text, at, ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 1.0 if star.survey_known or star.id == selected_star else 0.8), NAME_SIZE)
+
+
+func _find_markers() -> void:
+	_markers.clear()
+	_ship_markers.clear()
+	var add := func(at: Vector2, radius: float, to := _markers) -> void:
+		if Rect2(Vector2.ZERO, size).has_point(at):
+			to.append(Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0))
+	for star in sim.stars:
+		add.call(star_position(star), 12.0 if star.survey_known else 4.0)
+	for ship in sim.ships:
+		if not ship.gone and not ship.laid_up:
+			add.call(_ship_at(sim.last_known(ship).state, ship.id), 9.0, _ship_markers)
+	for raider in sim.raiders:
+		if raider.is_known():
+			add.call(_raider_at(raider), 8.0)
+	if sim.rivals:
+		for rival in sim.rivals.list:
+			for detachment: Rival.Detachment in [rival.scout, rival.shadow]:
+				if detachment.is_known() and sim.now - detachment.known_day < CONTACT_FADE_DAYS:
+					add.call(_contact_at(detachment), 8.0)
+
+
+# Where a star's name goes: outside its rings, to the right if there is room, or else on another side
+# or at a corner. Covering another name is worst. If every place is taken, one that has to be shown
+# moves down until it is clear, and any other gets no area.
+func _name_area(at: Vector2, reach: float, its_size: Vector2, needed := true) -> Rect2:
+	var out := reach + NAME_GAP
+	var view := Rect2(Vector2.ZERO, size)
+	var best := Rect2()
+	var least := INF
+	for corner: Vector2 in [Vector2(out, -its_size.y / 2.0), Vector2(-out - its_size.x, -its_size.y / 2.0),
+			Vector2(-its_size.x / 2.0, out), Vector2(-its_size.x / 2.0, -out - its_size.y),
+			Vector2(out, -out) * 0.7 - Vector2(0, its_size.y), Vector2(out, out) * 0.7,
+			Vector2(-out, -out) * 0.7 - its_size, Vector2(-out, out) * 0.7 - Vector2(its_size.x, 0)]:
+		var area := Rect2(at + corner, its_size)
+		var cost := 0.0 if view.encloses(area) else 5.0
+		for other in _label_areas:
+			if other.intersects(area):
+				cost += 10.0
+		for marker in _markers:
+			if marker.intersects(area):
+				cost += 1.0
+		for marker in _ship_markers:
+			if marker.intersects(area):
+				cost += 3.0
+		if cost < least:
+			least = cost
+			best = area
+		if cost == 0.0:
+			break
+	if least < 10.0:
+		return best
+	return _free_area(at, best) if needed else Rect2()
 
 
 func _draw_star(star: StarSystem, at: Vector2, nearness: float) -> void:
 	# Unsurveyed systems are faint. Surveyed ones have a ring: green if there is
 	# something useful there, gray if not.
-	_draw_star_glow(star.type, at, ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale(),
-			1.0 if star.survey_known else UNSURVEYED_STRENGTH)
+	var disc: float = ConsoleTheme.STAR_SIZES[star.type] * nearness * _star_scale()
+	_draw_star_glow(star.type, at, disc, 1.0 if star.survey_known else UNSURVEYED_STRENGTH)
 
-	_draw_rival_mark(star, at)
+	# How far out the star and what is drawn around it go.
+	var reach := maxf(disc, _draw_rival_mark(star, at))
 	if sim.credibility and sim.credibility.line_at(star.id):
+		reach = maxf(reach, 14.0)
 		_circle(at, 14.0, Color(ConsoleTheme.HOSTILE, 0.9), 2.0)
 	var blockade := sim.rivals.blockades.known_at(star.id) if sim.rivals else null
 	if blockade:
+		reach = maxf(reach, 20.0)
 		for i in 4:
 			draw_arc(at, 19.0, i * TAU / 4.0 + 0.2, (i + 1) * TAU / 4.0 - 0.2, 12, Rivals.color(blockade.rival), 3.0, true)
 		_label("Blockaded: falls Day %d" % roundi(blockade.falls), at, Vector2(10, -24), ConsoleTheme.HOSTILE, 11)
 	var occupation := sim.retaking.at(star.id) if sim.retaking else null
 	if occupation:
+		reach = maxf(reach, 9.0)
 		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)), Rivals.color(occupation.rival), false, 2.0, true)
 		_label("Hold until Day %d" % roundi(occupation.known_safe) if occupation.known_safe >= 0.0 else "Occupied", at,
 				Vector2(10, -24), ConsoleTheme.STALE if occupation.known_safe >= 0.0 else ConsoleTheme.HOSTILE, 11)
 	if star.outpost_known:
+		reach = maxf(reach, 9.0)
 		var colony := sim.economy.colony_at(star.id)
 		var trouble := colony != null and ColonyCard.trouble(sim, colony) != ""
 		draw_rect(Rect2(at - Vector2(9, 9), Vector2(18, 18)),
 				ConsoleTheme.STALE if trouble else ConsoleTheme.FRIENDLY, false, 1.2, true)
 	if star.survey_known and star.id != 0:
+		reach = maxf(reach, 12.0)
 		if SurveyCard.worth(star) > 0.0:
 			_circle(at, 12.0, Color(ConsoleTheme.SURVEYED, 0.9), 1.6)
 		else:
 			_circle(at, 12.0, Color(ConsoleTheme.DIM, 0.8), 1.2)
 		_draw_marks(star, at + Vector2(0, 21))
 	if star.id == selected_star:
+		reach = maxf(reach, 16.0)
 		_circle(at, 16.0, Color.WHITE, 1.5)
 	if star.id == _flashed_star:
 		_draw_flash(at, 18.0)
 	if not Rect2(Vector2.ZERO, size).has_point(at):
 		return
 	if star.id == 0 or star.id == selected_star or star.short_name() != star.name or star.survey_known or _zoom > NAMES_ZOOM:
-		_label(star.short_name(), at, Vector2(10, -8),
-				ConsoleTheme.CHROME if star.id == 0 else Color(ConsoleTheme.INK, 0.9 if star.survey_known else 0.5), 11)
+		_names.append([star, at, reach])
 
 
 # The colony mark is left out: settled stars already have a square around them.
@@ -426,6 +522,14 @@ func _star_scale() -> float:
 	return clampf(sqrt(_zoom / 25.0), 0.8, 4.5)
 
 
+func _raider_at(raider: Raider) -> Vector2:
+	return star_position(sim.stars[raider.known_star]) + Vector2(23, 13)
+
+
+func _contact_at(detachment: Rival.Detachment) -> Vector2:
+	return star_position(sim.stars[detachment.known_star]) + Vector2(23, -15 if detachment.kind == Rival.Kind.SCOUT else -27)
+
+
 func _draw_raider(raider: Raider) -> void:
 	var star := sim.stars[raider.known_star]
 	var age := roundi(sim.now - raider.known_day)
@@ -433,16 +537,17 @@ func _draw_raider(raider: Raider) -> void:
 	var reach := sim.raider_reach(raider)
 	if reach > 0.0:
 		_draw_ring(_star_place(star.id), reach, Color(ConsoleTheme.HOSTILE, 0.35 * fade), true)
-	var at := star_position(star) + Vector2(23, 13)
+	var at := _raider_at(raider)
 	_diamond(at, 8.0, Color(ConsoleTheme.HOSTILE, fade))
 	_label(_raider_text(raider), at, Vector2(11, 18), Color("ff8080"), 11)
 
 
 # A system a rival holds has a diamond in its color, with its tag; one it has claimed, as far
-# as headquarters has heard, has a dashed diamond.
-func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
+# as headquarters has heard, has a dashed diamond. Returns how far out the marks go, or 0.
+func _draw_rival_mark(star: StarSystem, at: Vector2) -> float:
 	if sim.rivals == null:
-		return
+		return 0.0
+	var reach := 0.0
 	var holder := sim.rivals.by_id(star.rival)
 	var claimant := sim.rivals.by_id(star.rival_claim_known)
 	if holder:
@@ -452,39 +557,44 @@ func _draw_rival_mark(star: StarSystem, at: Vector2) -> void:
 		draw_polyline(corners, Color(color, 0.85), 1.4, true)
 		if star.id == holder.home:
 			_label(holder.tag, at, Vector2(-12 - _text_width(holder.tag, 10), 16), color, 10)
-		return
+		return 14.0
 	# A system the fleet has promised to keep its frigates out of gets a faint ring.
 	for rival in sim.rivals.list:
 		if rival.pullback_until > sim.now and rival.reach[star.id] <= Rivals.NEAR and star.id != 0:
+			reach = 19.0
 			draw_arc(at, 19.0, 0.0, TAU, 24, Color(Rivals.color(rival), 0.55), 1.0, true)
 	# A claim the council recognizes gets a solid ring in the rival's color; a system the rival
 	# recognizes as ours, one in ours.
 	if sim.diplomacy:
 		var theirs := sim.diplomacy.recognized_theirs(star.id)
 		if theirs and theirs.heard >= 0.0:
+			reach = 21.0
 			draw_arc(at, 21.0, 0.0, TAU, 28, Color(Rivals.color(theirs.rival), 0.7), 1.2, true)
 		var ours := sim.diplomacy.recognized_ours(star.id)
 		if ours and ours.heard >= 0.0:
+			reach = 21.0
 			draw_arc(at, 21.0, 0.0, TAU, 28, Color(ConsoleTheme.FRIENDLY, 0.6), 1.2, true)
 	# A system a treaty demilitarized gets a dashed ring in the rival's color.
 	var treaty := sim.diplomacy.demilitarized(star.id) if sim.diplomacy else null
 	if treaty and treaty.heard >= 0.0:
+		reach = 21.0
 		var ring := Color(Rivals.color(treaty.rival), 0.7)
 		for i in 12:
 			draw_arc(at, 21.0, i * TAU / 12.0, (i + 0.55) * TAU / 12.0, 4, ring, 1.2, true)
 	if claimant:
+		reach = maxf(reach, 14.0)
 		var color := Color(Rivals.color(claimant), 0.8)
 		var corners: Array[Vector2] = [at + Vector2(0, -14), at + Vector2(14, 0), at + Vector2(0, 14), at + Vector2(-14, 0)]
 		for i in corners.size():
 			draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], color, 1.2, 3.0, true, true)
+	return reach
 
 
 func _draw_rival_contact(detachment: Rival.Detachment) -> void:
-	var star := sim.stars[detachment.known_star]
 	var age := roundi(sim.now - detachment.known_day)
 	var fade := maxf(0.35, 1.0 - age / float(CONTACT_FADE_DAYS))
 	var color := Rivals.color(detachment.rival) if detachment.known_identified else UNIDENTIFIED
-	var at := star_position(star) + Vector2(23, -15 if detachment.kind == Rival.Kind.SCOUT else -27)
+	var at := _contact_at(detachment)
 	_diamond(at, 6.0 if detachment.kind == Rival.Kind.SCOUT else 8.0, Color(color, fade))
 	_label("%s · %dd old" % [detachment.label().to_upper(), age], at, Vector2(11, 4), Color(color, fade), 11)
 

@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_jump_limit_is_outside()
 	_test_ships_climb_to_the_limit()
 	_test_map_labels_leave()
+	_test_star_names()
 	_test_contacts_on_system_map()
 	await _test_mars_is_settled()
 	_test_colony_life()
@@ -686,6 +687,27 @@ func _test_map_labels_leave() -> void:
 	_check(label.call(Vector2(890, 300)).end.x > 940.0, "but doesn't stick to the edge")
 	for thing: Vector2 in [Vector2(-150, 300), Vector2(910, 300), Vector2(400, -20), Vector2(400, 730)]:
 		_check(not view.intersects(label.call(thing)), "a label leaves the map with its star, at %s" % thing)
+	map.free()
+
+
+# Star names keep clear of their star's rings, of each other and of ships.
+func _test_star_names() -> void:
+	var map := StarMap.new()
+	map.size = Vector2(900, 700)
+	var at := Vector2(400, 300)
+	var words := Vector2(90, 20)
+	var first := map._name_area(at, 21.0, words)
+	_check(first.position.x >= at.x + 21.0 and absf(first.get_center().y - at.y) < 0.01, "a name stands to the right of the outermost ring")
+	map._ship_markers.append(Rect2(at + Vector2(40, -5), Vector2(10, 10)))
+	_check(map._name_area(at, 21.0, words).end.x <= at.x - 21.0, "on the left if a ship is in the way")
+	_check(map._name_area(Vector2(60, 300), 5.0, words).position.x > 60.0, "or on the right near the left edge")
+	map._ship_markers.clear()
+	for i in 10:
+		var area := map._name_area(at, 21.0, words)
+		_check(not map._label_areas.any(func(other: Rect2) -> bool: return other.intersects(area)), "names don't cover each other")
+		_check(not area.intersects(Rect2(at - Vector2(15, 15), Vector2(30, 30))) or i >= 8, "nor the star")
+		map._label_areas.append(area)
+	_check(not map._name_area(at, 21.0, words, false).has_area(), "in a crowd a minor name is left out")
 	map.free()
 
 
