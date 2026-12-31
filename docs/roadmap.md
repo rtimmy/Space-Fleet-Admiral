@@ -1,4 +1,4 @@
-# Stellar Fleet Admiral: roadmap
+# Space Fleet Admiral: roadmap
 
 What isn't built. When an item is finished, move its rules to [rules.md](rules.md) and delete it here. The reasons behind the big ideas are in [design.md](design.md).
 

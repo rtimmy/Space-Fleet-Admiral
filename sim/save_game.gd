@@ -13,7 +13,10 @@ extends RefCounted
 ## sim/, and the functions it names only by the prefix below, so a file from somebody else can't
 ## run anything.
 
+## From the game's first name. Changing it would shut out every older save.
 const MAGIC := "STARCOLONIES"
+## Godot names the folder for saves and settings after the game, which had this name until 2026-12-31.
+const OLD_NAME := "Star Colonies"
 ## Goes up when an older game could no longer read what this one writes.
 const FORMAT := 2
 ## Until this one, cargo transports were called freighters.
@@ -80,8 +83,24 @@ static func _usual_folder() -> String:
 	# The game itself runs without a script of its own; tests and photographs run with -s.
 	var loop := Engine.get_main_loop()
 	if loop and loop.get_script() == null:
+		bring_from("user://".path_join("..").path_join(OLD_NAME), "user://")
 		return "user://saves"
-	return OS.get_temp_dir().path_join("star_colonies_test_saves_%d" % OS.get_process_id())
+	return OS.get_temp_dir().path_join("space_fleet_admiral_test_saves_%d" % OS.get_process_id())
+
+
+## Copies the saves and settings the game kept under its old name, the first time it starts under the new
+## one. The old folder stays as it was.
+static func bring_from(old: String, new: String) -> void:
+	old = ProjectSettings.globalize_path(old).simplify_path()
+	new = ProjectSettings.globalize_path(new).simplify_path()
+	if DirAccess.dir_exists_absolute(new.path_join("saves")) or not DirAccess.dir_exists_absolute(old.path_join("saves")):
+		return
+	DirAccess.make_dir_recursive_absolute(new.path_join("saves"))
+	for file in DirAccess.get_files_at(old.path_join("saves")):
+		if file.ends_with(ENDING):
+			DirAccess.copy_absolute(old.path_join("saves").path_join(file), new.path_join("saves").path_join(file))
+	if FileAccess.file_exists(old.path_join("lists.cfg")) and not FileAccess.file_exists(new.path_join("lists.cfg")):
+		DirAccess.copy_absolute(old.path_join("lists.cfg"), new.path_join("lists.cfg"))
 
 
 ## Saves a game. With a path it replaces that save, otherwise it makes a new one. Returns what

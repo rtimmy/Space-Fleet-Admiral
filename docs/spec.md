@@ -1,4 +1,4 @@
-# Stellar Fleet Admiral: design spec
+# Space Fleet Admiral: design spec
 
 This spec was split into four files on December 26, 2026. Edit those, not this one or the online copy.
 

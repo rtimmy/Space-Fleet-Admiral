@@ -1,4 +1,4 @@
-# Stellar Fleet Admiral: balance log
+# Space Fleet Admiral: balance log
 
 **Append-only.** Add new entries at the end and never change old ones, even when a later change makes them wrong. The numbers in force today are in [rules.md](rules.md).
 

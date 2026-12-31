@@ -1,4 +1,4 @@
-# Stellar Fleet Admiral: design
+# Space Fleet Admiral: design
 
 What the game is and why. This file rarely changes.
 

@@ -1,4 +1,4 @@
-# Stellar Fleet Admiral: rules
+# Space Fleet Admiral: rules
 
 How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/run_tests.gd`. When they disagree, the code is right and this file needs fixing. A change to a rule changes this file in the same commit.
 

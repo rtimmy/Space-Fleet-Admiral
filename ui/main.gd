@@ -1,5 +1,5 @@
 extends Control
-## The sector command screen: connects the controls, map and panels to the simulation.
+## The main screen: connects the controls, map and panels to the simulation.
 
 enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 

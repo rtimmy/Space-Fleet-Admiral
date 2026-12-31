@@ -237,6 +237,7 @@ func _initialize() -> void:
 	_test_hostile_saves()
 	_test_saves_with_freighters()
 	_test_older_saves()
+	_test_old_name()
 	_test_save_files()
 	await _test_save_screen()
 	await _test_autosave()
@@ -13926,6 +13927,30 @@ func _test_older_saves() -> void:
 	loaded.sim.advance(400.0, false)
 	_check(loaded.sim.now == 600.0, "and the game goes on")
 	_clear_saves()
+
+
+# The game had another name once, and Godot kept its files under that.
+func _test_old_name() -> void:
+	var old := SaveGame.folder.path_join("old_name")
+	var new := SaveGame.folder.path_join("new_name")
+	SaveGame.bring_from(old, new)
+	_check(not DirAccess.dir_exists_absolute(new), "nothing happens for somebody new to the game")
+	DirAccess.make_dir_recursive_absolute(old.path_join("saves"))
+	for file: String in ["lists.cfg", "saves/quick.save", "saves/notes.txt"]:
+		var out := FileAccess.open(old.path_join(file), FileAccess.WRITE)
+		out.store_string("first")
+		out.close()
+	SaveGame.bring_from(old, new)
+	_check(FileAccess.get_file_as_string(new.path_join("saves/quick.save")) == "first", "saves come along")
+	_check(FileAccess.get_file_as_string(new.path_join("lists.cfg")) == "first", "and so do the settings")
+	_check(not FileAccess.file_exists(new.path_join("saves/notes.txt")), "but nothing else")
+	_check(FileAccess.file_exists(old.path_join("saves/quick.save")), "the old ones stay")
+	DirAccess.remove_absolute(new.path_join("saves/quick.save"))
+	SaveGame.bring_from(old, new)
+	_check(not FileAccess.file_exists(new.path_join("saves/quick.save")), "it happens once, so a deleted save doesn't come back")
+	for file: String in ["old_name/lists.cfg", "old_name/saves/quick.save", "old_name/saves/notes.txt", "old_name/saves", "old_name",
+			"new_name/lists.cfg", "new_name/saves", "new_name"]:
+		DirAccess.remove_absolute(SaveGame.folder.path_join(file))
 
 
 func _test_save_files() -> void:

@@ -1,4 +1,4 @@
-# Star Colonies
+# Space Fleet Admiral
 
 A 4X game where you are not the emperor. Built with Godot 4.8 and GDScript.
 
