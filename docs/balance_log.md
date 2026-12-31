@@ -625,3 +625,29 @@ Why the player runs short of frigates, measured before changing anything.
 
 - Raiders had more ships than the guard on all but 2 of those 1,903 days. That is partly by design, as they leave where they are matched.
 - **In play:** a Middle-era game on Day 787 had two outposts, one frigate left of two, and three raiders at one of the outposts, where both frigates had been beaten one after the other.
+
+## 2026-12-30: raiders make demands
+
+24 games of 20 years, 8 an era, before the change and with four ways of answering. In "a mix" the bot refuses if it has more frigates than the clan has ships, and otherwise pays. In "defend" it refuses and sends frigates if enough are free. The row for no answer was measured just before the last change, when a promise still bound every clan.
+
+| | Materials delivered, as a share of need | Home's condition (0 to 4) | Confidence | Frigates lost | Unrest |
+| --- | --- | --- | --- | --- | --- |
+| Before | 0.95 | 2.3 | 55 | 1.8 | 8.5 |
+| A mix | 0.95 | 2.2 | 62 | 1.5 | 6.8 |
+| Always pay | 0.88 | 1.9 | 60 | 1.6 | 6.9 |
+| Defend | 0.87 | 1.8 | 41 | 2.3 | 8.8 |
+| Never answer | 0.79 | 1.4 | 46 | 1.5 | 21.8 |
+
+**Raiders at colonies:** 12 games of 5 years, seeds 431 to 434 in each era.
+
+| | Before | After |
+| --- | --- | --- |
+| Days raiders spent at colonies, a game | 246 | 130 |
+| Days on which they outnumbered the guard, a game | 217 | 87 |
+| Longest stay | 60 days | 59 days |
+
+- **Demands:** about 22 a game in 20 years with a mix: 10 in the Early era, 25 in the Middle and 31 in the Late. The first version allowed two a year and made 32.
+- **Changed on the way:** a payment kept every clan away for a year, and paying did as well as anything else. Now it binds only the clan that was paid, and each payment raises the price instead of only the last.
+- **Not met:** paying every time was meant to cost more than guarding. They cost about the same, partly because the bot pulls frigates off other work to defend.
+- **Raiders still visit** colonies between demands, as a clan makes only one a year.
+- **Not tested:** bots never bluff or use standing orders.

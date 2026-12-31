@@ -209,6 +209,9 @@ func _ready() -> void:
 	_mandates.declaration_answered.connect(func(declaration: Independence.Declaration, recognize: bool) -> void:
 		sim.independence.answer(sim, declaration, recognize, sim.now)
 		refresh())
+	_mandates.demand_answered.connect(func(demand: Demands.Demand, answer: Demands.Answer) -> void:
+		sim.demands.reply(sim, demand, answer)
+		refresh())
 	_mandates.petition_answered.connect(func(petition: Separatism.Petition, agree: bool) -> void:
 		sim.separatism.reply(sim, petition, agree)
 		refresh())
@@ -1209,6 +1212,9 @@ func _new_colony_card(colony: Colony) -> ColonyCard:
 		_clicked = colony
 		open_star(colony.star.id)
 		_colonies.reveal(colony))
+	card.raid_orders_picked.connect(func(standing: Demands.Standing) -> void:
+		sim.demands.set_standing(sim, colony, standing)
+		refresh())
 	return card
 
 

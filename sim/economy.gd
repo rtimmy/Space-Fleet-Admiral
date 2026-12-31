@@ -784,6 +784,11 @@ func _next_name(role: String) -> String:
 
 # ---------- Each day ----------
 
+## The day the economy has got to.
+func today() -> int:
+	return _today
+
+
 func run_day(sim: Simulation, day: int) -> void:
 	_today = day
 	for colony in colonies:
@@ -825,7 +830,8 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 	var supplied := colony.supplies > 0.0
 	colony.supplies = maxf(0.0, colony.supplies - 1.0)
 	var support := 1.0 if supplied else STAGE_SELF_RELIANCE[colony.stage]
-	var cut_off := sim.rivals != null and sim.rivals.blockades.at(colony.star.id) != null
+	var cut_off := (sim.rivals != null and sim.rivals.blockades.at(colony.star.id) != null
+			or sim.demands.is_camped(colony.star.id))
 	var far := is_overstretched(colony)
 
 	if support > 0.0:
@@ -844,8 +850,12 @@ func _run_colony(sim: Simulation, colony: Colony, day: int) -> void:
 		colony.unrest = move_toward(colony.unrest, unrest_goal, 30.0 / YEAR)
 
 	colony.output = (colony.body.output * TIER_VALUE[colony.body.resources] * STAGE_OUTPUT[colony.stage]
-			* support * (1.0 - colony.unrest / 150.0) * colony.quota * colony.revenue_share * (Separatism.SLOW_OUTPUT if colony.slowdown else 1.0))
-	colony.stock += colony.output / YEAR
+			* support * (1.0 - colony.unrest / 150.0) * colony.quota * colony.revenue_share * (Separatism.SLOW_OUTPUT if colony.slowdown else 1.0)
+			* (Demands.WRECKED if day < colony.wrecked_until else 1.0))
+	var made := colony.output / YEAR
+	var owed := minf(colony.owes, made)
+	colony.owes -= owed
+	colony.stock += made - owed
 
 	if (colony.stage < Colony.Stage.CORE_WORLD
 			and colony.population >= Colony.STAGE_POPULATION[colony.stage + 1]):
@@ -874,6 +884,7 @@ func _send_warnings(sim: Simulation, colony: Colony, day: int) -> void:
 		tell(sim, colony, day, "Unrest at %s: %s." % [colony.name,
 				"it is too far from any hub to govern well" if is_overstretched(colony)
 				else "the blockade frightens people" if sim.rivals and sim.rivals.blockades.at(colony.star.id)
+				else "raiders are camped there" if sim.demands.is_camped(colony.star.id)
 				else "people feel abandoned without supplies"], "hos", "unrest")
 	elif colony.unrest < 10.0:
 		colony.unrest_warning_sent = false
@@ -1334,7 +1345,7 @@ func _attract_raiders(sim: Simulation, day: int) -> void:
 				return r.destroyed and r.joined == null and day - r.fought < QUIET_DAYS)):
 		return
 	sim.add_raider(day, _rng)
-	sim.combat.fit_out(sim.raiders.back())
+	sim.combat.fit_out(sim, sim.raiders.back())
 	sim.send_report(day, "Word of rich colonies is spreading. Another raider clan is active in the sector; "
 			+ "unguarded worlds and lone freighters are at greater risk.", "hos", true)
 
@@ -1359,7 +1370,8 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 		if place.is_jumping() or place.star == 0 or raider.destroyed:
 			continue
 		for ship in sim.ships:
-			if ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day):
+			if (ship.role not in ["freighter", "tanker"] or not Fuel.has_loot(ship, day)
+					or sim.demands.holds_off(raider, place.star, day)):
 				continue
 			if system_of(ship, day) != place.star:
 				continue
@@ -1371,7 +1383,7 @@ func _rob_freighters(sim: Simulation, day: int) -> void:
 				continue
 			var colony := colony_at(ship.duty.to) if ship.duty else null
 			var fuel := Fuel.carried(ship, day)
-			sim.combat.plundered(raider, fuel > 0.0)
+			sim.combat.plundered(sim, raider, fuel > 0.0)
 			var heard := day + sim.report_delay(state)
 			_raid_news.append(heard)
 			if fuel <= 0.0:
@@ -1397,7 +1409,7 @@ func _rob_depots(sim: Simulation, day: int) -> void:
 				or not Combat.defenders(sim, place.star, day).is_empty()):
 			continue
 		raider.raided_depot = day
-		sim.combat.plundered(raider, true)
+		sim.combat.plundered(sim, raider, true)
 		var taken := sim.depots.raid(depot, day)
 		var heard := day + sim.courier_delay(place.star, 0.0)
 		_raid_news.append(heard)
@@ -1482,10 +1494,10 @@ func _direct_raiders(sim: Simulation, day: int) -> void:
 			continue
 		var band := raider.hulls.size()
 		var targets := all_targets.filter(func(id: int) -> bool:
-			return id != place.star and sim.watch.deters(id, band) < 1.0)
+			return id != place.star and sim.watch.deters(id, band) < 1.0 and not sim.demands.is_safe(raider, id, day))
 		if Combat.is_deterred(sim, raider, place.star, day):
 			# They don't notice at once, which gives hunters a chance to catch them.
 			if roll < SLIP_AWAY_CHANCE:
 				sim.send_raider(raider, day, -1, _rng)
-		elif not targets.is_empty() and colony_at(place.star) == null and roll < RAID_CHANCE:
+		elif not targets.is_empty() and colony_at(place.star) == null and not sim.demands.is_busy(raider) and roll < RAID_CHANCE:
 			sim.send_raider(raider, day, _least_watched(sim, targets, band, rich), _rng)

@@ -274,6 +274,10 @@ func _command(sim: Simulation, style: String) -> void:
 	for petition in sim.separatism.waiting(sim):
 		# Those that never send a frigate where it is asked for don't promise one.
 		sim.separatism.reply(sim, petition, petition.demand != Separatism.Demand.PROTECTION or obeys and Mandate.frigates(sim) > 0)
+	for demand in sim.demands.waiting(sim):
+		# Those with frigates to spare refuse, and the others pay.
+		sim.demands.reply(sim, demand, Demands.Answer.PAY if Mandate.frigates(sim) <= demand.count
+				else Demands.Answer.REFUSE)
 	for declaration in sim.independence.open():
 		sim.independence.answer(sim, declaration, style not in TAKES, sim.now)
 	for uprising in sim.uprisings.known(sim):

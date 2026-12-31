@@ -2,12 +2,24 @@ class_name ColonyCard
 extends RosterCard
 ## One colony in the list, as last reported.
 
+## The player tells the colony what to do about raiders' demands.
+signal raid_orders_picked(standing: Demands.Standing)
+
 const OUT_OF_REACH := "Out of reach: costly to hold."
+
+var _raid_orders := OptionButton.new()
 
 
 func _init() -> void:
 	super()
 	tooltip_text = "Double-click to find it on the map"
+	for its_name in Demands.STANDING_NAMES:
+		_raid_orders.add_item("Raiders' demands: " + its_name.to_lower())
+	_raid_orders.tooltip_text = ("What the colony does when raiders want something. The order goes by courier. "
+			+ "Paying takes effect on the spot; after a refusal they still leave you time to send help.")
+	_raid_orders.fit_to_longest_item = false
+	_raid_orders.item_selected.connect(func(index: int) -> void: raid_orders_picked.emit(index as Demands.Standing))
+	_rows.add_child(_raid_orders)
 
 
 func show_colony(sim: Simulation, colony: Colony) -> void:
@@ -19,6 +31,8 @@ func show_colony(sim: Simulation, colony: Colony) -> void:
 		_show_compact(true, line, "%d d" % roundi(sim.now - known.day), trouble(sim, colony))
 		return
 	_show_compact(false)
+	_raid_orders.visible = sim.demands != null
+	_raid_orders.select(colony.raid_orders_new)
 	_status.text = line
 	_age.text = "Last report: %d days old" % roundi(sim.now - known.day)
 	var problem := trouble(sim, colony)
@@ -35,6 +49,10 @@ static func trouble(sim: Simulation, colony: Colony) -> String:
 		return "Blockaded by %s: falls on Day %d." % [blockade.rival.name, roundi(blockade.falls)]
 	if sim.uprisings and sim.uprisings.known_at(sim, colony.star.id):
 		return "In revolt: nothing leaves its port."
+	var demand := sim.demands.known_at(sim, colony.star.id) if sim.demands else null
+	if demand:
+		return ("Raiders are camped here: nothing gets through." if Demands.known_camp(sim, demand)
+				else "Raiders come back about Day %d for %s." % [roundi(demand.returns), demand.goods_text()])
 	if known.stage < Colony.Stage.COLONY:
 		if known.supplies <= 0.0:
 			return "Out of supplies."

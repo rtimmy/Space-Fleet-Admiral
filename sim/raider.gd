@@ -29,6 +29,8 @@ var plunder := 0
 var year_plunder := 0
 ## The last day it raided a fuel depot.
 var raided_depot := -1000
+## The last day it made a demand of a colony: see Demands.
+var demanded := -1000
 ## The clan it is on its way to join, and the day it gives up if they have not met.
 var joining: Raider
 var joining_until := 0.0

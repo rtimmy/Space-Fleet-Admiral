@@ -159,6 +159,8 @@ var news: News
 var starting_regime := Government.Regime.REPUBLIC
 ## Events and Admirals for the epilogue. Null when there is no economy.
 var chronicle: Chronicle
+## What raiders want from the colonies.
+var demands: Demands
 ## What each ship and officer has done, or null without an economy.
 var records: ServiceRecords
 ## Medals for officers.
@@ -239,6 +241,7 @@ func _init(p_seed := 0, era_name := "", with_economy := true, prototype_sector :
 		news = News.new(self)
 		watch = FleetWatch.new(stars.size(), era)
 		chronicle = Chronicle.new(self)
+		demands = Demands.new(self)
 		records = ServiceRecords.new(self)
 		awards = Awards.new(self)
 		fuel = Fuel.new(self)
@@ -275,7 +278,7 @@ func luck_streams() -> Array[SimRng]:
 	var streams: Array[SimRng] = []
 	for part: Object in [self, economy, freight, roster, combat, government, readiness, rivals,
 			rivals.blockades if rivals else null, intel, war, diplomacy, credibility, watch, news, uprisings, independence, opinion,
-			retaking, lost_colonies, landings, open_war]:
+			retaking, lost_colonies, landings, open_war, demands]:
 		if part:
 			for property in part.get_property_list():
 				if property["class_name"] == &"SimRng":
@@ -351,6 +354,7 @@ func tick() -> bool:
 			depots.run_day(self, day)
 			fuel.run_day(self, day)
 			combat.run_day(self, day)
+			demands.run_day(self, day)
 			roster.run_day(self, day)
 			_investigate(day)
 			# Before the review, so that what was found out counts.

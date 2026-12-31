@@ -173,26 +173,9 @@ From play on 2026-12-30: there are never enough frigates to cover the colonies a
 - One frigate never beats three raiders. Two win about two times in three, and three nearly always.
 - A frigate costs 6 and 2 a year. A new colony takes 12, for its ship and a freighter, out of about 11 a year to build with, and an outpost earns nothing.
 - A new frigate takes 120 days to build, and in the Middle era 90 more to cross a system.
-- A colony can't defend itself, and nothing makes raiders leave one.
+- A colony can't defend itself.
 
-Build it in this order. Each step helps on its own. All numbers are first guesses, to be set by balance games.
-
-### 1. Raiders who want something
-
-A clan that finds a colony with too weak a guard makes a demand instead of just sitting there.
-
-- **The demand:** supplies, materials or fuel, by what the colony has, and more for a bigger clan. The colony sends it to HQ by courier. The clan leaves and says when it will be back: the time for news to reach Sol and an answer to return, plus 60 days. There is always time to answer, and sometimes to send help.
-- **The answers:**
-
-| Answer | What happens |
-| --- | --- |
-| Pay | They take it and leave that colony alone for a year. Hawks −3. The next demand anywhere is half as much again if it comes within two years. |
-| Refuse | They come back and rob the colony: half its supplies are gone and it makes half as much for 90 days. Then they leave. With enough of a guard there, they don't try. |
-| Bluff | HQ says the fleet is coming. They believe it more the more frigates they have seen there lately. If they don't, it goes as a refusal, and they take more. |
-| No answer | As a refusal, but they settle in: a camp at the colony that stops its supplies, raises unrest and lets the clan grow. Driving them out wins back part of what they took. |
-
-- **Standing orders:** each colony can be told in advance to pay, to refuse or to ask, so that the player isn't asked about every small demand.
-- **Smaller clans at first:** while there are fewer than three colonies and none is past an outpost, no clan has more than two ships. Bands form later, as the colonies grow richer.
+**Step 1 is built:** raiders [make demands](rules.md#demands) instead of just sitting at a colony, and clans start small. Build the rest in this order. Each step helps on its own. All numbers are first guesses, to be set by balance games.
 
 ### 2. The reserve
 
@@ -238,7 +221,7 @@ In balance games, and then in play:
 - The fleet ladder below has corvettes in deltas of three or four, which never operate alone. Is a pair enough at a small colony, or should a freighter carry a whole delta?
 - Do the corvettes at a colony that rises against Sol go over to it?
 - Can the player keep a reserve frigate for good, at a price?
-- Does paying raiders move the state, or only the Hawks?
+- Does paying raiders move the state, or only the Hawks? For now, only the Hawks.
 
 ### Put off `Deferred`
 

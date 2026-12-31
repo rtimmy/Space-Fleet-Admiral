@@ -86,6 +86,13 @@ func _initialize() -> void:
 	_test_passed_over()
 	_test_unit_citations()
 	_test_medals_and_politics()
+	_test_raiders_demand()
+	_test_demands_refused()
+	_test_raiders_bluffed()
+	_test_raiders_camp()
+	_test_standing_raid_orders()
+	_test_small_clans_first()
+	await _test_demand_cards()
 	_test_fuel_mandates()
 	_test_hawks_want_depots_and_belts()
 	_test_treaty_shares_fuel()
@@ -2248,6 +2255,268 @@ func _test_awards_screen() -> void:
 	main.free()
 
 
+# An outpost with a clan of so many ships at it, and no other raiders or rivals.
+func _raided(ships := 3) -> Array:
+	var sim := Simulation.new(42, "Middle")
+	sim.rivals.list.clear()
+	sim.intel.dossiers.clear()
+	sim.economy.draws_raiders = false
+	sim.combat.boldness = 0.0
+	sim.roster.danger = 0.0
+	var star := _first_site(sim)
+	star.outpost = true
+	star.outpost_known = true
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony.news_delay = 0.0
+	colony.supplies = 600.0
+	var raider := sim.raiders[0]
+	sim.raiders.assign([raider])
+	raider.hulls.clear()
+	for i in ships:
+		raider.hulls.append(Battle.RAIDER_HULL)
+	raider.track.legs.assign([Leg.stay(star.id, 1.0, 0.0, Leg.FOREVER)])
+	return [sim, colony, raider]
+
+
+# Runs until something is true, and says whether it came true. Reports are approved.
+func _until(sim: Simulation, done: Callable, most := 900.0) -> bool:
+	var end := sim.now + most
+	while sim.now < end:
+		if done.call():
+			return true
+		sim.advance(1.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+	return done.call()
+
+
+func _test_raiders_demand() -> void:
+	var made := _raided()
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	var raider: Raider = made[2]
+	sim.advance(2.0, false)
+	_check(sim.demands.list.size() == 1, "a clan at an unguarded colony makes a demand")
+	var demand := sim.demands.list[0]
+	_check(demand.goods == Demands.Goods.SUPPLIES and demand.amount > 0.0, "of what the colony has: " + demand.goods_text())
+	_check(raider.track.state_at(sim.now).is_jumping(), "and leaves")
+	_check(sim.demands.waiting(sim).is_empty(), "Sol doesn't know yet")
+	_check(_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty()), "until the news arrives")
+	_check_near(demand.returns - demand.deadline, sim.courier_delay(demand.star, 0.0), "there is always time for an answer to get there")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "demand"), "the Admiral is told")
+	_check(_check_saved(sim, "a demand", 200) != null, "it is saved")
+	var hawk: Councillor = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	var before := hawk.relationship
+	made = _raided()
+	sim = made[0]
+	colony = made[1]
+	_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty())
+	demand = sim.demands.list[0]
+	hawk = sim.government.councillors.filter(func(c: Councillor) -> bool: return c.faction == Councillor.Faction.HAWKS)[0]
+	before = hawk.relationship
+	sim.demands.reply(sim, demand, Demands.Answer.PAY)
+	_check_near(hawk.relationship, before + Demands.HAWKS, "Hawks don't like paying")
+	_check(sim.demands.waiting(sim).is_empty(), "it is answered")
+	colony.supplies = 500.0
+	var last := [500.0]
+	_check(_until(sim, func() -> bool:
+		if demand.state == Demands.State.SETTLED:
+			return true
+		last[0] = colony.supplies
+		return false), "they come back for it")
+	_check(sim.now >= demand.returns and absf(last[0] - colony.supplies - demand.amount) <= 1.5, "and take what they asked for")
+	_check(sim.demands.is_safe(demand.raider, demand.star, sim.now + 300.0) and not sim.demands.is_safe(demand.raider, demand.star, sim.now + 400.0),
+			"that clan leaves it alone for a year")
+	_check(not sim.demands.is_safe(Raider.new(), demand.star, sim.now), "others promised nothing")
+	_check(colony.wrecked_until < sim.now, "nothing was broken")
+	# The next one asks for more.
+	var share := demand.amount
+	var next := Demands.Demand.new()
+	next.raider = demand.raider
+	next.colony = colony
+	colony.supplies = 600.0
+	sim.demands._name_price(sim, next, int(sim.now))
+	_check_near(next.amount, minf(600.0, share * (1.0 + Demands.PAID_BEFORE)), "having been paid, they ask for more")
+	for i in 9:
+		sim.demands._paid.append(sim.now)
+	_check_near(sim.demands.price(sim.now), Demands.DEAREST, "but there is a limit")
+	# A colony with nothing in store pays out of what it makes.
+	next.goods = Demands.Goods.MATERIALS
+	next.amount = 2.0
+	colony.stock = 0.5
+	sim.demands._hand_over(sim, next, int(sim.now), "")
+	_check(colony.stock == 0.0 and is_equal_approx(colony.owes, 1.5), "what it lacks, it owes")
+	sim.advance(5.0, false)
+	_check(colony.stock == 0.0 and colony.owes < 1.5, "and works off")
+	_clear_saves()
+
+
+func _test_demands_refused() -> void:
+	for guards: int in [0, 3]:
+		var made := _raided()
+		var sim: Simulation = made[0]
+		var colony: Colony = made[1]
+		_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty())
+		var demand := sim.demands.list[0]
+		sim.demands.reply(sim, demand, Demands.Answer.REFUSE)
+		for i in guards:
+			_place(_add_ship(sim, "frigate"), demand.star)
+		_until(sim, func() -> bool: return demand.state == Demands.State.SETTLED)
+		_check(demand.state == Demands.State.SETTLED, "they come back and go")
+		_check((colony.wrecked_until > sim.now) == (guards == 0), "with %d frigates there it is %s" % [guards, "safe" if guards else "robbed"])
+		_check(not sim.demands.is_safe(demand.raider, demand.star, sim.now + 1.0), "it is no safer afterward")
+		if guards == 0:
+			_check(demand.taken[0] > 100.0, "they took supplies")
+			sim.advance(1.0, false)
+			var normal := colony.output
+			colony.wrecked_until = -INF
+			sim.advance(1.0, false)
+			_check(colony.output > normal * 1.8, "and it made half as much")
+
+
+func _test_raiders_bluffed() -> void:
+	var made := _raided()
+	var sim: Simulation = made[0]
+	_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty())
+	var demand := sim.demands.list[0]
+	var unseen := sim.demands.bluff_chance(sim, demand)
+	_check_near(unseen, Demands.BLUFF, "with no frigate ever seen there, few believe it")
+	sim.watch._sum[demand.star] = sim.watch.window * 3
+	_check_near(sim.demands.bluff_chance(sim, demand), Demands.BLUFF + Demands.BLUFF_WATCHED, "more do where there are often frigates")
+	sim.watch._sum[demand.star] = 0
+	sim.demands._called.append(sim.now)
+	_check(sim.demands.bluff_chance(sim, demand) < unseen, "fewer after a bluff was called")
+	# Both ways it can end.
+	var seen := {}
+	for seed_value in 60:
+		made = _raided()
+		sim = made[0]
+		var colony: Colony = made[1]
+		sim.demands._look_around(sim, made[2], 1)
+		demand = sim.demands.list[0]
+		demand.answer = Demands.Answer.BLUFF
+		sim.demands._rng = SimRng.new(seed_value)
+		sim.demands._come_back(sim, demand, 1)
+		var robbed := colony.wrecked_until > 0.0
+		seen[robbed] = true
+		_check(demand.state == Demands.State.SETTLED and sim.demands.is_safe(demand.raider, demand.star, 100.0) == not robbed, "believed, they stay away for a while")
+		if robbed:
+			_check_near(demand.taken[0] / (demand.taken[0] + colony.supplies), Demands.BLUFF_CALLED, "a called bluff costs more")
+		if seen.size() == 2:
+			break
+	_check(seen.size() == 2, "a bluff can go either way")
+
+
+func _test_raiders_camp() -> void:
+	var made := _raided()
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	var raider: Raider = made[2]
+	_until(sim, func() -> bool: return not sim.demands.waiting(sim).is_empty())
+	var demand := sim.demands.list[0]
+	_check(_until(sim, func() -> bool: return demand.state == Demands.State.CAMPED), "ignored, they make camp")
+	_check(sim.demands.waiting(sim).is_empty(), "Sol hears of it later")
+	var people := colony.population
+	_until(sim, func() -> bool: return Demands.known_camp(sim, demand))
+	sim.advance(100.0, false)
+	_check(raider.track.state_at(sim.now).star == demand.star and demand.state == Demands.State.CAMPED, "they stay")
+	_check(colony.population <= people and colony.unrest > 5.0, "nobody comes, and people are afraid")
+	_check(sim.demands.waiting(sim).size() == 1, "they can still be paid to go")
+	_check(_check_saved(sim, "a camp", 60) != null, "a camp is saved")
+	sim.demands.reply(sim, demand, Demands.Answer.REFUSE)
+	_check(demand.answer == Demands.Answer.IGNORED, "refusing changes nothing now")
+	sim.demands.reply(sim, demand, Demands.Answer.PAY)
+	_check(_until(sim, func() -> bool: return demand.state == Demands.State.SETTLED, 120.0) and sim.demands.is_safe(demand.raider, demand.star, sim.now), "paid, they go")
+	# Driven out.
+	made = _raided()
+	sim = made[0]
+	colony = made[1]
+	_until(sim, func() -> bool: return not sim.demands.list.is_empty() and sim.demands.list[0].state == Demands.State.CAMPED)
+	demand = sim.demands.list[0]
+	var took := demand.taken[0]
+	for i in 3:
+		_place(_add_ship(sim, "frigate"), demand.star)
+	var held := colony.supplies
+	_check(_until(sim, func() -> bool:
+		if demand.state == Demands.State.SETTLED:
+			return true
+		held = colony.supplies
+		took = demand.taken[0]
+		return false, 120.0), "enough frigates drive them out")
+	_check(colony.supplies > 0.4 * took, "and win back half of what they took")
+	_clear_saves()
+
+
+func _test_standing_raid_orders() -> void:
+	var made := _raided()
+	var sim: Simulation = made[0]
+	var colony: Colony = made[1]
+	sim.demands.set_standing(sim, colony, Demands.Standing.PAY)
+	_check(Demands._standing_at(colony, sim.now) == Demands.Standing.ASK, "the order takes time to arrive")
+	_check(Demands._standing_at(colony, colony.raid_orders_from) == Demands.Standing.PAY, "and then counts")
+	colony.raid_orders_from = 0.0
+	var before := colony.supplies
+	sim.advance(1.0, false)
+	var demand := sim.demands.list[0]
+	_check(demand.state == Demands.State.SETTLED and colony.supplies < before - 50.0, "told to pay, it pays on the spot")
+	_until(sim, func() -> bool: return demand.settled_heard <= sim.now)
+	_check(sim.demands.waiting(sim).is_empty() and sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("The colony paid, as you ordered")),
+			"and the Admiral only hears of it")
+	made = _raided()
+	sim = made[0]
+	colony = made[1]
+	colony.raid_orders_new = Demands.Standing.REFUSE
+	sim.advance(1.0, false)
+	demand = sim.demands.list[0]
+	_check(demand.answer == Demands.Answer.REFUSE and demand.state == Demands.State.MADE, "told to refuse, there is still time to send help")
+
+
+func _test_small_clans_first() -> void:
+	for seed_value in range(1, 9):
+		for raider in Simulation.new(seed_value, "Early").raiders:
+			_check(raider.hulls.size() <= Demands.SMALL_CLAN, "no big clan at the start")
+	var made := _raided(1)
+	var sim: Simulation = made[0]
+	for i in 30:
+		sim.combat.plundered(sim, made[2])
+	_check(made[2].hulls.size() == Demands.SMALL_CLAN, "nor while there is only an outpost")
+	made[1].stage = Colony.Stage.SETTLEMENT
+	for i in 30:
+		sim.combat.plundered(sim, made[2])
+	_check(made[2].hulls.size() == Raider.MAX_GROWN, "a richer colony feeds a bigger one")
+
+
+func _test_demand_cards() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._council.close()
+	var sim: Simulation = main.sim
+	var star := _first_site(sim)
+	star.outpost = true
+	star.outpost_known = true
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony.news_delay = 0.0
+	var raider := sim.raiders[0]
+	raider.track.legs.assign([Leg.stay(star.id, 1.0, 0.0, Leg.FOREVER)])
+	sim.demands._look_around(sim, raider, 1)
+	var demand := sim.demands.list[0]
+	demand.heard = 0.0
+	main.refresh()
+	var buttons: Array = main._mandates._incidents.get_child(0).find_children("*", "Button", true, false)
+	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Pay", "Refuse", "Bluff (20%)"], "a card offers the answers")
+	(buttons[1] as Button).pressed.emit()
+	_check(demand.answer == Demands.Answer.REFUSE and sim.demands.waiting(sim).is_empty(), "and gives one")
+	main.go_to(colony)
+	main.refresh()
+	var card: ColonyCard = main._colonies.card_of(colony)
+	_check(card._raid_orders.visible and ColonyCard.trouble(sim, colony).begins_with("Raiders come back"), "the colony's card tells of it")
+	card._raid_orders.item_selected.emit(Demands.Standing.PAY)
+	_check(colony.raid_orders_new == Demands.Standing.PAY, "and sets its orders")
+	main.free()
+
+
 func _test_passed_over() -> void:
 	var sim := _medal_sim()
 	var awards := sim.awards
@@ -3958,6 +4227,15 @@ func _test_battle_odds() -> void:
 
 
 # A campaign with one clan of a given size waiting at the jump limit of a star near Sol.
+# Somewhere worth robbing, far from anything else, so that clans may grow big: see Demands.most_ships().
+func _enrich(sim: Simulation) -> void:
+	var far: StarSystem = sim.stars[0]
+	for star in sim.stars:
+		if star.main_body and star.rival < 0 and sim.hops[star.id] > sim.hops[far.id]:
+			far = star
+	sim.economy.found_colony(sim, far, far.main_body, 0.0).stage = Colony.Stage.SETTLEMENT
+
+
 func _with_clan(count: int) -> Simulation:
 	var sim := Simulation.new(42, "Middle")
 	sim.roster.danger = 0.0
@@ -4461,7 +4739,7 @@ func _test_forecast() -> void:
 func _run_wars(with_forecasts: bool) -> Array:
 	var sim := _with_colonies(2)
 	sim.add_raider(0.0, SimRng.new(3))
-	sim.combat.fit_out(sim.raiders[0])
+	sim.combat.fit_out(sim, sim.raiders[0])
 	for i in 2:
 		sim.freight.assign(sim, _add_ship(sim, "freighter"), 0, sim.economy.colonies[i].star.id)
 	sim.set_hunting(_ship_of(sim, "frigate"), true)
@@ -6084,14 +6362,15 @@ func _test_group_readiness() -> void:
 
 func _test_clans_grow() -> void:
 	var sim := _with_clan(1)
+	_enrich(sim)
 	var clan := sim.raiders[0]
 	for i in Raider.GROW_PLUNDER - 1:
-		sim.combat.plundered(clan)
+		sim.combat.plundered(sim, clan)
 	_check(clan.hulls.size() == 1, "a robbery or two is not enough")
-	sim.combat.plundered(clan)
+	sim.combat.plundered(sim, clan)
 	_check(clan.hulls.size() == 2 and clan.plunder == 0, "a few buy another ship")
 	for i in 30:
-		sim.combat.plundered(clan)
+		sim.combat.plundered(sim, clan)
 	_check(clan.hulls.size() == Raider.MAX_GROWN, "up to %d on its own" % Raider.MAX_GROWN)
 
 	clan.year_plunder = Raider.UPKEEP_PLUNDER
@@ -6105,6 +6384,7 @@ func _test_clans_grow() -> void:
 	_check(clan.hulls.size() == Raider.RECRUITED, "but not below what it can recruit")
 
 	sim = _with_clan(1)
+	_enrich(sim)
 	clan = sim.raiders[0]
 	clan.fought = 300
 	clan.beaten = true
@@ -6124,6 +6404,7 @@ func _test_clans_grow() -> void:
 func _test_clans_join() -> void:
 	for watched in [false, true]:
 		var sim := _with_clan(2)
+		_enrich(sim)
 		var big := sim.raiders[0]
 		var here: int = big.track.legs[0].star
 		var there := -1

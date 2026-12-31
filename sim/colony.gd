@@ -72,6 +72,15 @@ var last_demand := 0
 var crushed := -INF
 ## When frigates took it from people who were living on their own.
 var occupied := -INF
+## Materials promised to raiders that it has yet to make.
+var owes := 0.0
+## Robbed by raiders, it makes less until this day.
+var wrecked_until := -INF
+## What it does when raiders make demands, what headquarters last told it, and from when that counts:
+## see Demands.
+var raid_orders := 0
+var raid_orders_new := 0
+var raid_orders_from := 0.0
 ## Days each officer has stood guard here.
 var guards := {}
 ## Headquarters has been warned about supplies since the last delivery.

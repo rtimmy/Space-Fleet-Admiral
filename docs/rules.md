@@ -812,6 +812,28 @@ A colony rises after a slowdown of 180 days and a petition turned down, below 30
 - Reports count the ships seen, and one count in four is off by one.
 - Destroying a clan gives +4 Confidence and +5 with the Hawks.
 
+### Demands
+
+*Code: `demands.gd`*
+
+A clan at a colony with too weak a guard makes a demand, leaves, and says when it will be back.
+
+- **What they want:** iridium if the colony has any waiting, otherwise supplies from an outpost or settlement, or materials. It is a tenth of a full load of supplies, or of a year's output, and as much again for each of their ships.
+- **When:** the Admiral has 60 days to answer once the news reaches Sol. They come back when an answer sent on the last day would arrive. In between, that clan robs nobody there.
+- **How often:** a clan makes at most one demand a year, and a colony gets no new one for a year after the last was settled.
+
+| Answer | What happens |
+| --- | --- |
+| Pay | They take it, and that clan leaves the system alone for a year. Hawks −3. Each payment in the last two years adds half as much again to the next demand anywhere, up to three times the usual. |
+| Refuse | They take half of what the colony has, and it makes half as much for 90 days. Then they leave. |
+| Bluff | They believe it 20% of the time, and up to 80% where they have seen as many frigates as they have ships. Each bluff called in the last two years takes off 20 points. Believed, they stay away for 180 days. If not, they take three quarters. |
+| No answer | As a refusal, and then they make camp. |
+
+- **A guard:** with as many frigates there as they have ships, they leave with nothing, whatever the answer was. A weaker guard may face them down or fight.
+- **A camp** stops supplies and shipments, as a blockade does, and raises unrest. Every 90 days they take half of what the colony has. They leave after a year, when paid, or when enough frigates come, and then the colony gets back half of what they took.
+- **Standing orders:** on a colony's card the player can tell it to ask, pay or refuse. The order goes by courier. A colony told to pay does so on the spot. One told to refuse still has the time before they return.
+- **Small clans at first:** while there are fewer than three colonies and none is past an outpost, no clan grows beyond two ships.
+
 ### Battles
 
 A battle runs in rounds, at most 16. The player decides everything before it starts and can watch a replay when the report arrives.

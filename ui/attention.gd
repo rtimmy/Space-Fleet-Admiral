@@ -63,6 +63,10 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 			_add(items, Urgency.URGENT, "ultimatum", "Ultimatum from " + _rival(ultimatum.rival), [ultimatum], ultimatum.deadline)
 		for incident in sim.rivals.open_incidents():
 			_add(items, Urgency.URGENT, "incident", "Incident with " + _rival(incident.rival), [incident], incident.deadline)
+	if sim.demands:
+		for demand in sim.demands.waiting(sim):
+			if not Demands.known_camp(sim, demand):
+				_add(items, Urgency.URGENT, "demand", "Raiders make demands of " + demand.colony.name, [demand], demand.deadline)
 	if sim.credibility:
 		for crossing in sim.credibility.open_crossings():
 			_add(items, Urgency.URGENT, "crossing", "Red line crossed by " + _rival(crossing.rival), [crossing], crossing.deadline)

@@ -71,13 +71,13 @@ func _init(sim: Simulation = null) -> void:
 		return
 	_rng = SimRng.new(sim.seed_value * 23 + 17)
 	for raider in sim.raiders:
-		fit_out(raider)
+		fit_out(sim, raider)
 
 
 ## Gives a new clan its ships: one, sometimes two, rarely three.
-func fit_out(raider: Raider) -> void:
+func fit_out(sim: Simulation, raider: Raider) -> void:
 	var roll := _rng.next()
-	for i in 1 if roll < 0.5 else 2 if roll < 0.85 else 3:
+	for i in Demands.most_ships(sim, 1 if roll < 0.5 else 2 if roll < 0.85 else 3):
 		raider.hulls.append(Battle.RAIDER_HULL)
 	raider.skill = 1 + _rng.index(3)
 
@@ -990,10 +990,10 @@ func _hand_over_known(sim: Simulation, from: Ship, to: Ship) -> void:
 
 ## A clan robbed someone: every few robberies buy it another ship. Fuel keeps its ships running, so for
 ## holding a big clan together it counts twice.
-func plundered(raider: Raider, took_fuel := false) -> void:
+func plundered(sim: Simulation, raider: Raider, took_fuel := false) -> void:
 	raider.plunder += 1
 	raider.year_plunder += 2 if took_fuel else 1
-	if raider.plunder >= Raider.GROW_PLUNDER and raider.hulls.size() < Raider.MAX_GROWN:
+	if raider.plunder >= Raider.GROW_PLUNDER and raider.hulls.size() < Demands.most_ships(sim, Raider.MAX_GROWN):
 		raider.plunder = 0
 		raider.hulls.append(Battle.RAIDER_HULL)
 
@@ -1007,7 +1007,7 @@ func new_year(sim: Simulation, day: int) -> void:
 		if raider.hulls.size() > Raider.RECRUITED and raider.year_plunder < Raider.UPKEEP_PLUNDER:
 			raider.hulls.sort()
 			raider.hulls.pop_front()
-		elif (raider.hulls.size() < Raider.RECRUITED and raider.year_plunder > 0
+		elif (raider.hulls.size() < Demands.most_ships(sim, Raider.RECRUITED) and raider.year_plunder > 0
 				and not (raider.beaten and day - raider.fought < 365) and _rng.next() < RECRUIT_CHANCE):
 			raider.hulls.append(Battle.RAIDER_HULL)
 		raider.year_plunder = 0
@@ -1022,13 +1022,13 @@ static func is_gathering(sim: Simulation, raider: Raider) -> bool:
 func gather_clans(sim: Simulation, day: int) -> void:
 	for small in sim.raiders:
 		var here := small.track.state_at(day)
-		if small.destroyed or here.is_jumping() or is_gathering(sim, small):
+		if small.destroyed or here.is_jumping() or is_gathering(sim, small) or sim.demands.is_busy(small):
 			continue
 		for big in sim.raiders:
 			var there := big.track.state_at(day)
 			if (big == small or big.destroyed or there.is_jumping() or is_gathering(sim, big)
-					or big.hulls.size() < small.hulls.size()
-					or big.hulls.size() + small.hulls.size() > Raider.MAX_BAND):
+					or big.hulls.size() < small.hulls.size() or sim.demands.is_busy(big)
+					or big.hulls.size() + small.hulls.size() > Demands.most_ships(sim, Raider.MAX_BAND)):
 				continue
 			var jumps := sim.jumps(here.star, there.star)
 			if jumps > JOIN_JUMPS or _rng.next() >= JOIN_CHANCE:
@@ -1111,9 +1111,9 @@ static func is_deterred(sim: Simulation, raider: Raider, star_id: int, day: floa
 	return count > 0 and count >= raider.hulls.size()
 
 
-## A clan wants to rob a freighter where frigates are on hand. Returns true if they keep
-## it safe, by facing the raiders down or by beating them.
-func protects(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
+## A clan wants to rob a freighter, or a colony, where frigates are on hand. Returns true if they
+## keep it safe, by facing the raiders down or by beating them.
+func protects(sim: Simulation, raider: Raider, star_id: int, day: int, what := "a freighter") -> bool:
 	var frigates := defenders(sim, star_id, day)
 	if frigates.is_empty():
 		return false
@@ -1135,8 +1135,8 @@ func protects(sim: Simulation, raider: Raider, star_id: int, day: int) -> bool:
 		return _fight(sim, raider, frigates, day, false).is_won()
 	_standoffs[key] = day
 	var report := sim.send_report(day + sim.report_delay(frigates[0].track.state_at(day)),
-			"%s kept raiders away from a freighter at %s on Day %d." % [
-			frigates[0].name, sim.stars[star_id].full_name(), day], "rep", false)
+			"%s kept raiders away from %s at %s on Day %d." % [
+			frigates[0].name, what, sim.stars[star_id].full_name(), day], "rep", false)
 	report.ship = frigates[0]
 	report.success = true
 	return true
