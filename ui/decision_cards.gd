@@ -1,6 +1,8 @@
 class_name DecisionCards
 extends VBoxContainer
-## The cards of what waits for the Admiral, each with its choices. The inbox borrows them for its list.
+## The cards of what waits for the Admiral, all laid out alike: the deadline and what silence means, how old
+## the news is, what happened, and the choices. Under each choice are who approves or objects and what it
+## costs. The tooltip only adds detail. The inbox borrows the cards for its list.
 
 ## The Admiral decided what to do about an incident.
 signal incident_decided(incident: Rivals.Incident, choice: Rivals.Choice)
@@ -43,6 +45,36 @@ static var UPRISING_CHOICES := {
 	Uprisings.Choice.LET_GO: ["Let it go", "The colony leaves and becomes a state of its own, which you recognize. It costs half the Confidence and review points of losing it against your will: %d and %d. The Hawks object, and it starts out trusting you more." % [
 			roundi(Independence.CONFIDENCE * Independence.LET_GO), roundi(Independence.REVIEW * Independence.LET_GO)]],
 }
+## What each costs, as short as can be.
+static var UPRISING_PRICES := {
+	Uprisings.Choice.PROMISE: "It gives back the port once you deliver. Other colonies learn that this works.",
+	Uprisings.Choice.CHARTER: "Talks take 30 days. If it accepts, it governs itself and sends home half of what it makes, for good.",
+	Uprisings.Choice.PRESSURE: "Needs frigates in orbit. After 60 days it gives in or hardens. Its grievance remains.",
+	Uprisings.Choice.FORCE: "Needs a frigate whose commanding officer will fire. One person in seven dies, and every other colony's loyalty falls by 12.",
+	Uprisings.Choice.LET_GO: "It becomes a state of its own. Costs %d Confidence and %d points at the review." % [
+			roundi(Independence.CONFIDENCE * Independence.LET_GO), roundi(Independence.REVIEW * Independence.LET_GO)],
+}
+const PETITION_PRICES: Array[String] = [
+	"Supplies must reach it within a year. Kept, its loyalty rises by 15. Broken, it falls by 20.",
+	"A frigate must guard it for 60 days within a year. Kept, its loyalty rises by 15. Broken, it falls by 20.",
+	"It sends home 30% less from now on. Its loyalty rises by 15.",
+	"It speaks in the council from now on. Its loyalty rises by 15.",
+]
+const CHOICE_PRICES := {
+	Rivals.Choice.STAND_BY: "The officer is grateful. The rival holds a grudge.",
+	Rivals.Choice.REPRIMAND: "The rival may step back. A proud officer may resign.",
+	Rivals.Choice.RELIEVE: "The officer goes ashore at Sol. The rival is likelier to step back. A proud officer may resign.",
+	Rivals.Choice.COVER_UP: "Nothing happens now. Even odds that it comes out, and then everyone thinks worse of you.",
+}
+const REFUSE_COLONY_PRICES := {
+	Rivals.Threat.UNDECIDED: " It may blockade the colony, or be bluffing.",
+	Rivals.Threat.MEANT: " It will blockade the colony and try to take it.",
+	Rivals.Threat.BLUFF: " It won't blockade the colony over this.",
+}
+## Deadlines this near stand out, in days.
+const SOON := 30.0
+## Feelings from this many points up get two arrows.
+const STRONG := 5.0
 const RECOGNIZE_TIP := "It becomes a neighbor that trusts you more, and an envoy can offer it a treaty. The Doves approve, the Hawks object, and the state moves toward Diplomacy."
 const NOT_RECOGNIZE_TIP := "It trusts you less. If you closed its port or used force there, it turns hostile. The Hawks approve, the Doves object, and the state moves toward Force."
 static var DEFEND_TIP := "The Hawks approve and the Doves object, and voters grow readier for a fight. If the public supports the fleet, at 50 or more, support rises by %d. If not, it sounds like an excuse and support falls by %d." % [
@@ -131,10 +163,14 @@ func show_decisions(sim: Simulation) -> Array:
 		if it is Opinion.Statement:
 			return "%d-%d" % [it.get_instance_id(), roundi(sim.opinion.blame_cost(sim))]
 		return str(it.get_instance_id()) + ("-%d-%d" % [it.outlook, int(it.dissent)] if it is War.Motion else "")))
+	# An election can change who is there to approve.
+	key += "/%s" % [sim.government.councillors.map(func(c: Councillor) -> int: return c.faction)]
+	for ultimatum in ultimatums:
+		key += "/%s%s" % [_outlook_note(sim, ultimatum), ultimatum.threat_known]
 	if key == _shown:
 		for i in waiting.size():
 			var card := cards[i]
-			(card.get_meta("due") as Label).text = _days_left(sim, waiting[i])
+			_show_dates(card, sim, waiting[i])
 			if card.has_meta("gauge"):
 				(card.get_meta("gauge") as Gauge).show_value(_gone(sim, waiting[i]))
 		return []
@@ -143,6 +179,7 @@ func show_decisions(sim: Simulation) -> Array:
 		return old == item or old is Reserve.Crisis and item is Reserve.Crisis))
 	_drop_cards()
 	_waiting = waiting
+	_council_of(sim.government)
 	for treaty: Diplomacy.Treaty in watched:
 		var fresh := treaty.heard_as(Diplomacy.Heard.NEW)
 		var pending := treaty.heard_as(Diplomacy.Heard.PENDING)
@@ -154,15 +191,18 @@ func show_decisions(sim: Simulation) -> Array:
 			body += "\nThe council hears your report with the next quarterly report."
 		var choices: Array = []
 		if not fresh.is_empty():
-			choices.append(["Report it to the council", BREACH_REPORT_TIP % Diplomacy.evidence(fresh + pending),
-					breach_reported.emit.bind(treaty)])
-			choices.append(["Set it aside", BREACH_ASIDE_TIP, breach_set_aside.emit.bind(treaty)])
+			var weight := Diplomacy.evidence(fresh + pending)
+			choices.append(["Report it to the council", BREACH_REPORT_TIP % weight, breach_reported.emit.bind(treaty),
+					"The council protests, suspends the treaty or lets it go. The evidence weighs %.1f; one sure sighting weighs 1." % weight])
+			choices.append(["Set it aside", BREACH_ASIDE_TIP, breach_set_aside.emit.bind(treaty),
+					"Nobody hears of these sightings. The treaty still binds the fleet."])
 		_add_card(treaty.rival, "TREATY WATCH: %s" % treaty.rival.name.trim_prefix("the ").to_upper(),
 				_days_left(sim, treaty), body, choices)
 	if envoy:
 		var choices: Array = []
 		if envoy.stage == Diplomacy.Stage.WAITING and not envoy.dissent and not envoy.requested:
-			choices.append(["Enter a dissent", ENVOY_DISSENT_TIP, envoy_dissent.emit])
+			choices.append(["Enter a dissent", ENVOY_DISSENT_TIP, envoy_dissent.emit,
+					"If the envoy is attacked or killed, the review counts it half.", {Councillor.Faction.DOVES: -Diplomacy.DISSENT_COST}])
 		var body := "%s, to %s at %s%s. Rules: %s.\n%s%s" % [envoy.title(), envoy.rival.name,
 				" to sue for peace" if envoy.peace else "",
 				sim.stars[envoy.border].full_name(), envoy.rules_text(sim),
@@ -180,29 +220,33 @@ func show_decisions(sim: Simulation) -> Array:
 		var choices: Array = []
 		if motion.outlook < mini(War.Outlook.CAN_WIN, motion.staff_outlook + 1):
 			choices.append(["Rosier ▲", ARMISTICE_ROSIER_TIP if motion.armistice else ROSIER_TIP,
-					func() -> void: war_shaded.emit(motion, 1)])
+					func() -> void: war_shaded.emit(motion, 1), _shade_price(motion, 1)])
 		if motion.outlook > maxi(War.Outlook.CANNOT_WIN, motion.staff_outlook - 1):
 			choices.append(["Grimmer ▼", ARMISTICE_GRIMMER_TIP if motion.armistice else GRIMMER_TIP,
-					func() -> void: war_shaded.emit(motion, -1)])
+					func() -> void: war_shaded.emit(motion, -1), _shade_price(motion, -1)])
 		if motion.armistice or motion.requested:
 			pass
 		elif motion.dissent:
 			choices.append(["Withdraw dissent", "Take your dissent off the record before the vote.",
-					func() -> void: war_dissent.emit(motion, false)])
+					func() -> void: war_dissent.emit(motion, false), "It comes off the record before the vote."])
 		else:
-			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true)])
+			choices.append(["Enter a dissent", DISSENT_TIP, func() -> void: war_dissent.emit(motion, true),
+					"Councillors who trust you lean against war. If it goes badly, lost frigates count half at the review.",
+					{Councillor.Faction.HAWKS: -War.DISSENT_COST}])
 		choices.append(["Send it now", "The council votes at once on the estimate as it stands.",
-				func() -> void: war_sent.emit(motion)])
+				func() -> void: war_sent.emit(motion), "The council votes on the estimate as it stands."])
 		_add_card(motion.rival, "%s: %s" % ["ARMISTICE REQUEST" if motion.armistice else "OPEN WAR MOTION" if motion.open else "WAR MOTION",
 				motion.rival.name.trim_prefix("the ").to_upper()], _days_left(sim, motion),
 				motion.text(), choices, ConsoleTheme.FRIENDLY if motion.armistice else ConsoleTheme.HOSTILE)
 	for crossing: Credibility.Crossing in crossed:
 		var choices: Array = []
 		if sim.war.can_ask_for_war(sim, crossing.rival):
-			choices.append(["Ask the council for war", ASK_WAR_TIP + sim.weariness.note(sim), func() -> void: war_requested.emit(crossing)])
+			choices.append(["Ask the council for war", ASK_WAR_TIP + sim.weariness.note(sim), func() -> void: war_requested.emit(crossing),
+					"The council votes in 30 days. Asking answers the red line, whichever way it votes." + sim.weariness.note(sim),
+					{Councillor.Faction.HAWKS: Credibility.LINE_HAWKS}])
 		_add_card(crossing.rival, "RED LINE CROSSED: %s" % crossing.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, crossing),
 				("%s struck at %s, behind your red line. Answer by fighting its warships anywhere, or by asking the "
-				+ "council for war. Answered: +%d credibility with it, and the Hawks approve. Unanswered: %d with it, "
+				+ "council for war. Answered: +%d credibility with it. Unanswered: %d with it, "
 				+ "half that with every other rival, and the Hawks and the council think less of you.") % [
 				_capitalized(crossing.rival.name), sim.stars[crossing.star].full_name(), roundi(Credibility.LINE_HELD),
 				roundi(Credibility.LINE_FAILED)], choices)
@@ -211,11 +255,13 @@ func show_decisions(sim: Simulation) -> Array:
 		for choice: Uprisings.Choice in UPRISING_CHOICES:
 			if choice != uprising.choice and (choice != Uprisings.Choice.PROMISE or Uprisings.can_promise(uprising)):
 				choices.append([UPRISING_CHOICES[choice][0], UPRISING_CHOICES[choice][1],
-						func() -> void: uprising_ordered.emit(uprising, choice)])
+						func() -> void: uprising_ordered.emit(uprising, choice), UPRISING_PRICES[choice], _uprising_feelings(sim, uprising, choice)])
 		if Uprisings.can_play_down(uprising):
-			choices.append(["Play it down", PLAY_DOWN_TIP, func() -> void: uprising_played_down.emit(uprising)])
+			choices.append(["Play it down", PLAY_DOWN_TIP, func() -> void: uprising_played_down.emit(uprising),
+					"No mandate and no news, so you have time. But people may talk, and being found out counts as a misreport."])
 		if Uprisings.can_own_up(uprising):
-			choices.append(["Tell the council", OWN_UP_TIP, func() -> void: uprising_owned_up.emit(uprising)])
+			choices.append(["Tell the council", OWN_UP_TIP, func() -> void: uprising_owned_up.emit(uprising),
+					"Costs %d Confidence for telling it late, but isn't a misreport. The news media hear of it too." % roundi(Uprisings.LATE_CONFIDENCE)])
 		_add_card(null, "UPRISING AT %s" % uprising.colony.name.to_upper(), _days_left(sim, uprising),
 				"Its people hold the port, and want %s. When last heard from they were %s. %s" % [
 				Uprisings.demand_text(uprising), {"Devoted": "devoted to Sol", "Loyal": "loyal to Sol", "Wavering": "wavering",
@@ -234,8 +280,11 @@ func show_decisions(sim: Simulation) -> Array:
 		_add_card(declaration.state, "INDEPENDENCE: %s" % declaration.state.name.trim_prefix("the ").to_upper(), _days_left(sim, declaration),
 				"%s was a colony of Sol. It asks you to recognize %s." % [
 				sim.stars[declaration.star].short_name(), declaration.state.name], [
-				["Recognize it", RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, true)],
-				["Refuse", NOT_RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, false)],
+				["Recognize it", RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, true),
+						"It trusts you more, and can sign a treaty. The state moves toward Diplomacy.", Independence.RECOGNIZE_FEELINGS],
+				["Refuse", NOT_RECOGNIZE_TIP, func() -> void: declaration_answered.emit(declaration, false),
+						("It turns hostile, since you closed its port or used force." if declaration.forced else "It trusts you less.")
+						+ " The state moves toward Force.", Independence.REFUSE_FEELINGS],
 			])
 	for demand: Demands.Demand in demands:
 		_add_demand(sim, demand)
@@ -245,22 +294,27 @@ func show_decisions(sim: Simulation) -> Array:
 		_add_card(null, "PETITION FROM %s" % petition.colony.name.to_upper(), _days_left(sim, petition),
 				petition.text() + (" It is already working slowly. Turned down again, it may rise." if petition.colony.last_known(sim.now).slowdown else ""), [
 				["Promise it" if petition.is_promise() else "Agree", PETITION_TIPS[petition.demand],
-						func() -> void: petition_answered.emit(petition, true)],
-				["Refuse", PETITION_REFUSE_TIP, func() -> void: petition_answered.emit(petition, false)],
+						func() -> void: petition_answered.emit(petition, true), PETITION_PRICES[petition.demand],
+						Separatism.GRANT_FEELINGS.get(petition.demand, {})],
+				["Refuse", PETITION_REFUSE_TIP, func() -> void: petition_answered.emit(petition, false),
+						"Its loyalty falls by 10, and it may work slowly. Silence costs 15."],
 			], ConsoleTheme.FRIENDLY, "", "Petition")
 	for ultimatum in ultimatums:
 		_add_card(ultimatum.rival, "ULTIMATUM FROM %s" % ultimatum.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, ultimatum),
 				ultimatum.text(sim) + THREAT_NOTES[ultimatum.known_threat()] + _outlook_note(sim, ultimatum), [
 					["Give in", _give_in_tip(sim, ultimatum), func() -> void:
-						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN)],
-					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE)],
+						ultimatum_answered.emit(ultimatum, Rivals.Answer.GIVE_IN), _give_in_price(sim, ultimatum), _give_in_feelings(sim, ultimatum)],
+					["Refuse", _refuse_tip(ultimatum), func() -> void: ultimatum_answered.emit(ultimatum, Rivals.Answer.REFUSE),
+						"For two years it looks for a fight every quarter, with one more warship."
+						+ (REFUSE_COLONY_PRICES[ultimatum.known_threat()] if ultimatum.demand == Rivals.Demand.HAND_OVER else ""),
+						Rivals.REFUSE_FEELINGS],
 				])
 	for incident in open:
 		var choices: Array = []
 		for choice: Rivals.Choice in [Rivals.Choice.STAND_BY, Rivals.Choice.REPRIMAND, Rivals.Choice.RELIEVE,
 				Rivals.Choice.COVER_UP]:
 			choices.append([Rivals.CHOICE_NAMES[choice], CHOICE_TIPS[choice],
-					func() -> void: incident_decided.emit(incident, choice)])
+					func() -> void: incident_decided.emit(incident, choice), CHOICE_PRICES[choice], Rivals.CHOICE_FEELINGS.get(choice, {})])
 		_add_card(incident.rival, "INCIDENT WITH %s" % incident.rival.name.trim_prefix("the ").to_upper(), _days_left(sim, incident),
 				incident.text(), choices)
 	for statement: Opinion.Statement in statements:
@@ -268,14 +322,20 @@ func show_decisions(sim: Simulation) -> Array:
 				"%s. Journalists ask what you have to say." % _capitalized(statement.what), [
 				["Take responsibility", "Support rises by about %d, the Doves approve and voters grow less keen on a fight, but it costs %d Confidence." % [
 						roundi(Opinion.BLAME_SUPPORT), roundi(sim.opinion.blame_cost(sim))],
-						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME)],
-				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND)],
-				["Say nothing", "Nothing changes.", func() -> void: statement_made.emit(statement, Opinion.Answer.SILENCE)],
+						func() -> void: statement_made.emit(statement, Opinion.Answer.BLAME),
+						"Costs %d Confidence. Support rises by about %d, and voters grow less keen on a fight." % [roundi(sim.opinion.blame_cost(sim)), roundi(Opinion.BLAME_SUPPORT)],
+						{Councillor.Faction.DOVES: Opinion.BLAME_DOVES}],
+				["Defend the fleet", DEFEND_TIP, func() -> void: statement_made.emit(statement, Opinion.Answer.DEFEND),
+						"Support rises by %d if it is 50 or more, and falls by %d if not. Voters grow readier for a fight." % [roundi(Opinion.DEFEND_SUPPORT), roundi(Opinion.DEFEND_SUPPORT)],
+						Opinion.DEFEND_FEELINGS],
+				["Say nothing", "", func() -> void: statement_made.emit(statement, Opinion.Answer.SILENCE), "Nothing changes."],
 			], ConsoleTheme.FRIENDLY, "", "Statement")
 	for campaign: Opinion.Campaign in campaigns:
 		_add_card(null, "ELECTION CAMPAIGN", _days_left(sim, campaign),
 				sim.opinion.forecast(sim) + " One council seat is at stake.", [], ConsoleTheme.FRIENDLY, "", "Election")
 		_add_wait(sim, campaign, ConsoleTheme.FRIENDLY)
+	for i in cards.size():
+		_show_dates(cards[i], sim, waiting[i])
 	return fresh_items.map(func(item: Object) -> Variant: return Attention.RESERVE if item is Reserve.Crisis else item)
 
 
@@ -301,21 +361,20 @@ static func _leaving_note(sim: Simulation, uprising: Uprisings.Uprising) -> Stri
 
 
 # The emblem of the rival it is about, or else an icon, stands beside the heading. A warning stands out below the text.
+# The factions with a seat on the council, for the cards made next.
+var _seated: Array[Councillor.Faction] = []
+
+
+# Each choice is [label, tooltip, what it does, its price, how the factions take it], the last two if any.
 func _add_card(rival: Rival, heading: String, due: String, body: String, choices: Array,
 		color := ConsoleTheme.HOSTILE, warning := "", icon := "") -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
+	# The inbox shows it on the line above.
+	card.set_meta("heading", heading)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 4)
+	rows.add_theme_constant_override("separation", 6)
 	card.add_child(rows)
-	var title := Label.new()
-	title.theme_type_variation = "Category"
-	title.text = heading
-	title.add_theme_color_override("font_color", color)
-	var left := Label.new()
-	left.theme_type_variation = "Note"
-	left.text = due
-	card.set_meta("due", left)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	rows.add_child(top)
@@ -326,41 +385,160 @@ func _add_card(rival: Rival, heading: String, due: String, body: String, choices
 		picture.heading = icon
 		picture.tint = color
 		top.add_child(picture)
-	var titles := VBoxContainer.new()
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(titles)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	titles.add_child(title)
-	titles.add_child(left)
-	var text := Label.new()
-	text.theme_type_variation = "Value"
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.custom_minimum_size.x = 280
-	text.text = body
-	rows.add_child(text)
+	var dates := VBoxContainer.new()
+	dates.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dates.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(dates)
+	var left := _text(due, "Value")
+	card.set_meta("due", left)
+	dates.add_child(left)
+	var age := _text("", "Note")
+	card.set_meta("age", age)
+	dates.add_child(age)
+	rows.add_child(_text(body, "Value"))
 	if warning:
-		var alert := Label.new()
+		var alert := _text(warning, "Value")
 		alert.name = "Warning"
-		alert.theme_type_variation = "Value"
-		alert.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		alert.custom_minimum_size.x = 280
-		alert.text = warning
 		alert.add_theme_color_override("font_color", ConsoleTheme.STALE)
 		rows.add_child(alert)
-	var buttons := GridContainer.new()
-	buttons.columns = 2
-	rows.add_child(buttons)
 	for choice: Array in choices:
-		var button := Button.new()
-		button.text = choice[0]
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = choice[1]
-		button.pressed.connect(choice[2])
-		buttons.add_child(button)
+		rows.add_child(_new_choice(choice))
 	cards.append(card)
 	add_child(card)
+
+
+func _new_choice(choice: Array) -> Control:
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 1)
+	var button := Button.new()
+	button.text = choice[0]
+	button.tooltip_text = choice[1]
+	button.pressed.connect(choice[2])
+	rows.add_child(button)
+	var feelings: Dictionary = choice[4] if choice.size() > 4 else {}
+	var council := HFlowContainer.new()
+	council.name = "Council"
+	council.add_theme_constant_override("h_separation", 12)
+	council.add_theme_constant_override("v_separation", 0)
+	for faction: Councillor.Faction in _seated:
+		if feelings.get(faction, 0.0) != 0.0:
+			council.add_child(_new_feeling(faction, feelings[faction]))
+	if council.get_child_count():
+		rows.add_child(council)
+	else:
+		council.free()
+	if choice.size() > 3 and choice[3]:
+		var price := _text(choice[3], "Note")
+		price.name = "Price"
+		rows.add_child(price)
+	return rows
+
+
+# A faction and an arrow for each step it moves, up if it approves.
+static func _new_feeling(faction: Councillor.Faction, amount: float) -> Label:
+	var strongly := absf(amount) >= STRONG
+	var label := Label.new()
+	label.theme_type_variation = "Note"
+	label.mouse_filter = Control.MOUSE_FILTER_STOP
+	label.text = "%ss %s" % [Councillor.FACTION_NAMES[faction], ("▲" if amount > 0.0 else "▼").repeat(2 if strongly else 1)]
+	label.tooltip_text = "The %ss %s%s" % [Councillor.FACTION_NAMES[faction], "approve" if amount > 0.0 else "object", " strongly" if strongly else ""]
+	label.add_theme_color_override("font_color", CouncilScreen.FACTION_COLORS[faction])
+	return label
+
+
+static func _text(text: String, kind: String) -> Label:
+	var label := Label.new()
+	label.theme_type_variation = kind
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.text = text
+	return label
+
+
+# What changes from day to day.
+static func _show_dates(card: Control, sim: Simulation, item: Object) -> void:
+	var due: Label = card.get_meta("due")
+	due.text = _days_left(sim, item)
+	var is_near: bool = "deadline" in item and item.deadline - sim.now <= SOON
+	due.add_theme_color_override("font_color", ConsoleTheme.STALE if is_near else ConsoleTheme.INK)
+	var age: Label = card.get_meta("age")
+	age.text = _news_age(sim, item)
+	age.visible = age.text != ""
+
+
+# How old the news is, or when it came if nobody knows more.
+static func _news_age(sim: Simulation, item: Object) -> String:
+	var day := -1.0
+	if item is Rivals.Ultimatum:
+		day = item.issued
+	elif item is Rivals.Incident:
+		day = item.battle.day if item.battle else item.heard
+	elif item is Demands.Demand:
+		day = item.camped if Demands.known_camp(sim, item) else item.made
+	elif item is Separatism.Petition:
+		day = item.sent
+	elif item is Uprisings.Uprising:
+		day = maxf(item.began, item.colony.last_known(sim.now).day)
+	elif item is Diplomacy.Treaty:
+		for sighting: Diplomacy.Sighting in item.heard_as(Diplomacy.Heard.NEW) + item.heard_as(Diplomacy.Heard.PENDING):
+			day = maxf(day, sighting.day)
+	elif item is Credibility.Crossing or item is Independence.Declaration:
+		return "You heard on Day %d" % roundi(item.heard)
+	elif item is War.Motion:
+		return "Raised in the council on Day %d" % roundi(item.raised)
+	if day < 0.0:
+		return ""
+	var old := maxi(0, floori(sim.now - day))
+	return "News from Day %d, %s" % [roundi(day), "today" if old == 0 else "%d day%s old" % [old, "" if old == 1 else "s"]]
+
+
+func _council_of(government: Government) -> void:
+	_seated.clear()
+	for faction: Councillor.Faction in Councillor.Faction.values():
+		if government.seats(faction) > 0:
+			_seated.append(faction)
+
+
+# Letting a colony go recognizes it at once, and the Industrialists mind losing it.
+static func _uprising_feelings(sim: Simulation, uprising: Uprisings.Uprising, choice: Uprisings.Choice) -> Dictionary:
+	match choice:
+		Uprisings.Choice.CHARTER:
+			return Uprisings.CHARTER_FEELINGS
+		Uprisings.Choice.FORCE:
+			return Uprisings.FORCE_FEELINGS
+		Uprisings.Choice.LET_GO:
+			var feelings := Independence.RECOGNIZE_FEELINGS.duplicate()
+			feelings[Councillor.Faction.INDUSTRIALISTS] = Rivals.HAND_OVER_TRADE[uprising.colony.last_known(sim.now).stage]
+			return feelings
+	return {}
+
+
+# Giving in to a demand for a colony, by its size when last heard from.
+static func _give_in_feelings(sim: Simulation, ultimatum: Rivals.Ultimatum) -> Dictionary:
+	var colony := sim.economy.colony_at(ultimatum.star) if ultimatum.demand == Rivals.Demand.HAND_OVER else null
+	return Rivals.give_in_feelings(ultimatum.demand, colony.last_known(sim.now).stage if colony else Colony.Stage.OUTPOST)
+
+
+static func _give_in_price(sim: Simulation, ultimatum: Rivals.Ultimatum) -> String:
+	match ultimatum.demand:
+		Rivals.Demand.PULL_BACK:
+			return "Frigates must leave within 60 days and stay out for a year. Costs 4 Confidence and 5 points at the review."
+		Rivals.Demand.DISMANTLE:
+			return "The shipyard goes, and none may be built there for four years. Costs 6 Confidence and 7 points at the review."
+	return "The colony is gone at once, and the rival is content for four years. %s." % (
+			"Costs no Confidence or points, since the fleet cannot win" if sim.rivals.fleet_helpless(sim, ultimatum.rival, sim.now)
+			else "Costs %d Confidence and %d points at the review" % [roundi(Rivals.HAND_OVER_CONFIDENCE), roundi(Rivals.HAND_OVER_REVIEW)])
+
+
+# What sending the council a better or worse outlook than the one on the table does.
+static func _shade_price(motion: War.Motion, change: int) -> String:
+	if motion.outlook + change == motion.staff_outlook:
+		return "Back to what your staff said."
+	if motion.armistice:
+		return "Councillors lean against an armistice. If the war resumes and goes badly, it may come out." if change > 0 \
+				else "Councillors lean toward an armistice. If the fleet was ahead, it may come out."
+	return "Better than your staff said, so councillors lean toward war. If it goes badly, this may come out." if change > 0 \
+			else "Worse than your staff said, so councillors lean away from war. If it goes well, this may come out."
 
 
 const CHOICE_TIPS := {
@@ -426,21 +604,22 @@ func _add_reserve(sim: Simulation, crisis: Reserve.Crisis) -> void:
 			_capitalized(crisis.what), "two old frigates" if count == 2 else "an old frigate", roundi(Reserve.READY_DAYS)]
 	if waiting:
 		body += " %d mandate%s would get another year." % [waiting, "" if waiting == 1 else "s"]
-	var note := "They have %d%% of a new frigate's hull. They can be called once in three years, and one that is lost isn't replaced. The Hawks approve%s." % [
-			roundi(Ship.RESERVE_HULL * 100.0), "" if crisis.is_grave else ", and the Doves don't"]
+	body += " They have %d%% of a new frigate's hull. They can be called once in three years, and one that is lost isn't replaced." % roundi(Ship.RESERVE_HULL * 100.0)
 	var choices := []
 	if Reserve.can_pay(sim, Reserve.Price.CONFIDENCE):
-		choices.append(["For %d Confidence" % roundi(Reserve.CONFIDENCE_COST), note,
-				func() -> void: reserve_called.emit(Reserve.Price.CONFIDENCE)])
-	choices.append(["For %d of next year's budget" % roundi(Reserve.BUDGET_COST), note,
-			func() -> void: reserve_called.emit(Reserve.Price.BUDGET)])
+		choices.append(["For %d Confidence" % roundi(Reserve.CONFIDENCE_COST), "",
+				func() -> void: reserve_called.emit(Reserve.Price.CONFIDENCE), "The council trusts you that much less.", crisis.feelings()])
+	choices.append(["For %d of next year's budget" % roundi(Reserve.BUDGET_COST), "",
+			func() -> void: reserve_called.emit(Reserve.Price.BUDGET), "You have that much less to spend next year.", crisis.feelings()])
 	_add_card(null, "CALL UP THE RESERVE", _days_left(sim, crisis), body, choices, ConsoleTheme.FRIENDLY, "", "Petition")
 
 
 func _add_demand(sim: Simulation, demand: Demands.Demand) -> void:
 	var colony := demand.colony
 	var pay := ["Pay", "They take %s, and this clan leaves the system alone for a year. The Hawks think less of you, and each payment makes demands higher everywhere for two years."
-			% demand.goods_text(), func() -> void: demand_answered.emit(demand, Demands.Answer.PAY)]
+			% demand.goods_text(), func() -> void: demand_answered.emit(demand, Demands.Answer.PAY),
+			"They take %s and leave the system alone for a year. Raiders ask for more everywhere for two years." % demand.goods_text(),
+			{Councillor.Faction.HAWKS: Demands.HAWKS}]
 	var guard := ColonyCard.guard(sim, demand.star) + "."
 	if Demands.known_camp(sim, demand):
 		_add_card(null, "RAIDERS CAMPED AT %s" % colony.name.to_upper(), _days_left(sim, demand),
@@ -453,9 +632,11 @@ func _add_demand(sim: Simulation, demand: Demands.Demand) -> void:
 			_capitalized(demand.who()), demand.goods_text(), roundi(demand.returns), guard], [
 			pay,
 			["Refuse", "Without enough of a guard they take half of what the colony has, and it makes half as much for 90 days. Then they leave.",
-					func() -> void: demand_answered.emit(demand, Demands.Answer.REFUSE)],
+					func() -> void: demand_answered.emit(demand, Demands.Answer.REFUSE),
+					"Without enough of a guard they take half of what the colony has, and it makes half as much for 90 days."],
 			["Bluff (%d%%)" % chance, "Say that the fleet is coming. They believe it more the more frigates they have seen there lately. If they don't, they take three quarters of what the colony has.",
-					func() -> void: demand_answered.emit(demand, Demands.Answer.BLUFF)],
+					func() -> void: demand_answered.emit(demand, Demands.Answer.BLUFF),
+					"%d%% that they believe the fleet is coming. If they don't, they take three quarters of what the colony has." % chance],
 		], ConsoleTheme.HOSTILE, "", "Uprising")
 
 

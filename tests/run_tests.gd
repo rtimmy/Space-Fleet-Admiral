@@ -331,6 +331,7 @@ func _initialize() -> void:
 	_test_rival_takes_lost_colony()
 	_test_proposed_envoy()
 	await _test_envoy_and_lost_buttons()
+	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
 	_test_courting()
@@ -3933,13 +3934,15 @@ func _test_text_size() -> void:
 	var rects := func(names: Array) -> Array: return names.map(func(n: Control) -> Rect2: return n.get_global_rect())
 	var shown: Array = rects.call([main._feed, main._mandates, main._inbox, main.get_node("%Hint"), main.get_node("%ZoomIn")])
 	_check(main._inbox.is_open(), "the ultimatum opens the inbox")
-	for pair: Array in [[0, 1], [0, 2], [1, 2], [2, 3], [2, 4]]:
+	for pair: Array in [[0, 1], [0, 2], [1, 2], [2, 4]]:
 		_check(not (shown[pair[0]] as Rect2).intersects(shown[pair[1]]), "the parts over the map keep clear of each other: %s, %s, %s" % [pair, shown[pair[0]], shown[pair[1]]])
+	_check((shown[2] as Rect2).intersects(shown[3]) == (main.get_node("%Hint").self_modulate.a == 0.0), "the hint gives way to the inbox")
 	var middle: Vector2 = main._maps.get_global_rect().get_center()
 	_check(not (shown[1] as Rect2).has_point(middle) and not (shown[2] as Rect2).has_point(middle), "and of Sol")
 	main.sim.rivals.ultimatums.clear()
 	main.refresh()
 	await settle.call()
+	_check(main.get_node("%Hint").self_modulate.a == 1.0, "and comes back")
 	var view: Array = main._maps._sector.camera()
 	for open: Callable in [main.open_council, main.open_budget, main.open_threats, main.open_personnel, main.open_awards, main.open_record.bind(main.sim.ships[0]),
 			main.open_saves.bind(true), main.open_title]:
@@ -10876,6 +10879,55 @@ func _test_uprising_endings() -> void:
 	_check(parts[2].outcome == Uprisings.Outcome.LOST and parts[0].uprisings.known(parts[0]).is_empty(), "a lost colony's uprising is over")
 
 
+# Every choice says what it costs and who minds, and the council then does as the card says.
+func _test_decision_cards() -> void:
+	var texts := func(from: Node, its_name: String) -> Array:
+		return from.find_children(its_name, "", true, false)
+	for demand: Rivals.Demand in [Rivals.Demand.PULL_BACK, Rivals.Demand.DISMANTLE, Rivals.Demand.HAND_OVER]:
+		for given: Rivals.Answer in [Rivals.Answer.GIVE_IN, Rivals.Answer.REFUSE]:
+			var pair := _lone_rival(Rival.Intention.HOSTILE)
+			var sim: Simulation = pair[0]
+			var star := _first_site(sim)
+			var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+			colony.news_delay = 0.0
+			sim.economy.shipyards[star.id] = 0.0
+			sim.now = 100.0
+			var ultimatum := Rivals.Ultimatum.new()
+			ultimatum.rival = pair[1]
+			ultimatum.demand = demand
+			ultimatum.star = star.id
+			ultimatum.issued = 60.0
+			ultimatum.heard = 90.0
+			ultimatum.deadline = 150.0
+			sim.rivals.ultimatums.append(ultimatum)
+			var panel := DecisionCards.new()
+			panel.show_decisions(sim)
+			var card := panel.card_for(ultimatum)
+			var due: Label = card.get_meta("due")
+			_check((card.get_meta("age") as Label).text == "News from Day 60, 40 days old", "the card says how old the news is: %s" % (card.get_meta("age") as Label).text)
+			_check(due.get_theme_color("font_color") == ConsoleTheme.INK, "a far deadline is plain")
+			sim.now = 125.0
+			panel.show_decisions(sim)
+			_check(due.get_theme_color("font_color") == ConsoleTheme.STALE and (card.get_meta("age") as Label).text.contains("65 days"), "a near one stands out, and the news grows older")
+			_check(texts.call(card, "Price").size() == 2, "both answers have a price")
+			# One councillor of each faction, all of the same mind.
+			var gov := sim.government
+			for member in gov.councillors:
+				member.relationship = 50.0
+			var shown: Dictionary = Rivals.REFUSE_FEELINGS if given == Rivals.Answer.REFUSE else DecisionCards._give_in_feelings(sim, ultimatum)
+			sim.rivals.answer(sim, ultimatum, given)
+			for member in gov.councillors:
+				_check(signf(member.relationship - 50.0) == signf(shown.get(member.faction, 0.0)), "%ss feel as the card says (demand %d, answer %d): %.1f" % [Councillor.FACTION_NAMES[member.faction], demand, given, member.relationship - 50.0])
+			panel.free()
+	# Without Doves on the council nobody is said to speak for them.
+	var panel := DecisionCards.new()
+	panel._seated.assign([Councillor.Faction.HAWKS])
+	panel._add_card(null, "A", "", "", [["Go", "", func() -> void: pass, "A price.", {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.DOVES: 3.0}]])
+	var council: Array = texts.call(panel.cards[0], "Council")
+	_check(council.size() == 1 and council[0].get_child_count() == 1 and council[0].get_child(0).text == "Hawks ▼▼", "only factions with a seat are named")
+	panel.free()
+
+
 func _test_uprising_card() -> void:
 	var parts := _revolt(Separatism.Demand.SUPPLIES, Government.Regime.MARTIAL_HEGEMONY)
 	var main: Control = load("res://ui/main.tscn").instantiate()
@@ -10888,6 +10940,7 @@ func _test_uprising_card() -> void:
 	var labels := func() -> Array:
 		return panel.cards[0].find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go"], "every choice is on the card: %s" % [labels.call()])
+	_check(panel.cards[0].find_children("Price", "", true, false).size() == 5, "with its price")
 	(panel.cards[0].find_children("*", "Button", true, false)[3] as Button).pressed.emit()
 	main._inbox.show_items(parts[0])
 	_check(parts[2].choice == Uprisings.Choice.FORCE and not labels.call().has("Use force"), "a choice is passed on, and leaves the card")

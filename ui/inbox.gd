@@ -177,8 +177,14 @@ func _scroll_to(target: Variant) -> void:
 			return
 		await get_tree().process_frame
 	var card := decisions.card_for(target)
-	if card and card.is_visible_in_tree():
-		_scroll.ensure_control_visible(card)
+	if card == null or not card.is_visible_in_tree():
+		return
+	# With its line, which is its heading. A card too tall to fit shows its start.
+	var row: Control = card.get_parent().get_parent()
+	if row.size.y > _scroll.size.y:
+		_scroll.scroll_vertical = roundi(row.position.y)
+	else:
+		_scroll.ensure_control_visible(row)
 
 
 # Catches the eye for a moment when something pressing is new, and then keeps still. Idle ships
@@ -263,7 +269,7 @@ func _show_row(row: Control, index: int, first_note: bool) -> void:
 	var is_expanded := card != null and is_same(_expanded, item.targets[0])
 	row.get_child(0).visible = first_note
 	var line: Button = row.get_child(1)
-	line.text = ("" if card == null else "– " if is_expanded else "+ ") + item.line(_now)
+	line.text = "– " + str(card.get_meta("heading")) if is_expanded else ("+ " if card else "") + item.line(_now)
 	line.add_theme_color_override("font_color", COLORS[item.urgency])
 	line.tooltip_text = "Go to the next one" if item.targets.size() > 1 else "Go to it" if card == null else "Fold it" if is_expanded else "Open it"
 	var holder: Control = row.get_child(2)

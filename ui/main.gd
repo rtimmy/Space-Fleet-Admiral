@@ -399,7 +399,10 @@ func _make_way() -> void:
 		_feed.fit(_maps.size.x - _mandates.size.x)
 	else:
 		_feed.fit(_maps.size.x - (_inbox.size.x if _inbox.visible else 0.0), below)
-	_notice.lift(maxf(0.0, (%Hint as Label).size.y + 14.0 - HINT_ROOM))
+	# The hint gives way when the inbox needs the room.
+	var hint := %Hint as Label
+	hint.self_modulate.a = 0.0 if _inbox.visible and _inbox.get_global_rect().intersects(hint.get_global_rect()) else 1.0
+	_notice.lift(maxf(0.0, hint.size.y + 14.0 - HINT_ROOM))
 
 
 # Everything that names a key.

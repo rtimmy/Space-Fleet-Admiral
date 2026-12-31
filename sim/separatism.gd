@@ -55,6 +55,11 @@ const REASON_AFTER := 60.0
 const LOWERED_QUOTA := 0.7
 const QUOTA_INDUSTRIALISTS := -3.0
 const SAY_HAWKS := -3.0
+## How the factions take granting what a colony asks for.
+const GRANT_FEELINGS := {
+	Demand.QUOTA: {Councillor.Faction.INDUSTRIALISTS: QUOTA_INDUSTRIALISTS},
+	Demand.SAY: {Councillor.Faction.HAWKS: SAY_HAWKS},
+}
 
 enum Demand { SUPPLIES, PROTECTION, QUOTA, SAY }
 const ASKS: Array[String] = [
@@ -264,10 +269,8 @@ func reply(sim: Simulation, petition: Petition, agree: bool) -> void:
 	petition.answer = Answer.AGREE if agree else Answer.REFUSE
 	petition.arrives = sim.now + sim.courier_delay(petition.star, 0.0)
 	petition.due = petition.arrives + PROMISE_DAYS
-	if agree and petition.demand == Demand.QUOTA:
-		sim.government.factions_feel({Councillor.Faction.INDUSTRIALISTS: QUOTA_INDUSTRIALISTS})
-	elif agree and petition.demand == Demand.SAY:
-		sim.government.factions_feel({Councillor.Faction.HAWKS: SAY_HAWKS})
+	if agree:
+		sim.government.factions_feel(GRANT_FEELINGS.get(petition.demand, {}))
 	sim.add_log(sim.now, "You %s %s %s." % ["promise" if petition.is_promise() and agree else "grant" if agree else "refuse",
 			petition.colony.name, PROMISES[petition.demand]], "cmd")
 

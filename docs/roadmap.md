@@ -321,9 +321,8 @@ What stops the clock, readiness by exception, right-click orders, the title scre
 
 ### Step 2: the desk
 
-The inbox and the mandates strip are built: see [rules.md](rules.md#19-the-interface), section 19.
+The inbox, the decision card and the mandates strip are built: see [rules.md](rules.md#19-the-interface), section 19.
 
-- **One decision card** `Proposed` — the same layout for every decision: what happened, how old the news is, the choices, who approves or objects to each, and the deadline.
 - **The Chief of Staff** `Proposed` — a portrait at the head of the inbox, always present. Sorts what comes in and recommends an answer, with a bias that follows the state's alignment. The raw report is one click away.
 - **Standing orders** `Proposed` — set once for the fleet, such as changing commanding officers when tours end, or sending damaged ships home.
 - **The order form beside the ship** `Proposed` — ship, destination, cost and Send in one place, with patrols planned and sent there too.

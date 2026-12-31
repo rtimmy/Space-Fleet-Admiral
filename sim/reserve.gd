@@ -31,6 +31,10 @@ class Crisis:
 	## A colony is already being robbed or starved.
 	var is_grave := false
 
+	## How the factions take calling the frigates up for it.
+	func feelings() -> Dictionary:
+		return {Councillor.Faction.HAWKS: HAWKS} if is_grave else {Councillor.Faction.HAWKS: HAWKS, Councillor.Faction.DOVES: DOVES}
+
 
 ## The frigates' ids, once they have first been called.
 var ships: Array[int] = []
@@ -150,10 +154,7 @@ func call_up(sim: Simulation, price: Price) -> void:
 	var waiting := can_wait(sim)
 	for mandate in waiting:
 		mandate.deadline_year += 1
-	var feelings := {Councillor.Faction.HAWKS: HAWKS}
-	if not crisis.is_grave:
-		feelings[Councillor.Faction.DOVES] = DOVES
-	sim.government.factions_feel(feelings)
+	sim.government.factions_feel(crisis.feelings())
 	var text := "%s. The council calls up the reserve, for %s: ready at Sol on Day %d." % [crisis.what.left(1).to_upper() + crisis.what.substr(1),
 			"%d Confidence" % roundi(CONFIDENCE_COST) if price == Price.CONFIDENCE else "%d of next year's budget" % roundi(BUDGET_COST),
 			roundi(ready_day)]

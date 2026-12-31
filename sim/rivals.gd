@@ -188,6 +188,18 @@ const HAND_OVER_REVIEW := 10.0
 const NO_CHOICE := 0.0
 ## What the Industrialists feel at the lost trade, by the colony's stage.
 const HAND_OVER_TRADE: Array[float] = [-2.0, -4.0, -6.0, -8.0]
+## How the factions take each answer to an ultimatum and to an incident.
+const REFUSE_FEELINGS := {Councillor.Faction.HAWKS: 4.0, Councillor.Faction.DOVES: -4.0}
+const GIVE_IN_FEELINGS := {
+	Demand.HAND_OVER: {Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0},
+	Demand.DISMANTLE: {Councillor.Faction.HAWKS: -6.0, Councillor.Faction.DOVES: 3.0, Councillor.Faction.INDUSTRIALISTS: -2.0},
+	Demand.PULL_BACK: {Councillor.Faction.HAWKS: -5.0, Councillor.Faction.DOVES: 3.0},
+}
+const CHOICE_FEELINGS := {
+	Choice.STAND_BY: {Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0},
+	Choice.REPRIMAND: {Councillor.Faction.HAWKS: -2.0, Councillor.Faction.DOVES: 3.0},
+	Choice.RELIEVE: {Councillor.Faction.HAWKS: -4.0, Councillor.Faction.DOVES: 5.0},
+}
 
 ## Ships at Sol. If nobody can say whose they are after this many days, the council is alarmed. Each
 ## alarm costs this much with the Hawks: one unidentified ship, several, a rival's warships, and its
@@ -1657,7 +1669,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	if given == Answer.REFUSE:
 		rival.refused_day = day
 		rival.stirred += FIRED_ON
-		gov.factions_feel({Councillor.Faction.HAWKS: 4.0, Councillor.Faction.DOVES: -4.0})
+		gov.factions_feel(REFUSE_FEELINGS)
 		sim.add_log(day, "You refuse the ultimatum from %s." % rival.name, "cmd")
 		return
 	_drop_moot_demand(sim, ultimatum)
@@ -1665,8 +1677,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		var helpless := fleet_helpless(sim, rival, day)
 		var share := NO_CHOICE if helpless else 1.0
 		var colony := cede(sim, rival, ultimatum.star)
-		gov.factions_feel({Councillor.Faction.HAWKS: -8.0, Councillor.Faction.DOVES: 3.0,
-				Councillor.Faction.INDUSTRIALISTS: HAND_OVER_TRADE[colony.stage]})
+		gov.factions_feel(give_in_feelings(ultimatum.demand, colony.stage))
 		gov.lose_confidence(sim, HAND_OVER_CONFIDENCE * share)
 		if share > 0.0:
 			gov.add_rival_note("Handed %s over to %s" % [colony.name, rival.name], -HAND_OVER_REVIEW * share)
@@ -1677,8 +1688,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 		sim.economy.dismantle_shipyard(sim, ultimatum.star, day)
 		rival.no_shipyards.append(ultimatum.star)
 		gov.withdraw_basing(sim, ultimatum.star, "You promised %s not to build one there." % rival.name)
-		gov.factions_feel({Councillor.Faction.HAWKS: -6.0, Councillor.Faction.DOVES: 3.0,
-				Councillor.Faction.INDUSTRIALISTS: -2.0})
+		gov.factions_feel(give_in_feelings(ultimatum.demand))
 		gov.lose_confidence(sim, 6.0)
 		gov.add_rival_note("Dismantled the shipyard at %s for %s" % [place, rival.name], -7.0)
 		sim.add_log(day, ("You give in to %s and dismantle the forward shipyard at %s. None may be built there "
@@ -1686,7 +1696,7 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	else:
 		rival.pullback_from = day + PULLBACK_GRACE
 		rival.pullback_until = day + PULLBACK_DAYS
-		gov.factions_feel({Councillor.Faction.HAWKS: -5.0, Councillor.Faction.DOVES: 3.0})
+		gov.factions_feel(give_in_feelings(ultimatum.demand))
 		gov.lose_confidence(sim, 4.0)
 		gov.add_rival_note("Gave in to %s and pulled the fleet back from its border" % rival.name, -5.0)
 		sim.add_log(day, ("You give in to %s. Frigates must be out of every system within %d jumps of its space "
@@ -1696,6 +1706,14 @@ func answer(sim: Simulation, ultimatum: Ultimatum, given: Answer, on := -1.0) ->
 	rival.stirred = 0.0
 	rival.set_step(mini(rival.step, Rival.Step.CLAIMS), roundi(day))
 	_recall(sim, rival.shadow, roundi(day))
+
+
+## How the factions take giving in to a demand. The bigger a colony, the more the Industrialists mind.
+static func give_in_feelings(demand: Demand, stage := Colony.Stage.OUTPOST) -> Dictionary:
+	var feelings: Dictionary = GIVE_IN_FEELINGS[demand].duplicate()
+	if demand == Demand.HAND_OVER:
+		feelings[Councillor.Faction.INDUSTRIALISTS] = HAND_OVER_TRADE[stage]
+	return feelings
 
 
 ## Whether the staff say the fleet cannot win against a rival: the council then goes easier on
@@ -1784,8 +1802,7 @@ func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
 				captain.feel(5.0)
 		Choice.REPRIMAND, Choice.RELIEVE:
 			var relieve := choice == Choice.RELIEVE
-			gov.factions_feel({Councillor.Faction.HAWKS: -4.0 if relieve else -2.0,
-					Councillor.Faction.DOVES: 5.0 if relieve else 3.0})
+			gov.factions_feel(CHOICE_FEELINGS[choice])
 			if rival.step > 0 and _rng.next() < (0.5 if relieve else 0.3):
 				rival.set_step(rival.step - 1, sim.now)
 			if captain:
@@ -1805,7 +1822,7 @@ func decide(sim: Simulation, incident: Incident, choice: Choice) -> void:
 
 
 func _stood_by(sim: Simulation, incident: Incident, what: String) -> void:
-	sim.government.factions_feel({Councillor.Faction.HAWKS: 3.0, Councillor.Faction.DOVES: -5.0})
+	sim.government.factions_feel(CHOICE_FEELINGS[Choice.STAND_BY])
 	sim.government.conduct.add(RegimeDrift.FIRST_STRIKE, sim.now, what, incident.defied, not incident.battle.ours(true).is_empty())
 	incident.rival.stirred += 0.5 * FIRED_ON * incident.rival.trait_of("grudge")
 
