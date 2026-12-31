@@ -23,6 +23,12 @@ func _init() -> void:
 	add_child(_text)
 
 
+## Moves up by as much as the bar below does.
+func lift(by: float) -> void:
+	offset_top = -ABOVE_BOTTOM - by
+	offset_bottom = offset_top
+
+
 func tell(text: String, is_error := false) -> void:
 	_text.text = text
 	_text.add_theme_color_override("font_color", ConsoleTheme.HOSTILE if is_error else ConsoleTheme.INK)

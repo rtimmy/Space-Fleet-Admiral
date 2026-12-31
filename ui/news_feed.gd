@@ -11,6 +11,7 @@ const FADE_SECONDS := 0.5
 const MOST := 4
 const MOST_LETTERS := 150
 const WIDTH := 326.0
+const LEAST_WIDTH := 200.0
 ## Room above for the way back to the sector map.
 const AT := Vector2(10, 56)
 
@@ -28,11 +29,16 @@ func _init() -> void:
 	add_theme_constant_override("separation", 4)
 
 
+## Narrows the lines to what is free beside the mandates.
+func fit(room: float) -> void:
+	custom_minimum_size.x = clampf(room - AT.x * 3.0, LEAST_WIDTH, WIDTH)
+	size.x = custom_minimum_size.x
+
+
 func post(entry: Simulation.LogEntry, text: String, stopped: bool) -> void:
 	var line := Button.new()
 	line.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.custom_minimum_size.x = WIDTH
 	line.focus_mode = FOCUS_NONE
 	line.text = text if text.length() <= MOST_LETTERS else text.left(MOST_LETTERS).strip_edges() + "…"
 	line.tooltip_text = "The clock stopped for this. Click to go to it." if stopped else "Click to go to it"

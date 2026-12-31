@@ -105,7 +105,8 @@ func close() -> void:
 
 ## Says what went wrong, or how saving works if nothing did.
 func show_note(error := "") -> void:
-	_note.text = error if error else "F5 makes a quick save and F9 goes back to it. The game also saves itself at the start of each year, and keeps the last %d." % SaveGame.AUTOSAVES
+	_note.text = error if error else "%s makes a quick save and %s goes back to it. The game also saves itself at the start of each year, and keeps the last %d." % [
+			KeyBindings.label(KeyBindings.Action.SAVE), KeyBindings.label(KeyBindings.Action.LOAD), SaveGame.AUTOSAVES]
 	_note.add_theme_color_override("font_color", ConsoleTheme.HOSTILE if error else ConsoleTheme.DIM)
 
 

@@ -13,7 +13,7 @@ const COLORS: Array[Color] = [ConsoleTheme.HOSTILE, ConsoleTheme.STALE, ConsoleT
 ## The list scrolls once it is taller than this.
 const MOST_HEIGHT := 240.0
 const LIST_WIDTH := 380.0
-## Room below for the map's hint.
+## The least room below for the map's hint.
 const BOTTOM := 54.0
 const LOUD_SIZE := 17
 const QUIET_SIZE := 13
@@ -57,6 +57,12 @@ func _init() -> void:
 	_scroll.add_child(_lines)
 	rows.add_child(_scroll)
 	rows.add_child(_header)
+
+
+## Moves the bar up by this much, when the hint below it takes more lines.
+func lift(by: float) -> void:
+	offset_top = -BOTTOM - by
+	offset_bottom = offset_top
 
 
 func clear() -> void:

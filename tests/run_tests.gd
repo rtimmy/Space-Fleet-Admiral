@@ -123,6 +123,9 @@ func _initialize() -> void:
 	await _test_flag_screen()
 	await _test_crew_board()
 	await _test_personnel_scale()
+	await _test_text_size()
+	await _test_keys()
+	await _test_title_painting()
 	_test_ledger()
 	_test_ships_a_year()
 	_test_mandates_count_the_money()
@@ -3895,6 +3898,167 @@ func _test_personnel_scale() -> void:
 	_check(root.content_scale_factor == 1.0 and map.camera() == view, "closing it puts the scale and the map back: %s, %s" % [view, map.camera()])
 	main.free()
 	root.size = before
+
+
+func _test_text_size() -> void:
+	DirAccess.make_dir_recursive_absolute(SaveGame.folder)
+	var before := root.size
+	root.size = Vector2i(1920, 1000)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	var settle := func() -> void:
+		for i in 5:
+			await process_frame
+	main._council.close()
+	await settle.call()
+	_check(root.content_scale_factor == 1.0, "text starts at its usual size")
+	main._maps._sector.zoom_by(3.0, Vector2(100, 100))
+	main.open_title()
+	main._title.show_page(TitleScreen.Page.SETTINGS)
+	main._title._sizes[2].pressed.emit()
+	main._title.back()
+	main._title.back()
+	await settle.call()
+	_check_near(root.content_scale_factor, 1.5, "and grows by half")
+	_check(main.size.is_equal_approx(Vector2(1920, 1000) / 1.5) and main.get_node("Layout").get_combined_minimum_size().x <= main.size.x, "with everything still in the window")
+	main._feed.post(main.sim.log_entries[0], "Something long enough to need the whole width of its line, and then some.", true)
+	main._attention.visible = true
+	await settle.call()
+	_check(not main._feed.get_global_rect().intersects(main._mandates.get_global_rect()), "the news stays clear of the mandates: %s, %s" % [main._feed.get_global_rect(), main._mandates.get_global_rect()])
+	var hint: Label = main.get_node("%Hint")
+	_check(not main._attention.get_global_rect().intersects(hint.get_global_rect()), "and the decisions of the hint: %s, %s" % [main._attention.get_global_rect(), hint.get_global_rect()])
+	var view: Array = main._maps._sector.camera()
+	for open: Callable in [main.open_council, main.open_budget, main.open_threats, main.open_personnel, main.open_awards, main.open_record.bind(main.sim.ships[0]),
+			main.open_saves.bind(true), main.open_title]:
+		open.call()
+		await settle.call()
+		for screen: Control in main._screens():
+			if screen.visible:
+				var frame: Control = main._frame_of(screen)
+				_check(frame == null or frame.get_combined_minimum_size().x <= main.size.x and frame.get_combined_minimum_size().y <= main.size.y,
+						"%s fits: %s in %s" % [screen.get_script().get_global_name(), frame.get_combined_minimum_size() if frame else Vector2.ZERO, main.size])
+				screen.visible = false
+		await settle.call()
+		_check_near(root.content_scale_factor, 1.5, "the map's size comes back")
+	_check(main._maps._sector.camera() == view, "and its view: %s, %s" % [view, main._maps._sector.camera()])
+	main.open_title()
+	for page: TitleScreen.Page in TitleScreen.Page.values():
+		main._title.show_page(page)
+		await settle.call()
+		_check(main._title.frame().get_combined_minimum_size().y <= main.size.y, "page %d of the title screen fits: %s in %s" % [page, main._title.frame().get_combined_minimum_size(), main.size])
+	main._title.visible = false
+	root.size = Vector2i(1200, 720)
+	await settle.call()
+	_check_near(root.content_scale_factor, 1.2, "a small window takes what it has room for")
+	_check(main._title._size_note.text.contains("120%"), "and the settings say so")
+	root.size = Vector2i(800, 500)
+	await settle.call()
+	_check_near(root.content_scale_factor, 1.0, "but text never shrinks")
+	_check(main._saved_text_size() == 150, "the choice is kept")
+	main._choose_text_size(100)
+	main.free()
+	root.content_scale_factor = 1.0
+	root.size = before
+
+
+func _test_title_painting() -> void:
+	var sounds := Sounds.new()
+	var title := TitleScreen.new(sounds, ConsoleTheme.Face.values()[0])
+	root.add_child(title)
+	title.open(false)
+	var painting := title._painting
+	var first := painting.shown
+	_check(painting.get_index() > title._sky.get_index() and painting.get_index() < title._shade.get_index() and painting.get_index() < title._sector.get_index(),
+			"the painting lies in the sky, behind the sector")
+	title.open(true, -1.0)
+	_check(painting.shown != first and painting.material.get_shader_parameter("painting") == TitlePainting.PAINTINGS[painting.shown][0], "the menu shows the other one next time")
+	title.open(true, 1.0)
+	_check(painting.shown == first, "and then the first again")
+	var sector := title._sector
+	while sector.is_busy():
+		await process_frame
+	sector.size = Vector2(700, 900)
+	sector._fit()
+	var raided := {}
+	for i in 400:
+		sector._raid(0.1)
+		if sector._raided >= 0:
+			raided[sector._raided] = true
+	_check(raided.size() >= 3 and not raided.has(0), "stars are raided one after another, but never Sol: %s" % [raided.keys()])
+	title.show_page(TitleScreen.Page.NEW_GAME)
+	sector._raid(100.0)
+	_check(sector._raided == -1, "none is while the player chooses a sector")
+	sounds.free()
+	title.free()
+
+
+func _test_keys() -> void:
+	DirAccess.make_dir_recursive_absolute(SaveGame.folder)
+	KeyBindings.reset()
+	_check(KeyBindings.NAMES.size() == KeyBindings.Action.size() and KeyBindings.DEFAULTS.size() == KeyBindings.Action.size(), "every action has a name and a key")
+	_check(KeyBindings.action_for(KEY_KP_2) == KeyBindings.Action.MEDIUM, "the number pad works too")
+	_check(KeyBindings.change(KeyBindings.Action.FIND, KEY_ESCAPE) != "" and KeyBindings.label(KeyBindings.Action.FIND) == "F", "Esc can't be given away")
+	_check(KeyBindings.change(KeyBindings.Action.BACK, KEY_F) != "" and KeyBindings.label(KeyBindings.Action.BACK) == "Esc", "nor traded")
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main._council.close()
+	var press := func(code: Key) -> void:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = true
+		root.push_input(event)
+	var keys: KeyControls = main._title._keys
+	var give := func(action: KeyBindings.Action, code: Key) -> void:
+		keys._buttons[action].pressed.emit()
+		press.call(code)
+	main.open_title()
+	main._title.show_page(TitleScreen.Page.SETTINGS)
+	give.call(KeyBindings.Action.FOLD, KEY_F5)
+	_check(SaveGame.quick_save() == null and KeyBindings.label(KeyBindings.Action.FOLD) == "F5" and KeyBindings.label(KeyBindings.Action.SAVE) == "M",
+			"a key in use is traded, and doesn't do its work meanwhile")
+	_check(keys._note.text.contains("Quick save had that key"), "which it says: " + keys._note.text)
+	give.call(KeyBindings.Action.PAUSE, KEY_SHIFT)
+	_check(keys._waiting == KeyBindings.Action.PAUSE, "Shift alone is no key")
+	press.call(KEY_ESCAPE)
+	_check(keys._waiting == -1 and main._title.page == TitleScreen.Page.SETTINGS and KeyBindings.label(KeyBindings.Action.PAUSE) == "Space", "Esc leaves it as it was")
+	give.call(KeyBindings.Action.PAUSE, KEY_P)
+	give.call(KeyBindings.Action.BACK, KEY_Q)
+	press.call(KEY_Q)
+	press.call(KEY_Q)
+	_check(not main._title.visible, "the new key goes back")
+	press.call(KEY_Q)
+	_check(main._title.visible, "and opens the menu")
+	press.call(KEY_ESCAPE)
+	_check(not main._title.visible, "as Esc still does")
+	press.call(KEY_SPACE)
+	_check(main.speed == 0.0, "the old key does nothing")
+	press.call(KEY_P)
+	_check(main.speed > 0.0, "and the new one runs the clock")
+	press.call(KEY_P)
+	_check(main._maps._hint.text.begins_with("Drag") and main._maps._hint.text.contains("P to pause") and main._speed_buttons[0].tooltip_text.begins_with("P ")
+			and main._mandates._fold.tooltip_text.contains("(F5)"), "the hints name the new keys")
+	main.open_saves(true)
+	main._saves.visible = false
+	main._search.open(main.sim)
+	press.call(KEY_M)
+	_check(SaveGame.quick_save() == null, "a letter that saves can still be typed")
+	main._search.close()
+	KeyBindings.reset()
+	KeyBindings.load_choices()
+	_check(KeyBindings.label(KeyBindings.Action.PAUSE) == "P" and KeyBindings.label(KeyBindings.Action.SAVE) == "M", "the keys are kept")
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	for odd: Variant in ["x", -5, KEY_P, KEY_SHIFT, KEY_ESCAPE]:
+		file.set_value("keys", "FIND", odd)
+		file.save(GroupedList.settings_path())
+		KeyBindings.load_choices()
+		_check(KeyBindings.label(KeyBindings.Action.PAUSE) == "Space", "nonsense in the file brings back the defaults: %s" % odd)
+	(keys.find_child("DefaultKeys", true, false) as Button).pressed.emit()
+	_check(KeyBindings.label(KeyBindings.Action.FIND) == "F", "as does the button")
+	main.free()
 
 
 func _test_build_plans() -> void:

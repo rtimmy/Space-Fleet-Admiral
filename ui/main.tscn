@@ -329,7 +329,10 @@ offset_left = 10.0
 offset_top = -28.0
 offset_bottom = -8.0
 grow_vertical = 0
-text = "Drag to rotate · Shift-drag to pan · Wheel to zoom · Click a star"
+text = "Drag to rotate"
+autowrap_mode = 3
+anchor_right = 1.0
+offset_right = -110.0
 
 [node name="Zoom" type="HBoxContainer" parent="Layout/Body/MapArea"]
 layout_mode = 1

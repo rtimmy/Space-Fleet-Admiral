@@ -10,9 +10,9 @@ signal body_picked(body: SystemBody)
 signal view_changed
 
 const OPEN_SECONDS := 0.45
-const SECTOR_HINT := "Drag to rotate · Shift-drag to pan · Wheel to zoom · Double-click a star to open it · Right-click a star to send the ship there\n"\
-		+ "Space to pause · 1 to 3 for speed · Tab for the next idle ship · F to find anything by name · M to fold the mandates · F5 to save · F9 to load"
-const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press Esc for the sector map"
+const SECTOR_HINT := "Drag to rotate · Shift-drag to pan · Wheel to zoom · Double-click a star to open it · Right-click a star to send the ship there\n"
+const KEY_HINT := "%s to pause · %s, %s and %s for speed · %s for the next idle ship · %s to find anything by name · %s to fold the mandates · %s to save · %s to load"
+const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press %s for the sector map"
 
 var in_system := false
 
@@ -49,10 +49,23 @@ func _process(_delta: float) -> void:
 	_sky.look(lerp_angle(_sector._yaw, _system._yaw, _opening), lerpf(_sector._pitch, _system._pitch, _opening))
 
 
+## What the mouse and keys do here.
+func show_hint() -> void:
+	var keys: Array[String] = []
+	for action: KeyBindings.Action in KeyBindings.Action.values():
+		keys.append(KeyBindings.label(action))
+	_hint.text = SYSTEM_HINT % keys[KeyBindings.Action.BACK] if in_system else SECTOR_HINT + KEY_HINT % keys.slice(0, KeyBindings.Action.BACK)
+
+
 ## Keeps both maps as they are while a screen changes the interface's scale over them.
 func hold(on: bool) -> void:
-	_sector.held = on
-	_system.held = on
+	if on == _sector.held:
+		return
+	for map: MapView in [_sector, _system]:
+		map.held = on
+		if not on:
+			# The window may have changed meanwhile. First the panels have to take their places.
+			map._keep_view.call_deferred()
 
 
 func show_sim(sim: Simulation) -> void:
@@ -189,4 +202,4 @@ func _set_opening(amount: float) -> void:
 	_system.mouse_filter = MOUSE_FILTER_STOP if in_system else MOUSE_FILTER_IGNORE
 	_back.visible = in_system
 	_title.visible = in_system
-	_hint.text = SYSTEM_HINT if in_system else SECTOR_HINT
+	show_hint()

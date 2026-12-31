@@ -17,6 +17,8 @@ const PAGE_HEIGHT := 190
 ## The window this is laid out for, about a maximized one at 1080p. In a larger one everything grows
 ## to match.
 const LAID_OUT_FOR := Vector2(1920, 1000)
+## Larger text may leave it no less than this.
+const LEAST_ROOM := Vector2(1280, 800)
 
 const COLUMNS: Array[String] = ["OFFICER", "STATUS", "TIME IN POST", "TRAINING", "COURSES", "FOR PROMOTION"]
 

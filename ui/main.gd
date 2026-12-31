@@ -7,7 +7,10 @@ enum List { FLEET, COLONIES, SURVEYS, OFFICERS, GROUPS }
 const SPEEDS: Array[float] = [0.0, 1.0, 7.0, 30.0]
 const SPEED_LABELS: Array[String] = ["Pause", "1 d/s", "7 d/s", "30 d/s"]
 const PANEL_REFRESH_SECONDS := 0.25
-const SPEED_KEYS := {KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_KP_1: 1, KEY_KP_2: 2, KEY_KP_3: 3}
+## The least room the map and its panels need, before the text is enlarged. Text stops growing at that.
+const LEAST_ROOM := Vector2(1000, 600)
+## Space around a screen that comes up over the map.
+const SCREEN_EDGE := Vector2(24, 24)
 
 var sim: Simulation
 var speed := 0.0
@@ -27,8 +30,9 @@ var _speed_buttons: Array[Button] = []
 var _readiness := ReadinessScreen.new()
 var _budget := BudgetScreen.new()
 var _personnel := PersonnelScreen.new()
-# The interface's scale on this screen, when the personnel screen isn't open.
+# How dense this screen is, and how much larger the player wants the text.
 var _screen_scale := 1.0
+var _text_scale := 1.0
 var _record := RecordScreen.new()
 var _awards := AwardsScreen.new()
 var _threats := ThreatScreen.new()
@@ -99,7 +103,6 @@ func _ready() -> void:
 		button.text = SPEED_LABELS[i]
 		button.toggle_mode = true
 		button.custom_minimum_size.y = 32
-		button.tooltip_text = "Space pauses, and carries on at the last speed" if i == 0 else "Key %d" % i
 		button.pressed.connect(set_speed.bind(SPEEDS[i]))
 		%Speeds.add_child(button)
 		_speed_buttons.append(button)
@@ -277,8 +280,7 @@ func _ready() -> void:
 		promote(officer)
 		_personnel.show_personnel(sim))
 	add_child(_personnel)
-	_personnel.visibility_changed.connect(_scale_personnel)
-	get_window().size_changed.connect(_scale_personnel)
+	get_window().size_changed.connect(_scale_interface)
 	_awards.changed.connect(refresh)
 	_awards.record_requested.connect(open_record)
 	add_child(_awards)
@@ -313,23 +315,28 @@ func _ready() -> void:
 	_log.picked.connect(go_to)
 	_maps.add_child(_feed)
 	_feed.picked.connect(_log.open_entry)
+	_maps.resized.connect(_make_way)
+	_mandates.resized.connect(_make_way)
+	(%Hint as Label).resized.connect(_make_way)
 	_search.picked.connect(go_to)
 	add_child(_search)
 	# Under the screens, which come up over a search.
 	move_child(_search, _council.get_index())
 	var find := Button.new()
+	find.name = "Find"
 	find.text = "Find…"
-	find.tooltip_text = "Find a ship, officer, colony or star by name (F)"
 	find.pressed.connect(func() -> void: _search.open(sim))
 	%Speeds.get_parent().add_child(find)
 	%Speeds.get_parent().move_child(find, %ShowTruth.get_index())
 	var menu := Button.new()
 	menu.name = "Menu"
 	menu.text = "Menu"
-	menu.tooltip_text = "New game, save, load, settings and quit (Esc)"
 	menu.pressed.connect(open_title)
 	%Speeds.get_parent().add_child(menu)
+	KeyBindings.load_choices()
 	_title = TitleScreen.new(_sounds, _saved_face())
+	_title.keys_changed.connect(_show_keys)
+	_title.text_size_picked.connect(_choose_text_size)
 	_title.resumed.connect(refresh)
 	_title.continue_requested.connect(func(info: SaveGame.Info) -> void: open_save(info.path))
 	_title.begin_requested.connect(func() -> void: _unless_dropped(begin))
@@ -349,6 +356,19 @@ func _ready() -> void:
 		_unless_unsaved("Load “%s”" % info.name, open_save.bind(info.path)))
 	for panel: Control in [_saves, _confirm, _notice]:
 		add_child(panel)
+	_show_keys()
+	for screen in _screens():
+		screen.visibility_changed.connect(_scale_interface)
+		var frames: Array[Control] = [_frame_of(screen)]
+		if screen == _title:
+			frames.assign(_title._pages)
+		for frame in frames:
+			if frame:
+				# Its contents can change while it is open, and the title screen turns its pages.
+				frame.minimum_size_changed.connect(_scale_interface.call_deferred)
+				frame.visibility_changed.connect(_scale_interface.call_deferred)
+	_text_scale = _saved_text_size() / 100.0
+	_scale_interface()
 	if repeatable:
 		begin()
 	else:
@@ -363,6 +383,25 @@ func open_title() -> void:
 	_search.close()
 	_notice.hide()
 	_title.open(_playing, sim.government.alignment, sim.seed_value, sim.era.name)
+
+
+# Keeps the news clear of the mandates, and the bar of decisions clear of the hint.
+func _make_way() -> void:
+	_feed.fit(_maps.size.x - _mandates.size.x)
+	var lifted := maxf(0.0, (%Hint as Label).size.y + 14.0 - AttentionPanel.BOTTOM)
+	_attention.lift(lifted)
+	_notice.lift(lifted)
+
+
+# Everything that names a key.
+func _show_keys() -> void:
+	for i in _speed_buttons.size():
+		var key := KeyBindings.label((KeyBindings.Action.PAUSE + i) as KeyBindings.Action)
+		_speed_buttons[i].tooltip_text = "%s pauses, and carries on at the last speed" % key if i == 0 else "Key %s" % key
+	(%Speeds.get_parent().get_node("Find") as Button).tooltip_text = "Find a ship, officer, colony or star by name (%s)" % KeyBindings.label(KeyBindings.Action.FIND)
+	(%Speeds.get_parent().get_node("Menu") as Button).tooltip_text = "New game, save, load, settings and quit (%s)" % KeyBindings.label(KeyBindings.Action.BACK)
+	_maps.show_hint()
+	_mandates.show_fold()
 
 
 func _quit() -> void:
@@ -418,33 +457,48 @@ func _input(event: InputEvent) -> void:
 			and not typing.get_global_rect().has_point(event.global_position):
 		typing.release_focus()
 	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and _title.take_key(key.keycode):
+		get_viewport().set_input_as_handled()
+		return
 	if key == null or not key.pressed or key.echo or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
-	if key.keycode in [KEY_F5, KEY_F9] and _playing and not _saves.visible and not _confirm.visible:
+	var action := KeyBindings.action_for(key.keycode)
+	if (action in [KeyBindings.Action.SAVE, KeyBindings.Action.LOAD] and _playing and not _saves.visible and not _confirm.visible
+			and (typing == null or KeyBindings.is_function_key(key.keycode))):
 		get_viewport().set_input_as_handled()
-		if key.keycode == KEY_F5:
+		if action == KeyBindings.Action.SAVE:
 			quick_save()
 		else:
 			quick_load()
 		return
 	if typing:
 		return
-	for screen: Control in [_saves, _confirm, _title, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record, _awards]:
-		if screen.visible:
-			return
-	if key.keycode == KEY_SPACE:
-		set_speed(0.0 if speed > 0.0 else _last_speed)
-	elif SPEED_KEYS.has(key.keycode):
-		set_speed(SPEEDS[SPEED_KEYS[key.keycode]])
-	elif key.keycode == KEY_TAB:
-		_next_idle_ship(-1 if key.shift_pressed else 1)
-	elif key.keycode == KEY_F:
-		_search.open(sim)
-	elif key.keycode == KEY_M:
-		_mandates.toggle_fold()
-	else:
+	# Esc itself comes later, once lists and boxes have had their use of it.
+	if action == KeyBindings.Action.BACK and key.keycode != KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		_go_back()
 		return
+	if _screens().any(func(screen: Control) -> bool: return screen.visible):
+		return
+	match action:
+		KeyBindings.Action.PAUSE:
+			set_speed(0.0 if speed > 0.0 else _last_speed)
+		KeyBindings.Action.SLOW, KeyBindings.Action.MEDIUM, KeyBindings.Action.FAST:
+			set_speed(SPEEDS[action - KeyBindings.Action.PAUSE])
+		KeyBindings.Action.NEXT_SHIP:
+			_next_idle_ship(-1 if key.shift_pressed else 1)
+		KeyBindings.Action.FIND:
+			_search.open(sim)
+		KeyBindings.Action.FOLD:
+			_mandates.toggle_fold()
+		_:
+			return
 	get_viewport().set_input_as_handled()
+
+
+# Every screen that comes up over the map, the topmost first.
+func _screens() -> Array[Control]:
+	return [_confirm, _saves, _title, _battle, _council, _epilogue, _threats, _readiness, _budget, _personnel, _record, _awards]
 
 
 # Selects the next ship waiting for orders after the selected one, or the one before it.
@@ -459,33 +513,22 @@ func _next_idle_ship(step: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and _confirm.visible:
-		_confirm.close()
-	elif event.is_action_pressed("ui_cancel") and _saves.visible:
-		_saves.close()
-	elif event.is_action_pressed("ui_cancel") and _title.visible:
-		_title.back()
-	elif event.is_action_pressed("ui_cancel") and _battle.visible:
-		_battle.close()
-	elif event.is_action_pressed("ui_cancel") and _council.visible:
-		_council.close()
-	elif event.is_action_pressed("ui_cancel") and _epilogue.visible:
-		_epilogue.close()
-	elif event.is_action_pressed("ui_cancel") and _threats.visible:
-		_threats.close()
-	elif event.is_action_pressed("ui_cancel") and _readiness.visible:
-		_readiness.close()
-	elif event.is_action_pressed("ui_cancel") and _budget.visible:
-		_budget.close()
-	elif event.is_action_pressed("ui_cancel") and _personnel.visible:
-		_personnel.close()
-	elif event.is_action_pressed("ui_cancel") and _record.visible:
-		_record.close()
-	elif event.is_action_pressed("ui_cancel") and _awards.visible:
-		_awards.close()
-	elif event.is_action_pressed("ui_cancel") and _maps.in_system:
+	if event.is_action_pressed("ui_cancel"):
+		_go_back()
+
+
+# Closes the topmost screen, or leaves the system view, or opens the menu.
+func _go_back() -> void:
+	for screen in _screens():
+		if screen.visible:
+			if screen == _title:
+				_title.back()
+			else:
+				screen.call("close")
+			return
+	if _maps.in_system:
 		_maps.leave_system()
-	elif event.is_action_pressed("ui_cancel"):
+	else:
 		open_title()
 
 
@@ -541,7 +584,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_shown_reviews = 0
 	_told_the_end = false
 	_battle.stop()
-	for screen: Control in [_battle, _council, _epilogue, _readiness, _budget, _personnel, _record, _awards, _threats, _saves, _confirm, _title]:
+	for screen in _screens():
 		screen.visible = false
 
 
@@ -565,14 +608,14 @@ func save_as(its_name: String, path := "") -> void:
 
 func quick_save() -> void:
 	if _save(SaveGame.Kind.QUICK, "Quick save"):
-		_notice.tell("Quick save made · %s · F9 goes back to it" % SaveScreen.date(sim.now))
+		_notice.tell("Quick save made · %s · %s goes back to it" % [SaveScreen.date(sim.now), KeyBindings.label(KeyBindings.Action.LOAD)])
 
 
 ## Goes back to the quick save, asking first if that would lose anything.
 func quick_load() -> void:
 	var info := SaveGame.quick_save()
 	if info == null:
-		_notice.tell("There is no quick save yet. F5 makes one.")
+		_notice.tell("There is no quick save yet. %s makes one." % KeyBindings.label(KeyBindings.Action.SAVE))
 	elif info.error:
 		_notice.tell(info.error, true)
 	else:
@@ -1263,15 +1306,56 @@ func _match_screen_scale() -> void:
 	window.move_to_center()
 
 
-# The personnel screen fills the window, so the whole interface grows with it while it is open.
-# That keeps text sharp, and drag previews and tooltips in proportion.
-func _scale_personnel() -> void:
+# Enlarges the whole interface by as much as the player wants, but no more than leaves room for what is
+# on screen. That keeps text sharp, and tooltips and drag previews in proportion. The personnel screen
+# fills the window, so it grows with that too.
+func _scale_interface() -> void:
 	var window := get_window()
-	var wanted := _screen_scale
-	if _personnel.visible:
+	var room := Vector2(window.size) / _screen_scale
+	var larger := _larger_text(room, LEAST_ROOM)
+	_title.show_text_room(_text_scale, larger)
+	var covered := false
+	for screen in _screens():
+		if not screen.visible:
+			continue
+		covered = true
+		var frame := _frame_of(screen)
+		if screen == _personnel:
+			larger = maxf(PersonnelScreen.zoom_for(room), minf(larger, _larger_text(room, PersonnelScreen.LEAST_ROOM)))
+		elif frame:
+			larger = minf(larger, _larger_text(room, frame.get_combined_minimum_size() + SCREEN_EDGE))
+	if covered:
 		_maps.hold(true)
-		wanted *= PersonnelScreen.zoom_for(Vector2(window.size) / _screen_scale)
-	if not is_equal_approx(window.content_scale_factor, wanted):
-		window.content_scale_factor = wanted
-	if not _personnel.visible:
+	if not is_equal_approx(window.content_scale_factor, _screen_scale * larger):
+		window.content_scale_factor = _screen_scale * larger
+	if not covered:
 		_maps.hold(false)
+
+
+# How much larger the text can be, up to what the player wants, if this much has to fit.
+func _larger_text(room: Vector2, needed: Vector2) -> float:
+	return clampf(minf(room.x / needed.x, room.y / needed.y), 1.0, _text_scale)
+
+
+# What has to fit of a screen, or null if it fills the window.
+func _frame_of(screen: Control) -> Control:
+	for child in screen.get_children():
+		if child is CenterContainer:
+			return child
+	return _title.frame() if screen == _title else null
+
+
+func _choose_text_size(percent: int) -> void:
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	file.set_value("display", "text_size", percent)
+	file.save(GroupedList.settings_path())
+	_text_scale = percent / 100.0
+	_scale_interface()
+
+
+static func _saved_text_size() -> int:
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	var kept: Variant = file.get_value("display", "text_size", 100)
+	return kept if kept is int and kept in TitleScreen.TEXT_SIZES else 100

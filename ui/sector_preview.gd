@@ -13,6 +13,22 @@ const COURIER_SPEED := 0.7
 const WAVE := 5.0
 const RING_STEP := 10
 const LANE := Color(0.31, 0.89, 1.0, 0.13)
+## A raid: a reticle closes on a star, pulses there and fades. The seconds it lasts, and those from the
+## start of one to the next, at least and at most.
+const RAID := Color("ff8a2a")
+const RAID_SECONDS := 4.2
+const RAID_LOCK := 0.5
+const RAID_FADE := 0.9
+const RAID_PULSE := 0.9
+const RAID_EVERY := Vector2(5.0, 8.5)
+const RAID_RADIUS := 17.0
+
+## Raids only set the mood, so there are none where the player is choosing a sector.
+var raids := true:
+	set(on):
+		raids = on
+		_raided = -1
+		_next_raid = RAID_EVERY.x * 0.6
 
 var stars: Array[StarSystem] = []
 var _radius := 1.0
@@ -25,6 +41,10 @@ var _shown := []
 var _task := -1
 var _made := {}
 var _age := 0.0
+# The star under attack or -1, how long it has been, and the seconds until the next one is.
+var _raided := -1
+var _raid_age := 0.0
+var _next_raid := RAID_EVERY.x
 
 
 func _init() -> void:
@@ -77,6 +97,8 @@ func _take() -> void:
 	_lanes = _made.lanes
 	_jumps = _made.jumps
 	_age = 0.0
+	_raided = -1
+	_next_raid = RAID_EVERY.x
 	_fit()
 
 
@@ -121,7 +143,28 @@ func _process(delta: float) -> void:
 		return
 	_yaw = wrapf(_yaw + delta * TURN, -PI, PI)
 	_age += delta
+	_raid(delta)
 	queue_redraw()
+
+
+func _raid(delta: float) -> void:
+	if not raids or stars.is_empty():
+		return
+	_raid_age += delta
+	if _raided >= 0 and _raid_age >= RAID_SECONDS:
+		_raided = -1
+	_next_raid -= delta
+	if _next_raid > 0.0:
+		return
+	_next_raid = randf_range(RAID_EVERY.x, RAID_EVERY.y)
+	# Any star a ship can reach, but Sol, with room around it for the reticle.
+	var room := Rect2(Vector2.ZERO, size).grow(-RAID_RADIUS * 2.0)
+	var open := stars.filter(func(star: StarSystem) -> bool:
+		return _jumps[star.id] > 0 and star.id != _raided and room.has_point(_flat(Vector3(star.x, star.y, star.z))))
+	if open.is_empty():
+		return
+	_raided = open.pick_random().id
+	_raid_age = 0.0
 
 
 func _draw() -> void:
@@ -153,3 +196,27 @@ func _draw() -> void:
 	var sol := Vector2(places[0].x, places[0].y)
 	_circle(sol, 13.0, Color(ConsoleTheme.FRIENDLY, 0.8), 1.4)
 	_text("Sol", sol + Vector2(18, 5), ConsoleTheme.INK, 12)
+	if _raided >= 0:
+		_draw_raid(Vector2(places[_raided].x, places[_raided].y))
+
+
+func _draw_raid(at: Vector2) -> void:
+	var lock := ease(clampf(_raid_age / RAID_LOCK, 0.0, 1.0), 0.3)
+	var fade := minf(lock, clampf((RAID_SECONDS - _raid_age) / RAID_FADE, 0.0, 1.0))
+	var since := maxf(0.0, _raid_age - RAID_LOCK)
+	var beat := 0.5 + 0.5 * cos(since / RAID_PULSE * TAU)
+	var glow := Vector2.ONE * RAID_RADIUS * lerpf(1.7, 2.5, beat)
+	draw_texture_rect(ConsoleTheme.glow(), Rect2(at - glow, glow * 2.0), false, Color(RAID, fade * lerpf(0.35, 0.8, beat)))
+	# A ring runs outward with each beat.
+	if since > 0.0:
+		var out := fposmod(since / RAID_PULSE, 1.0)
+		_circle(at, RAID_RADIUS * lerpf(0.6, 2.3, out), Color(RAID, fade * 0.55 * (1.0 - out)), 1.2)
+	# Four arcs turn as they close in, with a tick pointing inward from each.
+	var radius := RAID_RADIUS * lerpf(3.2, 1.0 + 0.08 * beat, lock)
+	var turn := (1.0 - lock) * PI * 0.75 + since * 0.25
+	var color := Color(RAID, fade * lerpf(0.75, 1.0, beat))
+	for i in 4:
+		var middle := turn + i * PI / 2.0
+		draw_arc(at, radius, middle - 0.5, middle + 0.5, 12, color, 1.8, true)
+		var way := Vector2.from_angle(middle)
+		draw_line(at + way * radius * 0.62, at + way * radius * 1.3, color, 1.4, true)

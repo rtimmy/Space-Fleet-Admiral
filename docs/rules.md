@@ -1314,7 +1314,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 
 *Code: `ui/`*
 
-- **The title screen** opens the game: Continue (the newest save), New game, Load, Settings and Quit. During a game, Menu or Esc on the sector map opens it again with the clock stopped, and it can also save or go back to the game. Starting another game, loading and quitting ask first if this one isn't saved. Behind it the sector turns, with couriers leaving Sol for the stars.
+- **The title screen** opens the game: Continue (the newest save), New game, Load, Settings and Quit. During a game, Menu or Esc on the sector map opens it again with the clock stopped, and it can also save or go back to the game. Starting another game, loading and quitting ask first if this one isn't saved. Behind it the sector turns, with couriers leaving Sol for the stars, over a dim painting of an admiral before the high command. There are two paintings, and they take turns. Every few seconds an orange reticle closes on a star, as if it were raided. This is only for show, and stops while a new game is being set up.
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
 - **News over the map:** up to four lines at the top left, each for 7 seconds. What stopped the clock is outlined and stays until it runs again, unless it opened a screen of its own. Clicking a line goes to what it is about.
@@ -1324,10 +1324,13 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 - **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
 - **Log:** filters for battles, rivals, council, colonies, fleet and news. It keeps 1,000 entries and shows the newest 300 that match. A battle's result stays hidden until the player has seen it.
 - **The console** takes its color from the state's exact alignment, as do portraits and council rooms. Maps, contacts and warnings keep theirs. The room and the government's emblem change with the regime.
+- **Text size:** 100%, 125% or 150%, in the settings. The whole interface grows with it, but never beyond what the window has room for. Screens that fill the window, such as the council, stop growing sooner.
 - **Typefaces:** seven choices in the settings. Workbench titles is the default.
 - **Sound:** a pad, a click, a chime for reports, an alert for new decisions and a grave tone for battles and ultimatums. The pad and the rest have separate volumes in the settings, and everything can be muted.
 
-| Key | What it does |
+Every key below can be changed in the settings. Two actions trade keys if one takes the other's. Esc always goes back, even if another key does too.
+
+| Key at first | What it does |
 | --- | --- |
 | Space | Pauses, or carries on at the last speed |
 | 1, 2, 3 | 1, 7 or 30 days a second |

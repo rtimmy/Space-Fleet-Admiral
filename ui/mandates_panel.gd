@@ -180,7 +180,7 @@ func show_mandates(sim: Simulation) -> void:
 		_cards[i].visible = i < government.mandates.size()
 		if _cards[i].visible:
 			_cards[i].show_mandate(sim, government.mandates[i])
-	_show_fold()
+	show_fold()
 
 
 ## Forgets the last game. Its decisions can look the same as this one's.
@@ -196,15 +196,15 @@ func clear() -> void:
 ## Folds the cards away to see the map behind them, or shows them again.
 func toggle_fold() -> void:
 	_folded = not _folded
-	_show_fold()
+	show_fold()
 
 
-func _show_fold() -> void:
+func show_fold() -> void:
 	_scroll.visible = not _folded
 	var count := _waiting.size() + _cards.filter(func(c: MandateCard) -> bool: return c.visible).size()
 	_fold.text = "+ %d" % count if _folded else "–"
-	_fold.tooltip_text = "%s (M). A new decision opens it by itself." % (
-			"Show the mandates and decisions" if _folded else "Fold the mandates and decisions away")
+	_fold.tooltip_text = "%s (%s). A new decision opens it by itself." % [
+			"Show the mandates and decisions" if _folded else "Fold the mandates and decisions away", KeyBindings.label(KeyBindings.Action.FOLD)]
 	# Shrink again when there are fewer.
 	reset_size.call_deferred()
 

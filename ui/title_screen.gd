@@ -12,6 +12,9 @@ signal quit_requested
 ## The console should take the colors of a state with this alignment.
 signal alignment_shown(alignment: float)
 signal face_picked(face: ConsoleTheme.Face)
+## In percent.
+signal text_size_picked(percent: int)
+signal keys_changed
 
 enum Page { FRONT, NEW_GAME, SETTINGS }
 
@@ -27,6 +30,8 @@ const ERA_MOODS := {
 }
 const FADE_SECONDS := 0.6
 const PANEL_WIDTH := 640.0
+## In percent of the usual size.
+const TEXT_SIZES: Array[int] = [100, 125, 150]
 ## How much of the screen's width is left of the turning sector.
 const SECTOR_FROM := 0.5
 
@@ -44,6 +49,7 @@ var _game_seed := 0
 var _game_era := ""
 
 var _sky := SpaceSky.new()
+var _painting := TitlePainting.new()
 # The chamber, and the one before it while they change places.
 var _rooms: Array[CouncilRoom] = [CouncilRoom.new(), CouncilRoom.new()]
 var _fade: Tween
@@ -64,6 +70,9 @@ var _era_note := _label("", "Note")
 var _term_note := _label("", "Note")
 var _seed := LineEdit.new()
 var _sound: SoundControls
+var _keys := KeyControls.new()
+var _sizes: Array[Button] = []
+var _size_note := _label("", "Note")
 var _newest: SaveGame.Info
 
 
@@ -72,6 +81,7 @@ func _init(sounds: Sounds, face: ConsoleTheme.Face) -> void:
 	visible = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_sky)
+	add_child(_painting)
 	for room in _rooms:
 		room.modulate.a = 0.0
 		add_child(room)
@@ -116,12 +126,16 @@ func open(playing: bool, alignment := 0.0, game_seed := 0, game_era := "") -> vo
 	_alignment = alignment
 	_game_seed = game_seed
 	_game_era = game_era
+	# The other one each time.
+	_painting.hang(_painting.shown + 1)
+	_painting.tint(alignment)
 	visible = true
 	show_page(Page.FRONT)
 
 
 func show_page(to: Page) -> void:
 	page = to
+	_sector.raids = to != Page.NEW_GAME
 	for i in _pages.size():
 		_pages[i].visible = i == to
 	match to:
@@ -146,6 +160,24 @@ func back() -> void:
 	elif _playing:
 		visible = false
 		resumed.emit()
+
+
+## Takes a key for the settings, if they are waiting for one.
+func take_key(key: Key) -> bool:
+	return visible and _keys.take(key)
+
+
+## What has to fit on the screen: the page that is open.
+func frame() -> Control:
+	return _pages[page]
+
+
+## Shows the text size the player wants, and how much of it this window has room for.
+func show_text_room(wanted: float, given: float) -> void:
+	for i in TEXT_SIZES.size():
+		_sizes[i].set_pressed_no_signal(TEXT_SIZES[i] == roundi(wanted * 100.0))
+	_size_note.text = ("Everything grows with it. Large screens grow only as far as they fit." if is_equal_approx(wanted, given)
+			else "This window has room for %d%%. Make it larger to see more of the difference." % roundi(given * 100.0))
 
 
 ## Picks another sector at random.
@@ -366,6 +398,19 @@ func _make_settings(face: ConsoleTheme.Face) -> Control:
 	faces.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	faces.item_selected.connect(func(index: int) -> void: face_picked.emit(index as ConsoleTheme.Face))
 	rows.add_child(faces)
+	rows.add_child(_heading("TEXT SIZE"))
+	var sizes := HBoxContainer.new()
+	sizes.add_theme_constant_override("separation", 6)
+	rows.add_child(sizes)
+	var group := ButtonGroup.new()
+	for percent in TEXT_SIZES:
+		var button := _choice("%d%%" % percent, group, text_size_picked.emit.bind(percent))
+		sizes.add_child(button)
+		_sizes.append(button)
+	rows.add_child(_size_note)
+	rows.add_child(_heading("KEYS"))
+	_keys.changed.connect(keys_changed.emit)
+	rows.add_child(_keys)
 	rows.add_child(_heading("SOUND"))
 	rows.add_child(_sound)
 	rows.add_child(_label("Kept between games. What stops the clock is under Alerts, at the top of the main screen.", "Note"))
