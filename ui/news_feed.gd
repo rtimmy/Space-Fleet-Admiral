@@ -29,8 +29,9 @@ func _init() -> void:
 	add_theme_constant_override("separation", 4)
 
 
-## Narrows the lines to what is free beside the mandates.
-func fit(room: float) -> void:
+## Moves the lines below the strip of mandates, and narrows them to what is free beside the inbox.
+func fit(room: float, top := AT.y) -> void:
+	position.y = maxf(AT.y, top)
 	custom_minimum_size.x = clampf(room - AT.x * 3.0, LEAST_WIDTH, WIDTH)
 	size.x = custom_minimum_size.x
 

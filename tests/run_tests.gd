@@ -2943,13 +2943,13 @@ func _test_reserve_card() -> void:
 	raider.known_star = star.id
 	raider.known_count = 2
 	main.refresh()
-	var card: Control = main._mandates._incidents.get_child(0)
+	var card: Control = main._inbox.decisions.cards[0]
 	main.refresh()
-	_check(main._mandates._incidents.get_child(0) == card, "the card isn't made again each time")
+	_check(main._inbox.decisions.cards[0] == card, "the card isn't made again each time")
 	var buttons: Array = card.find_children("*", "Button", true, false)
 	_check(buttons.map(func(b: Button) -> String: return b.text) == ["For 5 Confidence", "For 4 of next year's budget"], "two ways to pay")
 	(buttons[1] as Button).pressed.emit()
-	_check(sim.reserve.is_out and sim.economy.owed == 4.0 and main._mandates._incidents.get_child_count() == 0, "one calls them up")
+	_check(sim.reserve.is_out and sim.economy.owed == 4.0 and main._inbox.decisions.cards.size() == 0, "one calls them up")
 	sim.reserve._commission(sim, 0)
 	main.show_list(main.List.FLEET)
 	main.select_ship(sim.ships[-1].id)
@@ -2977,7 +2977,7 @@ func _test_demand_cards() -> void:
 	var demand := sim.demands.list[0]
 	demand.heard = 0.0
 	main.refresh()
-	var buttons: Array = main._mandates._incidents.get_child(0).find_children("*", "Button", true, false)
+	var buttons: Array = main._inbox.decisions.cards[0].find_children("*", "Button", true, false)
 	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Pay", "Refuse", "Bluff (20%)"], "a card offers the answers")
 	(buttons[1] as Button).pressed.emit()
 	_check(demand.answer == Demands.Answer.REFUSE and sim.demands.waiting(sim).is_empty(), "and gives one")
@@ -3923,11 +3923,23 @@ func _test_text_size() -> void:
 	_check_near(root.content_scale_factor, 1.5, "and grows by half")
 	_check(main.size.is_equal_approx(Vector2(1920, 1000) / 1.5) and main.get_node("Layout").get_combined_minimum_size().x <= main.size.x, "with everything still in the window")
 	main._feed.post(main.sim.log_entries[0], "Something long enough to need the whole width of its line, and then some.", true)
-	main._attention.visible = true
+	var ultimatum := Rivals.Ultimatum.new()
+	ultimatum.rival = main.sim.rivals.list[0]
+	ultimatum.heard = 0.0
+	ultimatum.deadline = 90.0
+	main.sim.rivals.ultimatums.append(ultimatum)
+	main.refresh()
 	await settle.call()
-	_check(not main._feed.get_global_rect().intersects(main._mandates.get_global_rect()), "the news stays clear of the mandates: %s, %s" % [main._feed.get_global_rect(), main._mandates.get_global_rect()])
-	var hint: Label = main.get_node("%Hint")
-	_check(not main._attention.get_global_rect().intersects(hint.get_global_rect()), "and the decisions of the hint: %s, %s" % [main._attention.get_global_rect(), hint.get_global_rect()])
+	var rects := func(names: Array) -> Array: return names.map(func(n: Control) -> Rect2: return n.get_global_rect())
+	var shown: Array = rects.call([main._feed, main._mandates, main._inbox, main.get_node("%Hint"), main.get_node("%ZoomIn")])
+	_check(main._inbox.is_open(), "the ultimatum opens the inbox")
+	for pair: Array in [[0, 1], [0, 2], [1, 2], [2, 3], [2, 4]]:
+		_check(not (shown[pair[0]] as Rect2).intersects(shown[pair[1]]), "the parts over the map keep clear of each other: %s, %s, %s" % [pair, shown[pair[0]], shown[pair[1]]])
+	var middle: Vector2 = main._maps.get_global_rect().get_center()
+	_check(not (shown[1] as Rect2).has_point(middle) and not (shown[2] as Rect2).has_point(middle), "and of Sol")
+	main.sim.rivals.ultimatums.clear()
+	main.refresh()
+	await settle.call()
 	var view: Array = main._maps._sector.camera()
 	for open: Callable in [main.open_council, main.open_budget, main.open_threats, main.open_personnel, main.open_awards, main.open_record.bind(main.sim.ships[0]),
 			main.open_saves.bind(true), main.open_title]:
@@ -4056,7 +4068,7 @@ func _test_keys() -> void:
 	_check(main.speed > 0.0, "and the new one runs the clock")
 	press.call(KEY_P)
 	_check(main._maps._hint.text.begins_with("Drag") and main._maps._hint.text.contains("P to pause") and main._speed_buttons[0].tooltip_text.begins_with("P ")
-			and main._mandates._fold.tooltip_text.contains("(F5)"), "the hints name the new keys")
+			and main._mandates._fold.tooltip_text.contains("(F5)") and main._inbox._header.tooltip_text.contains("(I)"), "the hints name the new keys")
 	main.open_saves(true)
 	main._saves.visible = false
 	main._search.open(main.sim)
@@ -4073,6 +4085,11 @@ func _test_keys() -> void:
 		file.save(GroupedList.settings_path())
 		KeyBindings.load_choices()
 		_check(KeyBindings.label(KeyBindings.Action.PAUSE) == "Space", "nonsense in the file brings back the defaults: %s" % odd)
+	file.erase_section("keys")
+	file.set_value("keys", "FIND", KEY_I)
+	file.save(GroupedList.settings_path())
+	KeyBindings.load_choices()
+	_check(KeyBindings.label(KeyBindings.Action.FIND) == "I" and KeyBindings.label(KeyBindings.Action.INBOX) not in ["I", ""], "an action newer than the file takes a free key")
 	(keys.find_child("DefaultKeys", true, false) as Button).pressed.emit()
 	_check(KeyBindings.label(KeyBindings.Action.FIND) == "F", "as does the button")
 	main.free()
@@ -7912,9 +7929,9 @@ func _test_handing_over_when_helpless() -> void:
 		sim.rivals._issue_ultimatum(sim, rival, 10)
 		var ultimatum := sim.rivals.open_ultimatum(rival)
 		sim.rivals.heard_ultimatum(sim, rival, sim.now)
-		var tip := MandatesPanel._give_in_tip(sim, ultimatum)
+		var tip := DecisionCards._give_in_tip(sim, ultimatum)
 		_check(tip.contains("Costs no Confidence or points" if helpless else "Costs 8 Confidence and 10 points"), "the card says what it costs")
-		_check(MandatesPanel._outlook_note(sim, ultimatum).contains("cannot win") == helpless, "and what the staff think")
+		_check(DecisionCards._outlook_note(sim, ultimatum).contains("cannot win") == helpless, "and what the staff think")
 		var confidence := sim.government.confidence
 		sim.rivals.answer(sim, ultimatum, Rivals.Answer.GIVE_IN)
 		_check_near(confidence - sim.government.confidence, 0.0 if helpless else 8.0,
@@ -8065,8 +8082,8 @@ func _test_agents_call_bluffs() -> void:
 					and ultimatum.known_threat() == Rivals.Threat.UNDECIDED, "it has decided, and nobody at home knows yet")
 			sim.rivals.heard_ultimatum(sim, rival, 20.0)
 			known[effort] += int(ultimatum.threat_known)
-			var note: String = MandatesPanel.THREAT_NOTES[ultimatum.known_threat()]
-			var tip := MandatesPanel._refuse_tip(ultimatum)
+			var note: String = DecisionCards.THREAT_NOTES[ultimatum.known_threat()]
+			var tip := DecisionCards._refuse_tip(ultimatum)
 			if ultimatum.threat_known:
 				var bluff := ultimatum.threat == Rivals.Threat.BLUFF
 				threats[ultimatum.threat] = true
@@ -9255,7 +9272,7 @@ func _test_attention() -> void:
 	var third := _add_ship(sim, "envoy")
 	_check(Attention.gather(sim)[0].targets == [frigate, second], "ships share a line, and an envoy ship waits by design")
 	third.laid_up = true
-	var panel := AttentionPanel.new()
+	var panel := Inbox.new()
 	var went := []
 	panel.picked.connect(func(target: Variant) -> void: went.append(target))
 	panel.show_items(sim)
@@ -9315,6 +9332,8 @@ func _test_attention() -> void:
 	panel.show_items(sim)
 	_check(panel._header.text.contains("2 urgent"), "the heading counts the urgent ones")
 	_check(panel._look[0] == Attention.Urgency.URGENT and panel._pulse != null, "turns red, and pulses for something new")
+	_check(panel._open, "it opens by itself")
+	panel._header.pressed.emit()
 	panel._header.pressed.emit()
 	panel._header.pressed.emit()
 	_check(not panel._open and not panel._look[1], "and stays red after a look, while something is urgent")
@@ -9322,6 +9341,12 @@ func _test_attention() -> void:
 	panel._pulse = null
 	panel.show_items(sim)
 	_check(panel._pulse == null, "but only once")
+	var note := Attention.Item.new()
+	note.urgency = Attention.Urgency.NOTE
+	note.targets = [rival]
+	panel._items.assign([note])
+	panel._show_lines()
+	_check(panel._header.text == "1 under way" and panel._look[1], "what needs nothing isn't counted, and is quiet")
 	panel._items.clear()
 	panel._show_lines()
 	_check(not panel.visible, "with nothing to do the bar is gone")
@@ -9427,10 +9452,10 @@ func _test_sounds() -> void:
 	main.refresh()
 	main._sounds._process(10.0)
 	_check(main._sounds.latest == Sounds.Cue.REPORT, "a report chimes")
-	main._attention.noticed.emit(["petition"] as Array[String])
+	main._inbox.noticed.emit(["petition"] as Array[String])
 	main._sounds._process(10.0)
 	_check(main._sounds.latest == Sounds.Cue.DECISION, "a decision has its own sound")
-	main._attention.noticed.emit(["ultimatum"] as Array[String])
+	main._inbox.noticed.emit(["ultimatum"] as Array[String])
 	main._sounds._process(10.0)
 	_check(main._sounds.latest == Sounds.Cue.GRAVE, "an ultimatum is grave")
 	main._sounds.latest = -1
@@ -9732,56 +9757,65 @@ func _test_shortcuts() -> void:
 	press.call(KEY_TAB, true)
 	_check(main._selected_ship == idle.back().id, "and Shift+Tab goes back, around the end")
 	var mandates: MandatesPanel = main.get_node("%MandatesPanel")
+	var inbox: Inbox = main._inbox
+	_check(not mandates.is_open() and mandates._fold.text == "Mandates (%d)" % main.sim.government.mandates.size(), "the mandates start as a strip")
 	press.call(KEY_M)
-	_check(not mandates._scroll.visible and mandates._fold.text.begins_with("+"), "M folds the mandates away")
 	main.refresh()
-	_check(not mandates._scroll.visible, "and they stay folded")
+	_check(mandates._scroll.visible, "M opens them")
+	press.call(KEY_I)
+	_check(inbox.is_open() and not mandates.is_open(), "I opens the inbox, and folds them")
+	press.call(KEY_M)
+	_check(not inbox.is_open() and mandates.is_open(), "and the other way round")
 	var ultimatum := Rivals.Ultimatum.new()
 	ultimatum.rival = main.sim.rivals.list[0]
 	ultimatum.heard = 0.0
 	ultimatum.deadline = 90.0
 	main.sim.rivals.ultimatums.append(ultimatum)
 	main.refresh()
-	_check(mandates._scroll.visible, "until there is a new decision to make")
-	press.call(KEY_M)
+	var card := func() -> Control: return inbox.decisions.card_for(ultimatum)
+	_check(inbox.is_open() and card.call().is_visible_in_tree() and not mandates.is_open(), "a new decision opens the inbox at its card")
+	press.call(KEY_I)
 	main.refresh()
-	_check(not mandates._scroll.visible, "which can be folded away too")
+	_check(not inbox.is_open(), "which can be folded away too")
 	main.go_to(ultimatum)
-	_check(mandates._scroll.visible, "going to a decision shows it")
-	for i in 6:
-		await process_frame
-	var bar := mandates._scroll.get_v_scroll_bar()
-	_check(not bar.visible, "a few cards fit without scrolling")
+	_check(card.call().is_visible_in_tree(), "going to a decision shows it")
+	inbox._pick(0)
+	_check(inbox.is_open() and not card.call().is_visible_in_tree(), "clicking its line folds the card")
+	inbox._pick(0)
+	_check(card.call().is_visible_in_tree(), "and opens it again")
 	var last := ultimatum
-	for i in 5:
+	for i in 24:
 		last = Rivals.Ultimatum.new()
 		last.rival = ultimatum.rival
 		last.heard = 0.0
 		last.deadline = 90.0
 		main.sim.rivals.ultimatums.append(last)
 	main.refresh()
+	_check(card.call().is_visible_in_tree(), "more decisions don't take over from the one that is open")
 	for i in 6:
 		await process_frame
 	var zoom: Control = main.get_node("%ZoomIn")
-	_check(bar.visible and mandates.get_global_rect().end.y <= zoom.get_global_rect().position.y,
-			"many cards scroll, clear of the zoom buttons (%d, %d)" % [
-			mandates.get_global_rect().end.y, zoom.get_global_rect().position.y])
+	_check(inbox._scroll.get_v_scroll_bar().visible and inbox.get_global_rect().end.y <= zoom.get_global_rect().position.y,
+			"many of them scroll, clear of the zoom buttons (%d, %d)" % [inbox.get_global_rect().end.y, zoom.get_global_rect().position.y])
 	main.go_to(last)
 	for i in 6:
 		await process_frame
-	var card: Control = mandates._incidents.get_child(-1)
-	_check(mandates._scroll.get_global_rect().grow(1.0).encloses(card.get_global_rect()), "going to a decision scrolls to it")
-	var at := mandates._scroll.scroll_vertical
+	_check(inbox._scroll.get_global_rect().grow(1.0).encloses(inbox.decisions.card_for(last).get_global_rect()), "going to a decision scrolls to it")
+	var at := inbox._scroll.scroll_vertical
 	main.sim.now += 1.0
 	main.refresh()
 	for i in 4:
 		await process_frame
-	_check(at > 0 and mandates._scroll.scroll_vertical == at, "the list stays where it was as days pass")
+	_check(at > 0 and inbox._scroll.scroll_vertical == at, "the list stays where it was as days pass")
+	main.sim.rivals.ultimatums.clear()
+	inbox.close()
+	main.refresh()
+	main.sim.rivals.ultimatums.append(ultimatum)
+	main.refresh()
+	_check(inbox.is_open(), "a decision that comes back opens it")
 	main.sim.rivals.ultimatums.clear()
 	main.refresh()
-	for i in 6:
-		await process_frame
-	_check(not bar.visible, "it shrinks back when the decisions are made")
+	_check(not inbox.is_open(), "and it folds by itself once that is made")
 	main.open_title()
 	main._title.show_page(TitleScreen.Page.NEW_GAME)
 	main._title._seed.grab_focus()
@@ -10259,8 +10293,8 @@ func _test_loyalty() -> void:
 
 
 # The icon on the first decision card, or nothing.
-func _icon_of(panel: MandatesPanel) -> String:
-	for icon: Node in panel._incidents.get_child(0).find_children("*", "Control", true, false):
+func _icon_of(panel: DecisionCards) -> String:
+	for icon: Node in panel.cards[0].find_children("*", "Control", true, false):
 		if icon is MandateIcon:
 			return icon.heading if MandateIcon.DECISIONS.has(icon.heading) else ""
 	return ""
@@ -10276,12 +10310,12 @@ func _test_petition_card() -> void:
 	root.add_child(main)
 	await process_frame
 	main.sim = sim
-	var panel: MandatesPanel = main._mandates
-	panel.show_mandates(sim)
+	var panel: DecisionCards = main._inbox.decisions
+	main._inbox.show_items(sim)
 	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "petition"), "a petition is on the list of what needs you")
 	var answers := []
 	panel.petition_answered.connect(func(p: Separatism.Petition, agree: bool) -> void: answers.append([p, agree]))
-	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	var buttons := panel.cards[0].find_children("*", "Button", true, false)
 	_check(buttons.size() == 2 and buttons[0].text == "Promise it", "a petition's card has two answers")
 	_check(_icon_of(panel) == "Petition", "and its own icon")
 	buttons[0].pressed.emit()
@@ -10848,14 +10882,14 @@ func _test_uprising_card() -> void:
 	root.add_child(main)
 	await process_frame
 	main.sim = parts[0]
-	var panel: MandatesPanel = main._mandates
-	panel.show_mandates(parts[0])
+	var panel: DecisionCards = main._inbox.decisions
+	main._inbox.show_items(parts[0])
 	_check(_icon_of(panel) == "Uprising", "an uprising has its own icon")
 	var labels := func() -> Array:
-		return panel._incidents.get_child(0).find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+		return panel.cards[0].find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	_check(labels.call() == ["Promise it", "Offer a charter", "Close the port", "Use force", "Let it go"], "every choice is on the card: %s" % [labels.call()])
-	(panel._incidents.get_child(0).find_children("*", "Button", true, false)[3] as Button).pressed.emit()
-	panel.show_mandates(parts[0])
+	(panel.cards[0].find_children("*", "Button", true, false)[3] as Button).pressed.emit()
+	main._inbox.show_items(parts[0])
 	_check(parts[2].choice == Uprisings.Choice.FORCE and not labels.call().has("Use force"), "a choice is passed on, and leaves the card")
 	main.queue_free()
 	await process_frame
@@ -11016,12 +11050,12 @@ func _test_declaration_card() -> void:
 	await process_frame
 	main.sim = sim
 	_until_it_leaves(sim, parts[1])
-	var panel: MandatesPanel = main._mandates
-	panel.show_mandates(sim)
-	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	var panel: DecisionCards = main._inbox.decisions
+	main._inbox.show_items(sim)
+	var buttons := panel.cards[0].find_children("*", "Button", true, false)
 	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Recognize it", "Refuse"], "the card asks")
 	(buttons[0] as Button).pressed.emit()
-	_check(sim.independence.declarations[0].recognized and panel._incidents.get_child_count() == 0 or sim.independence.open().is_empty(), "and passes on the answer")
+	_check(sim.independence.declarations[0].recognized and panel.cards.size() == 0 or sim.independence.open().is_empty(), "and passes on the answer")
 	main.queue_free()
 	await process_frame
 
@@ -11438,13 +11472,13 @@ func _test_statements() -> void:
 	root.add_child(main)
 	await process_frame
 	main.sim = sim
-	var panel: MandatesPanel = main._mandates
-	panel.show_mandates(sim)
-	var buttons := panel._incidents.get_child(0).find_children("*", "Button", true, false)
+	var panel: DecisionCards = main._inbox.decisions
+	main._inbox.show_items(sim)
+	var buttons := panel.cards[0].find_children("*", "Button", true, false)
 	_check(buttons.map(func(b: Button) -> String: return b.text) == ["Take responsibility", "Defend the fleet", "Say nothing"], "the card asks")
 	_check(_icon_of(panel) == "Statement", "with its own icon")
 	(buttons[0] as Button).pressed.emit()
-	_check(opinion.statements[0].answer == Opinion.Answer.BLAME and panel._incidents.get_child_count() == 0, "and passes on the answer")
+	_check(opinion.statements[0].answer == Opinion.Answer.BLAME and panel.cards.size() == 0, "and passes on the answer")
 	main.queue_free()
 	await process_frame
 
@@ -11540,18 +11574,18 @@ func _test_election_shown() -> void:
 	root.add_child(main)
 	await process_frame
 	main.sim = sim
-	var panel: MandatesPanel = main._mandates
+	var panel: DecisionCards = main._inbox.decisions
 	var uprising := sim.uprisings.rise(sim, colony, 0)
 	while sim.uprisings.known(sim).is_empty():
 		sim.advance(1.0, false)
-	panel.show_mandates(sim)
-	_check(not texts.call(panel._incidents).contains("CHANCE") and not texts.call(panel._incidents).contains("% chance"), "no odds before it is played down")
+	main._inbox.show_items(sim)
+	_check(not texts.call(main._inbox).contains("CHANCE") and not texts.call(main._inbox).contains("% chance"), "no odds before it is played down")
 	sim.uprisings.play_down(sim, uprising)
-	panel.show_mandates(sim)
-	_check(texts.call(panel._incidents).contains("KEPT FROM THE COUNCIL: 15% chance each month"), "then the odds stand out")
-	var odds := panel._incidents.find_child("Odds", true, false) as Gauge
+	main._inbox.show_items(sim)
+	_check(texts.call(main._inbox).contains("KEPT FROM THE COUNCIL: 15% chance each month"), "then the odds stand out")
+	var odds := main._inbox.find_child("Odds", true, false) as Gauge
 	_check(odds and is_equal_approx(odds.value, sim.uprisings.talk_chance(sim, uprising)), "and as a bar")
-	_check(texts.call(panel._incidents).contains("people may talk in %d d" % Uprisings.next_talk(uprising, sim.now)), "with the days left")
+	_check(texts.call(main._inbox).contains("people may talk in %d d" % Uprisings.next_talk(uprising, sim.now)), "with the days left")
 	for day in 70:
 		var next := Uprisings.next_talk(uprising, uprising.heard + day)
 		_check(next >= 1 and next <= Uprisings.TALK_DAYS, "within a month")
@@ -11580,9 +11614,9 @@ func _test_election_shown() -> void:
 	var campaign := Opinion.Campaign.new()
 	campaign.deadline = 1460.0
 	sim.now = 1370.0
-	_check(is_zero_approx(MandatesPanel._gone(sim, campaign)), "a campaign's bar starts empty")
+	_check(is_zero_approx(DecisionCards._gone(sim, campaign)), "a campaign's bar starts empty")
 	sim.now = 1460.0
-	_check(is_equal_approx(MandatesPanel._gone(sim, campaign), 1.0), "and is full on election day")
+	_check(is_equal_approx(DecisionCards._gone(sim, campaign), 1.0), "and is full on election day")
 	sim.now = 0.0
 	sim.opinion.appetite = 90.0
 	sim.opinion.run_day(sim, 1460 - Opinion.CAMPAIGN_DAYS)
@@ -11950,7 +11984,7 @@ func _test_leaving_the_zone() -> void:
 # The card for a rival's breaches refreshes without an error, though a treaty has no deadline.
 func _test_treaty_watch_card() -> void:
 	var made := _treaty_sim(Rival.Intention.EXPANSIONIST)
-	_check(MandatesPanel._days_left(made[0], made[2]).begins_with("Next report Day"), "a treaty card gives the next report day")
+	_check(DecisionCards._days_left(made[0], made[2]).begins_with("Next report Day"), "a treaty card gives the next report day")
 
 
 # A rival under a treaty signed and heard on Day 0.
@@ -13399,13 +13433,13 @@ func _test_emblems() -> void:
 	ultimatum.heard = 0.0
 	ultimatum.deadline = 90.0
 	sim.rivals.ultimatums.append(ultimatum)
-	var panel := MandatesPanel.new()
-	panel._show_incidents(sim)
-	var due: Label = panel._incidents.get_child(0).get_meta("due")
+	var panel := DecisionCards.new()
+	panel.show_decisions(sim)
+	var due: Label = panel.cards[0].get_meta("due")
 	var before := due.text
 	sim.now += 10.0
-	panel._show_incidents(sim)
-	_check(due.text != before and is_same(due, panel._incidents.get_child(0).get_meta("due")),
+	panel.show_decisions(sim)
+	_check(due.text != before and is_same(due, panel.cards[0].get_meta("due")),
 			"an ultimatum's days left count down (%s, then %s)" % [before, due.text])
 	# Every other card about a rival carries its emblem too.
 	var motion := War.Motion.new()
@@ -13432,15 +13466,13 @@ func _test_emblems() -> void:
 	sighting.heard = 0.0
 	treaty.sightings.append(sighting)
 	sim.diplomacy.treaties.append(treaty)
-	panel._show_incidents(sim)
-	var emblems := panel._incidents.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool:
+	panel.show_decisions(sim)
+	var emblems := panel.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool:
 		return n is Emblem and n.self_modulate == Rivals.color(rival))
-	_check(panel._incidents.get_child_count() == 6 and emblems.size() == 6,
-			"every card about a rival has its emblem (%d of %d)" % [emblems.size(), panel._incidents.get_child_count()])
+	_check(panel.cards.size() == 6 and emblems.size() == 6,
+			"every card about a rival has its emblem (%d of %d)" % [emblems.size(), panel.cards.size()])
 	_check(_icon_of(panel) == "", "and no icon beside it")
-	for card in panel._incidents.get_children():
-		panel._incidents.remove_child(card)
-		card.free()
+	panel.clear()
 	panel._add_card(null, "ELECTION CAMPAIGN", "", "", [], ConsoleTheme.FRIENDLY, "", "Election")
 	_check(_icon_of(panel) == "Election", "an election campaign has an icon")
 	panel.free()

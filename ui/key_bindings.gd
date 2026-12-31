@@ -3,11 +3,11 @@ extends RefCounted
 ## Which key does what. The player can change them, and the choice is kept between sessions. Esc always goes
 ## back, whatever else does.
 
-enum Action { PAUSE, SLOW, MEDIUM, FAST, NEXT_SHIP, FIND, FOLD, SAVE, LOAD, BACK }
+enum Action { PAUSE, SLOW, MEDIUM, FAST, NEXT_SHIP, FIND, FOLD, INBOX, SAVE, LOAD, BACK }
 
 const NAMES: Array[String] = ["Pause or carry on", "1 day a second", "7 days a second", "30 days a second",
-		"Next waiting ship", "Find by name", "Fold the mandates", "Quick save", "Back to the quick save", "Close, or open the menu"]
-const DEFAULTS: Array[Key] = [KEY_SPACE, KEY_1, KEY_2, KEY_3, KEY_TAB, KEY_F, KEY_M, KEY_F5, KEY_F9, KEY_ESCAPE]
+		"Next waiting ship", "Find by name", "Mandates", "Inbox", "Quick save", "Back to the quick save", "Close, or open the menu"]
+const DEFAULTS: Array[Key] = [KEY_SPACE, KEY_1, KEY_2, KEY_3, KEY_TAB, KEY_F, KEY_M, KEY_I, KEY_F5, KEY_F9, KEY_ESCAPE]
 const SECTION := "keys"
 const MODIFIERS: Array[Key] = [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META, KEY_CAPSLOCK, KEY_NUMLOCK, KEY_SCROLLLOCK]
 
@@ -62,8 +62,15 @@ static func load_choices() -> void:
 	if file.load(GroupedList.settings_path()) != OK:
 		return
 	var kept: Array[Key] = []
+	var saved: Array = Action.keys().map(func(action: String) -> Variant: return file.get_value(SECTION, action) if file.has_section_key(SECTION, action) else null)
 	for action: Action in Action.values():
-		var value: Variant = file.get_value(SECTION, Action.keys()[action], DEFAULTS[action])
+		# An action that is newer than the file gets a key the player hasn't given to another.
+		var value: Variant = saved[action]
+		if value == null:
+			value = DEFAULTS[action]
+			for key in range(KEY_A, KEY_Z + 1):
+				if value in saved or value in kept:
+					value = key
 		if not value is int or value & ~KEY_CODE_MASK or value in kept or key_name(value) == "" or value in MODIFIERS or value == KEY_ESCAPE and action != Action.BACK:
 			return
 		kept.append(value as Key)

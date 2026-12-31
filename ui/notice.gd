@@ -4,7 +4,7 @@ extends PanelContainer
 
 const SECONDS := 2.5
 const ERROR_SECONDS := 7.0
-## Clear of the bar of matters for the player's decision.
+## Clear of the log and the hint over it.
 const ABOVE_BOTTOM := 256.0
 
 var _text := Label.new()
@@ -23,7 +23,7 @@ func _init() -> void:
 	add_child(_text)
 
 
-## Moves up by as much as the bar below does.
+## Moves up when the hint below takes more lines.
 func lift(by: float) -> void:
 	offset_top = -ABOVE_BOTTOM - by
 	offset_bottom = offset_top

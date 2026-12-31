@@ -11,7 +11,7 @@ signal view_changed
 
 const OPEN_SECONDS := 0.45
 const SECTOR_HINT := "Drag to rotate · Shift-drag to pan · Wheel to zoom · Double-click a star to open it · Right-click a star to send the ship there\n"
-const KEY_HINT := "%s to pause · %s, %s and %s for speed · %s for the next idle ship · %s to find anything by name · %s to fold the mandates · %s to save · %s to load"
+const KEY_HINT := "%s to pause · %s, %s and %s for speed · %s for the next idle ship · %s to find anything by name · %s for the mandates · %s for the inbox · %s to save · %s to load"
 const SYSTEM_HINT := "Orbits are not to scale · Click a planet for details · Zoom out or press %s for the sector map"
 
 var in_system := false

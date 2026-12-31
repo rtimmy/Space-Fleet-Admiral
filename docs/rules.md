@@ -1318,7 +1318,8 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
 - **Maps:** a sector map and a system view. Zooming in on a star, or double-clicking it, opens its system. Contacts show how old the news of them is.
 - **Side panel tabs:** Fleet, Colonies, Surveys, Officers and Groups. Fleet, Colonies, Surveys and Officers can be grouped and sorted, and the choices are kept. Double-clicking a card finds it on the map.
 - **News over the map:** up to four lines at the top left, each for 7 seconds. What stopped the clock is outlined and stays until it runs again, unless it opened a screen of its own. Clicking a line goes to what it is about.
-- **Matters for your decision:** a bar over the bottom of the map, listing what needs the player, most pressing first. Red is urgent, amber can wait, and white is idle ships. It turns small and gray once opened, unless something is urgent.
+- **The mandates strip**, at the top right of the map, shows Confidence and the way to the council, battles, readiness, budget and threats. It opens to show the mandates, which are closed at first.
+- **The inbox** hangs below it and lists everything that needs the player, most pressing first. Red is urgent, amber can wait, and white is idle ships and offers. What only needs patience, such as an envoy's mission or an election campaign, comes last under "Under way" and isn't counted. A decision opens in place, with its choices. A new one opens the inbox by itself, which folds again once it is made. The bar turns small and gray once the player has looked, unless something is urgent. Only one of the inbox and the mandates is open at a time.
 - **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel and battle replays. The last 20 battles can be watched again.
 - **Personnel**, opened from the Officers tab, grows with the window past 1080p. It has a board above a table of officers and timelines of officers and ships. Officers are dragged between three columns: ashore (those waiting at Sol, and this year's recruits), the ships that need an officer, and The Academy with a box for each skill. Dropping a recruit on a ship or course recruits them too. While one is dragged, places that can take them light up, with their fit for each ship and what each course would teach. The game asks first when someone will resent the move or a course is lost. Officers can't be moved while their ship is away or has orders.
 - **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
@@ -1336,7 +1337,8 @@ Every key below can be changed in the settings. Two actions trade keys if one ta
 | 1, 2, 3 | 1, 7 or 30 days a second |
 | Tab, Shift+Tab | Next or previous ship waiting for orders |
 | F | Search by name |
-| M | Folds or opens the mandates panel |
+| M | Opens or folds the mandates |
+| I | Opens or folds the inbox |
 | F5 / F9 | Quick save / back to the quick save |
 | Esc | Closes a screen, leaves the system view, or opens the menu |
 

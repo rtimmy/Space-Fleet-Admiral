@@ -11,6 +11,8 @@ const PANEL_REFRESH_SECONDS := 0.25
 const LEAST_ROOM := Vector2(1000, 600)
 ## Space around a screen that comes up over the map.
 const SCREEN_EDGE := Vector2(24, 24)
+## What the hint at the bottom of the map takes up when it has two lines.
+const HINT_ROOM := 54.0
 
 var sim: Simulation
 var speed := 0.0
@@ -55,7 +57,7 @@ var _autosaved_year := 0
 var alerts := AlertLevels.new()
 var _feed := NewsFeed.new()
 var _title: TitleScreen
-var _attention := AttentionPanel.new()
+var _inbox := Inbox.new()
 # The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
 var _search := SearchBox.new()
@@ -167,55 +169,55 @@ func _ready() -> void:
 	_home.yard_pressed.connect(show_building)
 	_system.route_start_picked.connect(refresh)
 	_mandates.star_picked.connect(open_star)
-	_mandates.incident_decided.connect(decide_incident)
-	_mandates.ultimatum_answered.connect(answer_ultimatum)
-	_mandates.uprising_ordered.connect(func(uprising: Uprisings.Uprising, choice: Uprisings.Choice) -> void:
+	_inbox.decisions.incident_decided.connect(decide_incident)
+	_inbox.decisions.ultimatum_answered.connect(answer_ultimatum)
+	_inbox.decisions.uprising_ordered.connect(func(uprising: Uprisings.Uprising, choice: Uprisings.Choice) -> void:
 		sim.uprisings.choose(sim, uprising, choice)
 		refresh())
 	_mandates.mandate_refused.connect(func(mandate: Mandate) -> void:
 		sim.government.refusals.refuse(sim, mandate)
 		refresh())
-	_mandates.uprising_played_down.connect(func(uprising: Uprisings.Uprising) -> void:
+	_inbox.decisions.uprising_played_down.connect(func(uprising: Uprisings.Uprising) -> void:
 		sim.uprisings.play_down(sim, uprising)
 		refresh())
-	_mandates.uprising_owned_up.connect(func(uprising: Uprisings.Uprising) -> void:
+	_inbox.decisions.uprising_owned_up.connect(func(uprising: Uprisings.Uprising) -> void:
 		sim.uprisings.own_up(sim, uprising)
 		refresh())
-	_mandates.statement_made.connect(func(statement: Opinion.Statement, answer: Opinion.Answer) -> void:
+	_inbox.decisions.statement_made.connect(func(statement: Opinion.Statement, answer: Opinion.Answer) -> void:
 		sim.opinion.make_statement(sim, statement, answer)
 		refresh())
-	_mandates.declaration_answered.connect(func(declaration: Independence.Declaration, recognize: bool) -> void:
+	_inbox.decisions.declaration_answered.connect(func(declaration: Independence.Declaration, recognize: bool) -> void:
 		sim.independence.answer(sim, declaration, recognize, sim.now)
 		refresh())
-	_mandates.reserve_called.connect(func(price: Reserve.Price) -> void:
+	_inbox.decisions.reserve_called.connect(func(price: Reserve.Price) -> void:
 		sim.reserve.call_up(sim, price)
 		refresh())
-	_mandates.demand_answered.connect(func(demand: Demands.Demand, answer: Demands.Answer) -> void:
+	_inbox.decisions.demand_answered.connect(func(demand: Demands.Demand, answer: Demands.Answer) -> void:
 		sim.demands.reply(sim, demand, answer)
 		refresh())
-	_mandates.petition_answered.connect(func(petition: Separatism.Petition, agree: bool) -> void:
+	_inbox.decisions.petition_answered.connect(func(petition: Separatism.Petition, agree: bool) -> void:
 		sim.separatism.reply(sim, petition, agree)
 		refresh())
-	_mandates.war_shaded.connect(func(motion: War.Motion, change: int) -> void:
+	_inbox.decisions.war_shaded.connect(func(motion: War.Motion, change: int) -> void:
 		sim.war.shade(motion, change)
 		refresh())
-	_mandates.war_dissent.connect(func(motion: War.Motion, dissent: bool) -> void:
+	_inbox.decisions.war_dissent.connect(func(motion: War.Motion, dissent: bool) -> void:
 		sim.war.set_dissent(motion, dissent)
 		refresh())
-	_mandates.breach_reported.connect(func(treaty: Diplomacy.Treaty) -> void:
+	_inbox.decisions.breach_reported.connect(func(treaty: Diplomacy.Treaty) -> void:
 		sim.diplomacy.report_sightings(treaty)
 		refresh())
-	_mandates.breach_set_aside.connect(func(treaty: Diplomacy.Treaty) -> void:
+	_inbox.decisions.breach_set_aside.connect(func(treaty: Diplomacy.Treaty) -> void:
 		sim.diplomacy.set_aside(treaty)
 		refresh())
-	_mandates.envoy_dissent.connect(func() -> void:
+	_inbox.decisions.envoy_dissent.connect(func() -> void:
 		sim.diplomacy.enter_dissent(sim)
 		refresh())
-	_mandates.war_requested.connect(func(crossing: Credibility.Crossing) -> void:
+	_inbox.decisions.war_requested.connect(func(crossing: Credibility.Crossing) -> void:
 		sim.war.ask_for_war(sim, crossing.rival, "after its warships struck %s, behind your red line"
 				% sim.stars[crossing.star].short_name())
 		refresh())
-	_mandates.war_sent.connect(func(motion: War.Motion) -> void:
+	_inbox.decisions.war_sent.connect(func(motion: War.Motion) -> void:
 		sim.war.vote(sim, motion, sim.now)
 		refresh())
 	_mandates.council_requested.connect(open_council)
@@ -308,13 +310,17 @@ func _ready() -> void:
 	_surveys.star_picked.connect(func(id: int) -> void:
 		_clicked = sim.stars[id]
 		open_star(id))
-	_maps.add_child(_attention)
-	_attention.picked.connect(go_to)
-	_attention.noticed.connect(func(kinds: Array[String]) -> void:
+	_maps.add_child(_inbox)
+	_inbox.picked.connect(go_to)
+	_inbox.noticed.connect(func(kinds: Array[String]) -> void:
 		_sounds.play(Sounds.Cue.GRAVE if "ultimatum" in kinds else Sounds.Cue.DECISION))
 	_log.picked.connect(go_to)
 	_maps.add_child(_feed)
 	_feed.picked.connect(_log.open_entry)
+	_inbox.opened.connect(_mandates.fold)
+	_mandates.opened.connect(_inbox.close)
+	_inbox.resized.connect(_make_way)
+	_inbox.visibility_changed.connect(_make_way)
 	_maps.resized.connect(_make_way)
 	_mandates.resized.connect(_make_way)
 	(%Hint as Label).resized.connect(_make_way)
@@ -385,12 +391,15 @@ func open_title() -> void:
 	_title.open(_playing, sim.government.alignment, sim.seed_value, sim.era.name)
 
 
-# Keeps the news clear of the mandates, and the bar of decisions clear of the hint.
+# The inbox hangs below the mandates, and the news stays clear of both.
 func _make_way() -> void:
-	_feed.fit(_maps.size.x - _mandates.size.x)
-	var lifted := maxf(0.0, (%Hint as Label).size.y + 14.0 - AttentionPanel.BOTTOM)
-	_attention.lift(lifted)
-	_notice.lift(lifted)
+	var below := _mandates.position.y + _mandates.size.y + 6.0
+	_inbox.sit_at(below)
+	if _mandates.is_open():
+		_feed.fit(_maps.size.x - _mandates.size.x)
+	else:
+		_feed.fit(_maps.size.x - (_inbox.size.x if _inbox.visible else 0.0), below)
+	_notice.lift(maxf(0.0, (%Hint as Label).size.y + 14.0 - HINT_ROOM))
 
 
 # Everything that names a key.
@@ -402,6 +411,7 @@ func _show_keys() -> void:
 	(%Speeds.get_parent().get_node("Menu") as Button).tooltip_text = "New game, save, load, settings and quit (%s)" % KeyBindings.label(KeyBindings.Action.BACK)
 	_maps.show_hint()
 	_mandates.show_fold()
+	_inbox.show_key()
 
 
 func _quit() -> void:
@@ -491,6 +501,8 @@ func _input(event: InputEvent) -> void:
 			_search.open(sim)
 		KeyBindings.Action.FOLD:
 			_mandates.toggle_fold()
+		KeyBindings.Action.INBOX:
+			_inbox.toggle()
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -570,7 +582,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	for list: GroupedList in [_ships, _colonies, _surveys, _officers]:
 		list.clear()
 	_groups.clear()
-	_attention.clear()
+	_inbox.clear()
 	_feed.clear()
 	_heard = null
 	_mandates.clear()
@@ -1161,7 +1173,10 @@ func go_to(target: Variant) -> void:
 		var star: Variant = target.get("star")
 		if star is int and star >= 0:
 			open_star(star)
-		_mandates.point_to(target)
+		if target is Mandate:
+			_mandates.point_to(target)
+		else:
+			_inbox.point_to(target)
 
 
 # Tints the console as the state drifts between Force and Diplomacy.
@@ -1181,7 +1196,7 @@ func refresh() -> void:
 	_since_refresh = 0.0
 	_shift_chrome()
 	_update_clock()
-	_attention.show_items(sim)
+	_inbox.show_items(sim)
 	_home.show_home(sim)
 	_mandates.show_mandates(sim)
 	_show_lists()

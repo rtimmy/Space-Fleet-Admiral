@@ -2,7 +2,11 @@ class_name Attention
 extends RefCounted
 ## What is waiting for the Admiral, as far as headquarters knows, most pressing first.
 
-enum Urgency { URGENT, SOON, LATER }
+## Notes need nothing from the Admiral. They only say what is under way.
+enum Urgency { URGENT, SOON, LATER, NOTE }
+
+## The target of the offer to call up the reserve, which is made afresh each time.
+const RESERVE := "reserve"
 
 ## Mandates and commitments are listed once they are due within this many days.
 const MANDATE_DAYS := 180.0
@@ -65,7 +69,9 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 			_add(items, Urgency.URGENT, "incident", "Incident with " + _rival(incident.rival), [incident], incident.deadline)
 	if sim.demands:
 		for demand in sim.demands.waiting(sim):
-			if not Demands.known_camp(sim, demand):
+			if Demands.known_camp(sim, demand):
+				_add(items, Urgency.SOON, "camp", "Raiders are camped at " + demand.colony.name, [demand])
+			else:
 				_add(items, Urgency.URGENT, "demand", "Raiders make demands of " + demand.colony.name, [demand], demand.deadline)
 	if sim.credibility:
 		for crossing in sim.credibility.open_crossings():
@@ -79,11 +85,17 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 				_add(items, Urgency.SOON, "truce", "Send a frigate with the armistice for " + _rival(truce.rival), [truce], truce.deadline)
 	if sim.diplomacy:
 		for treaty in sim.diplomacy.treaties:
-			if treaty.in_force and not treaty.heard_as(Diplomacy.Heard.NEW).is_empty():
+			if not treaty.in_force:
+				continue
+			if not treaty.heard_as(Diplomacy.Heard.NEW).is_empty():
 				_add(items, Urgency.SOON, "breach", "Treaty watch: %s seen breaking it" % _rival(treaty.rival), [treaty])
+			elif not treaty.heard_as(Diplomacy.Heard.PENDING).is_empty():
+				_add(items, Urgency.NOTE, "reported", "The council will hear what %s did" % _rival(treaty.rival), [treaty])
 		var envoy := sim.diplomacy.active_envoy()
 		if envoy and envoy.stage == Diplomacy.Stage.WAITING:
 			_add(items, Urgency.SOON, "envoy", "The envoy %s waits for a ship" % envoy.name, [envoy])
+		elif envoy:
+			_add(items, Urgency.NOTE, "mission", "%s's mission to %s" % [envoy.name, _rival(envoy.rival)], [envoy])
 	if sim.uprisings:
 		for uprising in sim.uprisings.known(sim):
 			_add(items, Urgency.URGENT if uprising.choice == Uprisings.Choice.NONE else Urgency.SOON, "uprising",
@@ -100,6 +112,10 @@ static func _decisions(sim: Simulation, items: Array[Item]) -> void:
 	if sim.opinion:
 		for statement in sim.opinion.open_statements():
 			_add(items, Urgency.SOON, "statement", "The public waits for a statement", [statement], statement.deadline)
+		if sim.opinion.campaign:
+			_add(items, Urgency.NOTE, "campaign", "Election campaign", [sim.opinion.campaign], sim.opinion.campaign.deadline)
+	if sim.reserve and sim.reserve.offer(sim):
+		_add(items, Urgency.LATER, "reserve", "The council offers old frigates from the reserve", [RESERVE])
 	if sim.awards:
 		var names: Array[String] = []
 		for one in sim.awards.open:
