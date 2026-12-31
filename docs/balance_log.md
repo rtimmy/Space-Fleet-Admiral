@@ -715,3 +715,12 @@ Games of 20 years in the Middle era, played by bots, counting how often the cloc
 - **Six games after the change** (dutiful on 1977, 7 and 99, force on 42 and 1234, peace on 5150): 97 years without war averaged 6.2 stops, at most 11. The 23 years with war averaged 10.3, at most 19. The goal is 12 in a normal year.
 - **Most of what is left** is the four readiness reports a year, then raiders' demands.
 - **Not tested:** whether a person misses something that no longer stops the clock. Only the Middle era was played.
+
+## 2026-12-31: readiness by exception
+
+The same six games of 20 years, 360 quarterly reports.
+
+- **The first plan** was that a report files itself if it lists nothing. Only 11 of the 360 would have: nearly all repeat an old problem, most often an unguarded colony.
+- **So it files itself if nothing is new.** 201 of the 360 did, from 25 to 45 of the 60 in a game.
+- **Clock stops:** 4.5 in a year without war, from 6.2, and at most 10. With war 9.3, from 10.3, and at most 19.
+- **Not tested:** whether a person wants a second chance to act on an old problem. The bots approve every report as drafted.

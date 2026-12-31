@@ -2,7 +2,8 @@ class_name ReadinessScreen
 extends ColorRect
 ## The quarterly readiness report. A draft can be changed before the Admiral approves it
 ## and briefs the council: any rating can be reported differently and any problem left
-## out. An approved report is shown as it was briefed. It lies over the council's room, where
+## out. Only what needs a look is listed, until the player asks for every ship. An approved
+## report is shown as it was briefed. It lies over the council's room, where
 ## the briefing takes place.
 
 signal approved
@@ -26,6 +27,8 @@ var _scroll := ScrollContainer.new()
 ## move, so the report keeps its place.
 var _request := VBoxContainer.new()
 var _sim: Simulation
+# Every ship is listed, not only the exceptions.
+var _shows_all := false
 
 
 func _init() -> void:
@@ -72,6 +75,7 @@ func _init() -> void:
 
 func open(sim: Simulation, shown: Readiness.Report) -> void:
 	report = shown
+	_shows_all = false
 	show_report(sim)
 	_scroll.scroll_vertical = 0
 	visible = true
@@ -97,18 +101,18 @@ func show_report(sim: Simulation) -> void:
 	_close.text = "Later" if draft else "Close"
 	_close.tooltip_text = "The clock stays stopped until you approve the report" if draft else ""
 	if draft:
-		_body.add_child(_label(("Your staff drafted this from what headquarters knows on Day %d, reporting the worse "
-				+ "of their rating and the commanding officer's. You can report any ship differently or leave a problem out. "
-				+ "Nobody can tell at the briefing, but news that contradicts the report will come out, and the "
-				+ "council counts it at the annual review.")
-				% report.day, "Value"))
+		var fresh := report.count_new()
+		_body.add_child(_label("%s. %s since the last report." % [report.summary(),
+				"Nothing new" if fresh == 0 else "1 thing is new" if fresh == 1 else "%d things are new" % fresh], "ShipName"))
+		_body.add_child(_label(("Drafted from what headquarters knows on Day %d, at the worse of the staff's rating and the "
+				+ "commanding officer's. You can change a rating or leave a problem out, but the council will hold it "
+				+ "against you if news shows the report was wrong.") % report.day, "Note"))
 	else:
-		_body.add_child(_label("Briefed to the council. Drafted on Day %d." % report.day, "Value"))
+		_body.add_child(_label(report.summary() + ".", "ShipName"))
+		_body.add_child(_label("%s Drafted on Day %d." % ["Filed by your staff, with nothing new in it." if report.filed
+				else "Briefed to the council.", report.day], "Note"))
 
-	_body.add_child(_heading("FORCE ELEMENTS"))
-	_body.add_child(_column_headings(draft))
-	for entry in report.entries:
-		_body.add_child(_entry_row(sim, entry, draft))
+	_show_entries(sim, draft)
 
 	var changes := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.change != 0)
 	if not changes.is_empty():
@@ -175,12 +179,36 @@ func show_report(sim: Simulation) -> void:
 		_body.add_child(_label("Crew killed this quarter: %d." % report.crew_killed, "Value"))
 
 
-# Ships and squadrons in a formation are set in under the formation's own line.
+func _show_entries(sim: Simulation, draft: bool) -> void:
+	var exceptions := report.entries.filter(func(e: Readiness.Entry) -> bool: return e.is_exception())
+	var top := HBoxContainer.new()
+	var heading := _heading("FORCE ELEMENTS" if _shows_all else "FORCE ELEMENTS THAT NEED A LOOK")
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(heading)
+	if exceptions.size() < report.entries.size():
+		var toggle := Button.new()
+		toggle.name = "ShowAll"
+		toggle.text = "Show only what needs a look" if _shows_all else "Show all %d" % report.entries.size()
+		toggle.pressed.connect(func() -> void:
+			_shows_all = not _shows_all
+			show_report(sim))
+		top.add_child(toggle)
+	_body.add_child(top)
+	var listed := report.entries if _shows_all else exceptions
+	if listed.is_empty():
+		_body.add_child(_label("Nothing is below C2, and every commanding officer agrees with your staff.", "Note"))
+		return
+	_body.add_child(_column_headings(draft))
+	for entry: Readiness.Entry in listed:
+		_body.add_child(_entry_row(sim, entry, draft))
+
+
+# Ships and squadrons in a formation are set in under the formation's own line, if all are listed.
 func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control:
 	var ship := sim.ships[entry.ship]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var name_label := _label("    ".repeat(entry.depth) + (entry.name if entry.is_formation() else ship.name),
+	var name_label := _label("    ".repeat(entry.depth if _shows_all else 0) + (entry.name if entry.is_formation() else ship.name),
 			"ShipName")
 	name_label.custom_minimum_size.x = 210
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -219,6 +247,8 @@ func _entry_row(sim: Simulation, entry: Readiness.Entry, draft: bool) -> Control
 		detail = "Not heard from in %d days" % entry.age
 	elif entry.is_stale():
 		detail = "%d days old" % entry.age
+	if entry.is_new and draft:
+		detail = "New" if detail == "" else "New · " + detail
 	var areas := _label(detail, "Note")
 	areas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	areas.custom_minimum_size.x = 100 if row.get_child(-1) is AreaChips else 220
@@ -312,7 +342,7 @@ func _issue_row(sim: Simulation, issue: Readiness.Issue, draft: bool) -> Control
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lines.add_theme_constant_override("separation", 1)
 	row.add_child(lines)
-	var text := _label(issue.text + (" (left out)" if issue.left_out and not draft else ""), "Value")
+	var text := _label(("New: " if issue.is_new and draft else "") + issue.text + (" (left out)" if issue.left_out and not draft else ""), "Value")
 	if issue.left_out and not draft:
 		text.add_theme_color_override("font_color", ConsoleTheme.STALE)
 	lines.add_child(text)

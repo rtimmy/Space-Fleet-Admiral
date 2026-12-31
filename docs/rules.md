@@ -40,7 +40,7 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 
 - The game runs in real time and can be paused. Speeds are 1, 7 and 30 days a second. Any order can be given while paused.
 - A year is 365 days. The council reviews the Admiral at the end of each.
-- **What stops the clock.** Important news comes in 13 kinds, and each is set to *stop*, *notify* (shown over the map while the clock runs on) or *log only*, under Alerts in the header. The choices are kept between sessions, not in saved games. Readiness reports stop the clock whatever is chosen. News that nobody has sorted counts as serious, and stops it.
+- **What stops the clock.** Important news comes in 13 kinds, and each is set to *stop*, *notify* (shown over the map while the clock runs on) or *log only*, under Alerts in the header. The choices are kept between sessions, not in saved games. A readiness report that waits for the Admiral stops the clock whatever is chosen. News that nobody has sorted counts as serious, and stops it.
 
 | At first | Kinds |
 | --- | --- |
@@ -595,7 +595,7 @@ The review also judges how the Admiral did the job. Each of the Admiral's own ac
 
 *Code: `readiness.gd`*
 
-The staff draft a report on days 91, 182 and 273, and with the annual review. The clock stops until the Admiral approves it. A report never moves Confidence itself; what comes out later counts at the review.
+The staff draft a report on days 91, 182 and 273, and with the annual review. If it waits for the Admiral, the clock stops until it is approved. A report never moves Confidence itself; what comes out later counts at the review.
 
 | Area | C1 | C2 | C3 | C4 |
 | --- | --- | --- | --- | --- |
@@ -611,6 +611,8 @@ The staff draft a report on days 91, 182 and 273, and with the annual review. Th
 - **Commanding officers rate their own ships**, colored by their traits. By-the-book ones are exact, Cautious ones a step worse in the weakest area, Bold ones and Glory-seekers a step better in equipment and supply, Political ones a step better while Confidence is under 50, and the rest within a step at random.
 - **When an officer's own rating changes,** they say why. If the ship really changed, they give the cause, such as the battle or mishap that damaged it. If only their opinion did, they say that nothing has happened.
 - **The draft** gives the worse of the two ratings, so approving it as written is never misreporting.
+- **By exception.** The report opens with a count of the fleet and of what is new. It lists the ships below C2 or not heard from, those the staff and the commanding officer rate differently, and all problems. Every ship is one click away. Ships in a yard are only counted.
+- **The staff file a quarterly report themselves** if nothing in it is new: no ship or formation has fallen below C2 since the last report, and every problem was on that one too. Each problem is so put to the Admiral once. It goes in as drafted, and is logged. The annual report always waits, as does one with a rival's treaty violations to report. "Every readiness report waits for me", under Alerts, turns this off.
 
 **Problems and fixes.** The report lists ships that need repairs or torpedoes, stalled repairs, missing or undertrained commanding officers, colonies unguarded with raiders about, too few frigates, and trouble with fuel (below). The staff propose a fix for each, with its days and cost. The Admiral can commit to it by one of two later reports. The fix is judged on news that has reached HQ.
 

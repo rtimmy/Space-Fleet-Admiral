@@ -121,6 +121,7 @@ func _ready() -> void:
 		sim.fuel.move_up(traffic)
 		refresh())
 	alerts.load_choices()
+	alerts.changed.connect(_tell_staff)
 	%Speeds.add_sibling(AlertMenu.new(alerts))
 	_era.add_sibling(regime_label)
 	regime_label.add_sibling(_regime)
@@ -566,6 +567,7 @@ func new_sector() -> void:
 # Puts another game on every screen, and forgets what they knew of the last one.
 func _show_sim(new_sim: Simulation) -> void:
 	sim = new_sim
+	_tell_staff()
 	_clicked = null
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)
@@ -805,6 +807,11 @@ func _show_new_readiness() -> void:
 	if sim.readiness.draft() and not (_readiness.visible or _threats.visible or _battle.visible or _council.visible
 			or sim.is_over()):
 		open_readiness()
+
+
+# Whether the staff may file a readiness report themselves.
+func _tell_staff() -> void:
+	sim.readiness.staff_file = not alerts.every_report
 
 
 func approve_readiness() -> void:

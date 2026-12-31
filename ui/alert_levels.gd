@@ -27,6 +27,9 @@ const KINDS: Array[Array] = [
 	["Politics", "Claims, election campaigns, the threat assessment and war-weariness", Level.NOTIFY],
 ]
 
+## Every readiness report waits for the player, also one with nothing new in it.
+var every_report := false
+
 var _levels: Array[Level] = []
 
 
@@ -38,6 +41,7 @@ func reset() -> void:
 	_levels.clear()
 	for kind in KINDS:
 		_levels.append(kind[2])
+	every_report = false
 	changed.emit()
 
 
@@ -50,8 +54,14 @@ func set_level(kind: Alerts.Kind, to: Level) -> void:
 	changed.emit()
 
 
+func set_every_report(on: bool) -> void:
+	every_report = on
+	changed.emit()
+
+
 func set_all(to: Level) -> void:
 	_levels.fill(to)
+	every_report = to == Level.STOP
 	changed.emit()
 
 
@@ -73,6 +83,7 @@ func load_choices() -> void:
 		var kept: Variant = file.get_value(SECTION, Alerts.Kind.keys()[kind], _levels[kind])
 		if kept is int and kept >= 0 and kept < Level.size():
 			_levels[kind] = kept
+	every_report = file.get_value(SECTION, "every_report", false) == true
 	changed.emit()
 
 
@@ -81,4 +92,5 @@ func save_choices() -> void:
 	file.load(GroupedList.settings_path())
 	for kind: Alerts.Kind in Alerts.Kind.values():
 		file.set_value(SECTION, Alerts.Kind.keys()[kind], int(_levels[kind]))
+	file.set_value(SECTION, "every_report", every_report)
 	file.save(GroupedList.settings_path())

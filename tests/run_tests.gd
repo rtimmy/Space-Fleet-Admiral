@@ -214,6 +214,8 @@ func _initialize() -> void:
 	_test_counting_a_fleet()
 	_test_threat_estimates()
 	_test_agents()
+	_test_staff_file_reports()
+	await _test_readiness_by_exception()
 	await _test_agents_request()
 	_test_threat_assessment()
 	_test_shading_found_out()
@@ -552,6 +554,17 @@ func _test_alerts_on_screen() -> void:
 	var menu: AlertMenu = main.find_child("Alerts", true, false)
 	(menu.find_child("Defaults", true, false) as Button).pressed.emit()
 	_check(main.alerts.level(Alerts.Kind.RAID) == AlertLevels.Level.NOTIFY, "the defaults come back")
+	_check(main.sim.readiness.staff_file, "the staff file routine reports at first")
+	(menu.find_child("EveryReport", true, false) as CheckBox).button_pressed = true
+	_check(not main.sim.readiness.staff_file, "unless every report is to wait")
+	main.new_sector()
+	_check(not main.sim.readiness.staff_file, "also in the next game")
+	main.get_node("%CouncilScreen").close()
+	main.alerts.save_choices()
+	var kept := AlertLevels.new()
+	kept.load_choices()
+	_check(kept.every_report, "and the next session")
+	main.alerts.reset()
 	var sim: Simulation = main.sim
 	var feed: NewsFeed = main._feed
 	sim.send_report(sim.now + 0.1, "A survey of Sol.", "rep", true, Alerts.Kind.SURVEY)
@@ -8480,6 +8493,114 @@ func _test_agents() -> void:
 	intel._agents_count(sim, 364)
 	_check(intel._agent_rng != null, "an older game gets luck for them")
 	_clear_saves()
+
+
+func _test_staff_file_reports() -> void:
+	var quiet := func(file: bool) -> Simulation:
+		var made := _with_clan(1)
+		made.raiders.clear()
+		made.readiness.staff_file = file
+		# Commanding officers who say what is so, and ships with nothing wrong.
+		for ship in made.ships:
+			var captain := made.roster.captain_of(ship)
+			if captain:
+				captain.traits.assign([Officer.Trait.BY_THE_BOOK])
+				for skill in captain.skills.size():
+					captain.skills[skill] = 5
+		return made
+	var sim: Simulation = quiet.call(true)
+	var hurt := _ship_of(sim, "frigate")
+	hurt.known_salvos = 2
+	sim.advance(92.0, false)
+	var first := sim.readiness.draft()
+	_check(first != null and first.entry_for(hurt.id).is_new, "a new problem waits for the Admiral")
+	_check(first.count_new() == first.issues.size() + first.entries.filter(func(e: Readiness.Entry) -> bool:
+		return e.is_new and not first.issues.any(func(i: Readiness.Issue) -> bool: return i.ship == e.ship)).size(),
+			"a ship and what is wrong with it count once")
+	_check(first.issues.all(func(i: Readiness.Issue) -> bool: return i.is_new), "on the first report everything is new")
+	sim.readiness.approve(sim)
+	_check(not first.filed, "the Admiral's own approval isn't a filing")
+	# The same again: put to the Admiral once.
+	var again := Readiness.Report.new()
+	var entry := Readiness.Entry.new()
+	entry.ship = hurt.id
+	entry.staff = first.entry_for(hurt.id).staff.copy()
+	again.entries.append(entry)
+	var issue := Readiness.Issue.new()
+	issue.kind = Readiness.Problem.TORPEDOES
+	issue.ship = hurt.id
+	again.quarter = 2
+	again.issues.append(issue)
+	Readiness._mark_new(again, first)
+	_check(entry.is_low() and not entry.is_new and not issue.is_new and not Readiness._needs_admiral(sim, again),
+			"an old problem alone doesn't wait")
+	again.quarter = 4
+	_check(Readiness._needs_admiral(sim, again), "the annual report always does")
+	again.quarter = 2
+	issue.kind = Readiness.Problem.NO_CAPTAIN
+	Readiness._mark_new(again, first)
+	_check(issue.is_new and Readiness._needs_admiral(sim, again), "another problem with the same ship does")
+	Readiness._mark_new(again, null)
+	_check(entry.is_new, "as does a rating that was never reported")
+
+	# A year of play, once with the staff filing and once not.
+	for file: bool in [true, false]:
+		sim = quiet.call(file)
+		var waited := 0
+		while sim.now < Economy.YEAR - 1.0:
+			sim.advance(1.0, false)
+			if sim.readiness.draft():
+				waited += 1
+				_check(not file or sim.readiness.draft().count_new() > 0, "what waits has something new")
+				sim.readiness.approve(sim)
+		var filed := sim.readiness.reports.filter(func(r: Readiness.Report) -> bool: return r.filed)
+		_check(sim.readiness.reports.size() == 3 and waited + filed.size() == 3 and (filed.size() > 0) == file,
+				"the staff file reports only if told to")
+		for report: Readiness.Report in filed:
+			_check(report.approved and report.count_new() == 0 and report.entries.all(func(e: Readiness.Entry) -> bool:
+				return e.reported == e.drafted()), "as they drafted it")
+		_check(sim.readiness._watches.is_empty(), "which is never misreporting")
+		_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool:
+			return e.text.begins_with("READINESS: nothing new") and e.kind == -1) == file, "and it is logged, without stopping the clock")
+
+
+func _test_readiness_by_exception() -> void:
+	var sim := Simulation.new(1977, "Middle")
+	while not sim.readiness.draft():
+		sim.advance(1.0, false)
+	var report := sim.readiness.draft()
+	for entry in report.entries:
+		entry.staff.areas = PackedInt32Array([1, 1, 1, 1])
+		entry.staff.in_yard = false
+		entry.age = 1.0
+		entry.captain = entry.staff.copy() if entry.captain else null
+		entry.reported = 1
+	var ships := report.entries.filter(func(e: Readiness.Entry) -> bool: return not e.is_formation())
+	var screen := ReadinessScreen.new()
+	root.add_child(screen)
+	var rows := func() -> int: return screen._body.find_children("*", "OptionButton", true, false).filter(
+			func(o: OptionButton) -> bool: return o.get_item_text(0) == "Report C1").size()
+	var press := func() -> void:
+		(screen._body.find_child("ShowAll", true, false) as Button).pressed.emit()
+	screen.open(sim, report)
+	_check(rows.call() == 0 and report.summary() == "%d ships C1 or C2" % ships.size(), "a fit fleet is a count, not a list")
+	ships[0].staff.areas[Readiness.Area.SUPPLY] = 3
+	ships[0].reported = 3
+	ships[1].staff.in_yard = true
+	ships[1].captain = null
+	ships[1].reported = Readiness.IN_YARD
+	screen.open(sim, report)
+	_check(rows.call() == 1 and report.summary().ends_with("1 below C2 or not heard from · 1 in the yard or laid up"),
+			"a ship below C2 is listed, and one in the yard only counted")
+	press.call()
+	_check(rows.call() == report.entries.size(), "every ship is one click away")
+	ships[2].reported = 4
+	press.call()
+	_check(rows.call() == 2, "one the Admiral reports differently stays listed")
+	screen.open(sim, report)
+	_check(not screen._shows_all, "and it opens on the exceptions again")
+	screen.free()
+	await process_frame
 
 
 func _test_agents_request() -> void:

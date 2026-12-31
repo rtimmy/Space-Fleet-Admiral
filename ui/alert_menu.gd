@@ -6,6 +6,7 @@ var _levels: AlertLevels
 var _panel := PopupPanel.new()
 # For each kind, a button for each level.
 var _choices: Array[Array] = []
+var _every_report := CheckBox.new()
 
 
 func _init(levels: AlertLevels) -> void:
@@ -46,6 +47,12 @@ func _init(levels: AlertLevels) -> void:
 			grid.add_child(button)
 			buttons.append(button)
 		_choices.append(buttons)
+	_every_report.name = "EveryReport"
+	_every_report.text = "Every readiness report waits for me"
+	_every_report.tooltip_text = ("Otherwise the staff file a quarterly report with nothing new in it as they drafted it, "
+			+ "so you can't change a rating. The annual report always waits.")
+	_every_report.toggled.connect(_levels.set_every_report)
+	rows.add_child(_every_report)
 	var foot := HBoxContainer.new()
 	rows.add_child(foot)
 	var defaults := Button.new()
@@ -71,6 +78,7 @@ func _open() -> void:
 
 
 func _show_levels() -> void:
+	_every_report.set_pressed_no_signal(_levels.every_report)
 	for kind in _choices.size():
 		for level in _choices[kind].size():
 			_choices[kind][level].set_pressed_no_signal(level == _levels.level(kind))

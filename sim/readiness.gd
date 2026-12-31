@@ -143,9 +143,26 @@ class Entry:
 	var reason := ""
 	## What the Admiral reports to the council.
 	var reported := 0
+	## It wasn't below C2 on the last report, and is now.
+	var is_new := false
 
 	func staff_overall() -> int:
 		return UNKNOWN if age > UNKNOWN_DAYS else staff.overall()
+
+	## What the staff would report: the worse of the two ratings, so approving the draft as
+	## written never overrules a captain.
+	func drafted() -> int:
+		return maxi(staff_overall(), captain.overall()) if captain else staff_overall()
+
+	## Below C2, or not heard from. A ship in the yard is where it should be.
+	func is_low() -> bool:
+		var rating := drafted()
+		return rating != 1 and rating != 2 and staff_overall() != IN_YARD
+
+	## Worth the Admiral's eye: it is low, the captain disagrees with the staff, or the Admiral has changed it.
+	func is_exception() -> bool:
+		return (is_low() or reported != drafted()
+				or captain != null and staff_overall() != IN_YARD and captain.overall() != staff_overall())
 
 	func is_stale() -> bool:
 		return age > STALE_DAYS
@@ -161,6 +178,8 @@ class Issue:
 	var star := -1
 	var text: String
 	var cause: String
+	## It wasn't on the last report.
+	var is_new := false
 	## The Admiral leaves it out of the report.
 	var left_out := false
 	## The staff's fix: what to do, how many days until headquarters can hear it is done,
@@ -240,9 +259,38 @@ class Report:
 	## For a fourth-quarter report once approved: the council's answer to the annual request.
 	var answer: Government.Answer
 	var approved := false
+	## The staff filed it themselves, since it held nothing new.
+	var filed := false
 
 	func title() -> String:
 		return "Year %d, Quarter %d" % [year, quarter]
+
+	## How many problems are new since the last report, and ships newly below C2 for any other reason.
+	func count_new() -> int:
+		var fresh := issues.filter(func(i: Issue) -> bool: return i.is_new)
+		return fresh.size() + entries.filter(func(e: Entry) -> bool:
+			return e.is_new and not e.is_formation() and not fresh.any(func(i: Issue) -> bool: return i.ship == e.ship)).size()
+
+	## The fleet in a line, such as "11 ships C1 or C2 · 2 below C2 · 1 in the yard or laid up".
+	func summary() -> String:
+		var ready := 0
+		var low := 0
+		var in_yard := 0
+		for entry in entries:
+			if entry.is_formation():
+				continue
+			if entry.staff_overall() == IN_YARD:
+				in_yard += 1
+			elif entry.is_low():
+				low += 1
+			else:
+				ready += 1
+		var parts: Array[String] = ["%d ship%s C1 or C2" % [ready, "" if ready == 1 else "s"]]
+		if low:
+			parts.append("%d below C2 or not heard from" % low)
+		if in_yard:
+			parts.append("%d in the yard or laid up" % in_yard)
+		return " · ".join(parts)
 
 	## A ship's own entry.
 	func entry_for(ship_id: int) -> Entry:
@@ -281,6 +329,9 @@ var reports: Array[Report] = []
 var commitments: Array[Commitment] = []
 ## Every request for funds, oldest first.
 var grants: Array[Grant] = []
+## Whether the staff file a quarterly report with nothing new in it themselves. The player's
+## choice, set by the interface.
+var staff_file := false
 
 var _rng: SimRng
 # For each ship id, its true ratings by day: [day, personnel, supply, equipment, training, in yard].
@@ -519,9 +570,35 @@ func _draft(sim: Simulation, day: int) -> void:
 		if event[0] > since and event[0] <= day:
 			report.losses.append(event[1])
 			report.crew_killed += event[2]
+	_mark_new(report, reports.back() if not reports.is_empty() else null)
 	reports.append(report)
+	if staff_file and not _needs_admiral(sim, report):
+		report.filed = true
+		approve(sim)
+		return
 	sim.send_report(day, "READINESS: the staff have drafted the readiness report for %s. It waits for your approval."
 			% report.title(), "rep", true)
+
+
+# Notes what wasn't on the last report.
+static func _mark_new(report: Report, last: Report) -> void:
+	for entry in report.entries:
+		var before: Entry = null
+		if last:
+			before = last.led_by(entry.ship, entry.level) if entry.is_formation() else last.entry_for(entry.ship)
+		entry.is_new = entry.is_low() and (before == null or not before.is_low())
+	for issue in report.issues:
+		issue.is_new = last == null or not last.issues.any(func(i: Issue) -> bool:
+			return same_problem(issue.kind, issue.ship, issue.star, i))
+
+
+# The annual report carries the budget request, and a rival's breaches need the Admiral's word.
+# Otherwise only something new does, so every problem is put to the Admiral once.
+static func _needs_admiral(sim: Simulation, report: Report) -> bool:
+	return (report.quarter == 4 or report.count_new() > 0
+			or report.entries.any(func(e: Entry) -> bool: return e.is_new)
+			or sim.diplomacy != null and sim.diplomacy.treaties.any(func(t: Diplomacy.Treaty) -> bool:
+				return not t.heard_as(Diplomacy.Heard.PENDING).is_empty()))
 
 
 func _entry(sim: Simulation, ship: Ship) -> Entry:
@@ -889,6 +966,8 @@ func approve(sim: Simulation) -> void:
 			sim.diplomacy.consider_mandate(sim, sim.intel.latest_sent())
 	var text := "Admiral %s briefs the council on the readiness report for %s." % [
 			sim.government.admiral, report.title()]
+	if report.filed:
+		text = "READINESS: nothing new in the report for %s, so the staff filed it as drafted. %s." % [report.title(), report.summary()]
 	sim.add_log(day, text, "cmd")
 
 
