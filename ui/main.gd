@@ -133,7 +133,14 @@ func _ready() -> void:
 	_system.body_picked.connect(select_body)
 	_system.view_requested.connect(func() -> void: _maps.enter_system(_selected_star))
 	_system.order_requested.connect(send_order)
-	_system.patrol_toggled.connect(toggle_patrol_stop)
+	_system.patrol.stop_added.connect(add_patrol_stop)
+	_system.patrol.stop_dropped.connect(func(star: int) -> void:
+		sim.ships[_selected_ship].patrol_draft.erase(star)
+		refresh())
+	_system.patrol.sent.connect(func() -> void: press_patrol(sim.ships[_selected_ship]))
+	_system.patrol.cleared.connect(func() -> void:
+		sim.ships[_selected_ship].patrol_draft.clear()
+		refresh())
 	_system.investigate_requested.connect(send_to_investigate)
 	_system.retake_requested.connect(send_to_retake)
 	_system.press_on_requested.connect(press_on)
@@ -906,12 +913,19 @@ func select_star(id: int) -> void:
 	refresh()
 
 
-## Sends the selected ship to a star at once, if the order form has nothing to warn of or to ask.
+## While a patrol is being planned this adds the star to it. Otherwise it
+## sends the selected ship to a star at once, if the order form has nothing to warn of or to ask.
 ## Otherwise it only opens the form there.
 func order_to(id: int) -> void:
 	select_star(id)
 	var ship := sim.ships[_selected_ship]
 	var place := sim.stars[id].short_name()
+	if PatrolPlan.is_open(sim, ship):
+		var had := id in ship.patrol_draft
+		add_patrol_stop()
+		_notice.tell("%s is on the patrol already" % place if had else "%s added to the patrol" % place if id in ship.patrol_draft
+				else "A patrol covers at most %d systems" % Simulation.PATROL_MAX)
+		return
 	var state := sim.last_known(ship).state
 	if ship.ordered_star == id and _system.sends_at_once:
 		_notice.tell("%s already has orders for %s" % [ship.name, place])
@@ -1056,14 +1070,12 @@ func press_patrol(ship: Ship) -> void:
 	refresh()
 
 
-## Adds the selected system to the selected frigate's patrol plan, or takes it off.
-func toggle_patrol_stop() -> void:
+## Adds the selected system to the selected frigate's patrol plan.
+func add_patrol_stop() -> void:
 	var ship := sim.ships[_selected_ship]
 	if _selected_star < 0 or not sim.can_patrol(ship):
 		return
-	if _selected_star in ship.patrol_draft:
-		ship.patrol_draft.erase(_selected_star)
-	elif ship.patrol_draft.size() < Simulation.PATROL_MAX:
+	if _selected_star not in ship.patrol_draft and ship.patrol_draft.size() < Simulation.PATROL_MAX:
 		ship.patrol_draft.append(_selected_star)
 	refresh()
 
@@ -1254,10 +1266,6 @@ func _new_ship_card(ship: Ship) -> ShipCard:
 	card.explore_toggled.connect(toggle_exploring.bind(ship))
 	card.captain_picked.connect(assign_captain.bind(ship))
 	card.hunt_toggled.connect(toggle_hunting.bind(ship))
-	card.patrol_pressed.connect(press_patrol.bind(ship))
-	card.patrol_cleared.connect(func() -> void:
-		ship.patrol_draft.clear()
-		refresh())
 	card.repair_pressed.connect(send_home.bind(ship))
 	card.fuel_pressed.connect(func() -> void:
 		sim.fuel.send_fuel(sim, ship)

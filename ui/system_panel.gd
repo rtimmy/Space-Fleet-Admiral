@@ -1,13 +1,11 @@
 class_name SystemPanel
 extends VBoxContainer
-## Details for the selected star, and the order form for the selected ship.
+## Details for the selected star, and the order form for the selected ship, which sits in its own dock below.
 
 signal order_requested
 signal view_requested
 signal body_picked(body: SystemBody)
 signal route_start_picked
-## The selected system was added to the frigate's patrol plan, or taken off it.
-signal patrol_toggled
 ## Send the selected frigate to survey the system.
 signal investigate_requested
 ## Send the ship without letting it stop for fuel.
@@ -71,7 +69,13 @@ var _start_for := Vector2i(-1, -1)
 @onready var _estimate_box: Control = %EstimateBox
 @onready var _estimate: GridContainer = %Estimate
 @onready var _send: Button = %SendButton
-var _patrol := Button.new()
+@onready var _dock: OrderDock = %Orders
+## The frigate's patrol, planned and sent here too.
+var patrol := PatrolPlan.new()
+# The legs of the trip, folded under what matters most.
+var _legs := GridContainer.new()
+var _legs_toggle := Button.new()
+var _legs_open := false
 var _red_line := Button.new()
 # Chooses the richest place to mine where nothing is livable.
 var _site := Button.new()
@@ -143,10 +147,17 @@ func _ready() -> void:
 	_site.name = "SiteButton"
 	_site.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_site.pressed.connect(func() -> void: body_picked.emit(_site_body))
-	_order_note.add_sibling(_site)
-	_patrol.name = "PatrolButton"
-	_patrol.pressed.connect(patrol_toggled.emit)
-	_send.add_sibling(_patrol)
+	_send.add_sibling(patrol)
+	_legs_toggle.theme_type_variation = "Row"
+	_legs_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_legs_toggle.pressed.connect(func() -> void:
+		_legs_open = not _legs_open
+		_show_legs())
+	_legs.columns = 2
+	_legs.add_theme_constant_override("v_separation", 1)
+	_estimate.add_sibling(_legs)
+	_estimate.add_sibling(_legs_toggle)
+	_show_legs()
 	_investigate.name = "InvestigateButton"
 	_investigate.pressed.connect(investigate_requested.emit)
 	_send.add_sibling(_investigate)
@@ -164,12 +175,14 @@ func _ready() -> void:
 	_warning.theme_type_variation = "Value"
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warning.add_theme_color_override("font_color", ConsoleTheme.STALE)
-	_estimate_box.add_sibling(_warning)
+	_order_note.add_sibling(_warning)
 	_breaks.name = "Breaks"
 	_breaks.theme_type_variation = "Value"
 	_breaks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_breaks.add_theme_color_override("font_color", ConsoleTheme.HOSTILE)
-	_warning.add_sibling(_breaks)
+	# What could stop the Admiral comes before what it costs.
+	_order_note.add_sibling(_breaks)
+	_order_note.add_sibling(_site)
 	_open.pressed.connect(view_requested.emit)
 	_start.item_selected.connect(func(index: int) -> void:
 		route_start = _starts[index]
@@ -180,30 +193,31 @@ func _ready() -> void:
 func clear() -> void:
 	_start_for = Vector2i(-1, -1)
 	_listed = []
+	patrol.clear()
 
 
-## Scrolls to the order form, which long facts about a system push out of view.
+## Draws the eye to the order form.
 func show_orders() -> void:
-	var scroll: Node = get_parent()
-	while scroll and not scroll is ScrollContainer:
-		scroll = scroll.get_parent()
-	if scroll == null:
-		return
-	# The panel has to take its new height first.
+	# It has to take its new height first.
 	await get_tree().process_frame
-	await get_tree().process_frame
-	# Its beginning matters most, if not all of it fits.
-	scroll.ensure_control_visible(_send)
-	scroll.ensure_control_visible(_order_note)
+	_dock.point_out()
+
+
+func _show_legs() -> void:
+	_legs_toggle.text = "– Leg by leg" if _legs_open else "+ Leg by leg"
+	_legs.visible = _legs_open
 
 
 func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, body: SystemBody) -> void:
 	_prompt.visible = star_id < 0
 	_details.visible = star_id >= 0
-	_patrol.visible = false
 	_site.visible = false
 	_update_start(sim, star_id, ship)
+	_dock.show_subject(sim, ship, sim.stars[star_id] if star_id >= 0 else null)
+	patrol.show_plan(sim, ship, sim.stars[star_id] if star_id >= 0 else null)
 	if star_id < 0:
+		_show_no_star(sim, ship)
+		_show_patrol(sim, ship)
 		return
 	var star := sim.stars[star_id]
 	_name.text = star.short_name()
@@ -285,6 +299,7 @@ func show_system(sim: Simulation, star_id: int, ship: Ship, in_system: bool, bod
 	_list_worlds(star.known_bodies() if in_system else ([] as Array[SystemBody]), body)
 	_show_body(body)
 	_show_order_form(sim, star, ship, body)
+	_show_patrol(sim, ship)
 
 
 ## Whether ships can refuel at a system, as far as headquarters knows, or "" where there is nothing to say.
@@ -812,6 +827,31 @@ static func _fit_and_risk(officer: Officer, ship: Ship) -> String:
 	return "%s fit, %d%% risk" % [Officer.FIT_NAMES[fit].to_lower(), roundi(Roster.RISKS[fit] * 100.0)]
 
 
+# While a patrol is being planned the form is about that alone.
+func _show_patrol(sim: Simulation, ship: Ship) -> void:
+	if not PatrolPlan.is_open(sim, ship):
+		return
+	sends_at_once = false
+	for part: Control in [_estimate_box, _start_row, _site, _send, _investigate, _press_on, _retake, _return]:
+		part.visible = false
+	# Short when there is a warning, which has to stay in sight.
+	_order_note.text = "Right-click a star to add it." if patrol.breaks or patrol.tours else ("It visits the systems in a new random order each circuit, %d to %d days at each. Click a star to add it, or right-click to add it at once."
+			% [roundi(Simulation.PATROL_STAY[0]), roundi(Simulation.PATROL_STAY[1])])
+	_breaks.visible = patrol.breaks != ""
+	_breaks.text = patrol.breaks
+	_warning.visible = patrol.tours != ""
+	_warning.text = patrol.tours
+
+
+# With no star picked, all it can do is call the ship home or see to its patrol.
+func _show_no_star(sim: Simulation, ship: Ship) -> void:
+	sends_at_once = false
+	for part: Control in [_warning, _breaks, _estimate_box, _send, _investigate, _press_on, _retake]:
+		part.visible = false
+	_order_note.text = "Pick a star on the map to send it there."
+	_show_return(sim, null, ship)
+
+
 func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: SystemBody) -> void:
 	sends_at_once = false
 	_warning.visible = false
@@ -821,6 +861,8 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_press_on.visible = false
 	_retake.visible = false
 	_show_return(sim, star, ship)
+	_legs_toggle.visible = false
+	_legs.visible = false
 	var carries_envoy := sim.diplomacy != null and sim.diplomacy.carrier(sim) == ship
 	if ship.role == "cargo" and not ship.laid_up and not carries_envoy:
 		_show_route_form(sim, star, ship)
@@ -855,7 +897,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	if plan == null:
 		_order_note.text = "No jump route from this ship's last known position."
 		return
-	var usual := "Orders for %s (%s), planned from its last reported position:" % [ship.name, ship.role]
+	var usual := "Planned from its last reported position."
 	_order_note.text = usual
 	if settlers_home:
 		_order_note.text = "%s %s would come home with its settlers still aboard." % [_why_not_sol(star, body), ship.name]
@@ -897,7 +939,6 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		_send.text = "Send without a CO"
 	elif star.id != 0:
 		_show_tours(sim, ship, plan)
-	_show_patrol(sim, star, ship)
 	var breaks := sim.diplomacy.order_warnings(sim, ship, star.id) if sim.diplomacy else ([] as Array[String])
 	var left := Convoys.lifts_troops(sim, ship, star.id)
 	if left:
@@ -911,16 +952,21 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 	_show_retake(sim, star, ship)
 	_show_press_on(sim, star, ship, plan)
 	var rows: Array[Array] = [
+		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
+		["You hear of it about", "Day %d" % (roundi(plan.arrival_day) + plan.report_days)],
+	]
+	_legs_toggle.visible = true
+	_show_legs()
+	_fill(_legs, [
 		["Courier to ship", "~%d d" % plan.courier_days],
 		["Out to jump limit", "%d d" % roundi(plan.out_days)],
 		["%s × %d d" % [_jumps(plan.jumps), Simulation.JUMP_DAYS], "%d d" % (plan.jumps * Simulation.JUMP_DAYS)],
 		["In to orbit", "%d d" % roundi(plan.in_days)],
-		["Arrival about", "Day %d" % roundi(plan.arrival_day)],
-		["Report reaches HQ", "+%d d" % plan.report_days],
-	]
+		["Report to HQ", "%d d" % plan.report_days],
+	] as Array[Array], "Data", "Data", true)
 	if plan.fuel:
 		if plan.fuel.via >= 0:
-			rows.insert(1, ["Refuel first at %s" % sim.stars[plan.fuel.via].short_name(), "+%d d" % roundi(plan.refuel_days)])
+			rows.insert(0, ["Refuel first at %s" % sim.stars[plan.fuel.via].short_name(), "+%d d" % roundi(plan.refuel_days)])
 		rows.append(["Fuel on arrival", "Waits for more at Sol" if plan.fuel.stuck and plan.fuel.waits else "Too little to go" if plan.fuel.stuck else "%d of %d" % [
 				floori(plan.fuel.left + 0.01), roundi(Fuel.tank(ship))]])
 		if plan.fuel.iridium > 0.0:
@@ -992,7 +1038,7 @@ static func _landing_force(sim: Simulation, star: StarSystem, ship: Ship) -> int
 # The chances of a frigate and its squadron against a garrison, and against the counterattack to expect.
 static func _garrison_odds(sim: Simulation, rival: Rival, known: int, ship: Ship) -> Array[Array]:
 	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
-	var rows: Array[Array] = [["Odds in a fight", "win/lose ship"]]
+	var rows: Array[Array] = [["In a fight", "win/lose ship"]]
 	for count: int in range(1, Blockades.MOST_SHIPS + 1):
 		var odds := sim.combat.forecast(sim, squadron, count, rival)
 		rows.append(["  %d warship%s%s" % [count, "" if count == 1 else "s", " (last seen)" if count == known else ""],
@@ -1004,7 +1050,7 @@ static func _garrison_odds(sim: Simulation, rival: Rival, known: int, ship: Ship
 static func _home_odds(sim: Simulation, rival: Rival, ship: Ship) -> Array[Array]:
 	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
 	var fleet := sim.intel.fleet_estimate(rival, roundi(sim.now))
-	var rows: Array[Array] = [["Odds at its home", "win/lose ship"]]
+	var rows: Array[Array] = [["At its home", "win/lose ship"]]
 	for count: int in range(mini(OpenWar.DEFENDERS, fleet.fleet_low), mini(OpenWar.DEFENDERS, fleet.fleet_high) + 1):
 		var odds := sim.combat.forecast(sim, squadron, count + 1, rival)
 		rows.append(["  %d warship%s and the yards" % [count, "" if count == 1 else "s"], "%d%% / %d%%" % [roundi(odds.x * 100.0), roundi(odds.y * 100.0)]])
@@ -1084,7 +1130,7 @@ func _show_attack(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 # A quick way home from wherever the ship is, whichever system is picked. With Sol picked, the button above does it.
 func _show_return(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 	# A cargo transport ends its route on its card, and a captain who asks to come home for repairs is answered there.
-	_return.visible = not (star.id == 0 or ship.gone or ship.laid_up or ship.damage_known or ship.request_known
+	_return.visible = not (star != null and star.id == 0 or ship.gone or ship.laid_up or ship.damage_known or ship.request_known
 			or ship.role == "cargo" or Roster.is_at_sol(sim, ship))
 	var plan := sim.estimate(ship, 0) if _return.visible else null
 	_return.visible = plan != null
@@ -1160,27 +1206,6 @@ func _show_investigate(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_investigate.text = "Investigate%s · %d days there" % [" anyway" if _breaks.visible else "", days]
 
 
-# Adding the system to the frigate's patrol plan, or taking it off. The plan is sent from the ship's card.
-func _show_patrol(sim: Simulation, star: StarSystem, ship: Ship) -> void:
-	_patrol.visible = sim.can_patrol(ship)
-	if not _patrol.visible:
-		return
-	var draft := ship.patrol_draft
-	var planned := star.id in draft
-	_patrol.disabled = not planned and draft.size() >= Simulation.PATROL_MAX
-	if planned:
-		_patrol.text = "Take %s off the patrol" % star.short_name()
-	elif _patrol.disabled:
-		_patrol.text = "A patrol covers at most %d systems" % Simulation.PATROL_MAX
-	elif draft.is_empty():
-		_patrol.text = "Add %s to a patrol" % star.short_name()
-	else:
-		_patrol.text = "Add %s to the patrol (%d so far)" % [star.short_name(), draft.size()]
-	_patrol.tooltip_text = ("Plan a patrol of %d to %d systems, then send it from %s's card. It visits them in a new "
-			+ "random order each circuit, so raiders and rivals learn how often it is at each, but not when.") % [
-			Simulation.PATROL_MIN, Simulation.PATROL_MAX, ship.name]
-
-
 ## For example "Halcyon, Wolf 359 and GJ 1061", with short names.
 static func patrol_names(sim: Simulation, systems: Array[int]) -> String:
 	var names: Array[String] = []
@@ -1207,7 +1232,7 @@ static func _odds(sim: Simulation, star: StarSystem, ship: Ship) -> Array[Array]
 		if raider.is_known() and raider.known_star == star.id:
 			rows.append(["Raiders seen", "%d, %d d ago" % [raider.known_count, roundi(sim.now - raider.known_day)]])
 	var squadron := Combat.known_squadron(sim, ship) if ship.ordered_leader < 0 else ([ship] as Array[Ship])
-	rows.append(["Odds in a fight", "win/lose ship"])
+	rows.append(["In a fight", "win/lose ship"])
 	# Bigger bands too, once one is known to be about.
 	var largest := 3
 	for raider in sim.raiders:

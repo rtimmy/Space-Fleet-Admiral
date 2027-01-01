@@ -336,6 +336,7 @@ func _initialize() -> void:
 	_test_standing_repairs()
 	_test_standing_tours()
 	await _test_standing_menu()
+	await _test_order_dock()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -5654,24 +5655,28 @@ func _test_tour_warning() -> void:
 	var other := Simulation.new(42, "Middle")
 	var card := ShipCard.new()
 	card.selected = true
+	var patrol := PatrolPlan.new()
 	for role: String in ["survey", "frigate"]:
 		var one := _ship_of(other, role)
 		var aboard := other.roster.captain_of(one)
 		aboard.rank = Officer.Rank.COMMANDER
 		if role == "frigate":
 			one.patrol_draft.assign([other.lanes[0][0], other.lanes[0][1], other.lanes[0][2]])
-		var buttons: Array = [card._explore] if role == "survey" else [card._hunt, card._patrol]
+		var buttons: Array = [card._explore] if role == "survey" else [card._hunt, patrol._send]
 		for over: bool in [false, true, false]:
 			aboard.took_command = -Roster.TOUR_YEARS * Economy.YEAR + (-5.0 if over else 5.0)
 			card.show_ship(other, one)
+			patrol.show_plan(other, one, null)
 			for button: Button in buttons:
 				_check(button.visible and button.text.contains("same CO") == over and button.tooltip_text.contains(aboard.name) == over
 						and (button.theme_type_variation == "Danger") == over, "%s warns only once the tour is over: %s" % [role, button.text])
 		aboard.took_command = -2000.0
 		one.captain = -1
 		card.show_ship(other, one)
+		patrol.show_plan(other, one, null)
 		_check(buttons.all(func(b: Button) -> bool: return b.text.contains("without a CO")), "no captain at all is the graver warning")
 	card.free()
+	patrol.free()
 	main.queue_free()
 	await process_frame
 
@@ -16585,3 +16590,68 @@ func _test_standing_menu() -> void:
 	main.new_sector()
 	_check(main.sim.standing.repairs == StandingOrders.Repairs.ASK and menu._repairs[0].button_pressed and not menu._posts.button_pressed, "a new game starts without them")
 	main.queue_free()
+
+
+# Ship, destination, price and Send are in one place that never scrolls away, and a patrol is planned and sent there.
+func _test_order_dock() -> void:
+	var before := root.size
+	root.size = Vector2i(1440, 900)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	var sim: Simulation = main.sim
+	var form: SystemPanel = main._system
+	var dock: OrderDock = main.get_node("%Orders")
+	var title: Label = main.get_node("%OrderTitle")
+	var frigate := _ship_of(sim, "frigate")
+	var stars := sim.lanes[0]
+	main.select_ship(frigate.id)
+	_check(dock.is_visible_in_tree() and title.text == frigate.name and not form._send.visible and not form.patrol.visible, "with no star picked it only names the ship")
+	main.select_star(stars[0])
+	_check(title.text == "%s → %s" % [frigate.name, sim.stars[stars[0]].short_name()], "then also where it would go")
+	_check(form._send.is_visible_in_tree() and not form._legs.visible, "with the button, and the legs folded")
+	form._legs_toggle.pressed.emit()
+	_check(form._legs.visible, "which a click unfolds")
+	form._legs_toggle.pressed.emit()
+	for role: String in ["frigate", "colony", "cargo", "survey"]:
+		main.select_ship(_ship_of(sim, role).id)
+		for i in 5:
+			await process_frame
+		var panel: Control = dock.get_parent_control()
+		_check(panel.get_global_rect().grow(1.0).encloses(dock.get_global_rect()), "%s: the form stays inside the panel" % role)
+		_check(dock.size.y < panel.size.y * 0.7, "%s: and leaves room for the system: %d of %d" % [role, dock.size.y, panel.size.y])
+		_check(not form._send.visible or panel.get_global_rect().encloses(form._send.get_global_rect()), "%s: the button is always in view" % role)
+	main.select_ship(frigate.id)
+	_check(form.sends_at_once and form._send.theme_type_variation == &"Primary", "a plain order is ready to go")
+	form.patrol._add.pressed.emit()
+	_check(frigate.patrol_draft == [stars[0]] and form.patrol._send.disabled and not form.patrol._add.visible, "one system is no patrol yet")
+	main.select_star(stars[1])
+	form.patrol._add.pressed.emit()
+	_check(not form.patrol._send.disabled and form.patrol._send.theme_type_variation == &"Primary" and not form._send.visible, "with two it can go, and the form is about nothing else")
+	main.order_to(stars[1])
+	_check(frigate.patrol_draft.size() == 2 and frigate.unconfirmed_orders() == 0, "a right-click now sends nothing")
+	sim.roster.captain_of(frigate).took_command = -5.0 * Economy.YEAR
+	main._choose_text_size(150)
+	main.refresh()
+	for i in 12:
+		await process_frame
+	_check(form._warning.visible and form._warning.text.contains("tour"), "a tour that is over is in plain sight")
+	var layout: Control = main.get_node("Layout")
+	_check(layout.get_combined_minimum_size().y <= main.size.y + 1.0, "large text never pushes the screen out of the window: %d of %d" % [layout.get_combined_minimum_size().y, main.size.y])
+	main._choose_text_size(100)
+	sim.roster.captain_of(frigate).took_command = 0.0
+	main.refresh()
+	(form.patrol._stops.get_child(0) as Button).pressed.emit()
+	_check(frigate.patrol_draft == [stars[1]] and form.patrol._stops.get_child_count() == 1, "a click takes a stop off")
+	main.select_star(stars[0])
+	form.patrol._add.pressed.emit()
+	form.patrol._send.pressed.emit()
+	_check(frigate.ordered_patrol == [stars[1], stars[0]] and frigate.patrol_draft.is_empty(), "and the patrol is sent from there")
+	_check(form.patrol._send.text == "Stop patrolling", "where it can be stopped again")
+	form.patrol._send.pressed.emit()
+	_check(frigate.ordered_patrol.is_empty(), "which it is")
+	main.queue_free()
+	root.size = before
+	await process_frame

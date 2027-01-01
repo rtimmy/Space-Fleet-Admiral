@@ -102,7 +102,7 @@ They choose on the title screen, in the council chamber of the state they pick. 
 
 Sol builds any number at once, limited only by money. Ordering an envoy ship moves the Hawks −2 and the Doves +2, and ordering a troop transport does the reverse. A ship at Sol can be laid up to save its upkeep; bringing it back costs 1.
 
-**Right-clicking a star** on the sector map sends the selected ship there at once. If the order form would warn of anything, nothing is sent and the form opens there instead. The same goes for an order that ends other work, such as a patrol, an investigation or a place in a squadron; for raiders last seen there who would probably win; and for a system where the ship could attack or land troops. Colony ships and cargo transports always go through the form, as they need a world or a route.
+**Right-clicking a star** on the sector map sends the selected ship there at once. If the order form would warn of anything, nothing is sent and the form opens there instead. The same goes for an order that ends other work, such as a patrol, an investigation or a place in a squadron; for raiders last seen there who would probably win; and for a system where the ship could attack or land troops. Colony ships and cargo transports always go through the form, as they need a world or a route. While a patrol is being planned for the ship, a right-click adds the star to it instead.
 
 **Return to Sol**, below the button that sends a ship out, orders it home whichever system is picked. Cargo transports have **End route, return to Sol** on their card instead.
 
@@ -182,7 +182,7 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 | Late | 120 days | 3 days |
 
 - **A patrol** covers two to four systems. The first stop is the nearest. After that the order is random on each circuit, with a stay of 20 to 40 days at each.
-- Any other order ends the patrol. Repairs pause it. If the lead ship is lost, the next takes the patrol over.
+- It is planned on the order form: pick a star and add it, or right-click more stars, then send it from there. The form warns of treaties it would break. Any other order ends the patrol. Repairs pause it. If the lead ship is lost, the next takes the patrol over.
 - A patrol reports only when something happens.
 - "Show coverage" rings each system on the map by its watch.
 
@@ -1345,7 +1345,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
   - They are appointed for the whole game, aren't an officer from the roster, and stay when the Admiral changes.
 - **Screens:** the council and its reviews, the epilogue, readiness report, budget (this year, ships by year, and a build plan), threat assessment, personnel and battle replays. The last 20 battles can be watched again.
 - **Personnel**, opened from the Officers tab, grows with the window past 1080p. It has a board above a table of officers and timelines of officers and ships. Officers are dragged between three columns: ashore (those waiting at Sol, and this year's recruits), the ships that need an officer, and The Academy with a box for each skill. Dropping a recruit on a ship or course recruits them too. While one is dragged, places that can take them light up, with their fit for each ship and what each course would teach. The game asks first when someone will resent the move or a course is lost. Officers can't be moved while their ship is away or has orders.
-- **The order form** shows travel times and warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
+- **The order form** stays at the foot of the right-hand panel, whatever the facts about the system take up. It names the ship, its commanding officer and the destination, and has every button that sends the ship somewhere. It shows when the ship arrives, when HQ hears of it, the fuel, and the odds or the risk; the legs of the trip unfold. It warns of missing commanding officers, tours that are over or soon will be, broken treaties and long odds. The Admiral may send the ship anyway.
 - **Log:** filters for battles, rivals, council, colonies, fleet and news. It keeps 1,000 entries and shows the newest 300 that match. A battle's result stays hidden until the player has seen it.
 - **The console** takes its color from the state's exact alignment, as do portraits and council rooms. Maps, contacts and warnings keep theirs. The room and the government's emblem change with the regime.
 - **Text size:** 100%, 125% or 150%, in the settings. The whole interface grows with it, but never beyond what the window has room for. Screens that fill the window, such as the council, stop growing sooner.

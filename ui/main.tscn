@@ -18,6 +18,7 @@
 [ext_resource type="Script" path="res://ui/ship_list.gd" id="ships"]
 [ext_resource type="Script" path="res://ui/colony_list.gd" id="colonies"]
 [ext_resource type="Script" path="res://ui/group_list.gd" id="groups"]
+[ext_resource type="Script" path="res://ui/order_dock.gd" id="orders"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -379,139 +380,196 @@ script = ExtResource("mandates")
 custom_minimum_size = Vector2(290, 0)
 layout_mode = 2
 
-[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Info"]
+[node name="Column" type="VBoxContainer" parent="Layout/Body/Info"]
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Layout/Body/Info/Column"]
+size_flags_vertical = 3
 horizontal_scroll_mode = 0
 layout_mode = 2
 
-[node name="SystemPanel" type="VBoxContainer" parent="Layout/Body/Info/Scroll"]
+[node name="SystemPanel" type="VBoxContainer" parent="Layout/Body/Info/Column/Scroll"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 layout_mode = 2
 script = ExtResource("system")
 
-[node name="Heading" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel"]
+[node name="Heading" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel"]
 theme_type_variation = &"Heading"
 text = "SYSTEM"
 layout_mode = 2
 
-[node name="Prompt" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel"]
+[node name="Prompt" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel"]
 unique_name_in_owner = true
 theme_type_variation = &"Note"
 text = "Select a star."
 layout_mode = 2
 
-[node name="Details" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel"]
+[node name="Details" type="VBoxContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel"]
 unique_name_in_owner = true
 visible = false
 theme_override_constants/separation = 8
 layout_mode = 2
 
-[node name="SystemName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="SystemName" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 theme_type_variation = &"SystemName"
 autowrap_mode = 3
 layout_mode = 2
 
-[node name="ClaimNote" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="ClaimNote" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 theme_type_variation = &"Note"
 layout_mode = 2
 
-[node name="Facts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="Facts" type="GridContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 columns = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 3
 layout_mode = 2
 
-[node name="ColonyBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="ColonyBox" type="PanelContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
 theme_type_variation = &"Card"
 
-[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox"]
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/ColonyBox"]
 layout_mode = 2
 
-[node name="ColonyName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox/Rows"]
+[node name="ColonyName" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/ColonyBox/Rows"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ShipName"
 
-[node name="ColonyFacts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/ColonyBox/Rows"]
+[node name="ColonyFacts" type="GridContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/ColonyBox/Rows"]
 unique_name_in_owner = true
 layout_mode = 2
 columns = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 3
 
-[node name="OpenSystem" type="Button" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="OpenSystem" type="Button" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open system view"
 
-[node name="Worlds" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="Worlds" type="VBoxContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 1
 
-[node name="BodyBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="BodyBox" type="PanelContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"Card"
 
-[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox"]
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/BodyBox"]
 layout_mode = 2
 
-[node name="BodyName" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox/Rows"]
+[node name="BodyName" type="Label" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/BodyBox/Rows"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ShipName"
 
-[node name="BodyFacts" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/BodyBox/Rows"]
+[node name="BodyFacts" type="GridContainer" parent="Layout/Body/Info/Column/Scroll/SystemPanel/Details/BodyBox/Rows"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 3
 columns = 2
 
-[node name="OrderNote" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="Orders" type="PanelContainer" parent="Layout/Body/Info/Column"]
+unique_name_in_owner = true
+theme_type_variation = &"Card"
+script = ExtResource("orders")
+layout_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Column/Orders"]
+theme_override_constants/separation = 6
+layout_mode = 2
+
+[node name="Heading" type="Label" parent="Layout/Body/Info/Column/Orders/Rows"]
+theme_type_variation = &"Heading"
+text = "ORDERS"
+layout_mode = 2
+
+[node name="OrderTitle" type="Label" parent="Layout/Body/Info/Column/Orders/Rows"]
+unique_name_in_owner = true
+theme_type_variation = &"ShipName"
+autowrap_mode = 3
+layout_mode = 2
+
+[node name="OrderWho" type="Label" parent="Layout/Body/Info/Column/Orders/Rows"]
 unique_name_in_owner = true
 theme_type_variation = &"Note"
 autowrap_mode = 3
 layout_mode = 2
 
-[node name="StartRow" type="HBoxContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="OrderBody" type="ScrollContainer" parent="Layout/Body/Info/Column/Orders/Rows"]
+unique_name_in_owner = true
+horizontal_scroll_mode = 0
+layout_mode = 2
+
+[node name="OrderContent" type="VBoxContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+layout_mode = 2
+
+[node name="OrderNote" type="Label" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent"]
+unique_name_in_owner = true
+theme_type_variation = &"Note"
+autowrap_mode = 3
+layout_mode = 2
+
+[node name="StartRow" type="HBoxContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent"]
 unique_name_in_owner = true
 visible = false
 theme_override_constants/separation = 8
 layout_mode = 2
 
-[node name="Label" type="Label" parent="Layout/Body/Info/Scroll/SystemPanel/Details/StartRow"]
+[node name="Label" type="Label" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent/StartRow"]
 theme_type_variation = &"Dim"
 text = "Starts at"
 layout_mode = 2
 
-[node name="RouteStart" type="OptionButton" parent="Layout/Body/Info/Scroll/SystemPanel/Details/StartRow"]
+[node name="RouteStart" type="OptionButton" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent/StartRow"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
 tooltip_text = "Where supplies are loaded: Sol, or a world grown to Colony size."
 layout_mode = 2
 
-[node name="EstimateBox" type="PanelContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="EstimateBox" type="PanelContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent"]
 unique_name_in_owner = true
 theme_type_variation = &"Card"
 layout_mode = 2
 
-[node name="Estimate" type="GridContainer" parent="Layout/Body/Info/Scroll/SystemPanel/Details/EstimateBox"]
+[node name="Rows" type="VBoxContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent/EstimateBox"]
+layout_mode = 2
+
+[node name="Estimate" type="GridContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderBody/OrderContent/EstimateBox/Rows"]
 unique_name_in_owner = true
 columns = 2
 theme_override_constants/v_separation = 1
 layout_mode = 2
 
-[node name="SendButton" type="Button" parent="Layout/Body/Info/Scroll/SystemPanel/Details"]
+[node name="OrderFootScroll" type="ScrollContainer" parent="Layout/Body/Info/Column/Orders/Rows"]
+unique_name_in_owner = true
+horizontal_scroll_mode = 0
+layout_mode = 2
+
+[node name="OrderFoot" type="VBoxContainer" parent="Layout/Body/Info/Column/Orders/Rows/OrderFootScroll"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+layout_mode = 2
+
+[node name="SendButton" type="Button" parent="Layout/Body/Info/Column/Orders/Rows/OrderFootScroll/OrderFoot"]
 unique_name_in_owner = true
 theme_type_variation = &"Primary"
 custom_minimum_size = Vector2(0, 32)

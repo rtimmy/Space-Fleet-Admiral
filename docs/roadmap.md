@@ -321,9 +321,7 @@ What stops the clock, readiness by exception, right-click orders, the title scre
 
 ### Step 2: the desk
 
-The inbox, the decision card, the mandates strip and the Chief of Staff are built: see [rules.md](rules.md#19-the-interface), section 19. So are standing orders for repairs and tours: see section 3.
-
-- **The order form beside the ship** `Proposed` — ship, destination, cost and Send in one place, with patrols planned and sent there too.
+Everything in this step is built. The inbox, the decision card, the mandates strip, the Chief of Staff and the order form: see [rules.md](rules.md#19-the-interface), section 19. So are standing orders for repairs and tours: see section 3.
 
 ### Step 3: couriers on the map
 
