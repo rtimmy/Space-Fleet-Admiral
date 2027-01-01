@@ -458,6 +458,12 @@ func _compare_run(run: Dictionary, reference: Dictionary) -> void:
 		# The prototype called barren worlds "none", and only its last drive was fusion.
 		var text := entry.text.replace("best world barren", "best world none").replace("none, only an asteroid belt", "none")
 		text = text.replace("Early fusion", "Chemical").replace("Improved fusion", "Nuclear thermal").replace("Advanced fusion", "Fusion")
+		# It also gave away the day a courier would really arrive, which is now kept from the player.
+		if text.begins_with("Courier dispatched: "):
+			for ship in sim.ships:
+				for order in ship.orders:
+					if order.sent == entry.time and text.begins_with("Courier dispatched: %s to " % ship.name):
+						text = text.replace("about Day %d." % roundi(order.expected), "about Day %d." % roundi(order.delivered))
 		_check_near([entry.time, text, entry.type], run.log[i], "%s log line %d" % [label, i])
 
 
@@ -16693,3 +16699,32 @@ func _test_couriers() -> void:
 	_check(ShipCard.courier_notes(sim, ship)[0].contains("days late"), "and then the card says how late it is: %s" % [ShipCard.courier_notes(sim, ship)])
 	ship.gone = true
 	_check(Couriers.of_ship(sim, ship).is_empty(), "once the loss is known nothing is expected")
+
+	# Dates go by where the ship was last reported, and never by where it is.
+	var dates: Array[float] = []
+	var logged: Array[String] = []
+	for moved: bool in [false, true]:
+		sim = Simulation.new(42, "Middle")
+		ship = _ship_of(sim, "frigate")
+		_place(ship, near)
+		sim.advance(200.0, false)
+		if moved:
+			# It left ten days ago, of which no word can have come.
+			ship.track.legs.assign([Leg.stay(near, 0.0, 0.0, sim.now - 10.0), Leg.stay(Array(sim.hops).find(2), 0.0, sim.now - 10.0, Leg.FOREVER)])
+			sim._known_cache.clear()
+		sim.set_stance(ship, Ship.Posture.AGGRESSIVE, Ship.Withdraw.HALF)
+		order = ship.orders.back()
+		dates.append(order.expected)
+		logged.append(sim.log_entries[0].text)
+		_check((absf(order.delivered - order.expected) > 1.0) == moved, "the courier itself goes by the truth")
+		_check(not order.is_rough, "and headquarters thinks it is at anchor")
+	_check(dates[0] == dates[1] and logged[0] == logged[1], "the same day is shown either way: %s" % [dates])
+	sim = Simulation.new(42, "Middle")
+	ship = _ship_of(sim, "frigate")
+	sim.order_ship(ship, near)
+	sim.advance(20.0, false)
+	sim.order_ship(ship, sim.lanes[0][1])
+	_check(ship.orders.back().is_rough and ShipCard.courier_notes(sim, ship)[0].contains("weeks off"), "a ship on the move makes for a rough date, and the card says so")
+	# Orders from a save made before these dates were kept have none.
+	ship.orders.assign([CourierOrder.new(sim.now, sim.now + 30.0, near)])
+	_check(ShipCard.courier_notes(sim, ship) == (["Orders not confirmed yet"] as Array[String]) and Couriers.of_ship(sim, ship).is_empty(), "an older save's orders show no date")

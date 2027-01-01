@@ -743,7 +743,12 @@ func _delivery_time(ship: Ship) -> float:
 
 
 func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
-	order.bound_for = last_known(ship).state.next_star()
+	var known := last_known(ship).state
+	order.bound_for = known.next_star()
+	order.expected = now + report_delay(known)
+	var before := _latest_move(ship)
+	order.is_rough = known.kind != Leg.Kind.STAY or before != null and (not before.acknowledged or before.is_patrol
+			or before.explore or before.hunt or before.duty != null)
 	ship.orders.append(order)
 	if ship.request_known and not order.is_stance and not order.is_repair:
 		# Any other orders refuse the captain's request.
@@ -752,7 +757,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 		ship.refused = true
 		Combat.refusal_hurts(roster.captain_of(ship))
 	if order.is_repair or order.is_carry_on:
-		add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
+		add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.expected)], "cmd")
 		return
 	# A ship on its way to join another may be under its lead by now, so its orders are its own.
 	order.to_squadron = (order.is_stance or ship.ordered_leader < 0) and ship.ordered_join == null and not order.is_join
@@ -769,7 +774,7 @@ func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
 		if roster:
 			for mate in Combat.known_squadron(self, ship):
 				roster.order_given(self, mate)
-	add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.delivered)], "cmd")
+	add_log(now, "Courier dispatched: %s. Delivery expected about Day %d." % [what, roundi(order.expected)], "cmd")
 
 
 ## The newest position headquarters can know: the latest moment whose report has

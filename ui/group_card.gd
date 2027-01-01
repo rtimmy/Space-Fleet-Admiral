@@ -138,8 +138,8 @@ static func _what(sim: Simulation, order: CourierOrder) -> String:
 
 
 static func _progress(sim: Simulation, order: CourierOrder) -> String:
-	if sim.now < order.delivered:
-		return "The courier arrives about Day %d" % roundi(order.delivered)
+	if sim.now < order.expected:
+		return "The courier arrives about Day %d" % roundi(order.expected)
 	return "Waiting for the ship to confirm"
 
 

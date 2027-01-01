@@ -3,6 +3,7 @@ extends RefCounted
 ## An order carried to a ship by courier.
 
 var sent: float
+## The day it really reaches the ship, which depends on where that really is. Never shown.
 var delivered: float
 var dest: int
 ## What a colony ship should settle, or null to use its own judgment.
@@ -61,6 +62,10 @@ var applied := false
 var acknowledged := false
 ## Where headquarters sent the courier, by what it knew of the ship that day, or -1.
 var bound_for := -1
+## When headquarters expects it to reach the ship, going by where that was last reported.
+var expected := -1.0
+## It was on the move as far as headquarters knew, so that day may be weeks off.
+var is_rough := false
 ## When headquarters expects the ship at dest and word of that at Sol, by what it knew that day, or -1.
 var arrives := -1.0
 var word_due := -1.0
@@ -68,7 +73,7 @@ var word_due := -1.0
 
 ## When headquarters can expect an answer: the way back takes as long as the way out.
 func answer_due() -> float:
-	return delivered + (delivered - sent)
+	return expected + (expected - sent)
 
 
 func _init(p_sent := 0.0, p_delivered := 0.0, p_dest := -1, p_body: SystemBody = null) -> void:

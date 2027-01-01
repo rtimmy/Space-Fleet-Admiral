@@ -40,10 +40,10 @@ static func of_ship(sim: Simulation, ship: Ship) -> Array[Courier]:
 	for order in ship.orders:
 		if order.acknowledged or order.bound_for <= 0:
 			continue
-		if sim.now < order.delivered:
-			found.append(_make(ship, Kind.ORDER, order.bound_for, order.sent, order.delivered))
+		if sim.now < order.expected:
+			found.append(_make(ship, Kind.ORDER, order.bound_for, order.sent, order.expected))
 		elif sim.now < order.answer_due():
-			found.append(_make(ship, Kind.ANSWER, order.bound_for, order.delivered, order.answer_due()))
+			found.append(_make(ship, Kind.ANSWER, order.bound_for, order.expected, order.answer_due()))
 	var trip := awaited_trip(sim, ship)
 	if trip and trip.dest > 0 and sim.now >= trip.arrives and sim.now < trip.word_due:
 		found.append(_make(ship, Kind.ARRIVAL, trip.dest, trip.arrives, trip.word_due))

@@ -306,13 +306,17 @@ static func courier_notes(sim: Simulation, ship: Ship) -> Array[String]:
 	for one in ship.orders:
 		if not one.acknowledged:
 			order = one
-	if order:
-		if sim.now < order.delivered:
-			notes.append("Orders reach it about Day %d, answer about Day %d" % [roundi(order.delivered), roundi(order.answer_due())])
+	if order and order.expected < 0.0:
+		# From a save made before these dates were kept.
+		notes.append("Orders not confirmed yet")
+	elif order:
+		var moving := ". It was on the move, so that may be weeks off" if order.is_rough else ""
+		if sim.now < order.expected:
+			notes.append("Orders reach it about Day %d, answer about Day %d" % [roundi(order.expected), roundi(order.answer_due())] + moving)
 		elif sim.now < order.answer_due() + LATE_DAYS:
-			notes.append("Has its orders by now, answer about Day %d" % roundi(order.answer_due()))
+			notes.append("Should have its orders by now, answer about Day %d" % roundi(order.answer_due()) + moving)
 		else:
-			notes.append("No answer to its orders, due on Day %d: %d days late" % [roundi(order.answer_due()), floori(sim.now - order.answer_due())])
+			notes.append("No answer to its orders, due on Day %d: %d days late" % [roundi(order.answer_due()), floori(sim.now - order.answer_due())] + moving)
 	var trip := Couriers.awaited_trip(sim, ship)
 	if trip and sim.now < trip.word_due + LATE_DAYS:
 		notes.append("Word of its arrival about Day %d" % roundi(trip.word_due))
