@@ -724,3 +724,18 @@ The same six games of 20 years, 360 quarterly reports.
 - **So it files itself if nothing is new.** 201 of the 360 did, from 25 to 45 of the 60 in a game.
 - **Clock stops:** 4.5 in a year without war, from 6.2, and at most 10. With war 9.3, from 10.3, and at most 19.
 - **Not tested:** whether a person wants a second chance to act on an old problem. The bots approve every report as drafted.
+
+## 2026-12-31: standing orders
+
+The same six games of 20 years in the Middle era, with the bots' own changes of officers switched off. Repair requests the staff leave are granted by the bot within 5 days.
+
+| Average of the six | Staff ask | Staff act | Also from an only post |
+| --- | --- | --- | --- |
+| Officers past the end of their tour, at any time | 4.4 | 2.0 | 1.6 |
+| Officers' relationship at the end | 39 | 59 | 60 |
+| Ships called home for it, a game | 0 | 17 | 17 |
+
+- **Most of those still overdue** sail with others, or are on a ship that is already busy.
+- **Repair requests are rare,** 0 to 10 a game, so that order matters little to these bots.
+- **Confidence, raids and colonies** vary more between games than between columns, so six games show no clear effect on them.
+- **Not tested:** whether a player who rotates officers by hand does better. The bot that does wasn't in this comparison.

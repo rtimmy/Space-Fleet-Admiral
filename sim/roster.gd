@@ -629,6 +629,7 @@ func _learn(sim: Simulation, day: int) -> void:
 func _watch_tours(sim: Simulation, day: int) -> void:
 	var soon: Array[String] = []
 	var over: Array[String] = []
+	var seen_to: Array[String] = []
 	for officer in serving():
 		if officer.status != Officer.Status.COMMAND or officer.rank == Officer.Rank.COMMODORE:
 			continue
@@ -637,7 +638,8 @@ func _watch_tours(sim: Simulation, day: int) -> void:
 		if past == -TOUR_NOTICE:
 			soon.append("%s of %s" % [officer.titled_name(), ship.name])
 		elif past == 0:
-			over.append("%s of %s" % [officer.titled_name(), ship.name])
+			var staff_do := sim.standing.tours != StandingOrders.Tours.ASK and sim.standing.why_not_relieve(sim, officer) == ""
+			(seen_to if staff_do else over).append("%s of %s" % [officer.titled_name(), ship.name])
 		elif past > 0 and past % OVERDUE_DAYS == 0 and not is_coming_home(sim, ship):
 			officer.feel(-OVERDUE_FEELING)
 	if not soon.is_empty():
@@ -646,6 +648,9 @@ func _watch_tours(sim: Simulation, day: int) -> void:
 	if not over.is_empty():
 		sim.send_report(day, "TOURS: the tour is over for %s. Longer on the same ship could cost them a promotion, and they know it."
 				% " and ".join(over), "rep", true, Alerts.Kind.OFFICER)
+	if not seen_to.is_empty():
+		sim.send_report(day, "TOURS: the tour is over for %s. By your standing orders, the staff see to who takes over."
+				% " and ".join(seen_to), "rep", false)
 
 
 ## True while a ship is on its way to Sol, as ordered. Its captain can't be relieved any sooner.

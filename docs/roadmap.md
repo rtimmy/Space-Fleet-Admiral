@@ -321,14 +321,9 @@ What stops the clock, readiness by exception, right-click orders, the title scre
 
 ### Step 2: the desk
 
-The inbox, the decision card, the mandates strip and the Chief of Staff are built: see [rules.md](rules.md#19-the-interface), section 19.
+The inbox, the decision card, the mandates strip and the Chief of Staff are built: see [rules.md](rules.md#19-the-interface), section 19. So are standing orders for repairs and tours: see section 3.
 
-- **Standing orders** `Proposed` — set once for the fleet, such as changing commanding officers when tours end, or sending damaged ships home.
 - **The order form beside the ship** `Proposed` — ship, destination, cost and Send in one place, with patrols planned and sent there too.
-
-**To decide:**
-
-- Which routine work may standing orders do without making the officers matter less (pillar 2)?
 
 ### Step 3: couriers on the map
 

@@ -333,6 +333,9 @@ func _initialize() -> void:
 	await _test_envoy_and_lost_buttons()
 	_test_chief_of_staff()
 	await _test_chief_in_inbox()
+	_test_standing_repairs()
+	_test_standing_tours()
+	await _test_standing_menu()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -16432,3 +16435,153 @@ func _test_open_war_screens() -> void:
 	_check(frigate.ordered_retaking == rival.home and button.disabled, "one click gives the order")
 	_check(ShipList.mission(sim, frigate).begins_with("Attacking"), "and the ship list says so")
 	main.free()
+
+
+# The staff grant a captain's request, unless it would leave a post empty or call off an operation.
+func _test_standing_repairs() -> void:
+	var sim := _with_clan(1)
+	var star := sim.lanes[0][0]
+	var frigate := _ship_of(sim, "frigate")
+	var orders := sim.standing
+	sim.order_ship(frigate, star)
+	sim.advance(300.0, false)
+	var ask := func() -> void:
+		frigate.hull = 4.0
+		frigate.known_hull = 4.0
+		frigate.request_known = true
+	ask.call()
+	sim.advance(2.0, false)
+	_check(frigate.request_known, "without the order they ask")
+	orders.repairs = StandingOrders.Repairs.GRANT
+	sim.advance(2.0, false)
+	_check(frigate.request_known and orders.why_not_repair(sim, frigate).ends_with("would have no frigate"), "the only frigate at its post is left to the Admiral")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "asking" and i.text.contains("would have no frigate")), "and the inbox says why")
+	orders.empties_posts = true
+	frigate.ordered_retaking = star
+	_check(orders.why_not_repair(sim, frigate) != "", "an operation is always left to the Admiral")
+	frigate.ordered_retaking = -1
+	var before := sim.roster.captain_of(frigate).relationship
+	sim.advance(2.0, false)
+	_check(not frigate.request_known and frigate.damage_known and frigate.ordered_star == 0, "otherwise it is granted")
+	_check(sim.roster.captain_of(frigate).relationship == before, "which is no refusal")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.begins_with("By your standing orders")), "and it is on the log")
+	# A second frigate there keeps the post.
+	var pair := _with_clan(1)
+	var first := _ship_of(pair, "frigate")
+	var second := Ship.new(pair.ships.size(), "Second", "frigate")
+	pair.ships.append(second)
+	for one: Ship in [first, second]:
+		_place(one, star)
+		one.ordered_star = star
+	pair.advance(100.0, false)
+	_check(pair.standing.why_not_repair(pair, first) == "", "nor does the post stand empty with another frigate there")
+	second.damage_known = true
+	second.ordered_star = 0
+	_check(pair.standing.why_not_repair(pair, first) != "", "unless that one is going home too")
+
+
+func _test_standing_tours() -> void:
+	var made := func() -> Array:
+		var sim := Simulation.new(42, "Middle")
+		sim.raiders.clear()
+		sim.roster.danger = 0.0
+		var ship := _ship_of(sim, "survey")
+		var old := sim.roster.captain_of(ship)
+		old.rank = Officer.Rank.LT_COMMANDER
+		old.took_command = -4.0 * Economy.YEAR
+		for other in sim.roster.serving():
+			if other != old:
+				other.rank = Officer.Rank.COMMODORE
+		for i in 2:
+			sim.roster.recruit(sim, sim.roster.candidates[0])
+			sim.roster.officers[-1].skills.fill(3 + i)
+			sim.roster.officers[-1].traits.clear()
+		# The better one has waited less.
+		sim.roster.officers[-2].idle_since = -100.0
+		sim.roster.officers[-1].idle_since = -50.0
+		return [sim, ship, old, sim.roster.officers[-2], sim.roster.officers[-1]]
+	var game: Array = made.call()
+	var sim: Simulation = game[0]
+	var ship: Ship = game[1]
+	var old: Officer = game[2]
+	sim.advance(3.0, false)
+	_check(sim.roster.captain_of(ship) == old, "without the order nobody is relieved")
+	sim.standing.tours = StandingOrders.Tours.AT_SOL
+	var felt: float = old.relationship
+	var better: float = game[4].relationship
+	sim.advance(2.0, false)
+	_check(sim.roster.captain_of(ship) == game[3], "the one who has waited longest takes over, not the best")
+	_check(old.status == Officer.Status.IDLE and old.relationship == felt and game[4].relationship == better, "and nobody minds")
+	_check(sim.log_entries.any(func(e: Simulation.LogEntry) -> bool: return e.text.contains("has taken over") and e.kind == Alerts.Kind.OFFICER), "the Admiral hears of it")
+
+	# Away from Sol.
+	for work: String in ["explore", "stay"]:
+		game = made.call()
+		sim = game[0]
+		ship = game[1]
+		var star := sim.lanes[0][0]
+		if work == "explore":
+			sim.set_exploring(ship, true)
+		else:
+			sim.order_ship(ship, star)
+		sim.advance(150.0, false)
+		sim.standing.tours = StandingOrders.Tours.AT_SOL
+		sim.advance(5.0, false)
+		_check(sim.roster.captain_of(ship) == game[2] and sim.standing.errands.is_empty(), "%s: one away from Sol is left alone" % work)
+		sim.standing.tours = StandingOrders.Tours.CALL_HOME
+		for i in 200:
+			if not sim.standing.errands.is_empty():
+				break
+			sim.advance(1.0, false)
+		_check(sim.standing.errands.size() == 1 and ship.ordered_star == 0, "%s: unless it is to be called home" % work)
+		DirAccess.make_dir_recursive_absolute(SaveGame.folder)
+		SaveGame.save(sim, SaveGame.Kind.QUICK, "Quick save")
+		var again := SaveGame.open(SaveGame.quick_save().path).sim
+		_check(again.standing.tours == StandingOrders.Tours.CALL_HOME and again.standing.errands[0].order == again.ships[ship.id].orders.back(), "%s: a save keeps it" % work)
+		for i in 400:
+			if sim.standing.errands.is_empty():
+				break
+			sim.advance(1.0, false)
+		_check(sim.roster.captain_of(ship) == game[3], "%s: it changes officers at Sol" % work)
+		_check(ship.ordered_exploring if work == "explore" else ship.ordered_star == star, "%s: and goes back to what it did" % work)
+
+	# Another order ends the errand.
+	game = made.call()
+	sim = game[0]
+	ship = game[1]
+	sim.order_ship(ship, sim.lanes[0][0])
+	sim.standing.tours = StandingOrders.Tours.CALL_HOME
+	for i in 300:
+		if not sim.standing.errands.is_empty():
+			break
+		sim.advance(1.0, false)
+	sim.order_ship(ship, sim.lanes[0][1])
+	sim.advance(1.0, false)
+	_check(sim.standing.errands.is_empty() and ship.ordered_star == sim.lanes[0][1], "the Admiral's own order comes first")
+	# Nobody to take over.
+	game = made.call()
+	sim = game[0]
+	for one: Officer in [game[3], game[4]]:
+		one.skills.fill(1)
+	sim.standing.tours = StandingOrders.Tours.CALL_HOME
+	sim.advance(3.0, false)
+	_check(sim.roster.captain_of(game[1]) == game[2] and sim.standing.why_not_relieve(sim, game[2]) == "nobody ashore suits it", "a poor fit never takes over")
+	_check(Attention.gather(sim).any(func(i: Attention.Item) -> bool: return i.kind == "tour" and i.text.contains("nobody ashore suits it")), "and the inbox says why")
+
+
+func _test_standing_menu() -> void:
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	var menu: StandingMenu = main.find_child("StandingOrders", true, false)
+	_check(menu._repairs[0].button_pressed and menu._tours[0].button_pressed and menu._posts.disabled, "at first the staff ask")
+	menu._repairs[1].pressed.emit()
+	menu._tours[2].pressed.emit()
+	menu._posts.button_pressed = true
+	var orders: StandingOrders = main.sim.standing
+	_check(orders.repairs == StandingOrders.Repairs.GRANT and orders.tours == StandingOrders.Tours.CALL_HOME and orders.empties_posts, "the choices reach the staff")
+	main.new_sector()
+	_check(main.sim.standing.repairs == StandingOrders.Repairs.ASK and menu._repairs[0].button_pressed and not menu._posts.button_pressed, "a new game starts without them")
+	main.queue_free()

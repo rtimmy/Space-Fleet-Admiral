@@ -55,6 +55,7 @@ var _autosaved_year := 0
 @onready var _clock: Label = %Clock
 ## Which news stops the clock.
 var alerts := AlertLevels.new()
+var _standing := StandingMenu.new()
 var _feed := NewsFeed.new()
 var _title: TitleScreen
 var _inbox := Inbox.new()
@@ -114,6 +115,8 @@ func _ready() -> void:
 		refresh())
 	alerts.load_choices()
 	alerts.changed.connect(_tell_staff)
+	_standing.changed.connect(refresh)
+	%Speeds.add_sibling(_standing)
 	%Speeds.add_sibling(AlertMenu.new(alerts))
 	%ShowTruth.visible = TRUTH_FLAG in OS.get_cmdline_user_args()
 	%ShowTruth.toggled.connect(_maps.set_show_truth)
@@ -577,6 +580,7 @@ func new_sector() -> void:
 func _show_sim(new_sim: Simulation) -> void:
 	sim = new_sim
 	_tell_staff()
+	_standing.show_sim(sim)
 	_clicked = null
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)

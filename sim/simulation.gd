@@ -176,6 +176,8 @@ var awards: Awards
 ## Deuterium for crossing systems. Null when there is no economy.
 var fuel: Fuel
 var depots: Depots
+## Routine the staff see to without asking.
+var standing := StandingOrders.new()
 ## The review of this year ends the game. 0 for a game with no end.
 var term_years := 0
 ## The term has ended. Time stands still unless the player plays on.
@@ -401,6 +403,8 @@ func tick() -> bool:
 			log_entries[0].kind = Alerts.Kind.HONORS
 			_heard_cache.append(Alerts.Kind.HONORS)
 		awards.run_day(self, int(now))
+		# Last, so that the staff act on the day's news.
+		standing.run_day(self)
 	return important
 
 

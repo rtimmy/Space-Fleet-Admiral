@@ -224,7 +224,8 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 	if carried == ship:
 		notes.append("Carrying the envoy %s" % sim.diplomacy.active_envoy().name)
 	if ship.request_known:
-		notes.append("Asks to come home for repairs")
+		var why := sim.standing.why_not_repair(sim, ship) if sim.standing.repairs == StandingOrders.Repairs.GRANT else ""
+		notes.append("Asks to come home for repairs" + (". The staff leave it to you: " + why if why else ""))
 	if ship.known_needs_repair() and Roster.is_at_sol(sim, ship):
 		notes.append(_repair_note(sim, ship))
 	elif ship.damage_known:

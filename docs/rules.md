@@ -209,9 +209,27 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 | Defensive | Protects what is in its system; fights at long range |
 | Aggressive | Also goes after raiders it shares a system with; closes in |
 
-A second standing order says when to break off a battle: early (25% of the hulls lost), at half strength, or never.
+Another order says when to break off a battle: early (25% of the hulls lost), at half strength, or never.
 
 **Hunting:** the frigate goes to the latest sighting of raiders, follows the trail and attacks whatever its posture. After 180 days without news it waits at Sol. Hunters don't chase raiders through a rival's own space.
+
+### Standing orders
+
+*Code: `standing_orders.gd`, `ui/standing_menu.gd`*
+
+Routine the staff see to without asking, set under **Standing orders** at the top of the screen. At first they ask about everything. The choices belong to the game, are saved with it, and stay when the Admiral changes.
+
+| When | Choices |
+| --- | --- |
+| A captain asks to come home for repairs | Ask me, or grant it |
+| An officer's tour is over | Ask me, change officers on ships free at Sol, or call ships home for it too |
+
+- **Who takes over:** whoever has waited ashore longest and has at least a Fair fit for the ship. Nobody is passed over that way, but the Admiral may know of someone better.
+- **Called home:** frigates and survey ships on station, on patrol or exploring. They go back to it once the officers have changed, unless that would now break a treaty. Each needs someone ashore who suits it. Any other order ends the errand.
+- **A frigate that is the only one** at its post, or at any stop of its patrol, is left to the player, unless the player allows it. Two corvettes count as a guard.
+- **Always left to the player:** ships on escort or sent to take a system. For a change of officers, also ships in a squadron, hunting, investigating or facing a blockade.
+- **Nothing happens unseen:** the log tells of each step, and a change of officers counts as news of officers. When the staff leave a ship to the player, the inbox says why.
+- **What they never do:** give a new ship its first officer, promote, train, decorate or relieve anyone before the tour is over.
 
 ## 4. Officers
 

@@ -528,12 +528,13 @@ static func frigates(sim: Simulation) -> int:
 	return sim.ships.filter(func(s: Ship) -> bool: return s.role == "frigate" and not s.laid_up and not s.gone).size()
 
 
-## Has headquarters heard that a frigate is standing guard in a system, or two corvettes?
-static func is_guarded(sim: Simulation, star_id: int) -> bool:
+## Has headquarters heard that a frigate is standing guard in a system, or two corvettes? One ship can be
+## left out, to see if it would be missed.
+static func is_guarded(sim: Simulation, star_id: int, except: Ship = null) -> bool:
 	if sim.corvettes.known_guard(sim, star_id).size() >= Corvettes.PAIR:
 		return true
 	for ship in sim.ships:
-		if ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null and not ship.ordered_hunting:
+		if ship != except and ship.role == "frigate" and not ship.laid_up and not ship.gone and ship.ordered_duty == null and not ship.ordered_hunting:
 			var state := sim.last_known(ship).state
 			if (not state.is_jumping() and state.star == star_id
 					and (ship.ordered_star < 0 or ship.ordered_star == star_id)):
