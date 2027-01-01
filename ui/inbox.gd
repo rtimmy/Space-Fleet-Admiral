@@ -1,7 +1,7 @@
 class_name Inbox
 extends PanelContainer
 ## Everything that waits for the Admiral, under the mandates at the right of the map. The bar says how
-## much there is, and opens into a list, most pressing first. A decision opens in place, with its choices.
+## much there is, and opens into a list, most pressing first, with the Chief of Staff at its head. A decision opens in place, with its choices.
 ## A new one opens the inbox by itself. Once the Admiral has looked, the bar turns small and gray until
 ## there is something new. Urgent things keep it red.
 
@@ -24,9 +24,13 @@ const PULSE_SECONDS := 0.5
 
 var decisions := DecisionCards.new()
 var _header := Button.new()
+var _chief := ChiefStrip.new()
+var _sim: Simulation
 var _scroll := ScrollContainer.new()
 # A row for each thing: a heading that few have, the line itself and the decision's card.
 var _lines := VBoxContainer.new()
+# Those rows, below what the Chief of Staff says of the other answers.
+var _list := VBoxContainer.new()
 var _items: Array[Attention.Item] = []
 var _open := false
 # Whether a new decision opened it, rather than the player.
@@ -59,9 +63,22 @@ func _init() -> void:
 	_scroll.follow_focus = true
 	_lines.size_flags_horizontal = SIZE_EXPAND_FILL
 	_lines.add_theme_constant_override("separation", 0)
-	_lines.minimum_size_changed.connect(_fit)
-	_scroll.add_child(_lines)
+	_list.size_flags_horizontal = SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 4)
+	_list.minimum_size_changed.connect(_fit)
+	_list.add_child(_chief._others)
+	_list.add_child(_lines)
+	_scroll.add_child(_list)
+	_chief.other_side_shown.connect(func(is_shown: bool) -> void:
+		if is_shown:
+			_scroll.scroll_vertical = 0
+		elif _expanded != null:
+			_scroll_to(_expanded))
 	rows.add_child(_header)
+	_chief.custom_minimum_size.x = LIST_WIDTH
+	_chief.visible = false
+	_chief.minimum_size_changed.connect(_fit)
+	rows.add_child(_chief)
 	rows.add_child(_scroll)
 	# Cards wait here until the list has a place for them.
 	decisions.visible = false
@@ -85,6 +102,7 @@ func sit_at(top: float) -> void:
 
 func clear() -> void:
 	decisions.clear()
+	_sim = null
 	_items.clear()
 	_next.clear()
 	_seen = null
@@ -123,6 +141,7 @@ func _set_open(to: bool, by_itself := false) -> void:
 func show_items(sim: Simulation) -> void:
 	var fresh := decisions.show_decisions(sim)
 	_items = Attention.gather(sim)
+	_sim = sim
 	_now = sim.now
 	if _expanded != null and _item_about(_expanded) == null:
 		_expanded = null
@@ -182,7 +201,7 @@ func _scroll_to(target: Variant) -> void:
 	# With its line, which is its heading. A card too tall to fit shows its start.
 	var row: Control = card.get_parent().get_parent()
 	if row.size.y > _scroll.size.y:
-		_scroll.scroll_vertical = roundi(row.position.y)
+		_scroll.scroll_vertical = roundi(_lines.position.y + row.position.y)
 	else:
 		_scroll.ensure_control_visible(row)
 
@@ -249,6 +268,10 @@ func _show_lines() -> void:
 	if visible:
 		_color_by(_items[0].urgency, quiet)
 	_scroll.visible = _open
+	_chief.visible = _open
+	if _open:
+		_chief.show_advice(_sim, _expanded, decisions.advice_for(_expanded) if _expanded != null else null,
+				decisions.spoken_for(_expanded) if _expanded != null else {}, urgent, count)
 	while _lines.get_child_count() < _items.size() and _open:
 		_lines.add_child(_new_row(_lines.get_child_count()))
 	for i in _lines.get_child_count():
@@ -333,7 +356,7 @@ func _pick(index: int) -> void:
 
 # As tall as the list needs, up to the room there is on the map.
 func _fit() -> void:
-	var tall := _lines.get_combined_minimum_size().y
+	var tall := _list.get_combined_minimum_size().y
 	if is_inside_tree() and get_parent_control():
 		var rest := get_combined_minimum_size().y - (_scroll.custom_minimum_size.y if _scroll.visible else 0.0)
 		tall = minf(tall, maxf(0.0, get_parent_control().size.y - offset_top - CLEAR_BELOW - rest))

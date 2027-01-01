@@ -321,16 +321,13 @@ What stops the clock, readiness by exception, right-click orders, the title scre
 
 ### Step 2: the desk
 
-The inbox, the decision card and the mandates strip are built: see [rules.md](rules.md#19-the-interface), section 19.
+The inbox, the decision card, the mandates strip and the Chief of Staff are built: see [rules.md](rules.md#19-the-interface), section 19.
 
-- **The Chief of Staff** `Proposed` — a portrait at the head of the inbox, always present. Sorts what comes in and recommends an answer, with a bias that follows the state's alignment. The raw report is one click away.
 - **Standing orders** `Proposed` — set once for the fleet, such as changing commanding officers when tours end, or sending damaged ships home.
 - **The order form beside the ship** `Proposed` — ship, destination, cost and Send in one place, with patrols planned and sent there too.
 
 **To decide:**
 
-- How strong is the bias, and does the player ever learn of it other than by noticing?
-- Is the Chief of Staff an officer from the roster, or someone the council appoints?
 - Which routine work may standing orders do without making the officers matter less (pillar 2)?
 
 ### Step 3: couriers on the map

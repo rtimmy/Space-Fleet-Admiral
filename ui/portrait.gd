@@ -95,6 +95,13 @@ static func faces_for(first_name: String) -> Array[String]:
 	return found
 
 
+## The face of the Chief of Staff, who is on no list and so has the same one from the start.
+static func chief_face(sim: Simulation) -> String:
+	var full := ChiefOfStaff.name_of(sim)
+	var faces := faces_for(full.get_slice(" ", 0)).filter(func(face: String) -> bool: return AGES[face] >= 40)
+	return faces[absi(full.hash()) % faces.size()]
+
+
 # Gives a face to everyone who has none, always in the same order, so that a game's faces
 # don't depend on which screen is opened first.
 static func _give_faces(sim: Simulation, asked: RefCounted) -> void:
@@ -104,7 +111,7 @@ static func _give_faces(sim: Simulation, asked: RefCounted) -> void:
 	people.append_array(sim.roster.candidates)
 	if asked not in people:
 		people.append(asked)
-	var taken := {}
+	var taken := {chief_face(sim): 1}
 	for person in people:
 		if person.has_meta("face"):
 			taken[person.get_meta("face")] = taken.get(person.get_meta("face"), 0) + 1

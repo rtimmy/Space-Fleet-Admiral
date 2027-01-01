@@ -90,6 +90,9 @@ const PETITION_TIPS: Array[String] = [
 const PETITION_REFUSE_TIP := "Its loyalty falls by 10, and it may work slowly. Leaving it unanswered costs 15."
 
 var cards: Array[Control] = []
+# What the Chief of Staff says about each, or null, and what the answers are called.
+var _advice: Array[ChiefOfStaff.Advice] = []
+var _spoken: Array[Dictionary] = []
 # What the cards are about, in the same order.
 var _waiting: Array = []
 var _shown := ""
@@ -99,6 +102,87 @@ var _shown := ""
 func clear() -> void:
 	_shown = ""
 	_drop_cards()
+
+
+## What the Chief of Staff says about a decision, or null.
+func advice_for(target: Variant) -> ChiefOfStaff.Advice:
+	var at := cards.find(card_for(target))
+	return _advice[at] if at >= 0 else null
+
+
+## What each answer to a decision is called when it is spoken of.
+func spoken_for(target: Variant) -> Dictionary:
+	var at := cards.find(card_for(target))
+	return _spoken[at] if at >= 0 else {}
+
+
+# The answers to a decision that the staff may advise: [the button's text, what they call it]. The text is
+# "" for one that needs no button.
+static func _answers(sim: Simulation, item: Object) -> Dictionary:
+	if item is Rivals.Ultimatum:
+		return {Rivals.Answer.GIVE_IN: ["Give in", "Give in"], Rivals.Answer.REFUSE: ["Refuse", "Refuse"]}
+	if item is Rivals.Incident:
+		var result := {}
+		for choice: Rivals.Choice in CHOICE_PRICES:
+			result[choice] = [Rivals.CHOICE_NAMES[choice], Rivals.CHOICE_NAMES[choice]]
+		return result
+	if item is Demands.Demand:
+		if Demands.known_camp(sim, item):
+			return {Demands.Answer.PAY: ["Pay", "Pay"], Demands.Answer.REFUSE: ["", "Drive them out"]}
+		return {Demands.Answer.PAY: ["Pay", "Pay"], Demands.Answer.REFUSE: ["Refuse", "Refuse"],
+				Demands.Answer.BLUFF: ["Bluff (%d%%)" % _percent(sim.demands.bluff_chance(sim, item)), "Bluff"]}
+	if item is Credibility.Crossing:
+		return {ChiefOfStaff.YES: ["Ask the council for war", "Ask the council for war"], ChiefOfStaff.NO: ["", "Answer with the fleet"]}
+	if item is War.Motion:
+		return {ChiefOfStaff.Estimate.SEND: ["Send it now", "Send it as it is"], ChiefOfStaff.Estimate.ROSIER: ["Rosier ▲", "Make it rosier"],
+				ChiefOfStaff.Estimate.GRIMMER: ["Grimmer ▼", "Make it grimmer"], ChiefOfStaff.Estimate.DISSENT: ["Enter a dissent", "Enter a dissent"]}
+	if item is Diplomacy.Treaty:
+		return {ChiefOfStaff.YES: ["Report it to the council", "Report it"], ChiefOfStaff.NO: ["Set it aside", "Set it aside"]}
+	if item is Uprisings.Uprising:
+		var result := {}
+		for choice: Uprisings.Choice in UPRISING_CHOICES:
+			result[choice] = ["", "Keep to your orders"] if choice == item.choice else [UPRISING_CHOICES[choice][0], UPRISING_CHOICES[choice][0]]
+		return result
+	if item is Independence.Declaration:
+		return {ChiefOfStaff.YES: ["Recognize it", "Recognize it"], ChiefOfStaff.NO: ["Refuse", "Refuse"]}
+	if item is Separatism.Petition:
+		var agree := "Promise it" if item.is_promise() else "Agree"
+		return {ChiefOfStaff.YES: [agree, agree], ChiefOfStaff.NO: ["Refuse", "Refuse"]}
+	if item is Opinion.Statement:
+		return {Opinion.Answer.BLAME: ["Take responsibility", "Take responsibility"], Opinion.Answer.DEFEND: ["Defend the fleet", "Defend the fleet"],
+				Opinion.Answer.SILENCE: ["Say nothing", "Say nothing"]}
+	if item is Reserve.Crisis:
+		var trust := "For %d Confidence" % roundi(Reserve.CONFIDENCE_COST)
+		var money := "For %d of next year's budget" % roundi(Reserve.BUDGET_COST)
+		return {Reserve.Price.CONFIDENCE: [trust, "Call them up, f" + trust.substr(1)], Reserve.Price.BUDGET: [money, "Call them up, f" + money.substr(1)],
+				ChiefOfStaff.WAIT: ["", "Hold them back"]}
+	return {}
+
+
+# Asks the Chief of Staff about every card, and outlines the answer they would give.
+func _take_advice(sim: Simulation) -> void:
+	_advice.clear()
+	_spoken.clear()
+	for i in cards.size():
+		var answers := _answers(sim, _waiting[i])
+		var buttons := {}
+		for button: Button in cards[i].find_children("*", "Button", true, false):
+			buttons[button.text] = button
+		var open := []
+		var spoken := {}
+		# With nothing to press there is nothing to decide.
+		for answer: int in answers if not buttons.is_empty() else {}:
+			if answers[answer][0] == "" or buttons.has(answers[answer][0]):
+				open.append(answer)
+				spoken[answer] = answers[answer][1]
+		var advice := ChiefOfStaff.advise(sim, _waiting[i], open)
+		_advice.append(advice)
+		_spoken.append(spoken)
+		var pick: Button = buttons.get(answers[advice.answer][0]) if advice else null
+		for button: Button in buttons.values():
+			var look := &"Primary" if button == pick else &""
+			if button.theme_type_variation != look:
+				button.theme_type_variation = look
 
 
 ## The card about a target of an Attention.Item, or null.
@@ -115,6 +199,8 @@ func _drop_cards() -> void:
 		card.get_parent().remove_child(card)
 		card.queue_free()
 	cards.clear()
+	_advice.clear()
+	_spoken.clear()
 	_waiting = []
 
 
@@ -173,6 +259,7 @@ func show_decisions(sim: Simulation) -> Array:
 			_show_dates(card, sim, waiting[i])
 			if card.has_meta("gauge"):
 				(card.get_meta("gauge") as Gauge).show_value(_gone(sim, waiting[i]))
+		_take_advice(sim)
 		return []
 	_shown = key
 	var fresh_items := waiting.filter(func(item: Object) -> bool: return not _waiting.any(func(old: Object) -> bool:
@@ -336,6 +423,7 @@ func show_decisions(sim: Simulation) -> Array:
 		_add_wait(sim, campaign, ConsoleTheme.FRIENDLY)
 	for i in cards.size():
 		_show_dates(cards[i], sim, waiting[i])
+	_take_advice(sim)
 	return fresh_items.map(func(item: Object) -> Variant: return Attention.RESERVE if item is Reserve.Crisis else item)
 
 

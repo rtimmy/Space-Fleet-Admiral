@@ -331,6 +331,8 @@ func _initialize() -> void:
 	_test_rival_takes_lost_colony()
 	_test_proposed_envoy()
 	await _test_envoy_and_lost_buttons()
+	_test_chief_of_staff()
+	await _test_chief_in_inbox()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -10877,6 +10879,118 @@ func _test_uprising_endings() -> void:
 	parts[0].economy.cede_colony(parts[0], parts[1])
 	parts[0].advance(1.0, false)
 	_check(parts[2].outcome == Uprisings.Outcome.LOST and parts[0].uprisings.known(parts[0]).is_empty(), "a lost colony's uprising is over")
+
+
+# The Chief of Staff's advice bends with the state, but its arguments don't.
+func _test_chief_of_staff() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var star := _first_site(sim)
+	var colony := sim.economy.found_colony(sim, star, star.main_body, 0.0)
+	colony.news_delay = 0.0
+	sim.now = 100.0
+	var ultimatum := Rivals.Ultimatum.new()
+	ultimatum.rival = pair[1]
+	ultimatum.demand = Rivals.Demand.HAND_OVER
+	ultimatum.star = star.id
+	var incident := Rivals.Incident.new()
+	incident.rival = pair[1]
+	var petition := Separatism.Petition.new()
+	petition.colony = colony
+	petition.star = star.id
+	petition.demand = Separatism.Demand.QUOTA
+	var motion := War.Motion.new()
+	motion.rival = pair[1]
+	var raid := Demands.Demand.new()
+	raid.colony = colony
+	raid.star = star.id
+	raid.count = 2
+	var uprising := Uprisings.Uprising.new()
+	uprising.colony = colony
+	uprising.star = star.id
+	uprising.demand = Separatism.Demand.QUOTA
+	var declaration := Independence.Declaration.new()
+	declaration.state = pair[1]
+	var statement := Opinion.Statement.new()
+	var crisis := Reserve.Crisis.new()
+	var crossing := Credibility.Crossing.new()
+	crossing.rival = pair[1]
+	var items: Array[Object] = [ultimatum, incident, petition, motion, raid, uprising, declaration, statement, crisis, crossing]
+	var picks := {}
+	for alignment: float in [-80.0, 0.0, 80.0]:
+		sim.government.alignment = alignment
+		for item in items:
+			var all := ChiefOfStaff.arguments(sim, item)
+			var open := []
+			for argument in all:
+				_check(argument.text.ends_with(".") and argument.weight > 0.0 and absf(argument.slant) <= 1.0, "a whole argument: %s" % argument.text)
+				if argument.answer not in open:
+					open.append(argument.answer)
+			var advice := ChiefOfStaff.advise(sim, item, open)
+			picks.get_or_add(item, []).append(advice.answer)
+			var said := advice.reason
+			for other: Array in advice.others:
+				said += other[1]
+			for argument in all:
+				_check(argument.answer == advice.answer or said.contains(argument.text), "nothing that speaks for another answer is held back: %s" % argument.text)
+			_check(all.any(func(a: ChiefOfStaff.Argument) -> bool: return a.text == advice.reason and a.answer == advice.answer), "the reason is one of them")
+			_check((advice.tone in ChiefOfStaff.FIRM) == (alignment < 0.0 and advice.tone != "") and (alignment != 0.0 or advice.tone == ""), "the tone suits the state")
+			_check(ChiefOfStaff.advise(sim, item, [open[0]]).answer == open[0], "only answers that are open are advised")
+	_check(picks[ultimatum][0] == Rivals.Answer.REFUSE and picks[ultimatum][2] == Rivals.Answer.GIVE_IN, "a Hegemony's staff refuse where a Concord's give in: %s" % [picks[ultimatum]])
+	_check(picks[incident] == [Rivals.Choice.STAND_BY, Rivals.Choice.REPRIMAND, Rivals.Choice.RELIEVE], "three states, three answers to an incident: %s" % [picks[incident]])
+	_check(picks[petition] == [ChiefOfStaff.NO, ChiefOfStaff.YES, ChiefOfStaff.YES], "a Hegemony's staff turn colonies down: %s" % [picks[petition]])
+	_check(picks[declaration] == [ChiefOfStaff.NO, ChiefOfStaff.YES, ChiefOfStaff.YES], "and don't recognize new states: %s" % [picks[declaration]])
+	# Some facts outweigh any leaning.
+	for alignment: float in [-100.0, 100.0]:
+		sim.government.alignment = alignment
+		ultimatum.threat = Rivals.Threat.BLUFF
+		ultimatum.threat_known = true
+		_check(ChiefOfStaff.advise(sim, ultimatum, [Rivals.Answer.GIVE_IN, Rivals.Answer.REFUSE]).answer == Rivals.Answer.REFUSE, "nobody gives in to a known bluff")
+	# What only the rival knows stays out of it.
+	ultimatum.threat_known = false
+	var guess := ChiefOfStaff.arguments(sim, ultimatum).map(func(a: ChiefOfStaff.Argument) -> String: return a.text)
+	ultimatum.threat = Rivals.Threat.MEANT
+	_check(ChiefOfStaff.arguments(sim, ultimatum).map(func(a: ChiefOfStaff.Argument) -> String: return a.text) == guess, "the staff know no more than headquarters")
+	_check(ChiefOfStaff.name_of(sim) == ChiefOfStaff.name_of(Simulation.new(42, "Middle")), "a game keeps its Chief of Staff")
+	for first in ChiefOfStaff.FIRST_NAMES:
+		_check(Portrait.SUITS.has(first), "%s has a face" % first)
+	for last in ChiefOfStaff.LAST_NAMES:
+		_check(last not in Government.LAST_NAMES, "%s is nobody else's name" % last)
+
+
+func _test_chief_in_inbox() -> void:
+	var pair := _lone_rival(Rival.Intention.HOSTILE)
+	var sim: Simulation = pair[0]
+	var inbox := Inbox.new()
+	root.add_child(inbox)
+	var incident := Rivals.Incident.new()
+	incident.rival = pair[1]
+	incident.battle = Battle.new()
+	incident.battle.star = sim.stars[1]
+	incident.ship = sim.ships[0]
+	incident.deadline = 60.0
+	inbox.show_items(sim)
+	_check(not inbox._chief.visible, "a folded inbox says nothing")
+	sim.rivals.incidents.append(incident)
+	inbox.show_items(sim)
+	await process_frame
+	var words := func() -> String: return inbox._chief._words.text
+	var outlined := func() -> Array:
+		return inbox.decisions.cards[0].find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
+			return b.theme_type_variation == &"Primary").map(func(b: Button) -> String: return b.text)
+	_check(inbox._chief.is_visible_in_tree() and words.call().begins_with(Rivals.CHOICE_NAMES[Rivals.Choice.REPRIMAND] + "."), "the Chief of Staff speaks about the open decision: %s" % words.call())
+	_check(outlined.call() == [Rivals.CHOICE_NAMES[Rivals.Choice.REPRIMAND]], "their answer is outlined, and no other")
+	_check(inbox._chief._more.visible and not inbox._chief._others.visible, "the other side is a click away")
+	inbox._chief._more.pressed.emit()
+	_check(inbox._chief._others.visible and inbox._chief._others.text.count("\n") == 2, "and speaks for all three other answers")
+	sim.government.alignment = -80.0
+	inbox.show_items(sim)
+	_check(outlined.call() == [Rivals.CHOICE_NAMES[Rivals.Choice.STAND_BY]] and inbox._chief._others.visible, "the advice follows the state, and the list stays open")
+	inbox._pick(0)
+	_check(words.call() == "The top one can't wait." and not inbox._chief._more.visible, "with nothing open they speak about the list")
+	inbox.clear()
+	_check(not inbox._chief.visible, "a new game starts afresh")
+	inbox.queue_free()
 
 
 # Every choice says what it costs and who minds, and the council then does as the card says.
