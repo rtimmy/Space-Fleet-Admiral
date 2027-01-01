@@ -49,6 +49,10 @@ How the game works today. This file must match `sim/*.gd`, `ui/*.gd` and `tests/
 | Log only | Other ships sighted; ships on station; officers' training and plans |
 
 - **News travels only by courier.** What is true and what HQ knows differ. Orders take as long to arrive as reports take to come back.
+- **Couriers on the map** *(`couriers.gd`, `ui/star_map.gd`)*: a solid dart carries orders to a ship, and a hollow one brings back its answer, or word that it has arrived. The selected ship's are larger, with their lanes and the day they are due, and its card says the same.
+  - They follow HQ's timetable, not the truth. A courier heads for where HQ last knew the ship to be, an answer takes as long as the order did, and arrival goes by the plan made when the order was sent.
+  - A ship that was lost still seems to answer until the day it is due. After two days the card says how late it is, which may be the first sign of trouble.
+  - News that nobody expects, such as a raid, isn't drawn before it arrives. Nor are orders to colonies.
 - **Jumps** take 7 days whatever the distance. The era sets how far a ship can jump.
 - **The jump limit** is a sphere around each star that ships can't jump inside. It is always at least 2.2 times as far out as the main world. Ships cross between it and orbit at a speed set by the era's drive. Small stars are quicker to cross.
 - A frigate goes around a rival's own systems short of war, unless it starts or ends there or there is no other way.

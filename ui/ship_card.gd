@@ -36,6 +36,8 @@ signal fuel_pressed
 ## Set a cargo transport to filling the fuel depots, or take it off that work.
 signal haul_toggled
 
+## An answer this many days late is worth a word. The timetable is good to about a day.
+const LATE_DAYS := 2.0
 const POSTURE_TIPS: Array[String] = [
 	"Avoids fights, and protects nobody", "Protects colonies and cargo transports", "Attacks raiders on sight",
 ]
@@ -291,10 +293,32 @@ func show_ship(sim: Simulation, ship: Ship) -> void:
 		if ship.role == "tanker" or load_known > 0.0:
 			notes.append("Carries fuel for %d of %d crossings for others" % [floori(load_known + 0.01),
 					roundi(Fuel.TANKER_LOAD if ship.role == "tanker" else Fuel.CARGO_TRANSPORT_LOAD)])
-	if ship.unconfirmed_orders() > 0:
-		notes.append("Orders in transit or unconfirmed: %d" % ship.unconfirmed_orders())
+	notes.append_array(courier_notes(sim, ship))
 	_note.text = "\n".join(notes)
 	_note.visible = not notes.is_empty()
+
+
+## What the couriers to and from a ship are about, and when they are due.
+static func courier_notes(sim: Simulation, ship: Ship) -> Array[String]:
+	var notes: Array[String] = []
+	# Once one is on its way, a newer order says the rest.
+	var order: CourierOrder = null
+	for one in ship.orders:
+		if not one.acknowledged:
+			order = one
+	if order:
+		if sim.now < order.delivered:
+			notes.append("Orders reach it about Day %d, answer about Day %d" % [roundi(order.delivered), roundi(order.answer_due())])
+		elif sim.now < order.answer_due() + LATE_DAYS:
+			notes.append("Has its orders by now, answer about Day %d" % roundi(order.answer_due()))
+		else:
+			notes.append("No answer to its orders, due on Day %d: %d days late" % [roundi(order.answer_due()), floori(sim.now - order.answer_due())])
+	var trip := Couriers.awaited_trip(sim, ship)
+	if trip and sim.now < trip.word_due + LATE_DAYS:
+		notes.append("Word of its arrival about Day %d" % roundi(trip.word_due))
+	elif trip:
+		notes.append("No word of its arrival, due on Day %d: %d days late" % [roundi(trip.word_due), floori(sim.now - trip.word_due)])
+	return notes
 
 
 ## For example "Joining Resolute at Wolf 4877, about Day 240".

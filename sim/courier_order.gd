@@ -59,6 +59,16 @@ func kind() -> int:
 var applied := false
 ## Headquarters has heard that the ship received it.
 var acknowledged := false
+## Where headquarters sent the courier, by what it knew of the ship that day, or -1.
+var bound_for := -1
+## When headquarters expects the ship at dest and word of that at Sol, by what it knew that day, or -1.
+var arrives := -1.0
+var word_due := -1.0
+
+
+## When headquarters can expect an answer: the way back takes as long as the way out.
+func answer_due() -> float:
+	return delivered + (delivered - sent)
 
 
 func _init(p_sent := 0.0, p_delivered := 0.0, p_dest := -1, p_body: SystemBody = null) -> void:

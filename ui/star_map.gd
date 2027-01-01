@@ -23,6 +23,9 @@ const OPEN_RADIUS := 60.0
 ## Space kept around the outermost stars when the whole map is shown, in pixels.
 const MARGIN := Vector2(70.0, 50.0)
 
+## In the order of Couriers.Kind.
+const COURIER_NAMES: Array[String] = ["Order", "Answer", "Word of arrival"]
+
 const LANE := Color(0.31, 0.89, 1.0, 0.07)
 ## Lanes between stars the fleet can hold without overstretching.
 const LANE_IN_REACH := Color(0.31, 0.89, 1.0, 0.24)
@@ -33,6 +36,9 @@ const UNSURVEYED_STRENGTH := 0.4
 const UNIDENTIFIED := Color(0.8, 0.8, 0.75)
 ## Rival ships headquarters has heard of fade from the map over this many days.
 const CONTACT_FADE_DAYS := 180
+## A courier travels a little to the right of the lane, so that orders and answers don't meet head on.
+const COURIER_ASIDE := 5.0
+const COURIER_SIZE := 5.0
 const GRID := Color(0.35, 0.59, 0.82, 0.13)
 const SPOKE := Color(0.35, 0.59, 0.82, 0.07)
 const GRID_TEXT := Color(0.43, 0.59, 0.75, 0.5)
@@ -256,6 +262,7 @@ func _draw() -> void:
 		var named := _zoom >= FOCUS_ZOOM or ship.role != "cargo" and not (crowded and _is_docked_at_sol(ship))
 		_draw_ship(ship, named or ship.id == selected_ship)
 	ships.append_array(chosen)
+	_draw_couriers()
 	_draw_stars()
 	if show_coverage and sim.watch:
 		_draw_coverage()
@@ -354,6 +361,46 @@ func _draw_planned_route(ship: Ship) -> void:
 		var next := _flat(_star_place(id))
 		draw_dashed_line(last, next, color, 1.2, 5.0, true, true)
 		last = next
+
+
+# The couriers under way, by headquarters' timetable. Orders are solid and what is expected back is hollow.
+# The selected ship's are larger, with the lanes they travel and the day they arrive.
+func _draw_couriers() -> void:
+	# Those go last, over any others on the same lane.
+	var couriers := Couriers.under_way(sim)
+	couriers = (couriers.filter(func(c: Couriers.Courier) -> bool: return c.ship.id != selected_ship)
+			+ couriers.filter(func(c: Couriers.Courier) -> bool: return c.ship.id == selected_ship))
+	for courier in couriers:
+		var route := sim.find_route(0, courier.star)
+		if route.size() < 2:
+			continue
+		if not courier.is_outbound():
+			route.reverse()
+		var chosen := courier.ship.id == selected_ship
+		var color := Color.WHITE if chosen else Color(ConsoleTheme.FRIENDLY, 0.8)
+		var along := courier.progress(sim.now) * (route.size() - 1)
+		var leg := mini(int(along), route.size() - 2)
+		var from := _flat(_star_place(route[leg]))
+		var to := _flat(_star_place(route[leg + 1]))
+		var ahead := (to - from).normalized()
+		var at := from.lerp(to, along - leg) + ahead.orthogonal() * -COURIER_ASIDE
+		if chosen:
+			for i in range(1, route.size()):
+				draw_line(_flat(_star_place(route[i - 1])), _flat(_star_place(route[i])), Color(1, 1, 1, 0.22), 1.5, true)
+		_draw_dart(at, ahead, COURIER_SIZE * (1.5 if chosen else 1.0), color, courier.is_outbound())
+		if chosen and Rect2(Vector2.ZERO, size).has_point(at):
+			_label("%s · Day %d" % [COURIER_NAMES[courier.kind], roundi(courier.due)], at, Vector2(10, -8), Color.WHITE, 11)
+
+
+func _draw_dart(at: Vector2, ahead: Vector2, its_size: float, color: Color, solid: bool) -> void:
+	var side := ahead.orthogonal() * its_size * 0.7
+	var tip := at + ahead * its_size
+	var back := at - ahead * its_size
+	var points := PackedVector2Array([tip, back + side, back + ahead * its_size * 0.6, back - side])
+	if solid and absf(ahead.length() - 1.0) < 0.01:
+		draw_colored_polygon(points, color)
+	points.append(tip)
+	draw_polyline(points, color, 1.2, true)
 
 
 func _draw_order_preview() -> void:

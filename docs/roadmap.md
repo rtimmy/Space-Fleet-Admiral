@@ -325,9 +325,9 @@ Everything in this step is built. The inbox, the decision card, the mandates str
 
 ### Step 3: couriers on the map
 
-- **Couriers you can see** `Proposed` — orders travel out along the lanes, and expected reports travel back. Selecting a ship shows when its order arrives and when an answer could return. Only what HQ could know is drawn: a report nobody expects appears when it arrives.
+Built for ships: see [rules.md](rules.md#1-time-news-and-travel), section 1. In bot games at most 8 were out at once with up to 21 ships, so all of them are drawn.
 
-**To decide:** how to keep the lanes readable with 20 or more ships. Perhaps only the selected ship's couriers, and urgent ones, are drawn in full.
+- **Couriers to colonies and rivals** `Proposed` — orders about raiders' demands, and answers to envoys and ultimatums, drawn the same way.
 
 ### Put off `Deferred`
 

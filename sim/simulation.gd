@@ -427,11 +427,15 @@ func order_ship(ship: Ship, dest: int, body: SystemBody = null, investigate := f
 
 
 func send_move(ship: Ship, dest: int, body: SystemBody = null, investigate := false, retake := false, press_on := false) -> void:
+	var plan := estimate(ship, dest, press_on)
 	ship.ordered_star = dest
 	ship.ordered_exploring = false
 	ship.ordered_hunting = false
 	ship.ordered_patrol = []
 	var order := CourierOrder.new(now, _delivery_time(ship), dest, body)
+	if plan:
+		order.arrives = plan.arrival_day
+		order.word_due = plan.arrival_day + courier_delay(dest, 0.0)
 	order.is_investigate = investigate
 	order.is_retake = retake
 	order.presses_on = press_on
@@ -739,6 +743,7 @@ func _delivery_time(ship: Ship) -> float:
 
 
 func _send_order(ship: Ship, order: CourierOrder, what: String) -> void:
+	order.bound_for = last_known(ship).state.next_star()
 	ship.orders.append(order)
 	if ship.request_known and not order.is_stance and not order.is_repair:
 		# Any other orders refuse the captain's request.

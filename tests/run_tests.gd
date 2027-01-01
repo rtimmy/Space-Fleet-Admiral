@@ -337,6 +337,7 @@ func _initialize() -> void:
 	_test_standing_tours()
 	await _test_standing_menu()
 	await _test_order_dock()
+	_test_couriers()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -16655,3 +16656,40 @@ func _test_order_dock() -> void:
 	main.queue_free()
 	root.size = before
 	await process_frame
+
+
+# Couriers follow headquarters' timetable and give nothing away.
+func _test_couriers() -> void:
+	var sim := Simulation.new(42, "Middle")
+	sim.raiders.clear()
+	sim.rivals.list.clear()
+	sim.roster.danger = 0.0
+	var ship := _ship_of(sim, "frigate")
+	var near := sim.lanes[0][0]
+	sim.order_ship(ship, near)
+	var trip: CourierOrder = ship.orders.back()
+	_check(Couriers.of_ship(sim, ship).is_empty(), "no courier to a ship at Sol")
+	_check(trip.arrives > sim.now and trip.word_due > trip.arrives, "but a day to expect it, and word of it")
+	sim.advance(trip.arrives + 1.0, false)
+	var found := Couriers.of_ship(sim, ship)
+	_check(found.size() == 1 and found[0].kind == Couriers.Kind.ARRIVAL and found[0].star == near and not found[0].is_outbound(), "then word of its arrival is on the way")
+	sim.advance(trip.word_due - sim.now + 2.0, false)
+	_check(Couriers.of_ship(sim, ship).is_empty() and Couriers.awaited_trip(sim, ship) == null, "until it comes")
+	# An order to a ship far off.
+	sim.order_ship(ship, 0)
+	var order: CourierOrder = ship.orders.back()
+	found = Couriers.of_ship(sim, ship)
+	_check(found.size() == 1 and found[0].kind == Couriers.Kind.ORDER and found[0].star == near and found[0].is_outbound(), "orders travel out")
+	_check_near(found[0].progress(sim.now), 0.0, "from Sol")
+	_check_near(found[0].progress(order.delivered), 1.0, "to the ship")
+	_check(ShipCard.courier_notes(sim, ship)[0].begins_with("Orders reach it about Day %d" % roundi(order.delivered)), "the card says when")
+	# It is lost before they reach it: nothing on the map says so.
+	ship.alive = false
+	sim.advance(order.delivered - sim.now + 1.0, false)
+	found = Couriers.of_ship(sim, ship)
+	_check(found.size() == 1 and found[0].kind == Couriers.Kind.ANSWER and not found[0].is_outbound(), "a lost ship still seems to answer")
+	sim.advance(order.answer_due() - sim.now + 12.0, false)
+	_check(Couriers.of_ship(sim, ship).filter(func(c: Couriers.Courier) -> bool: return c.kind == Couriers.Kind.ANSWER).is_empty(), "until the answer is due")
+	_check(ShipCard.courier_notes(sim, ship)[0].contains("days late"), "and then the card says how late it is: %s" % [ShipCard.courier_notes(sim, ship)])
+	ship.gone = true
+	_check(Couriers.of_ship(sim, ship).is_empty(), "once the loss is known nothing is expected")
