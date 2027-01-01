@@ -122,6 +122,83 @@ A campaign runs for a set length across several Admirals, and can end early in o
 | Founding Father (Diplomacy extreme) | Concord reached with a lasting alliance network |
 | Collapse | Home stability fails from overcrowding, shortages or losses |
 
+## Ships: mission against engineering
+
+Navies didn't choose how their ships looked. They wanted the most guns they could bring to bear, a wooden hull could only be so long, and so they stacked the guns in decks: the ship of the line. Ours are designed the same way. Each ship's shape should be what its mission asks for, pushed up against what engineering allows. The look comes from that, and a regime's style goes on top.
+
+Most of this is not in the game yet: [rules.md](rules.md) has what is, and the [roadmap](roadmap.md#ship-classes-and-modules-proposed) the rest. The numbers are first guesses. The sketches are in `reference/ship_jump_drive_sheet.html`, which isn't in git.
+
+### What a warship is for
+
+The goal is a bigger salvo. One ship's point defense can engage two torpedoes a round and stops each 60% of the time, so against a lone defender two torpedoes land 0.8 hits, four land 2.8 and six land 4.8. Salvo size is our broadside. It is why anyone builds something bigger than a frigate.
+
+### What holds it back
+
+- **The bore.** The jump drive is a drum, and the ship runs through the middle of it. Nothing may stick out past its bore during a jump, so radiators and dishes fold.
+- **Length.** A hull that can't grow wider grows longer, and a long ship is slow to turn. It must turn to aim a railgun built along its spine.
+- **Mass.** All ships cross a system in the same time, so they accelerate alike, and thrust and fuel follow mass. Deuterium a crossing *is* a ship's mass, with a frigate at 100. Every ton of weapons brings engine, fuel, radiator and frame with it.
+- **Heat.** Drives and weapons make heat, and radiators are large and fragile. Warships fold them to fight.
+
+### The jump drive
+
+The shape is borrowed from a real proposal for making gravitational waves with electromagnetic fields (A. Füzfa, [arXiv:1702.06052](https://arxiv.org/abs/1702.06052)). Two cylinders sit one inside the other, and for the moments of a jump a wave stands between them. Superconducting magnets drive a strong field across it, at right angles to the ship.
+
+- **A drum, not a hoop.** It is as long as its outer wall's radius, as in the paper's examples.
+- **Not quite round.** The magnets are thickest on two opposite sides.
+- **Generators** ring the stern end and feed the wave.
+- **The crew is safe inside,** because the superconducting inner wall keeps the fields out of the bore.
+- **Energy grows in step with width.** So does iridium, and so, we assume, does the drive's mass. A big ship therefore spends a smaller share of itself on jumping, which is the engineering case for capital ships.
+
+| Drive | Bore | Across | Long | Mass | Iridium a jump | Ships |
+| --- | --- | --- | --- | --- | --- | --- |
+| Small | 18 m | 29 m | 13 m | 7 | 0.7 | Survey, envoy |
+| Medium | 26 m | 42 m | 18 m | 10 | 1 | Frigate, destroyer, cargo transport, tanker |
+| Large | 37 m | 59 m | 26 m | 14 | 1.4 | Cruiser, troop transport, colony ship |
+
+**Where the physics stops:** the paper's waves are unimaginably faint, and it says nothing about traveling faster than light. We borrow the machine and how it scales, not its strength. Our gap between the walls is also thinner than in its examples.
+
+### The mass budget
+
+Engines take 12% of a ship's mass, radiators 8%, the frame 8%, and fuel 2% for each crossing the tank holds. The jump drive's mass depends only on its size. What is left is for the mission.
+
+| | Frigate | Destroyer | Cruiser |
+| --- | --- | --- | --- |
+| Engines | 12 | 24 | 48 |
+| Fuel, 12 crossings | 24 | 48 | 96 |
+| Radiators | 8 | 16 | 32 |
+| Frame | 8 | 16 | 32 |
+| Jump drive | 10 | 10 | 14 |
+| Crew and sensors | 12 | 20 | 36 |
+| Weapons | 20 | 32 | 64 |
+| Armor | 6 | 34 | 78 |
+| **Total** | **100** | **200** | **400** |
+
+The budget is ours, for designing classes. The player sees what comes of it, such as cost, fuel burn and looks, and never does the sums: see pillar 6.
+
+### What that makes of each ship
+
+Lengths include the engine bells.
+
+| Ship | Mass | Length | Why it looks the way it does |
+| --- | --- | --- | --- |
+| Frigate | 100 | 85 m | One engine, and one collar of eight torpedo cells around the hull. Two torpedoes a salvo. |
+| Destroyer | 200 | 140 m | The frigate's drive, so it can only grow longer. Two engines fill the bore. Two collars, four a salvo. |
+| Cruiser | 400 | 160 m | Four engines don't fit the medium bore, so it needs the large drive, and grows wide instead of long. Three collars, six a salvo, and three railguns. |
+| Corvette | 30 | 55 m | No jump drive, so over half of it is mission. Its hull is 9 m across, which is what fits beside a cargo transport's spine. |
+| Survey ship | 50 | 95 m | Nearly half fuel. Its dish folds for each jump. |
+| Envoy ship | 50 | 85 m | The survey ship's drive with a smaller tank. The difference is cabins and a docking collar. |
+| Cargo transport | 150 | 150 m | The frigate's drive again, so a long, thin train of containers. |
+| Tanker | 240 full | 180 m | Four spheres, each a full frigate tank. Three engines to move them. |
+| Troop transport | 200 | 135 m | Stacked decks, with eight landers flat against the hull to clear the bore. |
+| Colony ship | 200 | 140 m | Four habitat drums that fill the bore, then land one by one as the outpost. |
+
+Rules for new ships and drawings:
+
+- **Decks stack like a tower's,** at right angles to the thrust. No wings: what sticks out is a radiator, a dish or a gun.
+- **Warships fight nose on.** The armor is at the bow, the railgun runs clear along the spine, and point defense covers every side.
+- **Eras differ in proportion.** Early ships are mostly tank and radiator. Late ones are compact, with railguns small enough for turrets, so the ship no longer turns to aim.
+- **Regimes differ in doctrine.** They choose what to give up within the same budget: a Hegemony spends on bow armor and salvo, a Concord on point defense and endurance, an Expansionist State on what is quickest to build. For now that shows only in the drawing.
+
 ## Art direction: the tactical console
 
 The player sees the sector the way a commander would, through a tactical console. Maps, ships and charts are drawn in luminous vector lines on a dark field. It reads cleanly at every zoom level, it's generated in code, and it fits the fiction. People, emblems and council rooms are painted images, tinted to match the console.
@@ -160,7 +237,7 @@ Because news only travels by ship, every contact shows how old its information i
 | World | Topographic contour lines, region outlines, landing-site markers |
 | Colony | District outlines on a grid, infrastructure icons, readouts for population, morale and unrest |
 | Battle | A tactical plot seen from above that gives a sense of vast distances: drive plumes, tracers as streaks, hits as expanding rings and debris |
-| Ships up close | Line-art hull silhouettes with flat panels at low opacity; drive and weapon modules marked |
+| Ships up close | Line-art hull silhouettes with flat panels at low opacity; drive and weapon modules marked. Shapes follow [mission and engineering](#ships-mission-against-engineering) |
 
 ### How the state shows its drift
 

@@ -340,7 +340,7 @@ func _make_new_game() -> Control:
 
 	_guide.name = "Guide"
 	_guide.text = "Show me the first steps"
-	_guide.tooltip_text = "Your Chief of Staff shows you how to survey, settle and supply a first colony. You can stop at any time."
+	_guide.tooltip_text = "Your Chief of Staff shows you how to survey, settle and supply a first colony, and explains mandates, officers and reviews when they first come up. You can stop at any time."
 	_guide.button_pressed = true
 	_guide.toggled.connect(func(on: bool) -> void: guided = on)
 

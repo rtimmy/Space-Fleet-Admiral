@@ -62,6 +62,11 @@ var _inbox := Inbox.new()
 var _tour := TourCard.new()
 ## The Chief of Staff is showing the player the first steps in this game.
 var on_tour := false
+## The Chief of Staff explains things the first time they come up, and which ones they have (FirstTimes.Topic).
+var explains := false
+var explained: Array[int] = []
+# The one on the card now, or -1.
+var _explaining := -1
 # The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
 var _search := SearchBox.new()
@@ -331,6 +336,7 @@ func _ready() -> void:
 	_maps.add_child(_feed)
 	_maps.add_child(_tour)
 	_tour.shown.connect(show_lesson)
+	_tour.finished.connect(finish_lesson)
 	_tour.ended.connect(end_tour)
 	_tour.resized.connect(_make_way)
 	_tour.visibility_changed.connect(_make_way)
@@ -416,6 +422,8 @@ func _make_way() -> void:
 	var below := _mandates.position.y + _mandates.size.y + 6.0
 	_inbox.sit_at(below)
 	_tour.fit(_maps.size.x)
+	# In a small window they step aside for the mandates too, until those are folded away.
+	_tour.step_aside(_mandates.is_open() and _mandates.get_rect().intersects(_tour.get_rect()))
 	var lowest := _tour.position.y - 6.0 if _tour.visible else INF
 	if _mandates.is_open():
 		_feed.fit(_maps.size.x - _mandates.size.x, NewsFeed.AT.y, lowest)
@@ -588,6 +596,7 @@ func begin() -> void:
 	_playing = true
 	new_sector()
 	on_tour = _title.guided and not repeatable
+	explains = on_tour
 	refresh()
 
 
@@ -609,6 +618,9 @@ func _show_sim(new_sim: Simulation) -> void:
 	_standing.show_sim(sim)
 	_clicked = null
 	on_tour = false
+	explains = false
+	explained.clear()
+	_explaining = -1
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)
 	_search.close()
@@ -723,7 +735,7 @@ func open_save(path: String) -> void:
 # What the player was looking at.
 func _view() -> Dictionary:
 	return {
-		"tour": on_tour, "star": _selected_star, "ship": _selected_ship, "list": _shown_list, "maps": _maps.view(),
+		"tour": on_tour, "explains": explains, "explained": explained.duplicate(), "star": _selected_star, "ship": _selected_ship, "list": _shown_list, "maps": _maps.view(),
 		"body": sim.stars[_selected_star].known_bodies().find(_selected_body) if _selected_star >= 0 else -1,
 	}
 
@@ -735,6 +747,12 @@ func _set_view(view: Dictionary) -> void:
 		return value if value is int and value >= 0 and value < size else otherwise
 	show_list(number.call("list", List.size(), List.FLEET))
 	on_tour = view.get("tour") is bool and view.tour
+	# Games saved before there were explanations have them if they were on the tour.
+	explains = view.explains if view.get("explains") is bool else on_tour
+	if view.get("explained") is Array:
+		for topic: Variant in view.explained:
+			if topic is int and topic in FirstTimes.Topic.values() and topic not in explained:
+				explained.append(topic)
 	_selected_ship = number.call("ship", sim.ships.size(), 0)
 	_selected_star = number.call("star", sim.stars.size(), -1)
 	if view.get("maps") is Dictionary:
@@ -1175,6 +1193,15 @@ func show_building() -> void:
 	(_building.find_parent("Scroll") as ScrollContainer).ensure_control_visible(_building)
 
 
+## Opens the list of officers at this year's candidates.
+func show_candidates() -> void:
+	show_list(List.OFFICERS)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var scroll := _officers.find_parent("Scroll") as ScrollContainer
+	scroll.scroll_vertical += int(_officers.candidates_top() - scroll.global_position.y)
+
+
 ## Selects a system and brings it into view on the sector map.
 func open_star(id: int) -> void:
 	_maps.leave_system()
@@ -1184,6 +1211,9 @@ func open_star(id: int) -> void:
 
 ## Selects what the Chief of Staff is talking about, and leaves the rest to the player.
 func show_lesson(lesson: FirstSteps.Lesson) -> void:
+	if lesson.topic >= 0:
+		go_to(lesson.target)
+		return
 	if lesson.build:
 		_home.point_out_building()
 		return
@@ -1194,9 +1224,22 @@ func show_lesson(lesson: FirstSteps.Lesson) -> void:
 	_system.show_orders()
 
 
-## Ends the tour. New games no longer offer it unless the player asks.
+## Goes on from the first steps, or from something explained, to whatever comes next.
+func finish_lesson(lesson: FirstSteps.Lesson) -> void:
+	if lesson.topic < 0:
+		on_tour = false
+	elif lesson.topic not in explained:
+		explained.append(lesson.topic)
+	if not on_tour and (not explains or explained.size() == FirstTimes.Topic.size()):
+		end_tour()
+	else:
+		refresh()
+
+
+## Ends the tour and the explanations. New games no longer offer them unless the player asks.
 func end_tour() -> void:
 	on_tour = false
+	explains = false
 	_title.guided = false
 	var file := ConfigFile.new()
 	file.load(GroupedList.settings_path())
@@ -1213,9 +1256,13 @@ static func _had_tour() -> bool:
 
 # They don't talk in two places at once: while the inbox is open, they are there.
 func _show_tour() -> void:
-	if on_tour:
-		_tour.show_lesson(sim)
-	_tour.visible = on_tour and not _inbox.is_open()
+	var lesson: FirstSteps.Lesson = FirstSteps.lesson(sim) if on_tour else null
+	_explaining = FirstTimes.choose(sim, explained, _explaining, lesson != null and lesson.action != "") if explains else -1
+	if _explaining >= 0:
+		lesson = FirstTimes.lesson(sim, _explaining as FirstTimes.Topic)
+	if lesson:
+		_tour.show_lesson(sim, lesson)
+	_tour.visible = lesson != null and not _inbox.is_open()
 
 
 ## Goes to whatever a line of the "needs you" list or the log, or a search, is about.
@@ -1226,6 +1273,7 @@ func go_to(target: Variant) -> void:
 			"council": open_council()
 			"threats": open_threats()
 			"officers": show_list(List.OFFICERS)
+			"candidates": show_candidates()
 			"fuel": show_list(List.FLEET)
 			"awards": open_awards()
 			_: open_readiness()

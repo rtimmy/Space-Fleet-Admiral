@@ -114,6 +114,7 @@ func _initialize() -> void:
 	_test_claims_in_war()
 	_test_tanker_fuel()
 	_test_tanker_fuel_alone()
+	_test_tanker_weight()
 	await _test_depot_fuel_on_screen()
 	await _test_fuel_on_screen()
 	await _test_stocks_on_screen()
@@ -339,6 +340,7 @@ func _initialize() -> void:
 	await _test_order_dock()
 	_test_couriers()
 	await _test_first_steps()
+	await _test_first_times()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -3444,8 +3446,9 @@ func _test_tanker_fuel() -> void:
 		_until_still(sim, ships[0])
 		sim.advance(60.0, false)
 		trips += 1
-	# 24 + 18 aboard and 30 in the load, less three reserves of 7 in all, at 7 a trip.
-	_check(trips == 9, "it takes them %d trips before they need fuel" % trips)
+	# The frigates burn 4 a trip, and have 20 above their reserves. Of the 30 in the load they get a little over
+	# half, as the tanker burns about 3.4 a trip itself. That makes 36, and a last trip would leave them short.
+	_check(trips == 8, "it takes them %d trips before they need fuel" % trips)
 	_check(ships.all(func(s: Ship) -> bool: return Fuel.left(s, sim.now) >= 2.0 - 0.01) and Fuel.left(tanker, sim.now) >= 2.0 - 0.01, "each keeps its reserve")
 	_check(tanker.track.state_at(sim.now).star == ships[0].track.state_at(sim.now).star, "and it stays with them")
 	_check(_check_saved(sim, "a tanker", 100) != null, "a game with a tanker can be saved")
@@ -3475,6 +3478,40 @@ func _test_tanker_fuel_alone() -> void:
 	for role: String in Economy.SHIP_TYPES:
 		_check(ShipList.ROLES.has(role) and MapView.SHIP_LETTERS.has(role) and HomePanel.BUILD_NAMES.has(role) and MoneyBar.COLORS.has(role)
 				and FleetChart.ROLE_NAMES.has(role) and Economy.SHIP_NAMES.has(role) and Fuel.TANKS.has(role), "%s is known everywhere" % role)
+
+
+func _test_tanker_weight() -> void:
+	var sim := _fuel_sim()
+	var tanker := _add_ship(sim, "tanker")
+	_place(tanker, _far(sim, 2))
+	_check_near(Fuel.burn(tanker), 1.4, "an empty tanker burns little more than a frigate")
+	var aboard := func() -> float: return Fuel.left(tanker, sim.now) * Fuel.burn(tanker) + Fuel.carried(tanker, sim.now)
+	_set_fuel(sim, tanker, Fuel.tank(tanker))
+	var before: float = aboard.call()
+	Fuel._set_carried(tanker, sim.now, 48.0)
+	_check_near(Fuel.burn(tanker), 2.4, "a full one burns more")
+	_check(absf(Fuel.left(tanker, sim.now) - 12.0) < 0.001 and absf(Fuel.tank(tanker) - 12.0) < 0.001, "and the same tank takes it less far")
+	_check(absf(aboard.call() - before - 48.0) < 0.001, "the load adds to what is aboard, and nothing else changes")
+	# Two thirsty frigates.
+	var ships := _convoy(sim, 2, 0)
+	var away := tanker.track.legs[0].star
+	_place(tanker, 0)
+	Convoys.join(sim, tanker, ships[0])
+	for ship: Ship in ships + ([tanker] as Array[Ship]):
+		_place(ship, away)
+	for ship in ships:
+		_set_fuel(sim, ship, 3.0)
+	_set_fuel(sim, tanker, 5.0)
+	before = aboard.call()
+	sim.advance(1.0, false)
+	var given: float = ships.reduce(func(sum: float, s: Ship) -> float: return sum + Fuel.left(s, sim.now) - 3.0, 0.0)
+	_check(given > 17.9 and absf(before - aboard.call() - given) < 0.01, "what it hands over is all it loses")
+	_check(Fuel.burn(tanker) < 2.0 and Fuel.left(tanker, sim.now) > 12.0, "and it is lighter for it")
+	Fuel.strip(tanker, sim.now)
+	_check_near(Fuel.burn(tanker), 1.4, "robbers lighten it too")
+	# Headquarters still believes the last report.
+	sim.advance(1.0, false)
+	_check(Fuel.known_left(sim, tanker) <= Fuel.known_tank(sim, tanker) + 0.001, "the tank is never said to be more than full")
 
 
 func _test_depot_fuel_on_screen() -> void:
@@ -16841,3 +16878,96 @@ func _test_first_steps() -> void:
 	sim.economy.funds = 100.0
 	sim.economy.build(sim, "colony")
 	_check(FirstSteps.lesson(sim).text.contains("being built") and FirstSteps.lesson(sim).action == "", "and then to wait for it")
+
+
+func _test_first_times() -> void:
+	var before := root.size
+	root.size = Vector2i(1440, 900)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	var sim: Simulation = main.sim
+	var tour: TourCard = main._tour
+	main.on_tour = true
+	main.explains = true
+	main.refresh()
+	_check(tour._lesson.topic < 0 and not tour._understood.visible, "the first step comes before anything else")
+	while tour._lesson.topic < 0 and tour._lesson.ship and tour._lesson.action:
+		tour._action.pressed.emit()
+		main._system._send.pressed.emit()
+	_check(tour._lesson.topic == FirstTimes.Topic.MANDATES and tour._understood.visible, "then, while the ships are away, the mandates: %s" % tour._words.text)
+	tour._action.pressed.emit()
+	for i in 4:
+		await process_frame
+	_check(main._mandates.is_open() and tour.visible and tour.modulate.a == 1.0 and tour._lesson.topic == FirstTimes.Topic.MANDATES, "“Show me” opens them, and the words stay")
+	_check(not main._mandates.get_global_rect().intersects(tour.get_global_rect()), "next to each other: %s and %s" % [main._mandates.get_global_rect(), tour.get_global_rect()])
+	main._mandates.fold()
+	root.size = Vector2i(960, 600)
+	for i in 4:
+		await process_frame
+	_check(tour.modulate.a == 1.0, "in a small window they still speak")
+	main._mandates.toggle_fold()
+	for i in 6:
+		await process_frame
+	_check(tour.modulate.a == 0.0 and tour.mouse_behavior_recursive == Control.MOUSE_BEHAVIOR_DISABLED, "but not over the mandates")
+	main._mandates.fold()
+	for i in 6:
+		await process_frame
+	_check(tour.modulate.a == 1.0 and tour.mouse_behavior_recursive == Control.MOUSE_BEHAVIOR_INHERITED, "and they are back once those are folded")
+	root.size = Vector2i(1440, 900)
+	tour._understood.pressed.emit()
+	_check(tour._lesson.topic < 0 and main.on_tour, "“Understood” goes back to the steps")
+	main.go_to("candidates")
+	for i in 6:
+		await process_frame
+	var officers: OfficerList = main._officers
+	_check(officers.find_parent("Scroll").get_global_rect().has_point(officers._applying.global_position + Vector2(1.0, 1.0)), "recruits are looked for where the candidates are")
+	var view: Dictionary = main._view()
+	main.explained.clear()
+	main._set_view(view)
+	_check(main.explains and main.explained == ([FirstTimes.Topic.MANDATES] as Array[int]), "a saved game keeps what was explained")
+	main.explained.clear()
+	main._set_view({"tour": true, "explained": ["x", 99, -1]})
+	_check(main.explains and main.explained.is_empty(), "an older or a damaged one does no harm")
+	main.on_tour = false
+	main.explained.assign(FirstTimes.Topic.values().slice(1))
+	DirAccess.make_dir_recursive_absolute(GroupedList.settings_path().get_base_dir())
+	main.refresh()
+	tour._understood.pressed.emit()
+	_check(not main.explains and not tour.visible and main._had_tour(), "after the last one they are done")
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	file.erase_section("tour")
+	file.save(GroupedList.settings_path())
+	main.queue_free()
+	await process_frame
+	root.size = before
+
+	sim = Simulation.new(42, "Middle")
+	var none: Array[int] = []
+	for topic: FirstTimes.Topic in FirstTimes.Topic.values():
+		_check(FirstTimes.lesson(sim, topic) == null, "on the first day nothing has come up: %s" % FirstTimes.NAMES[topic])
+	sim.now = 40.0
+	_check(FirstTimes.choose(sim, none, -1, true) == -1 and FirstTimes.choose(sim, none, -1, false) == FirstTimes.Topic.RECRUITS, "recruits wait for a pause in the steps")
+	var ship := _ship_of(sim, "frigate")
+	sim.roster.relieve(sim, sim.roster.captain_of(ship))
+	_check(FirstTimes.choose(sim, none, -1, true) == FirstTimes.Topic.OFFICERS and FirstTimes.lesson(sim, FirstTimes.Topic.OFFICERS).target == ship,
+			"a ship without an officer doesn't: %s" % FirstTimes.lesson(sim, FirstTimes.Topic.OFFICERS).text)
+	_check(FirstTimes.lesson(sim, FirstTimes.Topic.RECRUITS) == null, "with somebody ashore there is no call for recruits")
+	_check(FirstTimes.lesson(sim, FirstTimes.Topic.CAREERS) == null, "nor for a course, as long as the ship needs them")
+	sim.roster.assign(sim, sim.roster.idle()[0], ship)
+	_check(FirstTimes.choose(sim, none, FirstTimes.Topic.OFFICERS, true) == -1, "it goes away once the ship has an officer")
+	sim.roster.recruit(sim, sim.roster.candidates[0])
+	var career := FirstTimes.lesson(sim, FirstTimes.Topic.CAREERS)
+	_check(career != null and career.target == sim.roster.idle()[0], "somebody ashore could take a course: %s" % (career.text if career else ""))
+	sim.now = 310.0
+	_check(FirstTimes.choose(sim, none, FirstTimes.Topic.CAREERS, false) == FirstTimes.Topic.CAREERS, "what is being read stays")
+	_check(FirstTimes.choose(sim, none, -1, true) == FirstTimes.Topic.REVIEW, "the first review is explained before it comes")
+	var officer := sim.roster.captain_of(ship)
+	officer.took_command = sim.now - Roster.TOUR_YEARS * Economy.YEAR - 1.0
+	var tours := FirstTimes.lesson(sim, FirstTimes.Topic.TOURS)
+	_check(tours != null and sim.roster.serving().any(func(o: Officer) -> bool: return o == tours.target and o.is_overdue(sim.now)), "a tour is over")
+	sim.standing.tours = StandingOrders.Tours.AT_SOL
+	_check(FirstTimes.lesson(sim, FirstTimes.Topic.TOURS) == null, "which is no news to those who left it to the staff")

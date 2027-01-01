@@ -38,17 +38,19 @@ const STORED_YEARS := 2.0
 ## The share of belts rich in iridium, and how many there are at least within so many jumps of Sol.
 const RICH_SHARE := 0.25
 const RICH_WITHIN := {3: 1, 5: 2}
-## Iridium a jump, next to a frigate.
-const JUMP_BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "cargo": 1.0, "tanker": 1.0, "transport": 2.0, "colony": 2.0}
+## Iridium a jump, next to a frigate. Jump drives come in three sizes, and the energy one stores grows in step
+## with its width.
+const JUMP_BURNS := {"survey": 0.7, "envoy": 0.7, "frigate": 1.0, "cargo": 1.0, "tanker": 1.0, "transport": 1.4, "colony": 1.4}
 ## The staff warn when a stock will last less than this many years.
 const LOW_YEARS := 1.0
 ## Under a treaty with refueling rights, a rival's merchants take this part of what Sol refines.
 const GUEST_SHARE := 0.1
 
-## Crossings a full tank lasts, by the ship's role.
+## Crossings a full tank lasts, by the ship's role: for a tanker, with a full load. See tank.
 const TANKS := {"survey": 24, "envoy": 16, "frigate": 12, "cargo": 12, "tanker": 12, "transport": 8, "colony": 8}
-## How much each burns in a crossing, next to a frigate. It matters only when fuel changes hands.
-const BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "cargo": 1.5, "tanker": 1.5, "transport": 2.0, "colony": 2.0}
+## How much each burns in a crossing, next to a frigate. It matters only when fuel changes hands. A tanker burns
+## this when empty: see burn.
+const BURNS := {"survey": 0.5, "envoy": 0.5, "frigate": 1.0, "cargo": 1.5, "tanker": 1.4, "transport": 2.0, "colony": 2.0}
 ## Out of a system and into the next.
 const RESERVE := 2.0
 ## What a cargo transport sent with fuel can hand over, in a frigate's crossings.
@@ -57,6 +59,8 @@ const CARGO_TRANSPORT_LOAD := 36.0
 const LEAST_HELP := 6.0
 ## What a tanker carries for the ships it sails with, in the same measure.
 const TANKER_LOAD := 48.0
+## What a tanker burns in a crossing with all of that aboard.
+const TANKER_FULL_BURN := 2.4
 ## Fuel to carry elsewhere is loaded only from what a place has beyond this share of a full store.
 const KEPT_AT_HOME := 0.5
 const EPS := 1e-3
@@ -240,12 +244,13 @@ func move_up(traffic: Traffic) -> void:
 
 # Fills a ship's tank as far as the stock and its place in line allow.
 func _fill(sim: Simulation, ship: Ship, star: int, t: float) -> void:
-	var wanted: float = (tank(ship) - left(ship, t)) * BURNS[ship.role]
+	var burns := burn(ship, t)
+	var wanted := (tank(ship, t) - left(ship, t)) * burns
 	if wanted <= EPS:
 		return
 	var given := minf(wanted, _stock(sim, star) - _held_back(place([ship] as Array[Ship]), yearly(sim, star)))
 	# Not a trickle every day.
-	if given < minf(wanted, BURNS[ship.role]) - EPS:
+	if given < minf(wanted, burns) - EPS:
 		return
 	if star == 0:
 		deuterium -= given
@@ -256,7 +261,7 @@ func _fill(sim: Simulation, ship: Ship, star: int, t: float) -> void:
 			sim.depots.at(star).set_fuel(t, sim.depots.at(star).fuel() - from_depot)
 		if given > from_depot:
 			sim.economy.colony_at(star).fuel -= given - from_depot
-	_set_left(ship, t, left(ship, t) + given / BURNS[ship.role])
+	_set_left(ship, t, left(ship, t) + given / burns)
 
 
 ## A cargo transport has brought iridium to Sol.
@@ -454,8 +459,29 @@ static func _is_at_sol(ship: Ship, t: float) -> bool:
 
 # ---------- The tank ----------
 
-static func tank(ship: Ship) -> float:
-	return TANKS[ship.role]
+## Crossings a full tank lasts a ship at a moment.
+static func tank(ship: Ship, t := INF) -> float:
+	return tank_with(ship.role, carried(ship, t))
+
+
+## The same as headquarters last heard.
+static func known_tank(sim: Simulation, ship: Ship) -> float:
+	return tank(ship, sim.last_known(ship).time)
+
+
+## A tank holds as much deuterium whatever a tanker carries, but it lasts longer once the load is gone.
+static func tank_with(role: String, load_aboard: float) -> float:
+	return TANKS[role] * (TANKER_FULL_BURN / burn_with(role, load_aboard) if role == "tanker" else 1.0)
+
+
+## What a ship burns in a crossing at a moment, next to a frigate.
+static func burn(ship: Ship, t := INF) -> float:
+	return burn_with(ship.role, carried(ship, t))
+
+
+## Fuel follows mass, and a tanker's load weighs nearly as much as the tanker.
+static func burn_with(role: String, load_aboard: float) -> float:
+	return lerpf(BURNS[role], TANKER_FULL_BURN, load_aboard / TANKER_LOAD) if role == "tanker" else BURNS[role]
 
 
 ## Crossings left in a ship's tank at a moment, which may be in the past or in its plans.
@@ -464,7 +490,7 @@ static func left(ship: Ship, t: float) -> float:
 	while filled >= 0 and ship.fuel_days[filled] > t + EPS:
 		filled -= 1
 	if filled < 0:
-		return tank(ship)
+		return tank(ship, t)
 	return maxf(0.0, ship.fuel_levels[filled] - _burnt(ship.track, ship.fuel_days[filled], t))
 
 
@@ -494,12 +520,16 @@ static func known_carried(sim: Simulation, ship: Ship) -> float:
 	return carried(ship, sim.last_known(ship).time)
 
 
+# What is in a tanker's own tank stays the same, but takes it farther the lighter it is.
 static func _set_carried(ship: Ship, t: float, amount: float) -> void:
+	var in_tank := left(ship, t) * burn(ship, t)
 	ship.load_days.append(t)
 	ship.load_levels.append(amount)
 	if ship.load_days.size() > REMEMBERED:
 		ship.load_days.remove_at(0)
 		ship.load_levels.remove_at(0)
+	if ship.role == "tanker":
+		_set_left(ship, t, in_tank / burn(ship, t))
 
 
 ## The same as headquarters last heard.
@@ -589,7 +619,7 @@ static func can_count_on(sim: Simulation, star: int, ship: Ship, ships := 1) -> 
 	var depot := sim.depots.known_open(sim, star) if sim.depots else null
 	if depot:
 		there += depot.known_fuel(sim)
-	return there >= 2.0 * RESERVE * BURNS[ship.role] * ships
+	return there >= 2.0 * RESERVE * burn_with(ship.role, TANKER_LOAD) * ships
 
 
 # The place to refuel that makes the trip shortest.
@@ -627,18 +657,18 @@ static func _cost(here: int, f: float, dest: int, stop_at: float) -> float:
 
 
 # What each ship has after tankers have shared out their load: first enough for each to leave again, then
-# full tanks, and always the same part of what each lacks.
-static func _shared_out(ships: Array[Ship], levels: Array[float], fuel: float) -> Array[float]:
+# full tanks, and always the same part of what each lacks. carries is what each had for the others on arrival.
+static func _shared_out(ships: Array[Ship], levels: Array[float], carries: Array[float], fuel: float) -> Array[float]:
 	var result := levels.duplicate()
 	for goal: float in [RESERVE, INF]:
 		var wanted := 0.0
 		for i in ships.size():
-			wanted += maxf(0.0, minf(goal, tank(ships[i])) - result[i]) * BURNS[ships[i].role]
+			wanted += maxf(0.0, minf(goal, tank_with(ships[i].role, carries[i])) - result[i]) * burn_with(ships[i].role, carries[i])
 		if wanted <= EPS:
 			continue
 		var part := minf(1.0, fuel / wanted)
 		for i in ships.size():
-			result[i] += maxf(0.0, minf(goal, tank(ships[i])) - result[i]) * part
+			result[i] += maxf(0.0, minf(goal, tank_with(ships[i].role, carries[i])) - result[i]) * part
 		fuel -= wanted * part
 	return result
 
@@ -659,15 +689,17 @@ static func _choose(sim: Simulation, going: Array[Ship], levels: Array[float], c
 		return course
 	var able: Array[Ship] = []
 	var after: Array[float] = []
+	var loads: Array[float] = []
 	var brought := 0.0
 	for i in going.size():
 		# Nobody is left behind at Sol: they wait for each other.
 		if at_sol or levels[i] >= course.need - EPS:
 			able.append(going[i])
 			after.append(levels[i] - course.need)
+			loads.append(carries[i])
 			brought += carries[i]
 	if brought > EPS and stop_at <= 0.0:
-		after = _shared_out(able, after, brought)
+		after = _shared_out(able, after, loads, brought)
 	course.left = after[0]
 	var least: float = after.min()
 	var keep := 0.0 if stop_at <= 0.0 and can_count_on(sim, dest, ship, levels.size()) else RESERVE - stop_at
@@ -719,9 +751,9 @@ static func forecast(sim: Simulation, ship: Ship, dest: int, presses_on := false
 		if not sim.fuel._has_iridium(sim, going, course.iridium):
 			course.waits = true
 	if can_count_on(sim, dest, ship):
-		course.left = tank(ship)
+		course.left = known_tank(sim, ship)
 	elif course.via >= 0:
-		course.left = tank(ship) - RESERVE
+		course.left = known_tank(sim, ship) - RESERVE
 	return course
 
 
@@ -773,16 +805,18 @@ func fill_up(sim: Simulation, ship: Ship, t: float) -> void:
 func _share_load(together: Array[Ship], star: int, t: float) -> void:
 	var brought := 0.0
 	var levels: Array[float] = []
+	var loads: Array[float] = []
 	for ship in together:
 		levels.append(left(ship, t))
-		brought += carried(ship, t) if ship.role == "tanker" else 0.0
+		loads.append(carried(ship, t) if ship.role == "tanker" else 0.0)
+		brought += loads.back()
 	if star == 0 or brought <= EPS:
 		return
-	var after := _shared_out(together, levels, brought)
+	var after := _shared_out(together, levels, loads, brought)
 	var used := 0.0
 	for i in together.size():
 		if after[i] > levels[i] + EPS:
-			used += (after[i] - levels[i]) * BURNS[together[i].role]
+			used += (after[i] - levels[i]) * burn_with(together[i].role, loads[i])
 			_set_left(together[i], t, after[i])
 	if used <= EPS:
 		return
@@ -870,7 +904,7 @@ func run_day(sim: Simulation, day: int) -> void:
 	for ship in _in_line(sim):
 		if ship.fuel_days.is_empty():
 			# From a game saved before there was fuel.
-			_set_left(ship, day, tank(ship))
+			_set_left(ship, day, tank(ship, day))
 		var state := ship.track.state_at(day)
 		if not _is_in_orbit(state):
 			_tell_of_stop(sim, ship, state, day)
@@ -878,7 +912,7 @@ func run_day(sim: Simulation, day: int) -> void:
 		# A colony may have been founded, or its blockade broken, since the ship arrived.
 		if state.star == 0 and ship.track.legs[ship.track.leg_index_at(day)].t0 > ship.iridium_since:
 			_settle(sim, ship, 0, day)
-		if left(ship, day) < tank(ship) - EPS and is_source(sim, state.star):
+		if left(ship, day) < tank(ship, day) - EPS and is_source(sim, state.star):
 			_fill(sim, ship, state.star, day)
 		if ship.role == "tanker":
 			if is_source(sim, state.star):
@@ -932,13 +966,13 @@ func _tell_of_stop(sim: Simulation, ship: Ship, state: TrackState, day: int) -> 
 
 # A ship that can't leave gets enough to reach the nearest fuel from others in orbit that have more than they need.
 func _is_given_some(sim: Simulation, ship: Ship, star: int, day: int) -> bool:
-	var wanted: float = (RESERVE - left(ship, day)) * BURNS[ship.role]
+	var wanted := (RESERVE - left(ship, day)) * burn(ship, day)
 	for other in sim.ships:
 		if other.role == "tanker" and other.alive and not other.laid_up and carried(other, day) >= wanted - EPS:
 			var there := other.track.state_at(day)
 			if _is_in_orbit(there) and there.star == star:
-				_set_carried(other, day, maxf(0.0, carried(other, day) - wanted))
 				_set_left(ship, day, RESERVE)
+				_set_carried(other, day, maxf(0.0, carried(other, day) - wanted))
 				return true
 	var givers: Array[Ship] = []
 	var spare := 0.0
@@ -948,7 +982,7 @@ func _is_given_some(sim: Simulation, ship: Ship, star: int, day: int) -> bool:
 		var state := other.track.state_at(day)
 		if _is_in_orbit(state) and state.star == star and left(other, day) > RESERVE + EPS:
 			givers.append(other)
-			spare += (left(other, day) - RESERVE) * BURNS[other.role]
+			spare += (left(other, day) - RESERVE) * burn(other, day)
 	if spare < wanted - EPS:
 		return false
 	# Each gives the same share of what it can spare.
@@ -1010,9 +1044,9 @@ func _deliver(sim: Simulation, cargo_transport: Ship, star: int, t: float) -> vo
 	here.sort_custom(func(a: Ship, b: Ship) -> bool:
 		return [left(a, t), a.id] < [left(b, t), b.id])
 	for ship: Ship in here:
-		var given := minf(load_left, (tank(ship) - left(ship, t)) * BURNS[ship.role])
+		var given := minf(load_left, (tank(ship, t) - left(ship, t)) * burn(ship, t))
 		if given > EPS:
-			_set_left(ship, t, left(ship, t) + given / BURNS[ship.role])
+			_set_left(ship, t, left(ship, t) + given / burn(ship, t))
 			load_left -= given
 			helped.append(ship)
 	_set_carried(cargo_transport, t, load_left)

@@ -20,8 +20,11 @@ class Lesson:
 	var ship: Ship
 	var star: StarSystem
 	var build := ""
-	## The colony is supplied, and the button ends the tour.
+	## The colony is supplied, and the button ends the steps.
 	var is_last := false
+	## For what is explained once (a FirstTimes.Topic): what the button goes to, as Main.go_to takes it.
+	var topic := -1
+	var target: Variant
 
 
 static func lesson(sim: Simulation) -> Lesson:
@@ -112,8 +115,7 @@ static func _supply(sim: Simulation, colonies: Array[Colony]) -> Lesson:
 			made.is_last = true
 			made.action = "Thank you"
 			made.text = ("%s will be fed. Keep a frigate near it, for raiders will find it. "
-					+ "The council judges you by its mandates, which %s shows. What needs your decision goes to the inbox, and I will be there.") % [
-							colony.name, KeyBindings.label(KeyBindings.Action.FOLD)]
+					+ "What needs your decision goes to the inbox, and I will be there. When something new comes up, I will explain it.") % colony.name
 			return made
 	var colony := colonies[0]
 	made.star = colony.star

@@ -968,7 +968,7 @@ func _show_order_form(sim: Simulation, star: StarSystem, ship: Ship, body: Syste
 		if plan.fuel.via >= 0:
 			rows.insert(0, ["Refuel first at %s" % sim.stars[plan.fuel.via].short_name(), "+%d d" % roundi(plan.refuel_days)])
 		rows.append(["Fuel on arrival", "Waits for more at Sol" if plan.fuel.stuck and plan.fuel.waits else "Too little to go" if plan.fuel.stuck else "%d of %d" % [
-				floori(plan.fuel.left + 0.01), roundi(Fuel.tank(ship))]])
+				floori(plan.fuel.left + 0.01), floori(Fuel.known_tank(sim, ship) + 0.01)]])
 		if plan.fuel.iridium > 0.0:
 			rows.append(["Iridium%s" % ("" if ship.role == "colony" else ", there and back"), "%s of %d" % [
 					str(snappedf(plan.fuel.iridium, 0.1)).trim_suffix(".0"), roundi(sim.fuel.iridium)]])
@@ -1183,7 +1183,7 @@ func _show_press_on(sim: Simulation, star: StarSystem, ship: Ship, plan: Simulat
 	_press_on.text = "Press on without refueling"
 	_press_on.tooltip_text = ("It would be there about Day %d, %d days sooner, with %d of %d crossings left. That is too little to leave "
 			+ "again until another ship brings some.") % [roundi(direct.arrival_day), roundi(plan.refuel_days),
-			floori(direct.fuel.left + 0.01), roundi(Fuel.tank(ship))]
+			floori(direct.fuel.left + 0.01), floori(Fuel.known_tank(sim, ship) + 0.01)]
 
 
 # A frigate can survey a system too, if it stays long enough.

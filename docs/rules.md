@@ -121,11 +121,11 @@ Ships burn two fuels: deuterium to cross a system, and iridium to jump. Amounts 
 
 | Ship | Tank, in crossings | Deuterium a crossing (frigate = 1) | Iridium a jump (frigate = 1) |
 | --- | --- | --- | --- |
-| Survey ship | 24 | 0.5 | 0.5 |
-| Envoy ship | 16 | 0.5 | 0.5 |
+| Survey ship | 24 | 0.5 | 0.7 |
+| Envoy ship | 16 | 0.5 | 0.7 |
 | Frigate | 12 | 1 | 1 |
 | Cargo transport, tanker | 12 | 1.5 | 1 |
-| Troop transport, colony ship | 8 | 2 | 2 |
+| Troop transport, colony ship | 8 | 2 | 1.4 |
 
 - **Where:** ships fill up at Sol, at any colony in a system with a gas or ice giant, and at fuel depots, whenever they are in orbit there. A treaty can open a rival's port to them too (section 18). A blockade stops it, and an uprising stops the colony. The map marks these systems with a drop.
 - **Stocks:** Sol refines 15 frigate crossings a year in the Early era, 60 in the Middle and 300 in the Late. A colony refines 5% of that as an outpost, 15% as a settlement, 35% as a colony and 50% as a core world, and a quarter more with an ice giant. Unrest and a lack of supplies cut it. Each place stores up to two years' worth, and Sol starts full.
@@ -1348,7 +1348,7 @@ The chance of a meeting and of a treaty is multiplied by 0.5 plus Trust/100, and
   - Every argument is true as far as headquarters knows, and uses nothing headquarters doesn't know. Past 35 toward either end the tone changes too. Nothing in the game says that the advice leans.
   - They have no advice on envoys, flags of truce, elections, or on what to tell the council about an uprising.
   - They are appointed for the whole game, aren't an officer from the roster, and stay when the Admiral changes.
-- **The first steps** *(`ui/first_steps.gd`, `ui/tour_card.gd`)*: in a new game the Chief of Staff can show the player how to survey, settle and supply a first colony. It is a box on the new game page, ticked until the player has finished or ended the tour once. They speak at the lower left of the map, where the hint about the mouse and keys otherwise is, and step aside while the inbox is open.
+- **The first steps** *(`ui/first_steps.gd`, `ui/tour_card.gd`)*: in a new game the Chief of Staff can show the player how to survey, settle and supply a first colony. It is a box on the new game page, ticked until the player has been through it all or ended it once. They also explain six things once each, the first time they come up *(`ui/first_times.gd`)*: mandates, while the first survey ship is away; commanding officers, when a ship at Sol has none; recruits, from Day 30, when nobody is waiting for a ship; the yearly review, 60 days before the first; tours, when the first one ends, unless standing orders see to them; and careers, when someone could be promoted or take a course. “Understood” puts one away, and “I know the way” ends the steps and the explanations. In the first year most of them wait until the steps leave the player nothing to do. They never stop the clock. They speak at the lower left of the map, where the hint about the mouse and keys otherwise is, and step aside while the inbox is open, or the mandates if there isn't room for both.
   - "Show me" selects the ship and the star and points out the order form, but the player gives the order.
   - Each lesson follows from what HQ knows. So it skips what is already done, gives the real dates, and goes back if a ship is lost. If a ship is missing, it says to build one. It only suggests worlds where settlers would land: not one where people of the Rush live, a rival's, or one a treaty rules out. The inbox counts worlds the same way, except for treaties.
   - It ends once a cargo transport has orders to supply a colony, or with "I know the way". A saved game keeps it.

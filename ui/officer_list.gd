@@ -54,6 +54,11 @@ func clear() -> void:
 	_selected = null
 
 
+## Where on the screen this year's candidates start.
+func candidates_top() -> float:
+	return _applying.global_position.y
+
+
 func show_officers(sim: Simulation) -> void:
 	var roster := sim.roster
 	var serving := roster.serving()

@@ -424,7 +424,7 @@ static func rate(sim: Simulation, ship: Ship, as_known: bool) -> Rating:
 		rating.areas[Area.SUPPLY] = torpedo_rating(salvos)
 	if sim.fuel:
 		rating.areas[Area.SUPPLY] = maxi(rating.areas[Area.SUPPLY],
-				fuel_rating(ship, Fuel.known_left(sim, ship) if as_known else Fuel.left(ship, sim.now)))
+				_known_fuel_rating(sim, ship) if as_known else fuel_rating(ship, Fuel.left(ship, sim.now), sim.now))
 	var hull := (ship.known_hull if as_known else ship.hull) / ship.full_hull()
 	var system_out := (ship.known_drive_hit or ship.known_pdc_hit) if as_known else (ship.drive_hit or ship.pdc_hit)
 	rating.areas[Area.EQUIPMENT] = (4 if hull < 0.5 else 3 if hull < 0.7 or system_out
@@ -437,9 +437,13 @@ static func torpedo_rating(salvos: int) -> int:
 
 
 ## By the crossings left in the tank: half full, a third, enough to reach fuel, or less.
-static func fuel_rating(ship: Ship, crossings: float) -> int:
-	var share := (crossings + Fuel.EPS) / Fuel.tank(ship)
+static func fuel_rating(ship: Ship, crossings: float, t := INF) -> int:
+	var share := (crossings + Fuel.EPS) / Fuel.tank(ship, t)
 	return 1 if share >= 0.5 else 2 if share >= 1.0 / 3.0 else 3 if crossings >= Fuel.RESERVE - Fuel.EPS else 4
+
+
+static func _known_fuel_rating(sim: Simulation, ship: Ship) -> int:
+	return fuel_rating(ship, Fuel.known_left(sim, ship), sim.last_known(ship).time)
 
 
 ## A squadron's rating from its ships'. In each area it is the best rating that at least
@@ -720,7 +724,7 @@ static func _short_of(sim: Simulation, ships: Array[Ship]) -> String:
 	var fuel := 0
 	var torpedoes := 0
 	for ship in ships:
-		fuel = maxi(fuel, fuel_rating(ship, Fuel.known_left(sim, ship)))
+		fuel = maxi(fuel, _known_fuel_rating(sim, ship))
 		if ship.role == "frigate":
 			torpedoes = maxi(torpedoes, torpedo_rating(ship.known_salvos))
 	return "Fuel is running low" if fuel > torpedoes else "Torpedoes are running low" if torpedoes > fuel else LOWERED_BECAUSE[Area.SUPPLY]

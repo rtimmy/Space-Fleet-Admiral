@@ -383,7 +383,7 @@ static func alerts(ship: Ship, sim: Simulation = null) -> Array[String]:
 
 ## For example "Fuel: 7 of 12 crossings".
 static func fuel_text(sim: Simulation, ship: Ship) -> String:
-	return "Fuel: %d of %d crossings" % [floori(Fuel.known_left(sim, ship) + 0.01), roundi(Fuel.tank(ship))]
+	return "Fuel: %d of %d crossings" % [floori(Fuel.known_left(sim, ship) + 0.01), floori(Fuel.known_tank(sim, ship) + 0.01)]
 
 
 func _show_captain(sim: Simulation, ship: Ship) -> void:

@@ -25,6 +25,8 @@ Replace ship types (survey, frigate, cargo transport) with classes (corvette, fr
 
 A survey ship becomes a frigate with strong sublight engines and long-range sensors. An intelligence ship is a destroyer with advanced sensors and countermeasures.
 
+**What a class is made of** is now settled in [design.md](design.md#ships-mission-against-engineering): a mass budget, three sizes of jump drive, and a salvo of two, four or six torpedoes. Its numbers take the place of the module counts above where they differ.
+
 **How it fits the older design:**
 
 - It replaces the spec's "modules on a hull (drive, power, weapons, defense, cargo, habitat, sensors)". The two lists are nearly the same; habitat is missing from the new one, and passenger transports need it.
@@ -35,7 +37,7 @@ A survey ship becomes a frigate with strong sublight engines and long-range sens
 
 - The transport class has no modules listed. Today there are two military kinds, cargo and troop transports. "Freighter" is kept free for civilian ships, which the fleet would not own.
 - Mission fit, mandates, readiness ratings and the budget charts all go by ship type today. Do they go by class, or by what the modules make the ship?
-- Does the player design ships, or pick from set variants? Pillar 6 (command, don't micromanage) favors set variants.
+- Whether to let classes be over- or underpowered: half the thrust makes a crossing about 40% longer for about 30% less fuel. Convoys, formations and delivery dates would all have to allow for ships of different speeds.
 
 ### Anomalies, research stations and research points `Proposed`
 
@@ -146,7 +148,9 @@ The numbers are first guesses, set against 24 balance games: see the balance log
 
 All five steps are built: the tank, the stocks, depots and tankers, raiders and rivals, and mandates, treaties and readiness. See [rules.md](rules.md#fuel). What is left is below.
 
-With ship classes, a corvette would burn 0.5 of either fuel, a destroyer 2 and a cruiser 4.
+With ship classes, a destroyer would burn 2 deuterium a crossing and 1 iridium a jump, and a cruiser 4 and 1.4: see [design.md](design.md#the-jump-drive). Corvettes never leave their system, and burn nothing that is counted.
+
+**A tanker that burns more when full** `Ready` — 2.4 deuterium a crossing with a full load and about 1.4 empty, in step with what it carries. Today it is always 1.5, which its load is too heavy for. A cargo transport taking fuel to others has a milder version of the same problem: 36 crossings weigh 72, and it has room for 62.
 
 ### Put off `Deferred`
 
