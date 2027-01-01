@@ -4001,9 +4001,10 @@ func _test_title_painting() -> void:
 	_check(painting.get_index() > title._sky.get_index() and painting.get_index() < title._shade.get_index() and painting.get_index() < title._sector.get_index(),
 			"the painting lies in the sky, behind the sector")
 	title.open(true, -1.0)
-	_check(painting.shown != first and painting.material.get_shader_parameter("painting") == TitlePainting.PAINTINGS[painting.shown][0], "the menu shows the other one next time")
-	title.open(true, 1.0)
-	_check(painting.shown == first, "and then the first again")
+	_check(painting.shown != first and painting.material.get_shader_parameter("painting") == TitlePainting.PAINTINGS[painting.shown][0], "the menu shows another one next time")
+	for i in TitlePainting.PAINTINGS.size() - 1:
+		title.open(true, 1.0)
+	_check(painting.shown == first, "and after the last comes the first again")
 	var sector := title._sector
 	while sector.is_busy():
 		await process_frame

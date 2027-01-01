@@ -3,11 +3,12 @@ extends ColorRect
 ## A dim painting of an admiral before the high command, behind the title screen's nebulae and sector.
 
 ## Each painting, where its left edge lies and how tall it is, in heights of the screen, and how
-## strongly it shows. The admiral
-## stands clear of the menu, and the command he faces is still in view.
+## strongly it shows. The admiral stands clear of the menu, and the command they face is still in view.
 const PAINTINGS: Array[Array] = [
 	[preload("../art/title/high_command.jpg"), 0.24, 0.94, 0.4],
 	[preload("../art/title/tribunal.jpg"), 0.14, 0.96, 0.66],
+	[preload("../art/title/inquiry.jpg"), 0.3, 0.96, 0.6],
+	[preload("../art/title/great_seal.jpg"), 0.3, 0.96, 0.6],
 ]
 
 var shown := randi() % PAINTINGS.size()

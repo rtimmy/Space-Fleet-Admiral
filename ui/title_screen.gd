@@ -133,7 +133,7 @@ func open(playing: bool, alignment := 0.0, game_seed := 0, game_era := "") -> vo
 	_alignment = alignment
 	_game_seed = game_seed
 	_game_era = game_era
-	# The other one each time.
+	# The next one each time.
 	_painting.hang(_painting.shown + 1)
 	_painting.tint(alignment)
 	visible = true
