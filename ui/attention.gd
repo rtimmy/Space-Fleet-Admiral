@@ -206,13 +206,19 @@ static func idle_ships(sim: Simulation) -> Array[Ship]:
 ## True if headquarters knows of a livable world that is free, and that no colony ship is bound for.
 ## Barren systems don't count: mining one is a choice, not something that waits to be done.
 static func has_world_to_settle(sim: Simulation) -> bool:
+	return not worlds_to_settle(sim).is_empty()
+
+
+## Livable worlds where settlers would land, as far as headquarters knows: nobody lives there or claims them.
+static func worlds_to_settle(sim: Simulation) -> Array[StarSystem]:
 	var bound := {}
 	for ship in sim.ships:
 		if ship.role == "colony" and not ship.gone:
 			bound[ship.ordered_star] = true
-	return sim.stars.any(func(s: StarSystem) -> bool:
+	return sim.stars.filter(func(s: StarSystem) -> bool:
 		return (s.id != 0 and s.survey_known and s.world != "none" and not s.outpost_known and s.rival < 0
-				and s.rival_claim_known < 0 and not bound.has(s.id)))
+				and s.rival_claim_known < 0 and not bound.has(s.id)
+				and (sim.lost_colonies == null or sim.lost_colonies.known_at(s.id) == null)))
 
 
 static func _add_ships(items: Array[Item], urgency: Urgency, kind: String, ships: Array[Ship], one: String, many: String) -> void:

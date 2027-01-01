@@ -647,7 +647,7 @@ func _show_landing(sim: Simulation, star: StarSystem, ship: Ship) -> void:
 		_order_note.text = ("%s will settle the most livable world. This system hasn't been surveyed: if nothing is "
 				+ "livable, the ship will wait there for orders.") % ship.name
 	elif _lost.visible:
-		_order_note.text = "People of the Rush live here. No settlers will land among them."
+		_order_note.text = "People who came in the Rush already live here, and settlers won't land among them. Pick another star for %s." % ship.name
 	elif star.bodies.is_empty():
 		_order_note.text = "There is nothing here to settle."
 	elif star.world == "none":

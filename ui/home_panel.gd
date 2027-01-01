@@ -69,6 +69,14 @@ func _ready() -> void:
 			func(index: int) -> void: build_requested.emit(BUILD_ORDER[index]))
 
 
+## Draws the eye to the button that builds ships.
+func point_out_building() -> void:
+	if is_inside_tree():
+		var pulse := _build.create_tween().set_loops(3)
+		pulse.tween_property(_build, "modulate", Color(1.9, 1.9, 1.9), 0.15)
+		pulse.tween_property(_build, "modulate", Color.WHITE, 0.25)
+
+
 func show_home(sim: Simulation) -> void:
 	var economy := sim.economy
 	_condition.text = Economy.CONDITION_NAMES[economy.condition]

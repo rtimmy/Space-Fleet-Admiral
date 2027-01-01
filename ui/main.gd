@@ -59,6 +59,9 @@ var _standing := StandingMenu.new()
 var _feed := NewsFeed.new()
 var _title: TitleScreen
 var _inbox := Inbox.new()
+var _tour := TourCard.new()
+## The Chief of Staff is showing the player the first steps in this game.
+var on_tour := false
 # The ship, colony, officer or surveyed system whose card or row the last click was on, or null.
 var _clicked: Object
 var _search := SearchBox.new()
@@ -326,8 +329,14 @@ func _ready() -> void:
 		_sounds.play(Sounds.Cue.GRAVE if "ultimatum" in kinds else Sounds.Cue.DECISION))
 	_log.picked.connect(go_to)
 	_maps.add_child(_feed)
+	_maps.add_child(_tour)
+	_tour.shown.connect(show_lesson)
+	_tour.ended.connect(end_tour)
+	_tour.resized.connect(_make_way)
+	_tour.visibility_changed.connect(_make_way)
 	_feed.picked.connect(_log.open_entry)
 	_inbox.opened.connect(_mandates.fold)
+	_inbox.resized.connect(_show_tour)
 	_mandates.opened.connect(_inbox.close)
 	_inbox.resized.connect(_make_way)
 	_inbox.visibility_changed.connect(_make_way)
@@ -351,6 +360,7 @@ func _ready() -> void:
 	%Speeds.get_parent().add_child(menu)
 	KeyBindings.load_choices()
 	_title = TitleScreen.new(_sounds, _saved_face())
+	_title.guided = not _had_tour()
 	_title.keys_changed.connect(_show_keys)
 	_title.text_size_picked.connect(_choose_text_size)
 	_title.resumed.connect(refresh)
@@ -405,14 +415,21 @@ func open_title() -> void:
 func _make_way() -> void:
 	var below := _mandates.position.y + _mandates.size.y + 6.0
 	_inbox.sit_at(below)
+	_tour.fit(_maps.size.x)
+	var lowest := _tour.position.y - 6.0 if _tour.visible else INF
 	if _mandates.is_open():
-		_feed.fit(_maps.size.x - _mandates.size.x)
+		_feed.fit(_maps.size.x - _mandates.size.x, NewsFeed.AT.y, lowest)
 	else:
-		_feed.fit(_maps.size.x - (_inbox.size.x if _inbox.visible else 0.0), below)
+		var beside := _maps.size.x - (_inbox.size.x if _inbox.visible else 0.0)
+		# With large text in a small window there is no room beside the inbox's bar, only below it.
+		if beside < NewsFeed.LEAST_WIDTH + NewsFeed.AT.x * 3.0 and not _inbox.is_open():
+			beside = _maps.size.x
+			below += _inbox.size.y + 6.0
+		_feed.fit(beside, below, lowest)
 	# The hint gives way when the inbox needs the room.
 	var hint := %Hint as Label
-	hint.self_modulate.a = 0.0 if _inbox.visible and _inbox.get_global_rect().intersects(hint.get_global_rect()) else 1.0
-	_notice.lift(maxf(0.0, hint.size.y + 14.0 - HINT_ROOM))
+	hint.self_modulate.a = 0.0 if _tour.visible or _inbox.visible and _inbox.get_global_rect().intersects(hint.get_global_rect()) else 1.0
+	_notice.lift(maxf(0.0, (_tour.size.y if _tour.visible else hint.size.y) + 14.0 - HINT_ROOM))
 
 
 # Everything that names a key.
@@ -570,6 +587,8 @@ func _unless_dropped(then: Callable) -> void:
 func begin() -> void:
 	_playing = true
 	new_sector()
+	on_tour = _title.guided and not repeatable
+	refresh()
 
 
 ## Makes the game that the title screen has set up.
@@ -589,6 +608,7 @@ func _show_sim(new_sim: Simulation) -> void:
 	_tell_staff()
 	_standing.show_sim(sim)
 	_clicked = null
+	on_tour = false
 	_autosave = null
 	_autosaved_year = int(sim.now / Economy.YEAR)
 	_search.close()
@@ -703,7 +723,7 @@ func open_save(path: String) -> void:
 # What the player was looking at.
 func _view() -> Dictionary:
 	return {
-		"star": _selected_star, "ship": _selected_ship, "list": _shown_list, "maps": _maps.view(),
+		"tour": on_tour, "star": _selected_star, "ship": _selected_ship, "list": _shown_list, "maps": _maps.view(),
 		"body": sim.stars[_selected_star].known_bodies().find(_selected_body) if _selected_star >= 0 else -1,
 	}
 
@@ -714,6 +734,7 @@ func _set_view(view: Dictionary) -> void:
 		var value: Variant = view.get(key)
 		return value if value is int and value >= 0 and value < size else otherwise
 	show_list(number.call("list", List.size(), List.FLEET))
+	on_tour = view.get("tour") is bool and view.tour
 	_selected_ship = number.call("ship", sim.ships.size(), 0)
 	_selected_star = number.call("star", sim.stars.size(), -1)
 	if view.get("maps") is Dictionary:
@@ -1161,6 +1182,42 @@ func open_star(id: int) -> void:
 	select_star(id)
 
 
+## Selects what the Chief of Staff is talking about, and leaves the rest to the player.
+func show_lesson(lesson: FirstSteps.Lesson) -> void:
+	if lesson.build:
+		_home.point_out_building()
+		return
+	show_list(List.FLEET)
+	select_ship(lesson.ship.id)
+	open_star(lesson.star.id)
+	_maps.point_out_star(lesson.star.id)
+	_system.show_orders()
+
+
+## Ends the tour. New games no longer offer it unless the player asks.
+func end_tour() -> void:
+	on_tour = false
+	_title.guided = false
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	file.set_value("tour", "done", true)
+	file.save(GroupedList.settings_path())
+	refresh()
+
+
+static func _had_tour() -> bool:
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	return file.get_value("tour", "done", false) is bool and file.get_value("tour", "done", false)
+
+
+# They don't talk in two places at once: while the inbox is open, they are there.
+func _show_tour() -> void:
+	if on_tour:
+		_tour.show_lesson(sim)
+	_tour.visible = on_tour and not _inbox.is_open()
+
+
 ## Goes to whatever a line of the "needs you" list or the log, or a search, is about.
 func go_to(target: Variant) -> void:
 	if target is String:
@@ -1216,6 +1273,7 @@ func refresh() -> void:
 	_shift_chrome()
 	_update_clock()
 	_inbox.show_items(sim)
+	_show_tour()
 	_home.show_home(sim)
 	_mandates.show_mandates(sim)
 	_show_lists()

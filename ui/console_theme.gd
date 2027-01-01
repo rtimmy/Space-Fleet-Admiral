@@ -332,6 +332,7 @@ static func build() -> Theme:
 	_panel(theme, "HeaderPanel", _box(header, line, 0, 12, 8))
 	_panel(theme, "LogPanel", _box(log_panel, line, 0, 12, 6))
 	_panel(theme, "Overlay", _box(Color(panel, 0.9), line, 6, 10, 8))
+	_panel(theme, "Speech", _box(Color(panel, 0.97), line, 6, 10, 8))
 	_panel(theme, "Card", _box(Color.TRANSPARENT, line, 6, 8, 8))
 	_panel(theme, "CardHover", _box(Color.TRANSPARENT, chrome, 6, 8, 8))
 	_panel(theme, "CardSelected", _box(Color(FRIENDLY, 0.07), FRIENDLY, 6, 8, 8))

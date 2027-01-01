@@ -40,6 +40,12 @@ var era_name := "Middle"
 var regime := Government.Regime.REPUBLIC
 var term := 20
 var seed_value := 1977
+## The Chief of Staff shows the player the first steps. Until they have been through them once, this is
+## the usual choice.
+var guided := true:
+	set(value):
+		guided = value
+		_guide.set_pressed_no_signal(value)
 
 var page := Page.FRONT
 # A game is under way behind this screen, with this alignment, seed and era.
@@ -69,6 +75,7 @@ var _constraint := _label("", "Note")
 var _era_note := _label("", "Note")
 var _term_note := _label("", "Note")
 var _seed := LineEdit.new()
+var _guide := CheckBox.new()
 var _sound: SoundControls
 var _keys := KeyControls.new()
 var _sizes: Array[Button] = []
@@ -325,7 +332,17 @@ func _make_new_game() -> Control:
 	another.text = "Another sector"
 	another.pressed.connect(roll_seed)
 	sector.add_child(another)
+	var between := Control.new()
+	between.size_flags_horizontal = SIZE_EXPAND_FILL
+	sector.add_child(between)
+	sector.add_child(_guide)
 	rows.add_child(_label("The seed decides the stars, rivals, officers and council. Accidents and battles turn out differently every time.", "Note"))
+
+	_guide.name = "Guide"
+	_guide.text = "Show me the first steps"
+	_guide.tooltip_text = "Your Chief of Staff shows you how to survey, settle and supply a first colony. You can stop at any time."
+	_guide.button_pressed = true
+	_guide.toggled.connect(func(on: bool) -> void: guided = on)
 
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)

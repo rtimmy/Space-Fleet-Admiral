@@ -151,6 +151,12 @@ func focus_ship(ship: Ship) -> void:
 	_sector.point_out(ship)
 
 
+## Brings a star into view on the sector map and points it out, without zooming in.
+func point_out_star(id: int) -> void:
+	_sector.show_star(id)
+	_sector.point_out(_sector.sim.stars[id])
+
+
 ## Finds a star on the sector map and points it out.
 func focus_star(id: int) -> void:
 	leave_system()

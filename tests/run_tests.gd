@@ -338,6 +338,7 @@ func _initialize() -> void:
 	await _test_standing_menu()
 	await _test_order_dock()
 	_test_couriers()
+	await _test_first_steps()
 	_test_decision_cards()
 	await _test_uprising_card()
 	_test_independence()
@@ -16728,3 +16729,114 @@ func _test_couriers() -> void:
 	# Orders from a save made before these dates were kept have none.
 	ship.orders.assign([CourierOrder.new(sim.now, sim.now + 30.0, near)])
 	_check(ShipCard.courier_notes(sim, ship) == (["Orders not confirmed yet"] as Array[String]) and Couriers.of_ship(sim, ship).is_empty(), "an older save's orders show no date")
+
+
+# The Chief of Staff's tour can be followed to its end with nothing but its own buttons.
+func _test_first_steps() -> void:
+	var before := root.size
+	root.size = Vector2i(1440, 900)
+	var main: Control = load("res://ui/main.tscn").instantiate()
+	main.repeatable = true
+	root.add_child(main)
+	await process_frame
+	main.get_node("%CouncilScreen").close()
+	var sim: Simulation = main.sim
+	sim.raiders.clear()
+	sim.roster.danger = 0.0
+	_check(not main._tour.visible, "there is no tour unless it is asked for")
+	main.on_tour = true
+	main.refresh()
+	for i in 4:
+		await process_frame
+	var tour: TourCard = main._tour
+	_check(tour.is_visible_in_tree() and main.get_node("%Hint").self_modulate.a == 0.0, "the tour takes the place of the hint")
+	_check(not tour.get_global_rect().intersects(main.get_node("%ZoomIn").get_global_rect()) and main._maps.get_global_rect().encloses(tour.get_global_rect()),
+			"and keeps inside the map: %s" % tour.get_global_rect())
+	_check(main._view().tour, "a saved game keeps it")
+	for i in 4:
+		main._feed.post(sim.log_entries[0], "Something long enough to take up a few lines of the little room there is. ".repeat(2), true)
+	main._maps.size.y = 420.0
+	for i in 4:
+		await process_frame
+	main._feed._process(0.0)
+	var news: Array = main._feed.get_children().filter(func(l: Control) -> bool: return l.visible)
+	_check(news.size() < 4 and news.all(func(l: Control) -> bool: return l.position.y + main._feed.position.y + l.get_combined_minimum_size().y <= tour.position.y),
+			"news that has no room above the tour is hidden: %d lines left" % news.size())
+	main._feed.clear()
+	main.get_node("Layout/Body").queue_sort()
+	for i in 4:
+		await process_frame
+	var parts: Array[int] = []
+	var orders := 0
+	while sim.now < 365.0 * 4.0 and not tour._lesson.is_last:
+		if parts.is_empty() or parts[-1] != tour._lesson.part:
+			parts.append(tour._lesson.part)
+		if tour._lesson.ship and tour._lesson.action:
+			var ship := tour._lesson.ship
+			tour._action.pressed.emit()
+			_check(main._selected_ship == ship.id and main._selected_star == tour._lesson.star.id, "“Show me” selects the ship and the star")
+			_check(main._system._send.is_visible_in_tree() and not main._system._send.disabled, "and the order is ready to send: %s" % tour._words.text)
+			main._system._send.pressed.emit()
+			orders += 1
+			_check(tour._lesson.ship != ship or tour._lesson.is_last, "sending it moves the tour on: %s" % tour._words.text)
+		sim.advance(10.0, false)
+		if sim.readiness.draft():
+			sim.readiness.approve(sim)
+		main.refresh()
+	_check(tour._lesson.is_last and parts[0] == FirstSteps.Part.SURVEY and FirstSteps.Part.SETTLE in parts and FirstSteps.Part.SUPPLY in parts and orders >= 4,
+			"survey, settle, supply, done: %s on Day %d, %d orders" % [parts, sim.now, orders])
+	_check(tour._action.text == "Thank you" and not tour._leave.visible, "then they take their leave")
+	main._inbox.toggle()
+	main._show_tour()
+	_check(not main._inbox.is_open() or not tour.visible, "they never speak in two places at once")
+	DirAccess.make_dir_recursive_absolute(GroupedList.settings_path().get_base_dir())
+	main.end_tour()
+	_check(not tour.visible and not main._title.guided and main._had_tour(), "and the next new game doesn't offer the tour by itself")
+	var file := ConfigFile.new()
+	file.load(GroupedList.settings_path())
+	file.erase_section("tour")
+	file.save(GroupedList.settings_path())
+	main.queue_free()
+	await process_frame
+	root.size = before
+
+	# Where people of the Rush live, settlers won't land, so it is no world to send them to.
+	sim = Simulation.new(42, "Middle")
+	var lost := sim.lost_colonies.list[0]
+	var taken := sim.stars[lost.star]
+	taken.world = "marginal"
+	taken.survey_known = true
+	_check(Attention.has_world_to_settle(sim), "as long as nobody knows of them it seems free")
+	lost.heard = sim.now
+	_check(not Attention.has_world_to_settle(sim), "but not once they are found")
+	var found := FirstSteps.lesson(sim)
+	_check(found.part == FirstSteps.Part.SURVEY and found.text.contains("came in the Rush") and found.star != taken, "the tour says why, and sends a survey ship on: %s" % found.text)
+	# A colony ship that got there before the news waits for orders.
+	var settlers := _ship_of(sim, "colony")
+	_place(settlers, taken.id)
+	settlers.ordered_star = taken.id
+	sim.advance(200.0, false)
+	_check(FirstSteps.lesson(sim).part == FirstSteps.Part.SURVEY, "the tour doesn't wait for a landing that won't happen")
+	var free := _first_site(sim)
+	if free.id == taken.id or sim.lost_colonies.holds(free.id):
+		free = sim.stars.filter(func(s: StarSystem) -> bool: return s.id != 0 and s.rival < 0 and not sim.lost_colonies.holds(s.id))[0]
+		free.world = "good"
+	free.survey_known = true
+	found = FirstSteps.lesson(sim)
+	_check(found.part == FirstSteps.Part.SETTLE and found.star == free and found.ship == settlers, "and sends that ship on once there is a free world: %s" % found.text)
+
+	# What is missing has to be built first.
+	sim = Simulation.new(42, "Middle")
+	_ship_of(sim, "colony").gone = true
+	for ship in sim.ships:
+		if ship.role == "survey":
+			ship.gone = true
+	var lesson := FirstSteps.lesson(sim)
+	_check(lesson.build == "survey" or lesson.text.contains("no money"), "without survey ships it says to build one: %s" % lesson.text)
+	var site := _first_site(sim)
+	site.survey_known = true
+	lesson = FirstSteps.lesson(sim)
+	_check(lesson.part == FirstSteps.Part.SETTLE and (lesson.build == "colony" or lesson.text.contains("no money")), "and the same for a colony ship: %s" % lesson.text)
+	sim.economy.funds = 100.0
+	sim.economy.build(sim, "colony")
+	_check(FirstSteps.lesson(sim).text.contains("being built") and FirstSteps.lesson(sim).action == "", "and then to wait for it")

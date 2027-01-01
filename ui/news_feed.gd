@@ -18,6 +18,9 @@ const AT := Vector2(10, 56)
 ## While the clock stands still, what stopped it stays.
 var running := false
 
+## How far down the lines may go. Older ones are hidden while there is no room for them.
+var lowest := INF
+
 # The seconds each line has left.
 var _left := {}
 
@@ -30,7 +33,8 @@ func _init() -> void:
 
 
 ## Moves the lines below the strip of mandates, and narrows them to what is free beside the inbox.
-func fit(room: float, top := AT.y) -> void:
+func fit(room: float, top := AT.y, bottom := INF) -> void:
+	lowest = bottom
 	position.y = maxf(AT.y, top)
 	custom_minimum_size.x = clampf(room - AT.x * 3.0, LEAST_WIDTH, WIDTH)
 	size.x = custom_minimum_size.x
@@ -63,7 +67,16 @@ func clear() -> void:
 		_drop(line)
 
 
+func _make_room() -> void:
+	var left := lowest - position.y
+	for i in range(get_child_count() - 1, -1, -1):
+		var line: Button = get_child(i)
+		left -= line.get_combined_minimum_size().y + 4.0
+		line.visible = left >= 0.0
+
+
 func _process(delta: float) -> void:
+	_make_room()
 	for line: Button in _left.keys():
 		if line.get_meta("stopped") and not running:
 			continue

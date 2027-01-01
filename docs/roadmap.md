@@ -336,7 +336,6 @@ Built for ships: see [rules.md](rules.md#1-time-news-and-travel), section 1. In 
 
 ## Interface
 
-- **A tutorial in the first year** `Proposed` — the Chief of Staff walks a new Admiral through surveying, settling and supplying one colony. Needs [the desk](#step-2-the-desk).
 - **A cone of where an old contact could be by now** `Proposed`
 - **The bridge frame aboard a flagship** `Deferred` — needs commanding in person.
 - **A Steam release** `Deferred`
